@@ -191,8 +191,12 @@ fn source(layout: &StrataLayout) -> Result<Source> {
 
     let tags = util::output(git(clone).args(["tag", "--list", "v[0-9]*"])).unwrap_or_default();
     let names: Vec<&str> = tags.lines().map(str::trim).collect();
-    let tag = newest_release_tag(&names)
-        .with_context(|| format!("no Strata release tag (vX.Y.Z) in {}", clone.display()))?;
+    let tag = newest_release_tag(&names).with_context(|| {
+        format!(
+            "no Strata release tag (vX.Y.Z or vX.Y.Z.W) in {}",
+            clone.display()
+        )
+    })?;
     if util::output(git(clone).args(["status", "--porcelain", "--untracked-files=no"]))
         .is_some_and(|s| !s.is_empty())
     {

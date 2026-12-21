@@ -42,20 +42,21 @@ pub fn package_name(backend: Backend) -> String {
     format!("strata-{}", backend_name(backend))
 }
 
-/// The package version of a Strata release tag (`v0.2.31` gives `0.2.31+pai1`). Only a release tag of
-/// three numbers is packaged: a nightly or a release candidate is refused.
+/// The package version of a Strata release tag (`v0.2.31` gives `0.2.31+pai1`, `v0.2.36.1` gives
+/// `0.2.36.1+pai1`). Only a release tag of three or four numbers is packaged: a nightly or a release
+/// candidate is refused.
 pub fn package_version(tag: &str) -> Result<String> {
     let Some(numbers) = tag.strip_prefix('v') else {
-        bail!("{tag:?} is not a release tag (vX.Y.Z)");
+        bail!("{tag:?} is not a release tag (vX.Y.Z or vX.Y.Z.W)");
     };
     let parts: Vec<&str> = numbers.split('.').collect();
-    let numeric = parts.len() == 3
+    let numeric = (3..=4).contains(&parts.len())
         && parts
             .iter()
             .all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()));
     ensure!(
         numeric,
-        "{tag:?} is not a release tag (vX.Y.Z): only a release is packaged, not a nightly or a candidate"
+        "{tag:?} is not a release tag (vX.Y.Z or vX.Y.Z.W): only a release is packaged, not a nightly or a candidate"
     );
     Ok(format!("{numbers}+pai{REVISION}"))
 }

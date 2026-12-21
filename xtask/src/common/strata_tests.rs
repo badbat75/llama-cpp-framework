@@ -104,6 +104,7 @@ fn s2_tag_ignores_pre_releases_nightlies_and_other_names() {
         "nightly-2026.12.01",
         "main",
         "0.2.40",
+        "v0.2.31.1.2",
         "v0.2.31",
     ];
     assert_eq!(newest_release_tag(&tags).as_deref(), Some("v0.2.31"));

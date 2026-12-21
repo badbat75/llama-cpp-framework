@@ -8,6 +8,8 @@ use std::fs;
 
 const TAG: &str = "v0.2.31";
 const VERSION: &str = "0.2.31+pai1";
+const FOUR_TAG: &str = "v0.2.36.1";
+const FOUR_VERSION: &str = "0.2.36.1+pai1";
 const RELEASE: &str = "2.5.0";
 const STRATA_LICENCE: &str = "MIT License\n\nCopyright (c) 2026 Strata authors\n";
 
@@ -105,11 +107,22 @@ fn s3_the_packages_are_named_core_and_one_per_backend() {
 #[test]
 fn s3_a_release_tag_becomes_the_package_version_with_the_revision() {
     assert_eq!(package_version(TAG).expect("v0.2.31 is a release"), VERSION);
+    assert_eq!(
+        package_version(FOUR_TAG).expect("v0.2.36.1 is a release"),
+        FOUR_VERSION
+    );
 }
 
 #[test]
 fn s3_a_tag_that_is_not_a_release_is_refused() {
-    for tag in ["", "nightly", "v0.2.31-rc1", "0.2.31", "vx.y"] {
+    for tag in [
+        "",
+        "nightly",
+        "v0.2.31-rc1",
+        "0.2.31",
+        "vx.y",
+        "v0.2.31.1.2",
+    ] {
         assert!(
             package_version(tag).is_err(),
             "{tag:?} is packaged as {:?}",
