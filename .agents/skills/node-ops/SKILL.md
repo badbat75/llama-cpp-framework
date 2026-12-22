@@ -105,6 +105,8 @@ takes only the keys that say where the model's memory sits").
   temperature 0 inflates it. With temperature 1 each run writes a different text, so compare means over
   several requests, not one. The temperature a request really ran at is in the slot's `sampler params`
   journal line, printed when the request starts (`temp = ...`): read it instead of assuming from the body.
+- Record `/proc/loadavg` with every measured request and repeat a leg that ran under load: other agents'
+  CPU jobs (load about 27 on 24 CPUs) slowed a decode cycle by up to 12% (2026-12-22).
 - A drafter's numbers for ONE request are the slot's `draft acceptance` line; the `common_specu:
   statistics` lines add up over the model child's whole life, every request since its load.
 - The ROCm tools are in the TheRock dist, not on PATH: `rocprofv3` is
