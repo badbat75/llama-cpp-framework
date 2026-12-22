@@ -174,7 +174,7 @@ pub(crate) fn strip_escapes(text: &str) -> String {
 
 /// A line without its secrets (ARCHITECTURE.md, LV step 3): the userinfo of a
 /// URL, the values of the secret parameters ([`SECRET_PARAMS`]), the value
-/// after `Bearer ` and after `Authorization:` (its JSON form too), a gateway
+/// after `Bearer ` and after the secret headers ([`mask_authorization`]), a gateway
 /// key text and any run of 64 hex digits, each replaced by `***`. BLs3's
 /// failure line ([`crate::unit_failure`]) shares it: the user decided on
 /// 2026-12-11 that `_` counts as part of a parameter name, so llama.cpp's
@@ -192,7 +192,7 @@ pub(crate) fn mask(line: &str) -> String {
 /// names, and the named secrets a provider writes with `_` in the name. The
 /// `_` boundary skips `token=` inside `access_token=`, so each of those
 /// carries its own entry; `size_key=` stays no `key=`.
-const SECRET_PARAMS: [&str; 8] = [
+const SECRET_PARAMS: [&str; 11] = [
     "api_key",
     "token",
     "key",
@@ -201,43 +201,29 @@ const SECRET_PARAMS: [&str; 8] = [
     "hf_token",
     "client_secret",
     "password",
+    "x-api-key",
+    "authorization",
+    "proxy-authorization",
 ];
 
-/// A line without the secrets of its URLs and its secret parameters: the
-/// userinfo (user and password) of a `scheme://user:pass@host` URL dropped, the
-/// scheme and host kept, and the value of every parameter of [`SECRET_PARAMS`]
-/// replaced by `***`. Plain string scanning: a URL's authority ends at
-/// its path, query, fragment or the first whitespace and its userinfo ends at
-/// the last `@` of the authority, a parameter's name matches case-insensitively
+/// A line without the secrets of its URLs ([`mask_userinfo`]) and of its secret
+/// parameters: the value of every parameter of [`SECRET_PARAMS`] replaced by
+/// `***`. Plain string scanning: a parameter's name matches case-insensitively
 /// at a word boundary only (the char before it is the text's start, not
 /// ASCII-alphanumeric and not `_`, the user's decision of 2026-12-11, so
 /// `size_key=` is no `key=` and `monkey=` no `key=`). The `name=value` form's
 /// value ends at the next `&` or whitespace; the JSON form's (`"name": value`,
 /// the name in quotes of either kind, LV1d) is quoted, to the quote that
 /// closes it ([`closing_quote`], an escaped quote not ending it, unclosed to
-/// the end of the line), or unquoted, to the next `,`, `}` or whitespace. A
-/// line that is itself a JSON string escapes its quotes (LV1e): a backslash
-/// before a quote of the name and before the value's opening one is accepted,
-/// and the escaped value ends at its closing `\"` ([`escaped_closing_quote`],
-/// unclosed to the end of the line). A value that is a JSON object or a list
-/// is masked only to its first separator, a known limit.
+/// the end of the line), an object or a list, to its matching close
+/// ([`past_close`]), or unquoted, to the next `,`, `}` or whitespace. A line
+/// that is itself a JSON string escapes its quotes (LV1e): a backslash before
+/// a quote of the name and before the value's opening one is accepted, and the
+/// escaped value ends at its closing `\"` ([`escaped_closing_quote`], unclosed
+/// to the end of the line). Known limit: the `name=value` form stops at the
+/// first whitespace or `&`, even inside quotes or brackets.
 fn mask_secrets(line: &str) -> String {
-    let mut out = String::with_capacity(line.len());
-    let mut rest = line;
-    // The userinfo of every URL in the line goes.
-    while let Some(pos) = rest.find("://") {
-        out.push_str(&rest[..pos + 3]);
-        let after = &rest[pos + 3..];
-        let end = after
-            .find(|c: char| c == '/' || c == '?' || c == '#' || c.is_whitespace())
-            .unwrap_or(after.len());
-        match after[..end].rfind('@') {
-            Some(at) => out.push_str(&after[at + 1..end]),
-            None => out.push_str(&after[..end]),
-        }
-        rest = &after[end..];
-    }
-    out.push_str(rest);
+    let out = mask_userinfo(line);
     // The value of every secret parameter goes. The name is found in a
     // lowercase copy of the line, which keeps the byte offsets, so the line
     // keeps the casing the name was written with, and only where the name
@@ -310,9 +296,16 @@ fn mask_secrets(line: &str) -> String {
             // quote does not end it, [`closing_quote`]); escaped-quoted (a
             // backslash before the quote, LV1e), to its closing `\"`
             // ([`escaped_closing_quote`]); unquoted, to the next `,`, `}` or
-            // whitespace.
+            // whitespace; an object or a list, whole ([`past_close`]).
             let vs = i - name_end;
             match bytes.get(i) {
+                Some(&(b'[' | b'{')) => {
+                    let end = past_close(bytes, i, qe != name_end);
+                    next.push_str(&rest[..vs]);
+                    next.push_str("***");
+                    rest = &rest[end - name_end..];
+                    start = end;
+                }
                 Some(&vq @ (b'"' | b'\'')) => {
                     let close = closing_quote(bytes, i, vq);
                     next.push_str(&rest[..vs + 1]);
@@ -365,18 +358,99 @@ fn closing_quote(bytes: &[u8], from: usize, quote: u8) -> usize {
 }
 
 /// The offset of the backslash of the `\"` that closes an escaped value
-/// (LV1e): from the opening quote's position (`from`), the first `"` whose
-/// preceding byte is a backslash closes it; [`bytes::len`] when none does, the
-/// value then running to the end of the line.
+/// (LV1e): from the opening quote's position (`from`), the first such quote
+/// after one backslash, counted modulo four (`\\\"` is a quote inside the
+/// value, escaped twice); [`bytes::len`] when none does, the value then running
+/// to the end of the line.
 fn escaped_closing_quote(bytes: &[u8], from: usize) -> usize {
-    let mut i = from + 1;
-    while i < bytes.len() {
-        if bytes[i] == b'"' && bytes[i - 1] == b'\\' {
+    let mut backslashes = 0;
+    for i in from + 1..bytes.len() {
+        if bytes[i] == b'\\' {
+            backslashes += 1;
+            continue;
+        }
+        if bytes[i] == bytes[from] && backslashes % 4 == 1 {
             return i - 1;
+        }
+        backslashes = 0;
+    }
+    bytes.len()
+}
+
+/// The offset past the bracket that closes the object or list opening at
+/// `from`, brackets inside its strings not counted; `escaped` when the line's
+/// quotes are escaped (LV1e). [`bytes::len`] when nothing closes it.
+fn past_close(bytes: &[u8], from: usize, escaped: bool) -> usize {
+    let mut depth = 0usize;
+    let mut i = from;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'[' | b'{' => depth += 1,
+            b']' | b'}' => {
+                depth -= 1;
+                if depth == 0 {
+                    return i + 1;
+                }
+            }
+            quote @ (b'"' | b'\'') if !escaped => i = closing_quote(bytes, i, quote),
+            b'\\' if escaped && matches!(bytes.get(i + 1), Some(b'"' | b'\'')) => {
+                i = escaped_closing_quote(bytes, i + 1) + 1;
+            }
+            _ => {}
         }
         i += 1;
     }
     bytes.len()
+}
+
+/// A line without the userinfo (user and password) of its
+/// `scheme://user:pass@host` URLs, the scheme and host kept. A URL's authority
+/// ends at its path, query, fragment, the first whitespace or `"` (never raw in
+/// a userinfo, RFC 3986 3.2.1; it closes a JSON string), and its userinfo at
+/// the last `@` of the authority. A password may hold `/`, `?` or `#`: where
+/// the authority has a `:` not followed by a port (digits) and its host is no
+/// bracketed address, the userinfo ends at the last `@` before the first
+/// whitespace or `"`. Known limits: a password holding whitespace or `"`, or
+/// digits only before its first delimiter, or a delimiter with no `:` before
+/// it, stays.
+fn mask_userinfo(line: &str) -> String {
+    let mut out = String::with_capacity(line.len());
+    // Word by word, the last `@` of each found once, so the scan stays linear.
+    let ends_word = |c: char| c == '"' || c.is_whitespace();
+    for word in line.split_inclusive(ends_word) {
+        let last_at = word.rfind('@');
+        let mut done = 0;
+        while let Some(pos) = word[done..].find("://") {
+            let start = done + pos + 3;
+            out.push_str(&word[done..start]);
+            let after = &word[start..];
+            let end = after
+                .find(|c: char| matches!(c, '/' | '?' | '#') || ends_word(c))
+                .unwrap_or(after.len());
+            let authority = &after[..end];
+            // The `\` of an escaped closing quote is no part of the host.
+            let trimmed = authority.trim_end_matches('\\');
+            // `[...]` is an IPv6 host with no port.
+            let host = trimmed.rsplit_once('@').map_or(trimmed, |(_, host)| host);
+            let password = !(host.starts_with('[') && host.ends_with(']'))
+                && trimmed.rsplit_once(':').is_some_and(|(_, port)| {
+                    port.is_empty() || !port.bytes().all(|b| b.is_ascii_digit())
+                });
+            done = match last_at {
+                Some(at) if password && at >= start => at + 1,
+                _ => {
+                    if let Some(at) = authority.rfind('@') {
+                        out.push_str(&authority[at + 1..]);
+                    } else {
+                        out.push_str(authority);
+                    }
+                    start + end
+                }
+            };
+        }
+        out.push_str(&word[done..]);
+    }
+    out
 }
 
 /// The line with the value after the word `Bearer`, matched without case,
@@ -420,102 +494,24 @@ fn mask_bearer(line: &str) -> String {
     out
 }
 
-/// The line with the value after `Authorization:` replaced by `***`, the name
-/// matched without case (its written casing kept): the value that follows the
-/// name goes whole, to the end of the line (an HTTP header value ends at the
-/// line break), when a value follows. The JSON form goes too, matched without
-/// case: the name in double or single quotes, optional whitespace, the colon,
-/// optional whitespace and the value in quotes of either kind, its value to
-/// the quote that closes it, an escaped quote not ending it (LV1d,
-/// [`closing_quote`]).
+/// The line with the value after `Authorization:` (and so
+/// `Proxy-Authorization:`) or `X-Api-Key:` replaced by `***`, the name matched
+/// without case (its written casing kept): the value goes whole, to the end of
+/// the line (an HTTP header value ends at the line break), when a value
+/// follows. The JSON form is [`mask_secrets`]'s.
 fn mask_authorization(line: &str) -> String {
-    // The JSON form first. The name is found in a lowercase copy of the line,
-    // which keeps the byte offsets, as in [`mask_secrets`]: the copy is made
-    // once and the scan carries its offset, so a long line is not copied
-    // again at every match.
     let lower = line.to_ascii_lowercase();
-    let bytes = line.as_bytes();
-    let mut out = String::with_capacity(line.len());
-    let mut pushed = 0;
-    let mut scan = 0;
-    while let Some(pos) = lower[scan..].find("authorization") {
-        let at = scan + pos;
-        // The name sits in its quotes: a double or a single quote before it.
-        let name_quote = match at.checked_sub(1).and_then(|i| bytes.get(i)) {
-            Some(&b'"') => b'"',
-            Some(&b'\'') => b'\'',
-            _ => {
-                scan = at + 1;
-                continue;
-            }
-        };
-        let mut i = at + "authorization".len();
-        // The name's closing quote, of the same kind as the one before it.
-        if bytes.get(i) != Some(&name_quote) {
-            scan = i;
-            continue;
+    let name_end = ["authorization:", "x-api-key:"]
+        .iter()
+        .filter_map(|name| lower.find(name).map(|at| at + name.len()))
+        .min();
+    if let Some(name_end) = name_end {
+        let value = line[name_end..].trim_start();
+        if !value.is_empty() {
+            return format!("{}***", &line[..line.len() - value.len()]);
         }
-        i += 1;
-        while i < bytes.len() && bytes[i].is_ascii_whitespace() {
-            i += 1;
-        }
-        if bytes.get(i) != Some(&b':') {
-            scan = i;
-            continue;
-        }
-        i += 1;
-        while i < bytes.len() && bytes[i].is_ascii_whitespace() {
-            i += 1;
-        }
-        // The value's opening quote, of either kind; its value goes to the
-        // quote that closes it, of the same kind, an escaped quote not ending
-        // it (LV1d, [`closing_quote`]).
-        let value_quote = match bytes.get(i) {
-            Some(&b'"') => b'"',
-            Some(&b'\'') => b'\'',
-            _ => {
-                scan = i;
-                continue;
-            }
-        };
-        let value_end = closing_quote(bytes, i, value_quote);
-        i += 1;
-        out.push_str(&line[pushed..i]);
-        out.push_str("***");
-        // The scan goes on at the quote that closes the value, kept as it is,
-        // or at the end of the line when no quote closes it.
-        pushed = value_end;
-        scan = pushed;
     }
-    out.push_str(&line[pushed..]);
-    // The header form: the name, then the value to the end of the line, found
-    // in a lowercase copy of the JSON-masked text, made once, as above.
-    const HEADER_NAME: &str = "authorization:";
-    let json_masked = out;
-    let lower = json_masked.to_ascii_lowercase();
-    let mut out = String::with_capacity(json_masked.len());
-    let mut pushed = 0;
-    let mut scan = 0;
-    while let Some(pos) = lower[scan..].find(HEADER_NAME) {
-        let at = scan + pos;
-        let name_end = at + HEADER_NAME.len();
-        let after = &json_masked[name_end..];
-        let ws = after.len() - after.trim_start().len();
-        if ws == after.len() {
-            // No value after the name: the name stays, the scan goes on.
-            out.push_str(&json_masked[pushed..name_end]);
-            pushed = name_end;
-            scan = name_end;
-            continue;
-        }
-        out.push_str(&json_masked[pushed..name_end]);
-        out.push_str(&after[..ws]);
-        out.push_str("***");
-        // The value runs to the end of the line: nothing follows it.
-        return out;
-    }
-    out.push_str(&json_masked[pushed..]);
-    out
+    line.to_string()
 }
 
 /// The length of a gateway key text, `pai_<8 hex>_<64 hex>`.

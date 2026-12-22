@@ -519,6 +519,27 @@ fn lv1d_a_1_mib_line_of_key_fragments_is_masked_within_a_bound() {
     }
 }
 
+/// 13f, 10: a 1 MiB line flooding the URL and the object or list scans is
+/// masked within the same bound.
+#[test]
+fn s13f_a_1_mib_line_of_urls_and_brackets_is_masked_within_a_bound() {
+    let fragments = [
+        "://".repeat(1024 * 1024 / 3),
+        "://a:x/".repeat(1024 * 1024 / 7),
+        "\"token\":[".repeat(1024 * 1024 / 9),
+        "\"token\":{\"a\":\"[\"},".repeat(1024 * 1024 / 18),
+        format!("\\\"token\\\": [{}", "\\\"".repeat(1024 * 1024 / 2)),
+    ];
+    for line in fragments {
+        let started = std::time::Instant::now();
+        let out = display_lines(&line, false);
+        let took = started.elapsed();
+        assert!(took < std::time::Duration::from_secs(5), "took {took:?}");
+        assert_eq!(out.len(), 1);
+        assert!(out[0].chars().count() <= 2048);
+    }
+}
+
 /// LV1e: `mask_secrets` on one line, the guards of the JSON form.
 #[test]
 fn lv1e_a_json_api_key_is_masked_and_the_next_pair_kept() {
@@ -589,4 +610,137 @@ fn lv1e_an_escaped_unquoted_json_value_is_masked() {
     assert!(!out.contains("123"), "{out}");
     assert!(out.contains("***"), "{out}");
     assert!(out.contains("\\\"n\\\": 7"), "{out}");
+}
+
+/// Asserts, for every case of a table, that no `FAKE` text survives and that
+/// every `kept` text does; all the failing cases are reported together.
+fn assert_masked(cases: &[(&str, &[&str])]) {
+    let mut bad = Vec::new();
+    for (line, kept) in cases {
+        let out = shown(line, false);
+        if out.contains("FAKE") || kept.iter().any(|k| !out.contains(k)) {
+            bad.push(format!("{line}  ->  {out}"));
+        }
+    }
+    assert!(bad.is_empty(), "\n{}", bad.join("\n"));
+}
+
+/// 13f: a URL password holding `/`, `?`, `#` (and `@`) is dropped with the user.
+#[test]
+fn s13f_a_url_password_with_delimiters_is_masked() {
+    assert_masked(&[
+        (
+            "load https://FAKEu:FAKEa/FAKEb@example.com/m.gguf ok",
+            &["https://", "example.com/m.gguf ok"],
+        ),
+        (
+            "load https://FAKEu:FAKEa?FAKEb@example.com/m.gguf",
+            &["example.com/m.gguf"],
+        ),
+        (
+            "load https://FAKEu:FAKEa#FAKEb@example.com/m.gguf",
+            &["example.com/m.gguf"],
+        ),
+        (
+            "load scheme://FAKEu:FAKEpa/FAKEss?FAKEw#FAKEd@host/path",
+            &["scheme://", "host/path"],
+        ),
+        (
+            "load https://FAKEu:FAKEa@FAKEb/FAKEc@example.com:8443/m",
+            &["example.com:8443/m"],
+        ),
+        ("load https://u:FAKEa]/FAKEb@h/x", &["load https://", "h/x"]),
+        (
+            r#"{"url":"http://u:FAKEa@host:8080","path":"/a","mail":"bob@x.org","n":1}"#,
+            &[r#""url":"http://host:8080","path":"/a","mail":"bob@x.org","n":1}"#],
+        ),
+        (
+            r#"{"url":"http://u:FAKEa/FAKEb@host","path":"/a","mail":"bob@x.org","n":1}"#,
+            &[r#""url":"http://host","path":"/a","mail":"bob@x.org","n":1}"#],
+        ),
+    ]);
+}
+
+/// 13f: an escaped quote inside an escaped JSON value does not end it, and the
+/// header name `x-api-key` is a secret key in JSON too.
+#[test]
+fn s13f_a_json_secret_is_masked_whole() {
+    assert_masked(&[
+        (r#"{"token":"FAKEa\"FAKEb", "n": 7}"#, &[r#""n": 7"#]),
+        (r#"{"api_key": "FAKEa FAKEb", "n": 7}"#, &[r#""n": 7"#]),
+        (r#"{"password":"FAKEa\\\"FAKEb"}"#, &["password"]),
+        (
+            r#"{\"token\": \"FAKEa\\\"FAKEb\", \"n\": 7}"#,
+            &[r#"\"n\": 7"#],
+        ),
+        (r#"{"x-api-key": "FAKEa", "n": 7}"#, &[r#""n": 7"#]),
+    ]);
+}
+
+/// 13f: an `Authorization` header of any scheme and an `X-Api-Key` header.
+#[test]
+fn s13f_an_auth_header_is_masked() {
+    assert_masked(&[
+        ("hdr Authorization: Bearer FAKEa", &["hdr Authorization:"]),
+        ("hdr Authorization: Basic FAKEa==", &["hdr Authorization:"]),
+        (
+            "hdr Proxy-Authorization: Digest username=\"FAKEa\", response=\"FAKEb\"",
+            &["hdr Proxy-Authorization:"],
+        ),
+        ("hdr X-Api-Key: FAKEa", &["hdr X-Api-Key:"]),
+        ("hdr x-api-key:FAKEa", &["hdr x-api-key:"]),
+        (
+            r#"{"Authorization": ["Basic FAKEa"], "n": 7}"#,
+            &[r#""n": 7"#],
+        ),
+    ]);
+}
+
+/// Step 10: an object or list value of a secret key is masked whole, not up to
+/// its first separator; an unclosed one to the end of the line.
+#[test]
+fn s10_an_object_or_list_value_of_a_secret_key_is_masked() {
+    assert_masked(&[
+        (r#"{"token": ["FAKEa", "FAKEb"], "n": 7}"#, &[r#""n": 7"#]),
+        (
+            r#"{"password": {"old": "FAKEa", "new": "FAKEb"}, "n": 7}"#,
+            &[r#""n": 7"#],
+        ),
+        (
+            r#"{"api_key": {"a": {"b": 1}, "c": "FAKEa"}, "n": 7}"#,
+            &[r#""n": 7"#],
+        ),
+        (r#"{"token": ["x]", "FAKEa"], "n": 7}"#, &[r#""n": 7"#]),
+        (
+            r#"{\"token\": [\"FAKEa\", \"FAKEb\"], \"n\": 7}"#,
+            &[r#"\"n\": 7"#],
+        ),
+        (r#"before {"token": ["FAKEa", "FAKEb""#, &["before "]),
+    ]);
+}
+
+/// 13f, 10: ordinary lines stay whole.
+#[test]
+fn s13f_ordinary_lines_stay_whole() {
+    let lines = [
+        "GET http://example.com/a/b?c=d#e done",
+        "GET http://example.com/users/bob@example.org",
+        "GET http://example.com:8580/a@b?to=bob@example.org#c@d",
+        "GET http://[::1]:8580/a@b",
+        r#"{"url":"http://host:8080","path":"/a","mail":"bob@x.org","n":1}"#,
+        r#"{"url":"http://host","path":"/a","mail":"bob@x.org","n":1}"#,
+        "GET https://example.com/m.gguf for bob@example.org",
+        "prompt eval time =     123.45 ms /    12 tokens (   10.29 ms per token,    97.20 tokens per second)",
+        "       eval time =    1000.00 ms /   100 tokens (   10.00 ms per token,   100.00 tokens per second)",
+        "slot print_timing: id  0 | task 0 | n_tokens = 12, t/s = 97.20",
+        r#"{"tokens": 12, "n_tokens": [1, 2], "usage": {"prompt_tokens": 3}}"#,
+        "llama_model_loader: - tensor    0: token_embd.weight q8_0 [  4096, 151936 ]",
+    ];
+    let changed: Vec<String> = lines
+        .iter()
+        .map(|line| (line, shown(line, false)))
+        .filter(|(line, out)| **line != out.as_str())
+        .map(|(line, out)| format!("{line}  ->  {out}"))
+        .collect();
+    assert!(changed.is_empty(), "\n{}", changed.join("\n"));
 }
