@@ -106,6 +106,11 @@ takes only the keys that say where the model's memory sits").
   journal line, printed when the request starts (`temp = ...`): read it instead of assuming from the body.
 - A drafter's numbers for ONE request are the slot's `draft acceptance` line; the `common_specu:
   statistics` lines add up over the model child's whole life, every request since its load.
+- The ROCm tools are in the TheRock dist, not on PATH: `rocprofv3` is
+  `/mnt/data/TheRock/10.2.0/linux/bin/rocprofv3`, its libraries in `/mnt/data/TheRock/10.2.0/linux/lib`
+  (the newest version folder under `/mnt/data/TheRock/` if that one moved). Never search the whole
+  filesystem for a tool (`find /` walks the multi-terabyte data disk for minutes): look there, or report it
+  missing.
 - A kernel trace of a running model: `rocprofv3 --attach` (optimize-preset section 4) with a passive
   `sudo perf record -k CLOCK_MONOTONIC` beside it; without `-k` perf's default clock runs about 7.3 s
   behind rocprofv3's timestamps and the two cannot be aligned. In the trace, `Stream_Id` tells the
