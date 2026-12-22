@@ -273,8 +273,9 @@ pub(crate) fn router_with(
 /// (`instances::routes`), the names of the three pools
 /// `GET /api/profiles/names` (V1e, `names::all`), the model-profile list
 /// `GET /api/profiles/model`, the model profile create `POST /api/profiles/model`,
-/// the model profile save `PUT /api/profiles/model/{id}`, the model profile
-/// removal `DELETE /api/profiles/model/{id}`, its display name
+/// the model profile removal `DELETE /api/profiles/model/{id}`, its document and
+/// save `GET`/`PUT /api/profiles/model/{id}/document` and the removal of one form
+/// (`model_document::routes`), its display name
 /// `PUT /api/profiles/model/{id}/name` (V1bc), and its layer facts
 /// `GET /api/profiles/model/{id}/model-info`, its tags
 /// `PUT /api/profiles/model/{id}/tags` (MT2), and the node's settings
@@ -573,38 +574,6 @@ fn router_with_policy(
             )
         }
     };
-    let read_model_profile = {
-        let (connect, sessions, versions_dir) =
-            (connect.clone(), sessions.clone(), versions_dir.clone());
-        move |Path(id): Path<String>, headers: axum::http::HeaderMap| {
-            model_profiles::read(
-                connect.clone(),
-                timeout,
-                versions_dir.clone(),
-                sessions.clone(),
-                id,
-                headers,
-            )
-        }
-    };
-    let save_model_profile = {
-        let (connect, sessions, versions_dir) =
-            (connect.clone(), sessions.clone(), versions_dir.clone());
-        move |Path(id): Path<String>,
-              headers: axum::http::HeaderMap,
-              body: Result<axum::body::Bytes, axum::extract::rejection::BytesRejection>| {
-            model_profiles::save(
-                connect.clone(),
-                timeout,
-                write_timeout,
-                versions_dir.clone(),
-                sessions.clone(),
-                id,
-                headers,
-                body,
-            )
-        }
-    };
     let create_model_profile = {
         let (connect, sessions, versions_dir) =
             (connect.clone(), sessions.clone(), versions_dir.clone());
@@ -700,9 +669,7 @@ fn router_with_policy(
         )
         .route(
             "/api/profiles/model/{id}",
-            axum::routing::get(read_model_profile)
-                .put(save_model_profile)
-                .delete(delete_model_profile),
+            axum::routing::delete(delete_model_profile),
         )
         .route(
             "/api/profiles/model/{id}/model-info",

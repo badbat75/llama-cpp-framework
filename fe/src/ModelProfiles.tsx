@@ -27,7 +27,7 @@ import {
 } from './DeleteFiles.tsx'
 import Dialog from './Dialog.tsx'
 import DownloadPanel from './DownloadPanel.tsx'
-import { engineEntries, engineName, type EngineEntry } from './engines.ts'
+import { engineEntries, engineWords, type EngineEntry } from './engines.ts'
 import { Icon } from './Icon.tsx'
 import { type NameOf } from './Instances.tsx'
 import { fileSize } from './ModelSource.tsx'
@@ -60,8 +60,6 @@ export type ModelProfile = {
   id: string
   /** The row's own name, when the pool gives one (28 V2a.5); the store's otherwise. */
   name?: string
-  engine: string
-  engineAvailable: boolean
   /** The instance profiles that list this model, in their file order (IP5.0).
    *  `removable` is this list being empty. */
   usedBy?: string[]
@@ -75,14 +73,6 @@ export type ModelProfile = {
 /** The row's forms (NB7); the read let through only rows whose forms parse. */
 function profileEngines(p: ModelProfile): EngineEntry[] {
   return engineEntries(p) ?? []
-}
-
-/** The words of one form (MP121.2): the engine's display name, with the
- *  not-available words when the node does not run it. */
-function engineWords(e: EngineEntry): string {
-  return e.available
-    ? engineName(e.id)
-    : t('model-profiles-engine-not-available', engineName(e.id))
 }
 
 /** The tags a row carries: none when the list is missing or not all strings. */
@@ -152,8 +142,6 @@ function isModelProfile(value: unknown): value is ModelProfile {
   return (
     isRecord(value) &&
     typeof value.id === 'string' &&
-    typeof value.engine === 'string' &&
-    typeof value.engineAvailable === 'boolean' &&
     typeof value.model === 'string' &&
     engineEntries(value) !== null
   )

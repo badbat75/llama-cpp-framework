@@ -172,8 +172,8 @@ const entryPath = (profile: string, model: string): string =>
   `/api/profiles/instance/${encodeURIComponent(profile)}/models/${encodeURIComponent(model)}`
 const profilePath = (profile: string): string =>
   `/api/profiles/instance/${encodeURIComponent(profile)}`
-const modelPath = (model: string): string =>
-  `/api/profiles/model/${encodeURIComponent(model)}`
+const documentPath = (model: string): string =>
+  `/api/profiles/model/${encodeURIComponent(model)}/document`
 const serverPath = (server: string): string =>
   `/api/profiles/server/${encodeURIComponent(server)}`
 
@@ -363,19 +363,23 @@ const FROM_MODEL = [
   'shape',
 ]
 
-/** The keys of the model profile document that the entry's rules follow
- * (`FROM_MODEL`), `null` when it cannot be read: the rules that follow them
- * then read the file as without them, and a Strata entry cannot tell the shape. */
+/** The keys of the model profile's form of the entry's engine that the entry's
+ * rules follow (`FROM_MODEL`), `null` when it cannot be read: the rules that
+ * follow them then read the file as without them, and a Strata entry cannot
+ * tell the shape. */
 async function readFromModel(
   model: string,
+  engine: string,
 ): Promise<Record<string, string> | null> {
   try {
-    const reply = await call(modelPath(model))
+    const reply = await call(documentPath(model))
     const body = reply.body
-    if (!reply.ok || !isRecord(body) || !isRecord(body.values)) return null
+    if (!reply.ok || !isRecord(body) || !isRecord(body.forms)) return null
+    const form = body.forms[engine]
+    if (!isRecord(form) || !isRecord(form.values)) return null
     const values: Record<string, string> = {}
     for (const key of FROM_MODEL) {
-      const value = body.values[key]
+      const value = form.values[key]
       if (typeof value === 'string') values[key] = value
     }
     // 40 F.7: a repo model with no `no-mmproj = true` loads the repo's own
@@ -482,8 +486,8 @@ async function readAll(profile: string, model: string): Promise<Answer> {
   const [probe, modelInfo, modelRead, devices, models, backend] =
     await Promise.all([
       readGpuProbe(),
-      readModelInfo(original),
-      readFromModel(original),
+      readModelInfo(original, entry.doc.engine),
+      readFromModel(original, entry.doc.engine),
       readServerDevices(entry.doc.server),
       readModels(profile),
       entry.doc.engine === STRATA

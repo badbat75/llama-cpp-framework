@@ -99,7 +99,14 @@ import {
   type CheckedRow,
 } from './formFocus.ts'
 import { Icon } from './Icon.tsx'
-import { LLAMA, STRATA, engineName, useEngines } from './engines.ts'
+import {
+  LLAMA,
+  STRATA,
+  engineName,
+  engineWords,
+  useEngines,
+  type EngineEntry,
+} from './engines.ts'
 import DownloadPanel from './DownloadPanel.tsx'
 import StrataPrepare, {
   offerPrepared,
@@ -149,7 +156,14 @@ import {
   modelProfileInUseReason,
 } from './modelProfileDelete.ts'
 import { useFieldErrors, type RefusalTable } from './refusal.ts'
-import { deleteRow, ProfileList, type AlertWords } from './RowDelete.tsx'
+import {
+  deleteRow,
+  ProfileList,
+  RowConfirm,
+  type AlertWords,
+} from './RowDelete.tsx'
+import { Chip, ChipList } from './Chip.tsx'
+import { HintBox, HintTip, useHint } from './Hint.tsx'
 import { RestartOffer, useRestartOffer } from './RestartOffer.tsx'
 import { NotConvergedBar } from './NotConverged.tsx'
 import { reasonWords, type NotConvergedRow } from './unfit.ts'
@@ -217,6 +231,8 @@ type ShadowOf = {
   name: string
   /** The configuration's switch (brief 96): only `false` disables it. */
   enabled?: boolean
+  /** The engine whose form the configuration serves. */
+  engine?: string
 }
 
 /** What the read gave: the model profile, the key of its message, signed out. */
@@ -1441,10 +1457,28 @@ function Content({
   // The Discard's sentence (105.9), kept with the start count it was said at:
   // a later start of a prepare empties it (105.10).
   const [prepStatus, setPrepStatus] = useState({ text: '', count: 0 })
+  // MP121.14, MP121.15: the engine whose Remove confirm is open, its answer,
+  // and the words of a removal the manager did not confirm in time.
+  const [removing, setRemoving] = useState<string | null>(null)
+  const [removeRunning, setRemoveRunning] = useState(false)
+  const [removeAlert, setRemoveAlert] = useState<AlertWords | null>(null)
+  const [removeUnknown, setRemoveUnknown] = useState<string | null>(null)
+  // The form a DELETE answered 404 for: the read again says what became of it.
+  const [lostForm, setLostForm] = useState<string | null>(null)
+  const sendingRemove = useRef(false)
   const prepareButtonId = `${fid}-prepare`
   const prepareRegionId = `${fid}-prepare-region`
   // The prepare adds Strata to a profile that is on llama.cpp alone (brief 121).
   const prepareOffered = twoEngines && doc.llama !== null && doc.strata === null
+  // The panel stays once it has been offered: the focus is in it when the Strata
+  // part appears.
+  const [panel, setPanel] = useState(prepareOffered)
+  if (prepareOffered && !panel) setPanel(true)
+  // Once the Strata form exists the card is done with: it does not come back,
+  // and take the focus, when the form is removed.
+  if (prepareOpen && doc.strata !== null) setPrepareOpen(false)
+  // A removed Strata form takes the done row of its prepare with it.
+  const [strataRemoved, setStrataRemoved] = useState(false)
   /** Closes the card and puts the focus back on its button (99.2). */
   function closePrepare() {
     setPrepareOpen(false)
@@ -1505,6 +1539,7 @@ function Content({
   const [hadStrata, setHadStrata] = useState(doc.strata !== null)
   if (hadStrata !== (doc.strata !== null)) {
     setHadStrata(doc.strata !== null)
+    setStrataRemoved(doc.strata === null)
     strata.adopt(doc.strata?.values ?? {})
   }
   // A rename's fresh read (28 V2d.6): its revision is adopted only when its
@@ -1954,7 +1989,8 @@ function Content({
    *  cannot act opens nothing, and 23 A2.4: a Delete pressed while the switch
    *  writes opens nothing either. */
   function openDelete() {
-    if (!canDelete) return
+    if (!canDelete || sendingRemove.current) return
+    setRemoving(null)
     deleteOpener.current = document.getElementById(
       'model-profile-delete',
     ) as HTMLButtonElement | null
@@ -2824,6 +2860,107 @@ function Content({
     onReread()
   }
 
+  function openRemove(engine: string) {
+    if (sendingRemove.current || sendingDelete.current) return
+    setConfirming(false)
+    setRemoveAlert(null)
+    setRemoveUnknown(null)
+    setLostForm(null)
+    setRemoving(engine)
+  }
+
+  /** Cancel or Escape (MP121.15): the focus returns to the opener. */
+  function closeRemove() {
+    if (sendingRemove.current) return
+    const engine = removing
+    setRemoving(null)
+    document.getElementById(`model-profile-remove-${engine}`)?.focus()
+  }
+
+  // An edit made under the open confirm closes it: no remove races a save. A
+  // confirm that holds a failure's words stays, its verb switched off. A read
+  // that leaves one form closes it too: the last form is never removed.
+  if (
+    removing !== null &&
+    !removeRunning &&
+    ((dirty && removeAlert === null) ||
+      doc.llama === null ||
+      doc.strata === null)
+  )
+    setRemoving(null)
+
+  // The profile is still there without the form of the 404: it says so.
+  if (
+    lostForm !== null &&
+    (lostForm === STRATA ? doc.strata : doc.llama) === null
+  ) {
+    setLostForm(null)
+    setRemoveUnknown(
+      t('model-profile-form-removed', doc.name ?? doc.id, engineName(lostForm)),
+    )
+  }
+  // The words of a removal that stand outside the parts take the focus.
+  useEffect(() => {
+    if (removeUnknown !== null)
+      document.getElementById('model-profile-remove-unknown')?.focus()
+  }, [removeUnknown])
+
+  async function doRemove() {
+    const engine = removing
+    if (engine === null || sendingRemove.current || dirty) return
+    sendingRemove.current = true
+    setRemoveRunning(true)
+    setRemoveAlert(null)
+    const answer = await deleteRow(
+      `/api/profiles/model/${encodeURIComponent(doc.id)}/forms/${engine}`,
+      '',
+      {
+        'model-profile-assigned': (args) =>
+          t('api-model-profile-form-assigned', ...args),
+      },
+    )
+    sendingRemove.current = false
+    setRemoveRunning(false)
+    if (answer.kind === 'done') {
+      setRemoving(null)
+      setPrepStatus({
+        text: t(
+          'model-profile-form-removed',
+          doc.name ?? doc.id,
+          engineName(engine),
+        ),
+        count: prepSignal.count,
+      })
+      document.getElementById('page-heading')?.focus()
+      onReread()
+      return
+    }
+    if (answer.kind === 'group') {
+      setRemoveAlert({ text: answer.text, signIn: answer.signIn })
+      // The read again shows what the refusal names.
+      if (answer.reread === true) onReread()
+      return
+    }
+    // The read again may take the part away, so the words of a timeout or of a
+    // 404 stand outside it.
+    setRemoving(null)
+    if (answer.provisional)
+      setRemoveUnknown(
+        t(
+          'model-profile-remove-form-unknown',
+          doc.name ?? doc.id,
+          engineName(engine),
+        ),
+      )
+    else {
+      // The heading holds the focus until the read again has its words.
+      document.getElementById('page-heading')?.focus()
+      setLostForm(engine)
+      onMissing()
+    }
+    onReread()
+  }
+
   /** A sign-in in the delete's dialog (22 D.7): the page keeps what it holds,
    * the group stays open and the focus returns to the verb; nothing is sent
    * again. */
@@ -2831,7 +2968,10 @@ function Content({
     const kept = onRenewed(session)
     flushSync(() => {
       setAskingDeleteSignIn(false)
-      if (kept) setDeleteAlert(null)
+      if (kept) {
+        setDeleteAlert(null)
+        setRemoveAlert(null)
+      }
     })
     if (!kept) return
     document.getElementById('confirm-delete')?.focus()
@@ -3003,70 +3143,166 @@ function Content({
     title: string,
     intro: ReactNode,
     body: ReactNode,
-  ) => (
-    // The same elements whether or not the parts are drawn, so a late answer of
-    // the engines' list remounts nothing (MP121.10b).
-    <section
-      aria-labelledby={partsOn ? `${fid}-part-${id}` : undefined}
-      data-bare={partsOn ? undefined : ''}
-    >
-      {partsOn && <h2 id={`${fid}-part-${id}`}>{title}</h2>}
-      {partsOn && intro}
-      {body}
-    </section>
-  )
+    remove?: ReactNode,
+  ) => {
+    const heading = <h2 id={`${fid}-part-${id}`}>{title}</h2>
+    return (
+      // The same elements whether or not the parts are drawn, so a late answer of
+      // the engines' list remounts nothing (MP121.10b).
+      <section
+        aria-labelledby={partsOn ? `${fid}-part-${id}` : undefined}
+        data-bare={partsOn ? undefined : ''}
+      >
+        {partsOn &&
+          (remove === undefined ? (
+            heading
+          ) : (
+            <div data-row="part">
+              {heading}
+              {remove}
+            </div>
+          ))}
+        {partsOn && intro}
+        {body}
+      </section>
+    )
+  }
+  // D4: only a profile with two forms offers to remove one.
+  const bothForms = doc.llama !== null && doc.strata !== null
+  /** Why a form cannot be removed; in use is said first. */
+  function removeReason(engine: string): string | null {
+    const users = shadows
+      .filter((one) => one.engine === engine)
+      .map(
+        (one) =>
+          one.profileName ||
+          (names.nameOf('instance', one.profile) ?? t('name-unread')),
+      )
+    if (users.length > 0)
+      return t(
+        'model-profile-remove-form-in-use',
+        [...new Set(users)].join(', '),
+      )
+    return dirty ? t('model-profile-remove-form-unsaved') : null
+  }
+  const removeButtonOf = (engine: string) =>
+    bothForms ? (
+      <RemoveForm
+        engine={engine}
+        reason={removeReason(engine)}
+        open={removing === engine}
+        onPress={() => openRemove(engine)}
+      />
+    ) : undefined
+  const removeConfirmOf = (engine: string) =>
+    removing === engine && (
+      <RowConfirm
+        question={
+          engine === LLAMA
+            ? t(
+                'model-profile-remove-form-question-llama',
+                doc.name ?? doc.id,
+                engineName(engine),
+              )
+            : t(
+                'model-profile-remove-form-question',
+                doc.name ?? doc.id,
+                engineName(engine),
+              )
+        }
+        verb={t('model-profile-remove-form-verb')}
+        status={removeRunning ? t('confirm-removing') : ''}
+        alert={removeAlert}
+        running={removeRunning}
+        blocked={dirty}
+        onConfirm={() => void doRemove()}
+        onCancel={closeRemove}
+        onSignIn={() => setAskingDeleteSignIn(true)}
+      />
+    )
+  // MP121.12: one chip per form, where the parts are told apart (D2).
+  const forms: EngineEntry[] = [
+    ...(doc.llama === null
+      ? []
+      : [{ id: LLAMA, available: doc.llama.available }]),
+    ...(doc.strata === null
+      ? []
+      : [{ id: STRATA, available: doc.strata.available }]),
+  ]
   return (
     <>
-      {/* 105.9, 105.10: always in the page, so the Discard's words land in a
-          node that was already there; emptied, not unmounted, by a new prepare. */}
+      {/* MP121.12: the forms of the profile, and the way to add Strata. */}
+      {partsOn && forms.length > 0 && (
+        <div data-row="engines">
+          <span id={`${fid}-engines`}>{t('model-profile-engines')}</span>
+          <ChipList labelledBy={`${fid}-engines`}>
+            {forms.map((e) => (
+              <Chip key={e.id} tag={engineWords(e)} muted={!e.available} />
+            ))}
+          </ChipList>
+          {prepareOffered && (
+            <button
+              type="button"
+              id={prepareButtonId}
+              className="secondary icon-button-gap"
+              aria-expanded={prepareOpen}
+              aria-controls={prepareRegionId}
+              onClick={() => {
+                if (prepareOpen) closePrepare()
+                else setPrepareOpen(true)
+              }}
+            >
+              <Icon name="plus" />
+              {t('prepare-open-add')}
+            </button>
+          )}
+        </div>
+      )}
+      {/* 105.9, 105.10: always in the page, so the Discard's words (and a
+          removal's) land in a node that was already there; emptied, not
+          unmounted, by a new prepare. */}
       <p role="status" className="save-status">
         {prepStatus.count === prepSignal.count ? prepStatus.text : ''}
       </p>
+      {removeUnknown !== null && (
+        <p id="model-profile-remove-unknown" role="alert" tabIndex={-1}>
+          {removeUnknown}
+        </p>
+      )}
       {/* Brief 99 (S8d6a): the prepare for Strata, on a node that runs two
           engines (98.11), and the Download panel that shows its progress. */}
+      {panel && (
+        <DownloadPanel
+          only="strata"
+          signal={prepSignal}
+          onRenewed={onRenewed}
+          onReread={onReread}
+          onStatus={(text) => setPrepStatus({ text, count: prepSignal.count })}
+          rereadRows={onReread}
+          hideDoneOf={strataRemoved ? doc.id : undefined}
+        />
+      )}
       {prepareOffered && (
-        <>
-          <DownloadPanel
-            only="strata"
-            signal={prepSignal}
-            onRenewed={onRenewed}
-            onReread={onReread}
-            onStatus={(text) =>
-              setPrepStatus({ text, count: prepSignal.count })
-            }
-            rereadRows={() => {}}
-          />
-          <button
-            type="button"
-            id={prepareButtonId}
-            className="secondary"
-            aria-expanded={prepareOpen}
-            aria-controls={prepareRegionId}
-            onClick={() => {
-              if (prepareOpen) closePrepare()
-              else setPrepareOpen(true)
-            }}
-          >
-            {t('prepare-open')}
-          </button>
-          <div id={prepareRegionId}>
-            {prepareOpen && (
-              <StrataPrepare
-                key={doc.id}
-                profile={doc.id}
-                name={doc.name ?? doc.id}
-                focusTitle
-                savedNote={dirty}
-                onCancel={closePrepare}
-                onPrepared={(started) => {
-                  if (started !== null) setPrepareOpen(false)
-                  offerPrepared(started)
-                  setPrepSignal((prev) => signalPrepared(prev, started))
-                }}
-              />
-            )}
-          </div>
-        </>
+        <div id={prepareRegionId}>
+          {prepareOpen && (
+            <StrataPrepare
+              key={doc.id}
+              profile={doc.id}
+              name={doc.name ?? doc.id}
+              focusTitle
+              savedNote={dirty}
+              onCancel={closePrepare}
+              onPrepared={(started) => {
+                if (started !== null) {
+                  setPrepareOpen(false)
+                  setStrataRemoved(false)
+                }
+                offerPrepared(started)
+                setPrepSignal((prev) => signalPrepared(prev, started))
+              }}
+            />
+          )}
+        </div>
       )}
       {/* Brief 22 IP5.4: the profile has no on/off state, so the state line of
           24 A2.1 is gone with its switch. The Used by section holds the instance
@@ -3280,6 +3516,7 @@ function Content({
             engineName(LLAMA),
             null,
             <>
+              {removeConfirmOf(LLAMA)}
               {archNotice}
               {!doc.llama.available && (
                 <p className="notice">
@@ -3439,6 +3676,7 @@ function Content({
               </section>
               <ModelProfileCards shared={false} {...cardsPage} />
             </>,
+            removeButtonOf(LLAMA),
           )}
         {doc.strata !== null &&
           part(
@@ -3446,6 +3684,7 @@ function Content({
             engineName(STRATA),
             null,
             <FieldsOff.Provider value={strataFrozen}>
+              {removeConfirmOf(STRATA)}
               {strataFrozen && (
                 <p className="notice">
                   <Icon name="triangle-alert" />
@@ -3454,6 +3693,7 @@ function Content({
               )}
               <StrataModelForm form={strata} jumpTargets={doc.llama !== null} />
             </FieldsOff.Provider>,
+            removeButtonOf(STRATA),
           )}
         {noForm ? null : (
           <SaveBar
@@ -3516,6 +3756,56 @@ function Content({
         <SignInDialog onSignedIn={signedInDelete} onClose={closeDeleteSignIn} />
       )}
     </>
+  )
+}
+
+/** The Remove button of one form's part (brief 121, MP121.14): switched off
+ *  with its reason as the hint when it cannot act. */
+function RemoveForm({
+  engine,
+  reason,
+  open,
+  onPress,
+}: {
+  engine: string
+  /** Why it cannot act, null when it can (MP121.14). */
+  reason: string | null
+  open: boolean
+  onPress: () => void
+}) {
+  const id = `model-profile-remove-${engine}`
+  const box = useRef<HTMLSpanElement>(null)
+  const anchor = useRef<HTMLButtonElement>(null)
+  const tip = useRef<HTMLSpanElement>(null)
+  const hint = useHint(reason !== null, box)
+  return (
+    <HintBox boxRef={box} tipRef={tip} hint={hint}>
+      <button
+        type="button"
+        id={id}
+        ref={anchor}
+        className="secondary icon-button-gap"
+        aria-expanded={open}
+        aria-disabled={reason === null ? undefined : true}
+        aria-describedby={reason === null ? undefined : `${id}-reason`}
+        onClick={() => {
+          // A tap on a button that cannot act shows its reason (22 D4.18).
+          if (reason === null) onPress()
+          else hint.show()
+        }}
+      >
+        <Icon name="minus" />
+        {t('model-profile-remove-form', engineName(engine))}
+      </button>
+      {reason !== null && (
+        <span id={`${id}-reason`} className="visually-hidden" hidden>
+          {reason}
+        </span>
+      )}
+      {reason !== null && hint.shown && (
+        <HintTip tipRef={tip} anchorRef={anchor} reason={reason} />
+      )}
+    </HintBox>
   )
 }
 

@@ -102,6 +102,8 @@ const KEPT: Record<string, (args: string[]) => string> = {
 export async function deleteRow(
   path: string,
   roles = '',
+  /** A caller's own words for a refusal the group keeps. */
+  own: Record<string, (args: string[]) => string> = {},
 ): Promise<DeleteAnswer> {
   let answer: Reply | undefined
   try {
@@ -144,7 +146,7 @@ export async function deleteRow(
       provisional: true,
       focus: 'gone',
     }
-  const kept = KEPT[key]
+  const kept = own[key] ?? KEPT[key]
   if (kept !== undefined)
     return { kind: 'group', text: kept(args), signIn: false, reread: true }
   // CM7c (brief 48, 48.31): a file another profile links meanwhile: the group
@@ -276,6 +278,7 @@ export function RowConfirm({
   status,
   alert,
   running,
+  blocked = false,
   onConfirm,
   onCancel,
   onSignIn,
@@ -296,6 +299,8 @@ export function RowConfirm({
   alert: AlertWords | null
   /** The delete runs: both buttons go inactive, Escape is inert (22 D4.5). */
   running: boolean
+  /** The verb alone cannot act: the caller's handler refuses it too. */
+  blocked?: boolean
   onConfirm: () => void
   onCancel: () => void
   onSignIn: () => void
@@ -332,7 +337,7 @@ export function RowConfirm({
           type="button"
           id="confirm-delete"
           className="primary danger"
-          aria-disabled={running || undefined}
+          aria-disabled={running || blocked || undefined}
           onClick={onConfirm}
         >
           {verb}

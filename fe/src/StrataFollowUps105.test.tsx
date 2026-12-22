@@ -486,7 +486,7 @@ test('105 105.10: a new prepare after the discard takes the discard line away', 
   jobs = []
   await waitFor(() => expect(discardLines(main)).toHaveLength(1))
   fireEvent.click(
-    within(main).getByRole('button', { name: en('prepare-open') }),
+    within(main).getByRole('button', { name: en('prepare-open-add') }),
   )
   await within(main).findByText(en('prepare-scanned', 'Qwen 3 27B'))
   fireEvent.click(

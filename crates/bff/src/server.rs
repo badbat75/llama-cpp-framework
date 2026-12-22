@@ -601,24 +601,13 @@ impl WriteState {
                 .compare_exchange(WRITE_ASKED, WRITE_IDLE, Ordering::SeqCst, Ordering::SeqCst);
     }
 
-    /// The task's word that the call needs no write at all, the text it was
-    /// asked for being the text the file holds. Idle to Done is the only move,
-    /// so a handler that already settled the state (Cancelled: the limit ran
-    /// out on the reads) is left alone, and a limit that runs out on what
-    /// follows finds the call DONE, answering its own 200.
-    pub(crate) fn nothing_to_write(&self) {
-        let _ = self
-            .0
-            .compare_exchange(WRITE_IDLE, WRITE_DONE, Ordering::SeqCst, Ordering::SeqCst);
-    }
-
     /// The handler's answer when its time limit ran out and its task is still
     /// running. Idle to Cancelled: no write was ever asked and the task will
     /// never ask one, so [`TimedOut::Cancelled`]. Asked to Gone: a write is in
     /// flight, its outcome unknown, and the task may not send another write
     /// once the handler answered, so [`TimedOut::Asked`] (`unsent` and
     /// `may_write` then find Gone, not Asked). Done is [`TimedOut::Done`]: every
-    /// write of the call landed or none was needed.
+    /// write of the call landed.
     pub(crate) fn timed_out(&self) -> TimedOut {
         loop {
             let current = self.0.load(Ordering::SeqCst);
@@ -647,8 +636,8 @@ pub(crate) enum TimedOut {
     Cancelled,
     /// A write is sent and its outcome is unknown: 504 `client-timeout`.
     Asked,
-    /// Every write of the call landed, or the call needed no write at all, so
-    /// it is DONE: the limit ran out on a call that follows the writes. The
+    /// Every write of the call landed, so it is DONE: the limit ran out on a
+    /// call that follows the writes. The
     /// handler answers its own 200, the file saved as the body asked, and the
     /// state it cannot read (`running`) is true, the safe answer.
     Done,

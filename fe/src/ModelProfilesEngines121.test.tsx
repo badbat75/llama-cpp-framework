@@ -6,9 +6,8 @@
 // `model-profiles-engines` probe: jsdom draws no boxes), MP121.4 the row's minus
 // and its question. MP121.5 (the pickers) is in EnginePickers121.test.tsx.
 //
-// Each row below carries the old `engine` and `engineAvailable` too, as the deployed
-// bff sends them until NB8c: where the two disagree with `engines`, the test shows
-// which one the page reads.
+// A row without `engines` is malformed (ruling on NB8c): the retired `engine` and
+// `engineAvailable` are not read.
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
@@ -366,12 +365,13 @@ test('121 MP121.4: the minus of a row on two engines asks model-profiles-delete-
   ).toContain(en('model-profiles-delete-question', ONLY_LLAMA))
 })
 
-// ── The NB8a review: rows of a bff from before NB7, malformed engines ─────────
+// ── Malformed rows: engines missing or wrong (NB8a review, NB8c ruling) ──────
 
-test('121 MP121.2 (NB8a review): a row with no engines, only engine strata and engineAvailable false, reads a muted Strata (not available)', async () => {
-  const { table } = await open({
+test('121 MP121.17 (ruling on NB8c): a row with no engines, only the retired engine and engineAvailable, is malformed: the read fails with model-profiles-load-failed and no table', async () => {
+  fakeBff({
     modelProfilesRaw: true,
     modelProfiles: [
+      row(ONLY_LLAMA, [LLAMA]),
       {
         id: 'old-row',
         name: 'old-row',
@@ -382,12 +382,12 @@ test('121 MP121.2 (NB8a review): a row with no engines, only engine strata and e
       },
     ],
   })
-  const cell = enginesCell(rowOf(table, 'old-row'))
-  const items = within(within(cell).getByRole('list')).getAllByRole('listitem')
-  expect(items.map(words)).toEqual([
-    en('model-profiles-engine-not-available', en('engine-name-strata')),
-  ])
-  expect(muted(items[0]!, cell), 'muted').toBe(true)
+  render(<App />)
+  const main = screen.getByRole('main')
+  expect(
+    await within(main).findByText(en('model-profiles-load-failed')),
+  ).toBeTruthy()
+  expect(within(main).queryByRole('table'), 'no table').toBeNull()
 })
 
 test.each([

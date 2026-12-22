@@ -1,88 +1,23 @@
-//! `PUT /api/profiles/model/{id}`: the save of one model profile's page (ARCHITECTURE.md
-//! "Saving a model profile from the web", slice 4; `fe/briefs/api-contract.md`),
-//! through `pai_bff::router_with_session_and_write_timeout` with a fake manager
-//! client and a fake authenticator (never the real bus, pipe, PAM or LogonUser).
-//! Every request runs under a deadline, so a bff that waits on the manager
-//! fails instead of hanging.
+//! `PUT /api/profiles/model/{id}/document`: the llama.cpp side of the save of one model
+//! profile's page (`fe/briefs/api-contract.md`), through
+//! `pai_bff::router_with_session_and_write_timeout` with a fake manager client and a fake
+//! authenticator (never the real bus, pipe, PAM or LogonUser). Every request runs under a
+//! deadline, so a bff that waits on the manager fails instead of hanging.
 //!
-//! The file is a file of its own beside `tests/model_profiles_switch.rs` (the switch)
-//! and `tests/model_profile_read.rs` (the read), because the save asks the manager for
-//! a compare-and-swap write of the file that HOLDS the section, and answers the
-//! revision of the section as written. The fake here keeps the two model profile files
-//! live: a compare and swap lands only when `expected` is the text the fake
-//! answered for that file in this very test, and every write is recorded as
-//! `(name, contents, expected)` so a test pins the whole text the save computed,
-//! the text it expected, and the file it chose.
-//!
-//! The step order is the design's ("The bff's steps for a PUT"), each failure
-//! answered before the next step, so the manager call list of every case is
-//! pinned:
-//! - the session: none, or an unknown one, is 401 `session-required`, the
-//!   manager is not connected to and nothing is written;
-//! - the body: 400 `model-profiles-malformed` for a body that is not
-//!   `{revision: string, values: object}`, a body whose `Content-Type` is not
-//!   JSON (the header absent, or a type of another essence: the essence counts,
-//!   so `application/json; charset=utf-8` is served, as every other route's
-//!   body), a value that is neither a string nor
-//!   `null`, a set value empty after trimming spaces and tabs or holding a
-//!   control character other than a tab, a key outside `checks::WEB_MODEL_PROFILE_KEYS`
-//!   in the list's exact spelling; 422 `comment-markers` with `field` the key,
-//!   from the bff. All of them reach no manager at all: the body is answered
-//!   before the read. A body over `origin::MAX_BODY` is the extractor's 413
-//!   `payload-too-large`, also with no manager call;
-//! - the section: `models.ini` read as the signed-in user, and the section
-//!   matched in any letter case; else `models.ini.disabled`; else 404
-//!   `no-model-profile-named`, the id echoed only when it is a name a model profile can carry.
-//!   llama-server's global `[*]` is not a model profile: the same 404 with no args;
-//! - the section revision: the digest of `<file name> LF <section text>` under
-//!   the bff's key. A body carrying another one is 409 `model-profile-changed-elsewhere`
-//!   with no write, and that includes the revision of the same section in the
-//!   OTHER file and the one another bff computed;
-//! - the edits, applied in key order (the map of `values` carries no order of
-//!   its own every build can rely on), so two keys the section does not hold are
-//!   appended in key order: `null` removes every line of the key, a string
-//!   is written trimmed. A text equal to the one read is 200 with the current
-//!   revision and NO write, so `{}` with a fresh revision is 200 and a stale one
-//!   is 409 first;
-//! - `write_file_if` with the text the save read as `expected`, as the signed-in
-//!   user, one connect for the whole exchange. The manager's `Changed` is the
-//!   409; its check of the edited section is 422 `{key, args, field}` with
-//!   `field` by the design's table, one rule per key, and nothing is written;
-//! - and the 200 is exactly `{"revision", "running", "notConverged"}`: the
-//!   revision of the section as written (the one
-//!   `GET /api/profiles/model/{id}` returns for the new text), and the manager's
-//!   own answer of its write, the affected answer (IP4e) the instance writes
-//!   answer too (`tests/ip4_instance_routes.rs`): `running` the ids it leaves
-//!   running, `notConverged` its rows of `{instance, key, args}`. The bff lists
-//!   no instance and asks no state of its own, and answers no `restart` key.
+//! What this file holds beside `tests/nb7_one_model_profile.rs` (the document route over a
+//! migrated node): the session and body refusals, the source and file checks of M3b, K2 and
+//! K3, the manager's refusals and failures, and the time limits, on a node not migrated. The
+//! fake keeps the pool live: its `update_model_profile` edits the section in place under the
+//! section revision and lands it as a compare and swap, recorded as `(name, contents,
+//! expected)`, so a test pins the whole text that reaches the file. `save_body` puts the
+//! neutral keys in `values` and every other key in the llama.cpp form.
 //!
 //! A refusal of the signed-in user, at the connect, a read or a write, is 403
-//! `session-not-administrator` and ends that session (the served sibling's rule,
-//! which the contract's `client-not-authorized` line contradicts: the design
-//! wins). 503 `client-unavailable` while no write was asked, and the write then
-//! never happens; 504 `client-timeout` once it was; 200 with `running` true when
-//! the write landed and only the state read ran out, and just the same when the
-//! body needed no write at all; 502 `client-other`
-//! otherwise, never the manager's own words. `write_timeout` bounds the whole
-//! save, the reads with it; it is the write's own, longer limit, so a manager
-//! that takes its time writing is not cut off at the limit that is right for a
-//! read. A gate stops a manager call until the test releases it, `GRACE` is how
-//! long a released call is given to reach a write, and `GATE_LIMIT` lets an
-//! unreleased call through, so a test fails, it does not hang.
-//!
-//! The section revision is an unkeyed SHA-256 of `<file> LF <section text>` (B1,
-//! ARCHITECTURE.md), computed in this file by `revision_of`; the SipHash-2-4 the
-//! server read uses is validated against the published vectors
-//! (`the_helper_is_the_published_siphash_2_4`), never read back from the code
-//! under test.
-//!
-//! The last section is the model source of M3b of "Choosing the model file on
-//! the web" (`ARCHITECTURE.md`): the save of `model`, `hf-repo` and `hf-file`,
-//! held to the manager's listing of the node's models folder and to M2's
-//! listing of the Hugging Face repo. Those apps are built with
-//! `router_with_session_and_hf` and a fake `Fetch`, so the HF half is pinned
-//! with no network, and the cache the picker warmed is the cache the save
-//! reads.
+//! `session-not-administrator` and ends that session. 503 `client-unavailable` while no write
+//! was asked, 504 `client-timeout` once it was, 502 `client-other` otherwise, never the
+//! manager's own words. A gate stops a manager call until the test releases it, `GRACE` is how
+//! long a released call is given to reach a write, and `GATE_LIMIT` lets an unreleased call
+//! through, so a test fails, it does not hang.
 
 mod hermetic;
 use axum::body::Body;
@@ -122,6 +57,27 @@ const GRACE: Duration = Duration::from_millis(500);
 /// hang.
 const GATE_LIMIT: Duration = Duration::from_secs(5);
 
+/// The reads of a document save before its write, in order.
+const DOCUMENT_READS: [&str; 3] = [
+    "read model-profiles.ini",
+    "read models.ini",
+    "read strata/models.ini",
+];
+
+/// A save's calls when it wrote: the reads, the write, and the reads of the new revision.
+const SAVED_CALLS: &str = "read model-profiles.ini read model-profiles.ini read models.ini \
+                           read models.ini read strata/models.ini read strata/models.ini \
+                           write-if alice models.ini";
+
+/// The calls of a save that stopped at its write: the reads, then the write.
+fn reads_then_write() -> Vec<String> {
+    DOCUMENT_READS
+        .iter()
+        .map(|call| call.to_string())
+        .chain([format!("write-if alice {MODELS}")])
+        .collect()
+}
+
 const CLIENT: &str = "127.0.0.1:51000";
 
 /// The revision secret of these tests, and another router's: a page read under
@@ -141,7 +97,6 @@ const MAX_BODY: usize = 64 * 1024;
 /// that matches the id case-sensitively is caught.
 const ALPHA: &str = "alpha";
 const QWEN: &str = "Qwen";
-const MISTRAL: &str = "mistral-7b";
 
 /// A `models.ini` with two switched-on model profiles. `[alpha]` carries an inline
 /// comment on a line the tests edit, a key to remove, and a blank line before
@@ -237,18 +192,6 @@ load-on-startup = 1\r\n\
 temp = 0.7\r\n\
 ";
 
-/// `FILE_OFF` with `temp` set to 1.0: the one line of the switched-off section.
-const OFF_TEMP_1: &str = "\
-; Model profiles switched OFF in pai (with `pai model-profile disable <id>`,\r\n\
-; the pool llama-server does NOT read). Same format as models.ini. Switching a\r\n\
-; profile back on moves its section, unchanged, back to models.ini, where\r\n\
-; llama-server offers it again.\r\n\
-[mistral-7b]\r\n\
-model = /models/Mistral-7B-Instruct-v0.3-Q5_K_M.gguf\r\n\
-ctx-size = 2048\r\n\
-temp = 1.0\r\n\
-";
-
 /// The section of `id` as `source` holds it, from its header through its last
 /// line (`ini::text::section_text`, the text the revision hashes).
 fn section_of(source: &str, id: &str) -> String {
@@ -331,21 +274,19 @@ fn hashed_section(section: &str) -> &str {
     kept.strip_suffix('\n').unwrap_or(kept)
 }
 
-/// The expected revision of a section: the file's name, a newline, the
-/// section's lines as `hashed_section` cuts them.
-fn revision_of(file: &str, section: &str) -> String {
-    let mut digest = Sha256::new();
-    digest.update(format!("{file}\n{}", hashed_section(section)).as_bytes());
-    digest
-        .finalize()
+/// The document revision of the profile `id`, held by llama.cpp's pool `text` alone on a node
+/// not migrated: the record's section, then each form's, each preceded by its file's name.
+fn rev(file: &str, text: &str, id: &str) -> String {
+    assert_eq!(file, MODELS, "the document reads the live pools only");
+    let section = pai_core::ini::text::section_text(text, id).unwrap_or_default();
+    let joined = format!(
+        "model-profiles.ini\n\nmodels.ini\n{}\nstrata/models.ini\n\n",
+        hashed_section(&section)
+    );
+    Sha256::digest(joined.as_bytes())
         .iter()
         .map(|byte| format!("{byte:02x}"))
         .collect()
-}
-
-/// The revision of the section `id` of the file `file` holding the text `text`.
-fn rev(file: &str, text: &str, id: &str) -> String {
-    revision_of(file, &section_of(text, id))
 }
 
 /// The helper is the published algorithm, not a lookalike: the reference
@@ -379,9 +320,30 @@ fn alpha_revision() -> String {
     rev(MODELS, FILE_ON, ALPHA)
 }
 
-/// The body of a save: `{revision, values}`, the contract's shape.
+/// The body of a document save: the neutral keys of `values` go to `values` under their
+/// neutral spelling, every other key to the llama.cpp form.
 fn save_body(revision: &str, values: Value) -> Value {
-    json!({ "revision": revision, "values": values })
+    let Value::Object(values) = values else {
+        return json!({ "revision": revision, "forms": { "llama.cpp": values } });
+    };
+    let (mut neutral, mut form) = (serde_json::Map::new(), serde_json::Map::new());
+    for (key, value) in values {
+        match key.as_str() {
+            "temp" => neutral.insert("temperature".into(), value),
+            "repeat-penalty" => neutral.insert("repetition-penalty".into(), value),
+            "temperature" | "top-k" | "top-p" | "min-p" | "presence-penalty"
+            | "repetition-penalty" | "reasoning-effort" => neutral.insert(key, value),
+            _ => form.insert(key, value),
+        };
+    }
+    let mut body = json!({ "revision": revision });
+    if !form.is_empty() || neutral.is_empty() {
+        body["forms"] = json!({ "llama.cpp": form });
+    }
+    if !neutral.is_empty() {
+        body["values"] = Value::Object(neutral);
+    }
+    body
 }
 
 // ── Fakes ───────────────────────────────────────────────────────────────
@@ -833,6 +795,54 @@ impl ManagerClient for FakeManager {
             // The file moved, or is not there: the manager wrote nothing.
             _ => Err(ClientError::Changed),
         }
+    }
+
+    /// The manager's `UpdateModelProfile` on a node not migrated: the section revision is
+    /// compared, each kept line stays, and the write lands as [`Self::write_file_if`] does, so
+    /// the write failures, gates and pauses of these tests apply to it.
+    fn update_model_profile(
+        &self,
+        profile: &str,
+        engine: &str,
+        values: &[(String, String)],
+        form: &[(String, String)],
+        revision: &str,
+    ) -> Result<Affected, ClientError> {
+        assert_eq!(engine, "llama.cpp");
+        let current = self
+            .live
+            .files
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(MODELS)
+            .cloned()
+            .unwrap_or_default();
+        let view = pai_core::model_pool::view(pai_core::engine::Engine::LlamaCpp, "", &current);
+        if pai_core::ini::text::section_text(&view, profile).unwrap_or_default() != revision {
+            return Err(ClientError::Changed);
+        }
+        let wanted: Vec<(String, String)> = values
+            .iter()
+            .map(|(key, value)| {
+                let key = match key.as_str() {
+                    "temperature" => "temp",
+                    "repetition-penalty" => "repeat-penalty",
+                    other => other,
+                };
+                (key.to_string(), value.clone())
+            })
+            .chain(form.iter().cloned())
+            .collect();
+        let mut next = current.clone();
+        for (key, _) in pai_core::ini::section_keys(&current, profile) {
+            if !pai_core::profile_ids::is_name_key(&key) && !wanted.iter().any(|(k, _)| *k == key) {
+                next = pai_core::ini::text::remove_key(&next, profile, &key);
+            }
+        }
+        for (key, value) in &wanted {
+            next = pai_core::ini::text::set_key(&next, profile, key, value);
+        }
+        self.write_file_if(MODELS, &next, &current)
     }
 
     /// The unguarded write: a model profile save has no reason to ask for it.
@@ -1522,11 +1532,6 @@ impl App {
         self.tick.fetch_add(ms, Ordering::SeqCst);
     }
 
-    /// The state of one instance.
-    fn set_state(&self, id: &str, state: InstanceState) {
-        self.live.set_state(id, state);
-    }
-
     /// What every verb that answers affected instances answers, the save's
     /// 200 among them (IP4e).
     fn set_affected(&self, running: &[&str], not_converged: &[(&str, &str, &[&str])]) {
@@ -1548,11 +1553,6 @@ impl App {
     /// stays as it was.
     fn set_write_outcome(&self, outcome: Outcome) {
         *self.live.write_outcome.lock().unwrap() = Some(outcome);
-    }
-
-    /// Answer the write at `position` (1-based) with `outcome`, the others land.
-    fn set_write_outcome_at(&self, position: usize, outcome: Outcome) {
-        *self.live.write_outcome_at.lock().unwrap() = Some((position, outcome));
     }
 
     /// Refuse the write of `user`: the member of `pai` removed between the read
@@ -1668,7 +1668,7 @@ impl App {
     ) -> Reply {
         let mut builder = Request::builder()
             .method(Method::PUT)
-            .uri(format!("/api/profiles/model/{id}"))
+            .uri(format!("/api/profiles/model/{id}/document"))
             .header(header::CONTENT_TYPE, "application/json");
         if let Some(c) = cookie {
             builder = builder.header(header::COOKIE, c);
@@ -1692,7 +1692,7 @@ impl App {
     ) -> Reply {
         let mut builder = Request::builder()
             .method(Method::PUT)
-            .uri(format!("/api/profiles/model/{id}"));
+            .uri(format!("/api/profiles/model/{id}/document"));
         if let Some(content_type) = content_type {
             builder = builder.header(header::CONTENT_TYPE, content_type);
         }
@@ -1717,10 +1717,10 @@ impl App {
             .await
     }
 
-    /// Signed in as `alice`, `GET /api/profiles/model/{id}`.
+    /// Signed in as `alice`, `GET /api/profiles/model/{id}/document`.
     async fn read(&self, id: &str) -> Reply {
         let cookie = self.sign_in().await;
-        self.get(&format!("/api/profiles/model/{id}"), Some(&cookie))
+        self.get(&format!("/api/profiles/model/{id}/document"), Some(&cookie))
             .await
     }
 
@@ -1858,8 +1858,6 @@ async fn save_body_that_is_no_model_profile_save_is_400_and_reaches_no_manager()
         .as_object_mut()
         .expect("object")
         .remove("revision");
-    let mut no_values = good.clone();
-    no_values.as_object_mut().expect("object").remove("values");
     for (case, body) in [
         ("no JSON at all", "{".to_string()),
         ("empty body", String::new()),
@@ -1878,7 +1876,18 @@ async fn save_body_that_is_no_model_profile_save_is_400_and_reaches_no_manager()
             "values a string",
             json!({ "revision": fresh, "values": "ctx-size" }).to_string(),
         ),
-        ("no values", no_values.to_string()),
+        (
+            "forms an array",
+            json!({ "revision": fresh, "forms": [] }).to_string(),
+        ),
+        (
+            "a form that is no object",
+            json!({ "revision": fresh, "forms": { "llama.cpp": "ctx-size" } }).to_string(),
+        ),
+        (
+            "an unknown engine",
+            json!({ "revision": fresh, "forms": { "other": {} } }).to_string(),
+        ),
     ] {
         let rep = app.save_raw(ALPHA, &body, Some(&cookie), &[]).await;
         rep.assert_error(StatusCode::BAD_REQUEST, "model-profiles-malformed");
@@ -2010,10 +2019,10 @@ async fn save_value_with_a_comment_marker_is_422_from_the_bff_with_the_field() {
     let rep = app
         .save_on(
             ALPHA,
-            json!({ "temp": "0.7 # less", "ctx-size": "8192 ; note" }),
+            json!({ "n-gpu-layers": "9 # less", "ctx-size": "8192 ; note" }),
         )
         .await;
-    rep.assert_refused("comment-markers", &["ctx-size", "temp"], "ctx-size");
+    rep.assert_refused("comment-markers", &["ctx-size", "n-gpu-layers"], "ctx-size");
     assert_eq!(
         app.connects.load(Ordering::SeqCst),
         0,
@@ -2068,33 +2077,6 @@ async fn save_body_over_the_size_limit_is_413_and_reaches_no_manager() {
     assert!(app.no_write_asked(), "nothing written");
 }
 
-/// The method the contract does not list is the router's 405, and asks the
-/// manager nothing. The read, the save and the delete are the methods of that
-/// path: MP2 serves `DELETE /api/profiles/model/{id}` (pinned in
-/// `model_profile_create.rs`).
-#[tokio::test]
-async fn no_other_method_on_the_model_profile_path_is_served() {
-    for method in [Method::POST, Method::PATCH] {
-        let app = app_holding(FILE_ON, FILE_OFF);
-        let cookie = app.sign_in().await;
-        let builder = Request::builder()
-            .method(method.clone())
-            .uri(format!("/api/profiles/model/{ALPHA}"))
-            .header(header::COOKIE, &cookie)
-            .header(header::CONTENT_TYPE, "application/json");
-        let request = builder.body(Body::empty()).expect("request");
-        let rep = app.send(request).await;
-        assert_eq!(
-            rep.status,
-            StatusCode::METHOD_NOT_ALLOWED,
-            "{}: {}",
-            method,
-            rep.body
-        );
-        assert!(app.calls().is_empty(), "{method}: {:?}", app.calls());
-    }
-}
-
 /// A path below the section is answered by the router, not by the app: the keyed
 /// `unknown-route` 404 (LO1), and no manager call. The save's id is one
 /// percent-decoded segment, never a path.
@@ -2143,8 +2125,8 @@ async fn save_unknown_id_is_404_with_the_id_and_writes_nothing() {
     assert!(app.no_write_asked(), "nothing written");
     assert_eq!(
         app.calls(),
-        vec!["read models.ini", "read models.ini.disabled"],
-        "both files are looked in, nothing else"
+        DOCUMENT_READS,
+        "the profile is looked for in the record and both pools, nothing else"
     );
 }
 
@@ -2221,51 +2203,6 @@ async fn save_a_name_no_model_profile_can_carry_is_404_with_no_args() {
     }
 }
 
-/// A section is found in the file that holds it: `mistral-7b` is switched off,
-/// so the save writes `models.ini.disabled`, leaves `models.ini` byte for
-/// byte, and answers `running: false` without asking the manager for a single
-/// instance state (the engine never reads that file).
-#[tokio::test]
-async fn save_a_switched_off_model_profile_is_written_to_the_disabled_file_and_answers_running_false(
-) {
-    let app = app_holding(FILE_ON, FILE_OFF);
-    app.set_state("default", InstanceState::Active);
-    let revision = rev(DISABLED, FILE_OFF, MISTRAL);
-    let rep = app
-        .save_on_revision(MISTRAL, &revision, json!({ "temp": "1.0" }))
-        .await;
-    rep.assert_saved(&rev(DISABLED, OFF_TEMP_1, MISTRAL), &[], &[]);
-    assert_eq!(
-        app.writes(),
-        vec![(
-            DISABLED.to_string(),
-            OFF_TEMP_1.to_string(),
-            FILE_OFF.to_string()
-        )],
-        "the file that holds the section, expecting the text the save read"
-    );
-    assert_eq!(
-        app.file_text(DISABLED).as_deref(),
-        Some(OFF_TEMP_1),
-        "the disabled file carries the edit"
-    );
-    assert_eq!(
-        app.file_text(MODELS).as_deref(),
-        Some(FILE_ON),
-        "models.ini is byte for byte what it was"
-    );
-    assert_eq!(
-        app.calls(),
-        vec![
-            "read models.ini",
-            "read models.ini.disabled",
-            "write-if alice models.ini.disabled",
-        ],
-        "a switched-off preset asks for no instance state (the save reports the \
-         manager's answer of its write, never a status)"
-    );
-}
-
 /// The id on the URL is matched the way the list's ids are: the section is
 /// spelled `[Qwen]`, and `qwen` finds it, edits that very section and writes
 /// `models.ini` with the file's own spelling of the header.
@@ -2337,8 +2274,8 @@ async fn save_fresh_revision_writes_the_file_and_answers_the_revision_the_read_r
     );
     assert_eq!(
         app.sorted_calls(),
-        "read models.ini write-if alice models.ini",
-        "the section is found in the first file, so the other is never read; no \
+        SAVED_CALLS,
+        "the reads, the write, the reads of the new revision; no \
          call beyond the save, the write as the signed-in user, and the write's \
          own answer names the instances (none here, so no state is asked)"
     );
@@ -2352,10 +2289,10 @@ async fn save_fresh_revision_writes_the_file_and_answers_the_revision_the_read_r
     assert_eq!(
         doc["revision"].as_str(),
         Some(written.as_str()),
-        "the 200's revision is the one GET /api/profiles/model/alpha returns"
+        "the 200's revision is the one GET of the document returns"
     );
     assert_eq!(
-        doc["values"]["ctx-size"],
+        doc["forms"]["llama.cpp"]["values"]["ctx-size"],
         json!("8192"),
         "the read shows the saved value"
     );
@@ -2413,36 +2350,6 @@ async fn save_the_written_text_changes_only_the_edited_lines() {
     );
 }
 
-/// A value the section already holds is written by nobody: `set_key`'s
-/// equal-value case leaves the line byte for byte (its comment and spacing
-/// kept), so the save answers 200 with the revision the body carried and asks
-/// for no write at all.
-#[tokio::test]
-async fn save_a_value_the_file_holds_writes_nothing_and_keeps_the_line() {
-    let app = app_holding(FILE_ON, FILE_OFF);
-    let fresh = alpha_revision();
-    let rep = app.save_on(ALPHA, json!({ "ctx-size": "4096" })).await;
-    rep.assert_saved(&fresh, &[], &[]);
-    assert!(app.no_write_asked(), "nothing to write: {:?}", app.writes());
-    assert_eq!(
-        app.file_text(MODELS).as_deref(),
-        Some(FILE_ON),
-        "the line, its spacing and its inline comment are byte for byte as they were"
-    );
-}
-
-/// `{}` with a fresh revision is the save's 200 with the current revision and
-/// no write.
-#[tokio::test]
-async fn save_no_changes_is_200_with_the_same_revision_and_no_write() {
-    let app = app_holding(FILE_ON, FILE_OFF);
-    let fresh = alpha_revision();
-    let rep = app.save_on(ALPHA, json!({})).await;
-    rep.assert_saved(&fresh, &[], &[]);
-    assert!(app.no_write_asked(), "no key, no write: {:?}", app.writes());
-    assert_eq!(app.file_text(MODELS).as_deref(), Some(FILE_ON));
-}
-
 /// A stale revision is 409 `model-profile-changed-elsewhere` with nothing written, the
 /// session kept, and the file as it was. A body that changes nothing is
 /// answered the same way: the revision is compared before the text is compared.
@@ -2471,23 +2378,6 @@ async fn save_a_stale_revision_is_409_with_no_write() {
             .await
             .assert_signed_in_as("alice");
     }
-}
-
-/// The revision carries the file's name, so the same section's text in the
-/// other file is another model profile: a page that read the disabled copy is 409
-/// against `models.ini`, and nothing is written.
-#[tokio::test]
-async fn save_a_revision_taken_from_the_other_file_is_409() {
-    let app = app_holding(FILE_ON, FILE_OFF);
-    // The digest of the same section text under the disabled file's name.
-    let other = revision_of(DISABLED, &section_of(FILE_ON, ALPHA));
-    let rep = app
-        .save_on_revision(ALPHA, &other, json!({ "ctx-size": "8192" }))
-        .await;
-    rep.assert_error(StatusCode::CONFLICT, "model-profile-changed-elsewhere");
-    assert!(app.no_write_asked(), "nothing written: {:?}", app.calls());
-    assert_eq!(app.file_text(MODELS).as_deref(), Some(FILE_ON));
-    assert_eq!(app.file_text(DISABLED).as_deref(), Some(FILE_OFF));
 }
 
 /// B1: the revision is unkeyed, so a bff restart (a new key) leaves an open page
@@ -2525,12 +2415,10 @@ async fn save_changed_at_the_write_is_409_and_leaves_the_file() {
         )
         .await;
     rep.assert_error(StatusCode::CONFLICT, "model-profile-changed-elsewhere");
-    // B1 (design "(b) One retry on `Changed`"): a second look at the fresh text
-    // is one retry, so the refused compare is asked twice before the 409.
     assert_eq!(
         app.writes().len(),
-        2,
-        "the write was asked, refused, retried once, and refused: {:?}",
+        1,
+        "the write was asked and refused, and not retried: {:?}",
         app.writes()
     );
     assert_eq!(
@@ -2626,7 +2514,7 @@ async fn save_the_managers_check_marks_the_field_of_its_rule() {
         rep.assert_refused(key, args, field);
         assert_eq!(
             app.calls(),
-            vec![format!("read {MODELS}"), format!("write-if alice {MODELS}")],
+            reads_then_write(),
             "{key}: the answer is the write's refusal, and no state is asked"
         );
         assert_eq!(
@@ -2666,7 +2554,7 @@ async fn save_the_device_outside_refusal_marks_the_key_of_its_third_arg() {
         rep.assert_refused("model-profile-device-outside", &args, key);
         assert_eq!(
             app.calls(),
-            vec![format!("read {MODELS}"), format!("write-if alice {MODELS}")],
+            reads_then_write(),
             "{key}: the answer is the write's refusal, and no state is asked"
         );
         assert_eq!(
@@ -2760,7 +2648,7 @@ async fn save_a_refused_read_is_403_and_ends_that_session_alone() {
     rep.assert_error(StatusCode::FORBIDDEN, "session-not-administrator");
     assert_eq!(
         app.calls(),
-        vec![format!("read {MODELS}")],
+        vec!["read model-profiles.ini".to_string()],
         "the read is refused, nothing else is asked"
     );
     assert_eq!(
@@ -2796,7 +2684,7 @@ async fn save_a_refused_write_is_403_and_ends_the_session() {
     rep.assert_error(StatusCode::FORBIDDEN, "session-not-administrator");
     assert_eq!(
         app.calls(),
-        vec![format!("read {MODELS}"), format!("write-if alice {MODELS}")],
+        reads_then_write(),
         "the read landed, the write is refused"
     );
     assert_eq!(app.file_text(MODELS).as_deref(), Some(FILE_ON));
@@ -2962,7 +2850,7 @@ async fn save_when_the_write_answers_unavailable_is_504() {
     rep.assert_error(StatusCode::GATEWAY_TIMEOUT, "client-timeout");
     assert_eq!(
         app.calls(),
-        vec![format!("read {MODELS}"), format!("write-if alice {MODELS}")],
+        reads_then_write(),
         "the write was asked: the answer is about the write"
     );
     assert_eq!(
@@ -2996,7 +2884,7 @@ async fn save_a_parked_write_answers_504_once_the_saves_limit_passes() {
     assert!(app.writes_gated() >= 1, "the write was parked");
     assert_eq!(
         app.calls(),
-        vec![format!("read {MODELS}"), format!("write-if alice {MODELS}")],
+        reads_then_write(),
         "the write was asked: the answer is about the write"
     );
     app.release_write_gate();
@@ -3225,8 +3113,8 @@ async fn save_the_gpu_distribution_keys_lands_in_the_section() {
     );
     assert_eq!(
         app.sorted_calls(),
-        "read models.ini write-if alice models.ini",
-        "one read and one compare-and-swap write, as every save in this file"
+        SAVED_CALLS,
+        "one manager update, as every save in this file"
     );
     assert_eq!(
         principals_of(&app.principals),
@@ -3619,7 +3507,7 @@ async fn save_a_listed_model_writes_it_and_drops_the_hf_keys() {
     );
     assert_eq!(
         app.sorted_calls(),
-        "model-files read models.ini write-if alice models.ini",
+        format!("model-files {SAVED_CALLS}"),
         "the list the save checks against is the manager's walk, asked in this save"
     );
 }
@@ -3670,7 +3558,10 @@ async fn save_an_unlisted_model_path_is_refused_with_nothing_written() {
     asked.sort();
     assert_eq!(
         asked,
-        ["model-files".to_string(), "read models.ini".to_string()],
+        ["model-files"]
+            .into_iter()
+            .chain(DOCUMENT_READS)
+            .collect::<Vec<_>>(),
         "the section was read, the listing asked, and the save stopped there"
     );
 }
@@ -4026,7 +3917,9 @@ async fn k4_a_hand_written_draft_pair_does_not_block_other_saves() {
 async fn defect19d_1_a_save_of_another_section_after_a_save_is_applied_on_top() {
     let app = app_holding(FILE_ON, FILE_OFF);
     let cookie = app.sign_in().await;
-    let qwen_read = app.get("/api/profiles/model/Qwen", Some(&cookie)).await;
+    let qwen_read = app
+        .get("/api/profiles/model/Qwen/document", Some(&cookie))
+        .await;
     assert_eq!(qwen_read.status, StatusCode::OK, "{}", qwen_read.body);
     let qwen_revision = qwen_read.json()["revision"]
         .as_str()
@@ -4074,7 +3967,9 @@ async fn defect19d_1_a_save_of_another_section_after_a_save_is_applied_on_top() 
 async fn defect19d_1b_a_section_changed_elsewhere_is_409_and_nothing_is_written() {
     let app = app_holding(FILE_ON, FILE_OFF);
     let cookie = app.sign_in().await;
-    let qwen_read = app.get("/api/profiles/model/Qwen", Some(&cookie)).await;
+    let qwen_read = app
+        .get("/api/profiles/model/Qwen/document", Some(&cookie))
+        .await;
     assert_eq!(qwen_read.status, StatusCode::OK, "{}", qwen_read.body);
     let qwen_revision = qwen_read.json()["revision"]
         .as_str()
@@ -4101,42 +3996,6 @@ async fn defect19d_1b_a_section_changed_elsewhere_is_409_and_nothing_is_written(
     assert_eq!(app.file_text(MODELS).as_deref(), Some(elsewhere.as_str()));
 }
 
-/// 19d.1c: page A's save lands between B's read and B's compare and swap, in
-/// another section. B's own section did not change, so the bff re-reads the
-/// file and applies B's edit on top: 200 with both edits, the write asked twice.
-/// Today the first compare and swap is refused and the save answers 409
-/// `model-profile-changed-elsewhere`.
-#[tokio::test]
-async fn defect19d_1c_a_compare_refused_for_another_section_is_retried_on_top() {
-    let app = app_holding(FILE_ON, FILE_OFF);
-    // The first compare and swap finds the file moved: page A's save, in `[alpha]`.
-    app.set_write_outcome_at(1, Outcome::Changed);
-    let cookie = app.sign_in().await;
-    let qwen_read = app.get("/api/profiles/model/Qwen", Some(&cookie)).await;
-    let qwen_revision = qwen_read.json()["revision"]
-        .as_str()
-        .expect("a revision")
-        .to_string();
-    let rep = app
-        .save(
-            QWEN,
-            &save_body(&qwen_revision, json!({ "temp": "0.5" })),
-            Some(&cookie),
-        )
-        .await;
-    assert_eq!(
-        rep.status,
-        StatusCode::OK,
-        "B's section is unchanged, so B re-applies its edit: {} (writes {:?})",
-        rep.body,
-        app.writes().len()
-    );
-    assert!(app
-        .file_text(MODELS)
-        .expect("models.ini")
-        .contains("temp = 0.5"));
-}
-
 // ── B1 (ARCHITECTURE.md "Revisions that do not go stale on their own") ──
 
 /// B1 (1): the same section read through two routers with different keys has
@@ -4154,30 +4013,6 @@ async fn defect19d_b1_1_the_section_revision_is_the_same_under_another_key() {
         read_b.json()["revision"],
         "the revision of [Qwen] does not depend on the router's key"
     );
-}
-
-/// B1 (2): a second `Changed` after the one retry is 409
-/// `model-profile-changed-elsewhere`, two writes asked, nothing landed.
-#[tokio::test]
-async fn defect19d_b1_2_a_second_changed_is_409_after_one_retry() {
-    let app = app_holding(FILE_ON, FILE_OFF);
-    app.set_write_outcome(Outcome::Changed);
-    let cookie = app.sign_in().await;
-    let rep = app
-        .save(
-            ALPHA,
-            &save_body(&alpha_revision(), json!({ "ctx-size": "8192" })),
-            Some(&cookie),
-        )
-        .await;
-    rep.assert_error(StatusCode::CONFLICT, "model-profile-changed-elsewhere");
-    assert_eq!(
-        app.writes().len(),
-        2,
-        "one retry: two compare-and-swap writes asked: {:?}",
-        app.calls()
-    );
-    assert_eq!(app.file_text(MODELS).as_deref(), Some(FILE_ON));
 }
 
 /// B1 (3): `Changed`, and the re-read shows the page's OWN section changed by
@@ -4253,150 +4088,6 @@ async fn defect19d_b1_4b_an_invalid_write_is_not_retried() {
         .await;
     assert_eq!(rep.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", rep.body);
     assert_eq!(app.writes().len(), 1, "not retried: {:?}", app.calls());
-}
-
-// ── B2 review (ARCHITECTURE.md (b)): the retry's re-read ───────────────
-
-/// The `[alpha]` block of `FILE_ON`, as the moved-section tests cut it out of
-/// one file and append it to the other.
-const ALPHA_BLOCK: &str = "\
-[alpha]\r\n\
-model = C:\\Models\\alpha.gguf\r\n\
-ctx-size = 4096 ; the context the page shows\r\n\
-n-gpu-layers = 99\r\n\
-\r\n";
-
-/// The write limit of the retry test. Above the read limit `TIMEOUT`, so a retry
-/// read bounded by the read limit answers at `TIMEOUT`, not at this limit.
-const RETRY_WRITE_LIMIT: Duration = Duration::from_millis(600);
-
-/// Waits until `count` is at least one, bounded by `DEADLINE`. Async, so the
-/// save it is joined with keeps running on this task.
-async fn wait_for(what: &str, count: impl Fn() -> usize) {
-    let deadline = Instant::now() + DEADLINE;
-    while count() < 1 {
-        assert!(Instant::now() < deadline, "{what} never happened");
-        tokio::time::sleep(Duration::from_millis(5)).await;
-    }
-}
-
-/// Defect 19d (B2 review, a): `Changed`, then the page's section moved from
-/// `models.ini` to `models.ini.disabled` while the compare-and-swap was parked.
-/// The retry's re-read finds the section in the other file, whose revision
-/// names that file, so the save is 409 `model-profile-changed-elsewhere` with
-/// one write asked and nothing written. (Green before the retry: today's
-/// `Changed` is the 409 with no re-read.)
-#[tokio::test]
-async fn defect19d_b2_6_a_section_moved_to_disabled_before_the_retry_is_409_with_one_write() {
-    assert!(FILE_ON.contains(ALPHA_BLOCK), "the fixture holds [alpha]");
-    let app = app_holding(FILE_ON, FILE_OFF);
-    app.arm_write_gate();
-    let cookie = app.sign_in().await;
-    let body = save_body(&alpha_revision(), json!({ "ctx-size": "8192" }));
-    let save = app.save(ALPHA, &body, Some(&cookie));
-    let moved = async {
-        wait_for("the write parked", || app.writes_gated()).await;
-        let on = FILE_ON.replace(ALPHA_BLOCK, "");
-        let off = format!("{FILE_OFF}{ALPHA_BLOCK}");
-        {
-            let mut files = app.live.files.lock().unwrap_or_else(|e| e.into_inner());
-            files.insert(MODELS.to_string(), on);
-            files.insert(DISABLED.to_string(), off);
-        }
-        app.release_write_gate();
-    };
-    let (rep, ()) = tokio::join!(save, moved);
-    rep.assert_error(StatusCode::CONFLICT, "model-profile-changed-elsewhere");
-    assert_eq!(
-        app.writes().len(),
-        1,
-        "the section moved: the retry reads it in the other file and asks no second write: {:?}",
-        app.calls()
-    );
-}
-
-/// Defect 19d (B2 review, b): `Changed`, then the page's section gone from both
-/// files before the retry's re-read: 404 `no-model-profile-named` naming the
-/// profile, one write asked, nothing written.
-#[tokio::test]
-async fn defect19d_b2_7_a_section_gone_before_the_retry_is_404_with_one_write() {
-    let app = app_holding(FILE_ON, FILE_OFF);
-    app.arm_write_gate();
-    let cookie = app.sign_in().await;
-    let body = save_body(&alpha_revision(), json!({ "ctx-size": "8192" }));
-    let save = app.save(ALPHA, &body, Some(&cookie));
-    let gone = async {
-        wait_for("the write parked", || app.writes_gated()).await;
-        let on = FILE_ON.replace(ALPHA_BLOCK, "");
-        {
-            let mut files = app.live.files.lock().unwrap_or_else(|e| e.into_inner());
-            files.insert(MODELS.to_string(), on.clone());
-            files.insert(DISABLED.to_string(), FILE_OFF.to_string());
-        }
-        app.release_write_gate();
-    };
-    let (rep, ()) = tokio::join!(save, gone);
-    rep.assert_error_with_args(StatusCode::NOT_FOUND, "no-model-profile-named", &[ALPHA]);
-    assert_eq!(
-        app.writes().len(),
-        1,
-        "the section is gone: no second write: {:?}",
-        app.calls()
-    );
-}
-
-/// Defect 19d (B2 review, c): the retry's re-read is bounded by what is left of
-/// the write limit, not by the read limit. `Changed` (another section moved, the
-/// page's own unchanged), then the retry's read is parked past the write limit:
-/// the answer comes at the write limit, as 503 (the retry's write was never
-/// sent) or 504, never at the read limit `TIMEOUT`, and one write is asked.
-/// Today there is no re-read, so the 409 comes at once.
-#[tokio::test]
-async fn defect19d_b2_8_the_retry_read_is_bounded_by_the_write_limit() {
-    let app = app_holding_write_timeout(FILE_ON, FILE_OFF, RETRY_WRITE_LIMIT);
-    app.arm_write_gate();
-    let cookie = app.sign_in().await;
-    let body = save_body(&alpha_revision(), json!({ "ctx-size": "8192" }));
-    let started = Instant::now();
-    let save = async {
-        let rep = app.save(ALPHA, &body, Some(&cookie)).await;
-        (rep, started.elapsed())
-    };
-    let other_writer = async {
-        wait_for("the write parked", || app.writes_gated()).await;
-        // Another section moves: the compare fails, the page's own section does not.
-        let moved = FILE_ON.replace("temp = 0.7", "temp = 0.9");
-        app.live
-            .files
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .insert(MODELS.to_string(), moved);
-        app.arm_read_gate();
-        app.release_write_gate();
-    };
-    let ((rep, elapsed), ()) = tokio::join!(save, other_writer);
-    // Let the parked read finish, so no thread outlives the test.
-    app.release_read_gate();
-    assert!(
-        rep.status == StatusCode::SERVICE_UNAVAILABLE || rep.status == StatusCode::GATEWAY_TIMEOUT,
-        "the retry read ran out of the write limit: 503 or 504, got {} {}",
-        rep.status,
-        rep.body
-    );
-    assert!(
-        elapsed + Duration::from_millis(100) >= RETRY_WRITE_LIMIT,
-        "answered at {elapsed:?}: the retry read was cut off by the read limit {TIMEOUT:?}, not the write limit {RETRY_WRITE_LIMIT:?}"
-    );
-    assert!(
-        elapsed < RETRY_WRITE_LIMIT + Duration::from_millis(400),
-        "answered at {elapsed:?}, past the write limit {RETRY_WRITE_LIMIT:?}"
-    );
-    assert_eq!(
-        app.writes().len(),
-        1,
-        "the retry's write was never sent: {:?}",
-        app.calls()
-    );
 }
 
 // ── 19c-K3: the projector and the draft from the main model's repo ───────
@@ -4695,42 +4386,6 @@ async fn k3_a_repo_separate_model_draft_saves_as_draft_simple() {
         Some("draft-simple")
     );
     rep.assert_saved(&rev(MODELS, &written, ALPHA), &[], &[]);
-}
-
-/// 19c-K4 review (K3): a `Changed` on the first write is retried once, and the
-/// retry writes the repo draft the body asked for, with its `spec-type`.
-#[tokio::test]
-async fn k3_review_a_changed_retry_writes_a_repo_draft() {
-    let base = repo_on("");
-    let app = app_with_hf(&base, FILE_OFF, repo_answers());
-    app.app.set_write_outcome_at(1, Outcome::Changed);
-    let rep = save_of(
-        &app,
-        &base,
-        json!({
-            "hf-repo-draft": REPO,
-            "model-draft": "mtp-Q8_0.gguf",
-            "spec-type": "draft-mtp",
-        }),
-    )
-    .await;
-    assert_eq!(rep.status, StatusCode::OK, "{}", rep.body);
-    assert_eq!(
-        app.app.writes().len(),
-        2,
-        "refused, then retried: {:?}",
-        app.app.calls()
-    );
-    let written = app.app.file_text(MODELS).expect("models.ini");
-    assert_eq!(value_of(&written, "hf-repo-draft").as_deref(), Some(REPO));
-    assert_eq!(
-        value_of(&written, "model-draft").as_deref(),
-        Some("mtp-Q8_0.gguf")
-    );
-    assert_eq!(
-        value_of(&written, "spec-type").as_deref(),
-        Some("draft-mtp")
-    );
 }
 
 /// 19c K3 happy path: the n-gram entries of `spec-type` are kept beside the

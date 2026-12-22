@@ -13,7 +13,9 @@
 //!   `model-profiles-malformed` with no write, the save is one `UpdateModelProfile` per form in
 //!   the body (llama.cpp first), each carrying the whole neutral values and the whole form, and a
 //!   refusal is 422 with `part` and `saved`.
-//! - `DELETE .../forms/{engine}`, `?engine=` on `.../model-info`, today's routes as they were.
+//! - `DELETE .../forms/{engine}`, `?engine=` on `.../model-info`.
+//! - MP121.17: the rows have no `engine`, `engineAvailable` or `enabled`, and `GET` and `PUT`
+//!   on the profile's own path are not served.
 
 use axum::body::Body;
 use axum::extract::ConnectInfo;
@@ -255,6 +257,10 @@ impl ManagerClient for FakeManager {
         if let Some(refusal) = refused {
             return Err(ClientError::Invalid(refusal));
         }
+        // The manager's own text rule on the neutral values, before any write.
+        for (key, value) in values {
+            pai_core::checks::model_value_text(key, value).map_err(ClientError::Invalid)?;
+        }
         let failing = self
             .shared
             .fail_update
@@ -453,6 +459,10 @@ impl App {
             .expect("body")
             .to_bytes();
         let text = String::from_utf8_lossy(&bytes).into_owned();
+        // The router's own 405 carries no body.
+        if text.is_empty() {
+            return (status, Value::Null);
+        }
         (
             status,
             serde_json::from_str(&text).unwrap_or_else(|e| panic!("not JSON ({e}): {text:?}")),
@@ -612,38 +622,58 @@ async fn the_list_rows_carry_their_engine_on_a_node_not_migrated() {
     assert_eq!(row(&rows, "1111111b")["model"], "/m/b");
 }
 
-/// Control: today's row fields and today's per-engine routes are as they were.
+/// MP121.17: no row carries the retired `engine`, `engineAvailable` or `enabled`, on a
+/// migrated node or not; a row with no form included.
 #[tokio::test]
-async fn todays_list_fields_and_document_routes_are_unchanged() {
-    let app = app(&PLAIN);
-    let (_, rows) = app.call(Method::GET, "/api/profiles/model", None).await;
-    let a = row(&rows, "1111111a");
-    assert_eq!(
-        (
-            a["engine"].as_str(),
-            a["engineAvailable"].as_bool(),
-            a["enabled"].as_bool()
-        ),
-        (Some("llama.cpp"), Some(true), Some(true))
+async fn the_list_rows_carry_no_retired_field() {
+    for files in [&MIGRATED[..], &PLAIN[..]] {
+        let app = app(files);
+        let (status, rows) = app.call(Method::GET, "/api/profiles/model", None).await;
+        assert_eq!(status, StatusCode::OK, "{rows}");
+        let rows = rows.as_array().expect("rows");
+        assert!(!rows.is_empty());
+        for row in rows {
+            for field in ["engine", "engineAvailable", "enabled"] {
+                assert!(row.get(field).is_none(), "`{field}` is retired: {row}");
+            }
+        }
+    }
+}
+
+// ── The retired per-engine document and save (MP121.17) ─────────────────
+
+/// The profile's own path serves `DELETE` alone: a `GET` or a `PUT` is the router's 405,
+/// signed in or not, and nothing is asked of the manager.
+async fn assert_method_not_served(method: Method) {
+    let app = app(&MIGRATED);
+    for signed_in in [true, false] {
+        let body = (method == Method::PUT)
+            .then(|| json!({"revision": "0".repeat(64), "values": {"top-k": "10"}}));
+        let (status, answer) = app
+            .send(
+                method.clone(),
+                "/api/profiles/model/1111111a",
+                body,
+                signed_in,
+            )
+            .await;
+        assert_eq!(status, StatusCode::METHOD_NOT_ALLOWED, "{answer}");
+    }
+    assert!(
+        app.shared.log.lock().unwrap().is_empty(),
+        "the manager is not asked: {:?}",
+        app.shared.log.lock().unwrap()
     );
-    let (status, doc) = app
-        .call(Method::GET, "/api/profiles/model/1111111a", None)
-        .await;
-    assert_eq!(status, StatusCode::OK, "{doc}");
-    assert_eq!(doc["engine"], "llama.cpp");
-    let stale = app
-        .call(
-            Method::PUT,
-            "/api/profiles/model/1111111a",
-            Some(json!({"revision": "0", "values": {"model": "/m/x.gguf"}})),
-        )
-        .await;
-    assert_eq!(
-        stale.0,
-        StatusCode::CONFLICT,
-        "today's save answers: {}",
-        stale.1
-    );
+}
+
+#[tokio::test]
+async fn the_per_engine_document_is_retired() {
+    assert_method_not_served(Method::GET).await;
+}
+
+#[tokio::test]
+async fn the_per_engine_save_is_retired() {
+    assert_method_not_served(Method::PUT).await;
 }
 
 // ── The document ────────────────────────────────────────────────────────
@@ -988,6 +1018,105 @@ async fn a_refusal_of_a_neutral_value_is_part_model() {
     assert_eq!(answer["part"], "model");
     assert_eq!(answer["field"], "top-k");
     assert_eq!(answer["saved"], json!([]));
+}
+
+/// A comment marker in a neutral value is the manager's to refuse: 422 `comment-markers` with
+/// `part` `model` and the neutral key as `field`, the first call the only one, no file changed.
+#[tokio::test]
+async fn a_comment_marker_in_a_neutral_value_is_part_model_and_writes_nothing() {
+    for value in ["0.7 ; x", "0.7 # x"] {
+        let app = app(&MIGRATED);
+        let before = app.shared.files.lock().unwrap().clone();
+        let (status, answer) = app
+            .save(
+                "1111111a",
+                json!({
+                    "values": {"temperature": value},
+                    "forms": {"llama.cpp": {"n-gpu-layers": "50"}, "strata": {"spec": "4"}},
+                }),
+            )
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{answer}");
+        assert_eq!(answer["key"], "comment-markers", "{answer}");
+        assert_eq!(answer["part"], "model", "{answer}");
+        assert_eq!(answer["field"], "temperature", "{answer}");
+        assert_eq!(answer["saved"], json!([]), "{answer}");
+        assert_eq!(app.updates().len(), 1, "{value}");
+        assert_eq!(*app.shared.files.lock().unwrap(), before, "{value}");
+    }
+}
+
+/// The record and the forms spell one id in different letter cases: a read by any spelling
+/// answers the record's, and a save names that spelling to the manager while each file's own
+/// section supplies and receives its keys, none gaining a second section.
+#[tokio::test]
+async fn ids_spelled_differently_by_case_are_one_profile_under_the_records_spelling() {
+    let app = app(&[
+        (LLAMA, "[ABCDEF1A]\nmodel = /m/a.gguf\nn-gpu-layers = 99\n"),
+        (STRATA, "[AbCdEf1a]\nnative = /m/a\nspec = 3\n"),
+        (
+            RECORD,
+            "[abcdef1a]\ndisplay-name = Alpha\ntemperature = 0.6\n",
+        ),
+        (TAGS, ""),
+    ]);
+    let doc = app.document("ABCDEF1A").await;
+    assert_eq!(doc["id"], "abcdef1a", "{doc}");
+    assert_eq!(doc["values"], json!({"temperature": "0.6"}), "{doc}");
+    assert_eq!(
+        doc["forms"]["llama.cpp"]["values"],
+        json!({"model": "/m/a.gguf", "n-gpu-layers": "99"}),
+        "{doc}"
+    );
+    assert_eq!(
+        doc["forms"]["strata"]["values"],
+        json!({"native": "/m/a", "spec": "3"}),
+        "{doc}"
+    );
+
+    let (status, answer) = app
+        .save(
+            "AbCdEf1a",
+            json!({
+                "values": {"temperature": "0.7"},
+                "forms": {"llama.cpp": {"n-gpu-layers": "50"}, "strata": {"spec": "4"}},
+            }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+
+    let asked: Vec<String> = app
+        .shared
+        .log
+        .lock()
+        .unwrap()
+        .iter()
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .filter_map(|v| v["update"].as_str().map(str::to_string))
+        .collect();
+    assert_eq!(asked, ["abcdef1a", "abcdef1a"]);
+    let updates = app.updates();
+    assert_eq!(
+        updates[0].form,
+        pairs(&[("model", "/m/a.gguf"), ("n-gpu-layers", "50")])
+    );
+    assert_eq!(updates[1].form, pairs(&[("native", "/m/a"), ("spec", "4")]));
+
+    let files = app.shared.files.lock().unwrap().clone();
+    for (file, key, value) in [
+        (RECORD, "temperature", "0.7"),
+        (LLAMA, "n-gpu-layers", "50"),
+        (STRATA, "spec", "4"),
+    ] {
+        let sections = pai_core::ini::parse_sections(&files[file]);
+        assert_eq!(sections.len(), 1, "{file}: {}", files[file]);
+        assert_eq!(
+            sections[0].keys.get(key).map(String::as_str),
+            Some(value),
+            "{file}: {}",
+            files[file]
+        );
+    }
 }
 
 /// A node not migrated saves through the same verb: one call on the profile's one form, the

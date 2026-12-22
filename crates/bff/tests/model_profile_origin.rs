@@ -1,4 +1,4 @@
-//! `GET /api/profiles/model/{id}`: the `origin` of the profile's model file
+//! `GET /api/profiles/model/{id}/document`: the `origin` of the profile's model file
 //! (brief 48 section 4, CM6; `fe/briefs/api-contract.md`), through
 //! `pai_bff::router_with_session_and_write_timeout` with a fake manager client
 //! and a fake authenticator, never the real bus, pipe, PAM or LogonUser.
@@ -53,8 +53,6 @@ type Log = Arc<Mutex<Vec<String>>>;
 #[derive(Clone)]
 struct Fixture {
     origin: Result<Option<ModelOrigin>, ClientError>,
-    /// The profile is only in `models.ini.disabled`, not in `models.ini`.
-    disabled_only: bool,
 }
 
 /// A manager that holds one model profile and logs every call.
@@ -76,15 +74,14 @@ impl ManagerClient for FakeManager {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .push(format!("read {name}"));
-        let here = if self.fixture.disabled_only {
-            "models.ini.disabled"
-        } else {
-            "models.ini"
-        };
-        Ok((name == here).then(|| ManagerFile {
+        Ok((name == "models.ini").then(|| ManagerFile {
             text: MODELS.to_string(),
             withheld: false,
         }))
+    }
+    /// The node's instance profile pool: none, so nothing lists the model.
+    fn instance_profiles(&self) -> Result<Vec<pai_core::client::InstanceProfileInfo>, ClientError> {
+        Ok(Vec::new())
     }
     /// The instance profiles that list the model: none, the read's `usedBy`.
     fn used_by(&self, _model: &str) -> Result<Vec<String>, ClientError> {
@@ -218,7 +215,7 @@ impl App {
     async fn read(&self, cookie: &str) -> (StatusCode, Value) {
         let request = Request::builder()
             .method(Method::GET)
-            .uri(format!("/api/profiles/model/{ID}"))
+            .uri(format!("/api/profiles/model/{ID}/document"))
             .header(header::COOKIE, cookie)
             .body(Body::empty())
             .expect("request");
@@ -244,7 +241,6 @@ impl App {
 #[tokio::test]
 async fn the_profile_read_carries_the_origin_of_its_model_file() {
     let fixture = Fixture {
-        disabled_only: false,
         origin: Ok(Some(ModelOrigin {
             repo: "ggml-org/Qwen4-35B-A3B-GGUF".to_string(),
             tag: "".to_string(),
@@ -257,12 +253,12 @@ async fn the_profile_read_carries_the_origin_of_its_model_file() {
     let (status, body) = app.read(&cookie).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(
-        body["origin"],
+        body["forms"]["llama.cpp"]["origin"],
         json!({ "repo": "ggml-org/Qwen4-35B-A3B-GGUF", "tag": "", "commit": "7f2c9d1e" }),
         "{body}"
     );
     assert!(
-        body["values"].get("origin").is_none(),
+        body["forms"]["llama.cpp"]["values"].get("origin").is_none(),
         "the origin is in values: {body}"
     );
     assert!(
@@ -275,14 +271,15 @@ async fn the_profile_read_carries_the_origin_of_its_model_file() {
 /// A model file with no row in `model-origins.ini` answers `origin: null`.
 #[tokio::test]
 async fn a_model_file_with_no_origin_row_answers_null() {
-    let app = app_for(Fixture {
-        origin: Ok(None),
-        disabled_only: false,
-    });
+    let app = app_for(Fixture { origin: Ok(None) });
     let cookie = app.sign_in().await;
     let (status, body) = app.read(&cookie).await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body.get("origin"), Some(&Value::Null), "{body}");
+    assert_eq!(
+        body["forms"]["llama.cpp"].get("origin"),
+        Some(&Value::Null),
+        "{body}"
+    );
 }
 
 /// A manager refusal of the checks, as every transport carries it.
@@ -299,28 +296,15 @@ fn refusal(key: &'static str, values: &[&str]) -> ClientError {
 async fn the_read_answers_200_when_the_origin_is_not_on_this_os() {
     let app = app_for(Fixture {
         origin: Err(refusal("not-on-this-os", &[])),
-        disabled_only: false,
     });
     let cookie = app.sign_in().await;
     let (status, body) = app.read(&cookie).await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body.get("origin"), Some(&Value::Null), "{body}");
-}
-
-/// A profile only in `models.ini.disabled`: the manager answers no origin
-/// for it, `no-model-profile-named`, and the read still answers 200 with
-/// `origin: null`.
-#[tokio::test]
-async fn the_read_answers_200_for_a_disabled_only_profile_with_no_origin() {
-    let app = app_for(Fixture {
-        origin: Err(refusal("no-model-profile-named", &[ID])),
-        disabled_only: true,
-    });
-    let cookie = app.sign_in().await;
-    let (status, body) = app.read(&cookie).await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body["enabled"], json!(false), "{body}");
-    assert_eq!(body.get("origin"), Some(&Value::Null), "{body}");
+    assert_eq!(
+        body["forms"]["llama.cpp"].get("origin"),
+        Some(&Value::Null),
+        "{body}"
+    );
 }
 
 /// An older manager that does not know the origin verb: the read still
@@ -329,12 +313,15 @@ async fn the_read_answers_200_for_a_disabled_only_profile_with_no_origin() {
 async fn the_read_answers_200_when_the_manager_has_no_origin_verb() {
     let app = app_for(Fixture {
         origin: Err(ClientError::Other("no ModelOrigin".to_string())),
-        disabled_only: false,
     });
     let cookie = app.sign_in().await;
     let (status, body) = app.read(&cookie).await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body.get("origin"), Some(&Value::Null), "{body}");
+    assert_eq!(
+        body["forms"]["llama.cpp"].get("origin"),
+        Some(&Value::Null),
+        "{body}"
+    );
 }
 
 /// A refusal of the signed-in user on the origin read still propagates: 403
@@ -343,7 +330,6 @@ async fn the_read_answers_200_when_the_manager_has_no_origin_verb() {
 async fn a_refusal_of_the_user_on_the_origin_still_ends_the_session() {
     let app = app_for(Fixture {
         origin: Err(ClientError::NotAuthorized),
-        disabled_only: false,
     });
     let cookie = app.sign_in().await;
     let (status, body) = app.read(&cookie).await;

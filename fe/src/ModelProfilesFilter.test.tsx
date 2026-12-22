@@ -42,7 +42,14 @@ afterEach(() => {
 // ── Helpers ─────────────────────────────────────────────────────────────
 
 function modelProfile(id: string, model: string, enabled = true): ModelProfile {
-  return { id, engine: 'llama.cpp', engineAvailable: true, enabled, model }
+  return {
+    id,
+    engine: 'llama.cpp',
+    engineAvailable: true,
+    engines: [{ id: 'llama.cpp', available: true }],
+    enabled,
+    model,
+  }
 }
 
 /** The brief's own matching example (criterion 27). */
@@ -182,6 +189,7 @@ test('2b.33: on any error the filter is not in the DOM: no label, field, hint, b
             id: 'a',
             engine: 'llama.cpp',
             engineAvailable: true,
+            engines: [{ id: 'llama.cpp', available: true }],
             enabled: true,
           },
         ]),

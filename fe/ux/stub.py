@@ -2702,20 +2702,20 @@ class Handler(SimpleHTTPRequestHandler):
             if STATE["modelpool"] == "empty":
                 return self.json(200, [])
             if STATE["modelpool"] == "unnamed":
-                return self.json(200, [{"id": "0badc0de", "engine": "llama.cpp", "engineAvailable": True, "usedBy": [], "model": "/m/0badc0de.gguf", "tags": [], "engines": [{"id": "llama.cpp", "available": True}]}])
+                return self.json(200, [{"id": "0badc0de", "usedBy": [], "model": "/m/0badc0de.gguf", "tags": [], "engines": [{"id": "llama.cpp", "available": True}]}])
             if STATE["stratamodels"] == "one":
                 rows = rows + [{"id": "strata-a", "engine": "strata", "engineAvailable": True, "usedBy": [], "model": ""}]
             if STATE["twoforms"] != "off":
                 rows = rows + [two_forms_row()]
-            # NB7 (brief 121 MP121.1): every row carries `engines`, one entry per form,
-            # beside the old `engine` and `engineAvailable` the bff keeps until NB8c.
+            # NB7 (brief 121 MP121.1): every row carries `engines`, one entry per form;
+            # `engine`, `engineAvailable` and `enabled` are retired (MP121.17).
             return self.json(
                 200,
                 [
                     dict(
-                        row,
+                        {k: v for k, v in row.items() if k not in ("engine", "engineAvailable", "enabled")},
                         tags=model_tags(row["id"]),
-                        engines=row.get("engines", [{"id": row["engine"].lower(), "available": row["engineAvailable"]}]),
+                        engines=row.get("engines") if "engines" in row else [{"id": row["engine"].lower(), "available": row["engineAvailable"]}],
                     )
                     for row in rows
                 ],
@@ -2768,10 +2768,12 @@ class Handler(SimpleHTTPRequestHandler):
             real = self.json
             self.json = lambda code, body: grabbed.append((code, body))
             self.path = self.path.replace("/document", "", 1)
+            self.document_read = True
             try:
                 self.do_GET()
             finally:
                 del self.json
+                self.document_read = False
             if not grabbed:
                 return self.send_error(404, "no document of " + pid)
             code, body = grabbed[0]
@@ -2806,6 +2808,10 @@ class Handler(SimpleHTTPRequestHandler):
                     })
                 return self.json(404, {"key": "no-model-profile-named", "args": [pid]})
         if p.startswith("/api/profiles/model/") and p.count("/") == 4:
+            # MP121.17: the per-engine document is retired; only the document route
+            # above reads these fixtures.
+            if not getattr(self, "document_read", False):
+                return self.json(404, {"key": "unknown-route", "args": []})
             pid = unquote(p.split("/")[4])
             if pid == COPY_SOURCE and STATE["copy"] != "none":
                 return self.json(200, copy_profile_doc())
@@ -2931,6 +2937,9 @@ class Handler(SimpleHTTPRequestHandler):
         # never sits in a socket nobody reads.
         length = int(self.headers.get("Content-Length") or 0)
         body = self.rfile.read(length) if length else b""
+        # MP121.17: the per-engine save is retired.
+        if p.startswith("/api/profiles/model/") and p.count("/") == 4:
+            return self.json(404, {"key": "unknown-route", "args": []})
         # Brief 121 NB8b (MP121.10): a save of the document route. `dput=422` refuses
         # Temperature (`part` model, nothing written); otherwise the new revision.
         if p.startswith("/api/profiles/model/") and p.endswith("/document") and p.count("/") == 5:
@@ -3367,6 +3376,13 @@ class Handler(SimpleHTTPRequestHandler):
         # reply is 201 with the new id. The check opens the form and reads it; it
         # never presses Create, so the answer is a plain 201.
         if p == "/api/strata/prepare":
+            # MP121.17: `name` left the body.
+            try:
+                named = "name" in json.loads(body or b"{}")
+            except (ValueError, TypeError):
+                named = True
+            if named:
+                return self.json(400, {"key": "downloads-malformed", "args": []})
             return self.json(202, {"job": "dl00000009"})
         if p == "/api/profiles/model":
             try:
@@ -3450,6 +3466,22 @@ class Handler(SimpleHTTPRequestHandler):
 
     def do_DELETE(self):
         p = urlparse(self.path).path
+        # Brief 121 NB8c (MP121.15): the removal of one form. `twoforms=used` answers the
+        # manager's refusal for the Strata form, which a Strata Shadow holds; a profile
+        # with no form (`off`, `none`) has nothing to remove; `conflict=1` and `dput=409`
+        # play the changed-elsewhere refusal as the other writes do.
+        if p.startswith("/api/profiles/model/") and p.count("/") == 6 and p.split("/")[5] == "forms":
+            engine = unquote(p.split("/")[6])
+            if engine not in ("llama.cpp", "strata"):
+                return self.json(404, {"key": "unknown-route", "args": []})
+            pid = unquote(p.split("/")[4])
+            if pid != TWO_FORMS_ID or STATE["twoforms"] in ("off", "none"):
+                return self.json(404, {"key": "no-model-profile-named", "args": [pid]})
+            if STATE["twoforms"] == "used" and engine == "strata":
+                return self.json(409, {"key": "model-profile-assigned", "args": [TWO_FORMS_NAME, "strata-ip"]})
+            if STATE["conflict"] == "1" or STATE["dput"] == "409":
+                return self.json(409, {"key": "model-profile-changed-elsewhere", "args": []})
+            return self.json(200, {"running": [], "notConverged": []})
         # Brief 61: a key's delete, shaped by `gwkeys=`: 204 for a listed key,
         # 404 api-key-unknown for any other id.
         if p.startswith("/api/gateway/keys/") and p.count("/") == 4:

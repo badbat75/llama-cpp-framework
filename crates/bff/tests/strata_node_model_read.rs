@@ -268,31 +268,34 @@ impl App {
 async fn nd1_the_read_of_the_nodes_strata_model_profile_answers_a_document_the_page_accepts() {
     let app = app();
     let (status, doc) = app
-        .call(Method::GET, "/api/profiles/model/5e1a6831", None)
+        .call(Method::GET, "/api/profiles/model/5e1a6831/document", None)
         .await;
     assert_eq!(status, StatusCode::OK, "{doc}");
-    assert_eq!(doc["engine"], "strata");
-    assert_eq!(doc["engineAvailable"], true);
+    assert_eq!(doc["forms"]["llama.cpp"], Value::Null, "{doc}");
+    let strata = &doc["forms"]["strata"];
+    assert_eq!(strata["available"], true, "{doc}");
     assert_eq!(doc["id"], "5e1a6831");
     assert!(
         doc["id"].is_string(),
         "the page's guard needs a string id: {doc}"
     );
     assert!(doc["revision"].is_string(), "{doc}");
+    let neutral = doc["values"].as_object().expect("values object");
+    let form = strata["values"].as_object().expect("form values object");
+    // Every line of the section but its name, which is no value.
+    assert_eq!(neutral.len() + form.len(), 19, "{doc}");
+    assert!(!form.contains_key("display-name"), "{doc}");
     assert!(
-        doc["projectUrl"].is_null() || doc["projectUrl"].is_string(),
+        neutral.values().chain(form.values()).all(Value::is_string),
         "{doc}"
     );
-    let values = doc["values"].as_object().expect("values object");
-    assert_eq!(values.len(), 20, "{doc}");
-    assert!(values.values().all(Value::is_string), "{doc}");
 }
 
 #[tokio::test]
 async fn nd2_an_upper_case_id_reads_the_same_document_with_the_sections_spelling() {
     let app = app();
     let (status, doc) = app
-        .call(Method::GET, "/api/profiles/model/5E1A6831", None)
+        .call(Method::GET, "/api/profiles/model/5E1A6831/document", None)
         .await;
     assert_eq!(status, StatusCode::OK, "{doc}");
     assert_eq!(doc["id"], "5e1a6831", "{doc}");

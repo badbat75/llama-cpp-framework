@@ -25,6 +25,7 @@ import {
   LLAMA_RAW,
   addCard,
   build,
+  isOn,
   modelPage,
   scanBody,
 } from './test/prepare99.tsx'
@@ -44,19 +45,19 @@ afterEach(() => {
 const PREPARE = '/api/strata/prepare'
 const SCANNED = en('prepare-scanned', 'Qwen 3 27B')
 /** One refused start or scan, as its status and keyed body. */
-type Refusal = { status: number; key: string; args?: string[]; field?: string }
+type Refusal = { status: number; key: string; args?: string[] }
 /** The Prepare button of the card. */
 const prepareButton = (main: HTMLElement) =>
   within(main).getByRole('button', { name: en('prepare-start') })
 
 // ── 99.10: the request ──────────────────────────────────────────────────
 
-test('99 99.10: Prepare on a model page sends exactly profile, build, name, mtp and vision', async () => {
+test('99 99.10: Prepare on a model page sends exactly profile, build, mtp and vision', async () => {
   const { bff, main } = await modelPage({
     strataScan: () => scanBody([build()]),
   })
   fireEvent.click(
-    within(main).getByRole('button', { name: en('prepare-open') }),
+    within(main).getByRole('button', { name: en('prepare-open-add') }),
   )
   await within(main).findByText(SCANNED)
   fireEvent.click(prepareButton(main))
@@ -64,7 +65,6 @@ test('99 99.10: Prepare on a model page sends exactly profile, build, name, mtp 
   expect(bff.to('POST', PREPARE)[0]!.body).toEqual({
     profile: MODEL_PROFILE_ID,
     build: 0,
-    name: 'Qwen 27B',
     mtp: true,
     vision: false,
   })
@@ -80,7 +80,7 @@ test('99 99.10: from the Add form the request also names the instance profile', 
   await waitFor(() => expect(bff.to('POST', PREPARE)).toHaveLength(1))
   expect(
     Object.keys(bff.to('POST', PREPARE)[0]!.body as object).sort(),
-  ).toEqual(['build', 'instanceProfile', 'mtp', 'name', 'profile', 'vision'])
+  ).toEqual(['build', 'instanceProfile', 'mtp', 'profile', 'vision'])
 })
 
 test('99 99.10: while the start runs the button reads Starting and the card controls are aria-disabled', async () => {
@@ -97,7 +97,7 @@ test('99 99.10: while the start runs the button reads Starting and the card cont
   expect(starting.getAttribute('aria-disabled')).toBe('true')
   expect(
     within(main)
-      .getByRole('textbox', { name: en('prepare-name') })
+      .getByRole('switch', { name: en('prepare-mtp') })
       .getAttribute('aria-disabled'),
   ).toBe('true')
   held.resolve(reply(202, { job: 'pr00000001' }))
@@ -169,28 +169,6 @@ test.each<[string, () => Promise<Response>]>([
 // ── 99.11: the refusals of the start ────────────────────────────────────
 
 const START_REFUSALS: Array<[string, Refusal, string, boolean]> = [
-  [
-    '409 name taken, under the name field',
-    {
-      status: 409,
-      key: 'model-profile-name-taken',
-      args: [LLAMA_NAME],
-      field: 'name',
-    },
-    en('api-model-profile-name-taken', LLAMA_NAME),
-    false,
-  ],
-  [
-    '422 bad name, under the name field',
-    {
-      status: 422,
-      key: 'invalid-model-profile-id',
-      args: ['bad name'],
-      field: 'name',
-    },
-    en('api-invalid-model-profile-id', 'bad name'),
-    false,
-  ],
   [
     '409 download busy',
     { status: 409, key: 'download-busy' },
@@ -306,25 +284,18 @@ test.each(START_REFUSALS)(
         reply(refusal.status, {
           key: refusal.key,
           args: refusal.args ?? [],
-          ...(refusal.field ? { field: refusal.field } : {}),
         }),
     })
     await within(main).findByText(SCANNED)
-    const name = within(main).getByRole('textbox', {
-      name: en('prepare-name'),
-    }) as HTMLInputElement
+    const draft = within(main).getByRole('switch', { name: en('prepare-mtp') })
+    fireEvent.click(draft)
     fireEvent.click(prepareButton(main))
     await within(main).findByText(text)
     expect(bff.to('POST', PREPARE)).toHaveLength(1)
-    expect(name.value, 'the typed name is kept').toBe(LLAMA_NAME)
-    if (refusal.field) {
-      expect(name.getAttribute('aria-invalid')).toBe('true')
-      await waitFor(() => expect(document.activeElement).toBe(name))
-    } else {
-      await waitFor(() =>
-        expect(document.activeElement).toBe(prepareButton(main)),
-      )
-    }
+    await waitFor(() =>
+      expect(document.activeElement).toBe(prepareButton(main)),
+    )
+    expect(isOn(draft), 'the draft switch stays off').toBe(false)
     expect(
       !!within(main).queryByRole('button', { name: en('prepare-scan-again') }),
       'Scan again only where the refusal asks for it',

@@ -128,7 +128,7 @@ test('113 RA113.5: the notice sits after the title and before Found; no button i
   ).toBeNull()
 })
 
-test('112 SA112.8: the card draws no MTP or picture reader switch, no size line, no name field and no adds-to line; Found stays', async () => {
+test('112 SA112.8: the card draws no MTP or picture reader switch, no size line and no adds-to line; Found stays', async () => {
   const { main } = await outsideCard()
   expect(
     within(main).queryByRole('switch', { name: en('prepare-mtp') }),
@@ -136,7 +136,6 @@ test('112 SA112.8: the card draws no MTP or picture reader switch, no size line,
   expect(
     within(main).queryByRole('switch', { name: en('prepare-vision') }),
   ).toBeNull()
-  expect(within(main).queryByLabelText(en('prepare-name'))).toBeNull()
   expect(within(main).queryByText(/will be written/)).toBeNull()
   expect(within(main).queryByText(/is added to/)).toBeNull()
   expect(within(main).getByText('qwen.gguf')).toBeDefined()
@@ -178,7 +177,6 @@ test('112 SA112.8: with several builds the status stays prepare-scanned-many, an
   fireEvent.click(pick)
   await within(main).findByRole('switch', { name: en('prepare-mtp') })
   expect(within(main).queryByText(en('prepare-outside-catalog'))).toBeNull()
-  expect(within(main).getByLabelText(en('prepare-name'))).toBeDefined()
   // 113 RA113.4: Prepare is back, enabled, and the focus stays on the radio picked.
   const start = startOf(main)
   expect(start.getAttribute('aria-disabled')).not.toBe('true')

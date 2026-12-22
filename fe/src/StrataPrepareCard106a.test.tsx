@@ -249,8 +249,10 @@ test('106 106.5: nothing prepared and no size draws no writes paragraph', async 
     strataScan: () => scanBody([build({ prepared: [] })]),
   })
   await within(main).findByText(SCANNED)
-  // Control: the card is fully drawn (the name field is there).
-  expect(within(main).getByLabelText(en('prepare-name'))).toBeDefined()
+  // Control: the card is fully drawn (the draft switch is there).
+  expect(
+    within(main).getByRole('switch', { name: en('prepare-mtp') }),
+  ).toBeDefined()
   expect(card(main).textContent).not.toContain('Strata makes')
   expect(card(main).textContent).not.toContain(
     en('prepare-writes', 'X').split('X')[0]!,
@@ -370,7 +372,7 @@ test('106 106.7: the same order on the model page', async () => {
       }),
   })
   fireEvent.click(
-    within(main).getByRole('button', { name: en('prepare-open') }),
+    within(main).getByRole('button', { name: en('prepare-open-add') }),
   )
   const alert = await within(main).findByRole('alert')
   const actions = card(main).querySelector('.save-actions') as HTMLElement

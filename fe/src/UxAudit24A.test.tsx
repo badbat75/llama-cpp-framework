@@ -89,6 +89,7 @@ const LISTS: List[] = [
         id: 'Qwen3-27B',
         engine: 'llama.cpp',
         engineAvailable: true,
+        engines: [{ id: 'llama.cpp', available: true }],
         model: '',
         usedBy: [],
       },
@@ -254,6 +255,7 @@ function model(id: string, usedBy: string[]): ModelProfile {
     id,
     engine: 'llama.cpp',
     engineAvailable: true,
+    engines: [{ id: 'llama.cpp', available: true }],
     model: '',
     usedBy,
   }

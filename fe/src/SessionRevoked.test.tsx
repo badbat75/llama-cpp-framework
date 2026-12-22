@@ -307,7 +307,14 @@ function boot(
 // The model profiles list.
 
 function modelProfile(id: string, enabled: boolean, model = ''): ModelProfile {
-  return { id, engine: 'llama.cpp', engineAvailable: true, enabled, model }
+  return {
+    id,
+    engine: 'llama.cpp',
+    engineAvailable: true,
+    engines: [{ id: 'llama.cpp', available: true }],
+    enabled,
+    model,
+  }
 }
 
 function modelProfilesReads(bff: ReturnType<typeof fakeBff>): number {

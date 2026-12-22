@@ -1916,6 +1916,29 @@ table.used-by {
   rotate: 180deg;
 }
 
+/* The Engines row and a part's heading row (brief 121, MP121.12, MP121.14):
+   wrapping rows, their items centred on one line. */
+div[data-row] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+div[data-row='engines'] {
+  column-gap: var(--space-3);
+  margin-bottom: var(--space-3);
+}
+
+div[data-row='part'] {
+  justify-content: space-between;
+  margin: var(--space-6) 0 var(--space-2);
+}
+
+div[data-row='part'] > :first-child {
+  margin: 0;
+}
+
 /* A part of the model profile page that draws no heading is no box: its cards
    sit as the page's own (brief 121, D2). */
 section[data-bare] {

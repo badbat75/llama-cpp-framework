@@ -221,16 +221,21 @@ export function parseModelInfo(body: unknown): ModelInfoRead {
 
 /**
  * The layer facts of one model profile's model file (brief 19, 19 G.1):
- * `GET /api/profiles/model/<id>/model-info`, the id encoded as the profile read
+ * `GET /api/profiles/model/<id>/model-info` (with `engine`, the facts of that
+ * form's file), the id encoded as the profile read
  * encodes it, within the GET limit. `null` is a read that answered nothing: no
  * session, no manager, a body that is not of that shape, no answer in time, no
  * network. It is no session-ended answer: a page that cannot read its model
  * file keeps its session (decision 1).
  */
-export async function readModelInfo(id: string): Promise<ModelInfoRead> {
+export async function readModelInfo(
+  id: string,
+  engine?: string,
+): Promise<ModelInfoRead> {
   try {
+    const query = engine === undefined ? '' : `?engine=${engine}`
     const reply = await call(
-      `/api/profiles/model/${encodeURIComponent(id)}/model-info`,
+      `/api/profiles/model/${encodeURIComponent(id)}/model-info${query}`,
     )
     return reply.status === 200 ? parseModelInfo(reply.body) : null
   } catch {

@@ -1,5 +1,6 @@
-//! The Strata server and model profile documents and saves (98b.B1 and 98c.B1,
-//! `fe/briefs/98b-strata-server-profile.md` and `98c-strata-model-profile.md`).
+//! The Strata server profile document and save (98b.B1,
+//! `fe/briefs/98b-strata-server-profile.md`), and what the model profile routes
+//! share with them (the engine's name, its model pool, a body's `values`).
 //! A profile in Strata's pool is read from and written to Strata's own files,
 //! `strata/server@<id>.ini` and `strata/models.ini`, through the manager's
 //! `ReadFile` and `WriteFileIf`. This module holds the pure parts: the names of
@@ -35,13 +36,6 @@ fn server_defaults() -> Value {
     json!({ "ShutdownTimeout": "30", "AnswerRoom": "on", "ReasoningCloseRetry": "off" })
 }
 
-/// Whether `text` holds a section `id`, in any letter case of the name.
-pub(crate) fn holds(text: &str, id: &str) -> bool {
-    ini::parse_sections(text)
-        .iter()
-        .any(|section| section.id.eq_ignore_ascii_case(id))
-}
-
 /// The keys of section `id` of `text` as the file spells them; none when the
 /// section is not there.
 fn keys_of(text: &str, id: &str) -> BTreeMap<String, String> {
@@ -67,25 +61,6 @@ pub(crate) fn server_document(
         "values": keys_of(text, "Server"),
         "defaults": server_defaults(),
         "backends": backends,
-        "revision": revision,
-    })
-}
-
-/// The document of a Strata model profile (98c section 1): the envelope of the
-/// llama.cpp model document, with Strata's `engine` and its keys as `values`; its
-/// `id` is the section's own spelling of the name.
-pub(crate) fn model_document(text: &str, id: &str, revision: &str, available: bool) -> Value {
-    let section_id = ini::parse_sections(text)
-        .into_iter()
-        .find(|section| section.id.eq_ignore_ascii_case(id))
-        .map_or_else(|| id.to_string(), |section| section.id);
-    json!({
-        "id": section_id,
-        "engine": ENGINE_STRATA,
-        "engineAvailable": available,
-        "enabled": true,
-        "values": keys_of(text, id),
-        "projectUrl": Value::Null,
         "revision": revision,
     })
 }
@@ -120,16 +95,6 @@ pub(crate) fn server_text(
     values: &[(String, Option<String>)],
 ) -> Result<String, Refusal> {
     apply(current, "Server", values, strata_cfg::check_server_key)
-}
-
-/// The text of Strata's model profile `id` after a save (98c.B1), as
-/// [`server_text`] with the model keys (`model-profile-unknown-key`).
-pub(crate) fn model_text(
-    current: &str,
-    id: &str,
-    values: &[(String, Option<String>)],
-) -> Result<String, Refusal> {
-    apply(current, id, values, strata_cfg::check_model_key)
 }
 
 /// `current` with each pair written into section `section`, after its key passes

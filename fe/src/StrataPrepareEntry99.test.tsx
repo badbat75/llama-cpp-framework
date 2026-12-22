@@ -156,14 +156,18 @@ test('99 99.1: choosing a llama.cpp profile replaces the rest of the form by the
 
 test('99 99.2: a llama.cpp model page of a node with two engines draws Prepare for Strata as a collapsed button', async () => {
   const { main } = await modelPage()
-  const open = within(main).getByRole('button', { name: en('prepare-open') })
+  const open = within(main).getByRole('button', {
+    name: en('prepare-open-add'),
+  })
   expect(open.getAttribute('aria-expanded')).toBe('false')
   expect(open.className).toContain('secondary')
 })
 
 test('99 99.2: the button opens the card in place, with the focus on its heading (2.4.3)', async () => {
   const { main } = await modelPage({ strataScan: () => scanBody([build()]) })
-  const open = within(main).getByRole('button', { name: en('prepare-open') })
+  const open = within(main).getByRole('button', {
+    name: en('prepare-open-add'),
+  })
   fireEvent.click(open)
   expect(open.getAttribute('aria-expanded')).toBe('true')
   const heading = await within(main).findByRole('heading', {
@@ -180,7 +184,9 @@ test('99 99.2: the button opens the card in place, with the focus on its heading
 
 test('99 99.2: pressing the button again closes the card and returns the focus to the button', async () => {
   const { main } = await modelPage({ strataScan: () => scanBody([build()]) })
-  const open = within(main).getByRole('button', { name: en('prepare-open') })
+  const open = within(main).getByRole('button', {
+    name: en('prepare-open-add'),
+  })
   fireEvent.click(open)
   await within(main).findByRole('heading', {
     level: 3,
@@ -200,7 +206,9 @@ test('99 99.2: pressing the button again closes the card and returns the focus t
 
 test('99 99.2: the card Cancel closes it and returns the focus to the button', async () => {
   const { main } = await modelPage({ strataScan: () => scanBody([build()]) })
-  const open = within(main).getByRole('button', { name: en('prepare-open') })
+  const open = within(main).getByRole('button', {
+    name: en('prepare-open-add'),
+  })
   fireEvent.click(open)
   await within(main).findByRole('heading', {
     level: 3,
@@ -212,16 +220,16 @@ test('99 99.2: the card Cancel closes it and returns the focus to the button', a
 
 test('99 99.2 and 98.11: the button is absent on a node with one engine', async () => {
   const control = await modelPage()
-  within(control.main).getByRole('button', { name: en('prepare-open') })
+  within(control.main).getByRole('button', { name: en('prepare-open-add') })
   cleanup()
   const { main } = await modelPage({ engines: ENGINES_ONE })
   expect(
-    within(main).queryByRole('button', { name: en('prepare-open') }),
+    within(main).queryByRole('button', { name: en('prepare-open-add') }),
   ).toBeNull()
 })
 test('99 99.2: the button is absent on a Strata model profile page', async () => {
   const control = await modelPage()
-  within(control.main).getByRole('button', { name: en('prepare-open') })
+  within(control.main).getByRole('button', { name: en('prepare-open-add') })
   cleanup()
   startAt('#/profiles/model/strata-a')
   fakeBff(
@@ -249,7 +257,7 @@ test('99 99.2: the button is absent on a Strata model profile page', async () =>
     { timeout: 1500 },
   )
   expect(
-    within(main).queryByRole('button', { name: en('prepare-open') }),
+    within(main).queryByRole('button', { name: en('prepare-open-add') }),
   ).toBeNull()
 })
 
@@ -272,7 +280,9 @@ test('99 99.2: with unsaved edits on the model page the button stays and the sav
     { target: { value: 'false' } },
   )
   await waitFor(() => expect(main.querySelector('.save-bar')).not.toBeNull())
-  const open = within(main).getByRole('button', { name: en('prepare-open') })
+  const open = within(main).getByRole('button', {
+    name: en('prepare-open-add'),
+  })
   fireEvent.click(open)
   await within(main).findByText(en('prepare-saved-note'))
 })

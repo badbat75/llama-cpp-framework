@@ -1,7 +1,7 @@
 // The prepare card of a llama.cpp model profile for Strata (fe/briefs/99-strata-prepare.md,
 // S8d6a, criteria 99.3 to 99.12): read before one button. It scans the profile once
 // (GET /api/strata/scan), shows what Strata found and what is missing, the two
-// switches, what will be written, the name and where it goes, and starts the prepare
+// switches, what will be written and where it goes, and starts the prepare
 // (POST /api/strata/prepare). It is one component for the Add form of a Strata instance
 // profile and the llama.cpp model page; the page decides what a started prepare does.
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
@@ -13,7 +13,6 @@ import {
   sessionRevoked,
   type Reply,
 } from './api.ts'
-import { FieldError } from './Field.tsx'
 import { offerStart } from './DownloadPanel.tsx'
 import { fileSize } from './ModelSource.tsx'
 import { STRATA } from './engines.ts'
@@ -33,7 +32,7 @@ type Build = {
   prepared: Array<{ what: string; name: string; bytes: number | null }>
 }
 /** A refusal's words and what the card does with it (99.11, 99.12). */
-type Words = { text: string; field: boolean; retry: boolean; signIn: boolean }
+type Words = { text: string; retry: boolean; signIn: boolean }
 type Scan =
   | { kind: 'loading' }
   | { kind: 'builds'; builds: Build[]; problems: string[]; catalog: string[] }
@@ -43,7 +42,7 @@ type Scan =
 export type Started = { job: string; name: string } | null
 
 function words(text: string, extra: Partial<Words> = {}): Words {
-  return { text, field: false, retry: false, signIn: false, ...extra }
+  return { text, retry: false, signIn: false, ...extra }
 }
 
 function numberOf(value: unknown): number | null {
@@ -176,14 +175,8 @@ function refusalOf(reply: Reply, scan: boolean): Words {
     return words(t('api-client-unavailable'), { retry: scan })
   const error = apiError(reply.body)
   if (error === null) return words(t('request-failed'))
-  if (!scan && reply.status === 409 && error.key === 'model-profile-name-taken')
-    return words(t('api-model-profile-name-taken', error.args[0] ?? ''), {
-      field: true,
-    })
-  if (!scan && reply.status === 422 && error.key === 'invalid-model-profile-id')
-    return words(t('api-invalid-model-profile-id', error.args[0] ?? ''), {
-      field: true,
-    })
+  if (reply.status === 409 && error.key === 'strata-form-exists')
+    return words(t('api-strata-form-exists', error.args[0] ?? ''))
   if (reply.status === 409 && error.key === 'download-busy')
     return words(t('api-download-busy'))
   if (reply.status !== 422) return words(t('request-failed'))
@@ -257,8 +250,6 @@ export default function StrataPrepare({
   onCancel,
   onPrepared,
   onBusy,
-  keptName,
-  onNameTyped,
 }: {
   /** The llama.cpp model profile to prepare, and its name (or its id). */
   profile: string
@@ -275,14 +266,9 @@ export default function StrataPrepare({
   onPrepared: (started: Started) => void
   /** The start is in flight: the Add form keeps Escape from closing it. */
   onBusy?: (busy: boolean) => void
-  /** The name typed before the card was last closed, and the callback that keeps
-   *  what is typed in the form (99.1: a choice again brings it back). */
-  keptName?: string
-  onNameTyped?: (text: string) => void
 }) {
   const uid = useId()
   const title = useRef<HTMLHeadingElement>(null)
-  const nameField = useRef<HTMLInputElement>(null)
   const startButton = useRef<HTMLButtonElement>(null)
   const reads = useRef(0)
   const inFlight = useRef(false)
@@ -291,8 +277,6 @@ export default function StrataPrepare({
   const [mtpOn, setMtpOn] = useState(true)
   // null until the user switches it: the picture reader is on when its file was found.
   const [visionChoice, setVisionChoice] = useState<boolean | null>(null)
-  const [typed, setTyped] = useState(keptName ?? name)
-  const [nameError, setNameError] = useState('')
   const [starting, setStarting] = useState(false)
   const [alert, setAlert] = useState<Words | null>(null)
   const [asking, setAsking] = useState(false)
@@ -340,10 +324,7 @@ export default function StrataPrepare({
   const cannotId = `${uid}-cannot`
   const mtpHintId = `${uid}-mtp-hint`
   const visionHintId = `${uid}-vision-hint`
-  const nameId = `${uid}-name`
   const foundId = `${uid}-found`
-  const nameHintId = `${uid}-name-hint`
-  const nameErrorId = `${uid}-name-error`
   const [missingBefore, missingAfter] = t('prepare-missing-next').split(
     t('prepare-models-link'),
   )
@@ -368,22 +349,13 @@ export default function StrataPrepare({
 
   async function start() {
     if (inFlight.current || build === null || blocked) return
-    const sent = typed.trim()
-    if (sent === '') {
-      // 99.9: a blank name is refused here, before any send.
-      setNameError(t('api-invalid-model-profile-id', typed))
-      nameField.current?.focus()
-      return
-    }
     inFlight.current = true
     setStarting(true)
     onBusy?.(true)
     setAlert(null)
-    setNameError('')
     const body: Record<string, unknown> = {
       profile,
       build: pick,
-      name: sent,
       mtp: mtpOn,
       vision: visionOn,
       ...(instance === undefined ? {} : { instanceProfile: instance.id }),
@@ -410,16 +382,10 @@ export default function StrataPrepare({
           ? reply.body.job
           : null
       if (job === null) setAlert(words(t('request-failed')))
-      else onPrepared({ job, name: sent })
+      else onPrepared({ job, name })
     } else {
-      const refusal = refusalOf(reply, false)
-      if (refusal.field) {
-        setNameError(refusal.text)
-        nameField.current?.focus()
-      } else {
-        setAlert(refusal)
-        startButton.current?.focus()
-      }
+      setAlert(refusalOf(reply, false))
+      startButton.current?.focus()
     }
     inFlight.current = false
     setStarting(false)
@@ -617,43 +583,7 @@ export default function StrataPrepare({
                   : t('prepare-writes-what', whats))}
             </p>
           )}
-          <div className="field">
-            <div className="field-label">
-              <label htmlFor={nameId}>{t('prepare-name')}</label>
-            </div>
-            <div className="field-control">
-              <input
-                id={nameId}
-                ref={nameField}
-                type="text"
-                className="mono"
-                spellCheck={false}
-                autoComplete="off"
-                value={typed}
-                aria-disabled={starting || undefined}
-                aria-invalid={nameError === '' ? undefined : true}
-                aria-describedby={
-                  nameError === '' ? nameHintId : `${nameHintId} ${nameErrorId}`
-                }
-                onChange={(e) => {
-                  setTyped(e.target.value)
-                  onNameTyped?.(e.target.value)
-                  setNameError('')
-                }}
-                onKeyDown={(e) => {
-                  // Enter starts nothing here: the card sits in the Add form, which
-                  // would otherwise take the Enter as its submit (99.1).
-                  if (e.key === 'Enter') e.preventDefault()
-                }}
-              />
-              <p id={nameHintId} className="muted">
-                {t('prepare-name-hint')}
-              </p>
-              {nameError !== '' && (
-                <FieldError id={nameErrorId} text={nameError} alert />
-              )}
-            </div>
-          </div>
+          <p>{t('prepare-adds-form', name)}</p>
           <p>
             {instance === undefined
               ? t('prepare-adds-to-none')

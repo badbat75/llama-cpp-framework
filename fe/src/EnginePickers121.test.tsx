@@ -4,9 +4,9 @@
 // profile's Add lists, in its second optgroup (the prepare, brief 99), only the
 // llama.cpp profiles with no Strata form.
 //
-// The rows carry the old `engine` as the bff fills it until NB8c (the first form's):
-// the profile on both engines reads `engine: llama.cpp`, so a picker that reads
-// `engine` puts it in the wrong group; the profile with no form reads llama.cpp too.
+// The `engine` of a fixture row is retired (MP121.17) and a row without `engines`
+// has no form (ruling on NB8c): the profile on both engines is in the ready group,
+// the profile with no form in none.
 import {
   cleanup,
   fireEvent,
@@ -163,7 +163,7 @@ test('121 MP121.5: the Add of a Strata instance profile lists the profiles with 
   ).toEqual(['Qwen3-27B'])
 })
 
-test('121 MP121.5 (NB8a review): a row from a bff with no engines lands in the group of its engine: a strata row ready, a llama.cpp row to prepare', async () => {
+test('121 MP121.17 (ruling on NB8c): a row with no engines is offered in neither group: its retired engine names no form', async () => {
   startAt('#/profiles/instance/strata-ip')
   fakeBff({
     engines: ENGINES_TWO,
@@ -177,6 +177,7 @@ test('121 MP121.5 (NB8a review): a row from a bff with no engines lands in the g
     instanceProfiles: PROFILES,
     modelProfilesRaw: true,
     modelProfiles: [
+      row('strata-new', [STRATA]),
       {
         id: 'old-llama',
         name: 'old-llama',
@@ -205,8 +206,8 @@ test('121 MP121.5 (NB8a review): a row from a bff with no engines lands in the g
   const select = (await within(main).findByRole('combobox', {
     name: en('instance-profile-models-add-label'),
   })) as HTMLSelectElement
-  await waitFor(() =>
-    expect(inGroup(select, en('prepare-group-ready'))).toEqual(['old-strata']),
-  )
-  expect(inGroup(select, en('prepare-group-prepare'))).toEqual(['old-llama'])
+  await waitFor(() => expect(offered(select)).toContain('strata-new'))
+  expect(offered(select), 'no form is guessed from `engine`').toEqual([
+    'strata-new',
+  ])
 })

@@ -324,65 +324,16 @@ async fn b98b1_a_valid_save_of_a_strata_profile_writes_its_strata_file() {
 async fn b98c1_the_model_document_of_a_strata_profile_carries_its_engine_and_values() {
     let app = app();
     let (status, doc) = app
-        .call(Method::GET, "/api/profiles/model/gamma", None)
+        .call(Method::GET, "/api/profiles/model/gamma/document", None)
         .await;
     assert_eq!(status, StatusCode::OK, "{doc}");
-    assert_eq!(doc["engine"], json!("strata"), "{doc}");
-    assert_eq!(doc["engineAvailable"], json!(true), "{doc}");
+    assert_eq!(doc["forms"]["llama.cpp"], Value::Null, "{doc}");
+    assert_eq!(doc["forms"]["strata"]["available"], json!(true), "{doc}");
     assert_eq!(
-        doc["values"],
+        doc["forms"]["strata"]["values"],
         json!({ "arch": "hy4", "pack": "/models/g" }),
         "{doc}"
     );
-}
-
-#[tokio::test]
-async fn b98c1_a_model_key_outside_the_strata_set_is_422_before_the_manager_writes() {
-    let app = app();
-    let revision = app.revision_of("/api/profiles/model/gamma").await;
-    let (status, body) = app
-        .call(
-            Method::PUT,
-            "/api/profiles/model/gamma",
-            Some(json!({ "values": { "bogus-key": "1" }, "revision": revision })),
-        )
-        .await;
-    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
-    assert_eq!(body["key"], json!("model-profile-unknown-key"), "{body}");
-    assert_eq!(body["field"], json!("bogus-key"), "{body}");
-    assert!(app.writes().is_empty(), "{:?}", app.writes());
-}
-
-#[tokio::test]
-async fn b98c1_a_valid_save_of_a_strata_model_profile_writes_strata_models_ini() {
-    let app = app();
-    let revision = app.revision_of("/api/profiles/model/gamma").await;
-    let (status, body) = app
-        .call(
-            Method::PUT,
-            "/api/profiles/model/gamma",
-            Some(json!({ "values": { "arch": "inkling2" }, "revision": revision })),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(app.writes(), vec!["strata/models.ini".to_string()]);
-}
-
-#[tokio::test]
-async fn b98c1_a_no_op_save_of_a_strata_model_profile_writes_nothing() {
-    // The stored value is `hy4`: saving it again changes no byte, so no write
-    // (llama.cpp's save behaves the same way).
-    let app = app();
-    let revision = app.revision_of("/api/profiles/model/gamma").await;
-    let (status, body) = app
-        .call(
-            Method::PUT,
-            "/api/profiles/model/gamma",
-            Some(json!({ "values": { "arch": "hy4" }, "revision": revision })),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-    assert!(app.writes().is_empty(), "{:?}", app.writes());
 }
 
 #[tokio::test]
@@ -398,25 +349,5 @@ async fn b98b1_a_stale_revision_on_a_strata_save_is_409_and_writes_nothing() {
         .await;
     assert_eq!(status, StatusCode::CONFLICT, "{body}");
     assert_eq!(body["key"], json!("server-changed-elsewhere"), "{body}");
-    assert!(app.writes().is_empty(), "{:?}", app.writes());
-}
-
-#[tokio::test]
-async fn s7m5_a_stale_revision_on_a_strata_model_save_is_409_and_writes_nothing() {
-    let app = app();
-    let stale = "0".repeat(64);
-    let (status, body) = app
-        .call(
-            Method::PUT,
-            "/api/profiles/model/gamma",
-            Some(json!({ "values": { "arch": "inkling2" }, "revision": stale })),
-        )
-        .await;
-    assert_eq!(status, StatusCode::CONFLICT, "{body}");
-    assert_eq!(
-        body["key"],
-        json!("model-profile-changed-elsewhere"),
-        "{body}"
-    );
     assert!(app.writes().is_empty(), "{:?}", app.writes());
 }

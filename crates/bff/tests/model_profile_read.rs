@@ -1,62 +1,24 @@
-//! `GET /api/profiles/model/{id}`: one model profile section of the engine's `models.ini`
-//! / `models.ini.disabled`, read through the manager as the signed-in user,
-//! through `pai_bff::router_with_session` with a fake manager client and a
-//! fake authenticator (never the real bus, pipe, PAM or LogonUser). Each
-//! request runs under a deadline, so a bff that waits on the manager fails
-//! instead of hanging.
+//! `GET /api/profiles/model/{id}/document` for a profile llama.cpp's pool holds on a node not
+//! migrated (`fe/briefs/api-contract.md`), read through the manager as the signed-in user,
+//! through `pai_bff::router_with_session` with a fake manager client and a fake authenticator
+//! (never the real bus, pipe, PAM or LogonUser). Each request runs under a deadline, so a bff
+//! that waits on the manager fails instead of hanging.
 //!
-//! The answer (`fe/briefs/api-contract.md`, `GET /api/profiles/model/{id}`, and the
-//! section revision of ARCHITECTURE.md "Saving a model profile from the web"): 200
-//! and
-//! `{"id", "engine", "engineAvailable", "enabled", "values", "projectUrl",
-//! "revision"}`.
-//! - `id` as the file spells it: the id in the path is matched without case.
-//! - `engine` is the engine whose model profile file holds the section (llama.cpp,
-//!   the only engine) and `engineAvailable` is true for it: the same two
-//!   fields as the list's row (`tests/model_profiles.rs`), so the page shows one
-//!   engine cell in both.
-//! - `enabled`: true for a section of `models.ini`, false for one that is
-//!   only in `models.ini.disabled`. A section in both files is the enabled
-//!   one, as the list answers it.
-//! - `values`: the section's keys as its file holds them, as strings (the
-//!   value trimmed, everything from a `;` or `#` cut, the file's separators
-//!   kept, a repeated key read as the last line, the key's own spelling kept);
-//!   a key the section does not hold is absent, never null.
-//! - `projectUrl`: the section's `; url = ` comment, and empty when the
-//!   section has none. It is the configurator's reader, which lives in
-//!   `pai-core` `ini` so the web and the GUI read one URL the same way
-//!   (`crates/core/src/ini.rs`, the `project_url_of` tests).
-//! - `revision`: the section's identity, the `If-Match` pair of the save (the
-//!   `PUT` on this path): 64 lowercase hex digits, SHA-256 over `<file name>
-//!   LF <the section's lines, from its header
-//!   through its last non-blank line, as the file holds them, without that
-//!   last line's own ending>`: the section's own text, the endings between its
-//!   lines kept, its trailing blank lines and the ending of its last line cut.
-//!   So a final line break added to the file's last section, and a section
-//!   appended after it, leave its revision where it was. The same function as
-//!   the server read's revision
-//!   (`tests/server.rs`, keyed; the section's is not, B1), over a section
-//!   instead of a whole file, and it names the file the section sits in. It
-//!   does not move when another section of the file changes, it is another
-//!   for another file, and it is the same under another router's key.
-//! - llama-server's global `[*]` section is not a model profile, and an id that is
-//!   no section is nothing to read: 404 `no-model-profile-named`, the id echoed as
-//!   the only arg when it is a name a model profile can carry at all, as the list's
-//!   404 answers it.
-//! - A path with a segment below the section, `/api/profiles/model/alpha/*` (a raw
-//!   `*` or its percent form), is not this read: it is no path of this API, so
-//!   the router answers its own 404, with no body, and no manager is asked.
-//! - The bff's own error answers, as its served siblings (`tests/server.rs`,
-//!   `tests/model_profiles.rs`), `{"key", "args"}` and never the manager's detail:
-//!   401 `session-required` with the manager not connected to, 403
-//!   `session-not-administrator` when the manager refuses the read for the
-//!   signed-in user (which ends that session), 503 `client-unavailable` when
-//!   the manager is not there, went away, or is too slow, 502 `client-other`
-//!   for anything else, which keeps the session.
-//! - One connect per request, asked for the signed-in user, and the two
-//!   model profile files are read over it: no instance list, no status, no write. A
-//!   name in the request never becomes the principal.
-//! - `POST` and `DELETE` on the section path are not served.
+//! The joining of the record and both forms is `tests/nb7_one_model_profile.rs`. Pinned here:
+//! - the llama.cpp form's `values` are the section's keys as the file holds them, as strings
+//!   (trimmed, cut at `;` or `#`, a repeated key read as the last line), no name key among them,
+//!   and `projectUrl` its `; url = ` comment;
+//! - `revision` is an unkeyed SHA-256 over the record's and the forms' sections, each preceded
+//!   by its file's name, a section taken through its last non-blank line without that line's
+//!   ending;
+//! - llama-server's global `[*]` and an id no file holds are 404 `no-model-profile-named`, the
+//!   id echoed only when it is a name a model profile can carry;
+//! - the error answers are `{"key", "args"}` and never the manager's detail: 401
+//!   `session-required` with the manager not connected to, 403 `session-not-administrator`
+//!   ending that session, 503 `client-unavailable`, 502 `client-other`;
+//! - one connect per request, for the signed-in user; a name in the request never becomes the
+//!   principal;
+//! - `usedBy` and `shadows` from the instance profile pool.
 
 mod hermetic;
 use axum::body::Body;
@@ -104,6 +66,13 @@ const OFF: &str = "models.ini.disabled";
 
 /// The record of the model profiles' tags, read by the list and the page.
 const TAGS: &str = "model-tags.ini";
+
+/// The reads of one document, in order: the record, then each engine's pool.
+const DOCUMENT_READS: [&str; 3] = [
+    "read model-profiles.ini",
+    "read models.ini",
+    "read strata/models.ini",
+];
 
 /// The section the tests read, as a file holds it: CRLF file, Windows
 /// separators, a key spelled with an underscore, and a spelling order that is
@@ -233,33 +202,32 @@ const ALPHA_VALUE_LF: &str = "[alpha]\nmodel = /models/a.gguf\nn-gpu-layers = 10
 /// them (B1, ARCHITECTURE.md "(a) The model profile revision"). Computed outside
 /// the repo with Python's `hashlib` over the fixtures above, so the expected
 /// values are not read from the code under test.
-const REV_ALPHA_ON: &str = "78f40b0a04ee5db325fc05a31fa2c4ca425876e491034e09cb3b57dc6ce08128";
-const REV_ALPHA_OFF: &str = "190088fa0a610294113ca7e8c1e6d8706a74125df0be27be706229c24c966d1b";
-const REV_ALPHA_WITH_CTX: &str = "695818125dc6980ec79dff9887ee45d185fbe9eda4045cf2ee220552a5f650c1";
+const REV_ALPHA_ON: &str = "67d5aa4b81234967fef4f876d343cb7be5a77a150be6220399bc5e09f72b8ca3";
+const REV_ALPHA_WITH_CTX: &str = "d990f624efae81a9671d8dc64bdd9c1a7b709271cb0a798395674b9acc7cc175";
 
 /// The digest of `ALPHA_NO_BREAK_CRLF` in `models.ini`: the section's text
 /// with no final break, the bytes the rule hashes for it. It is `REV_ALPHA_ON`,
 /// the same section with a final break: the last line's own ending is not in
 /// the digest.
-const REV_ALPHA_NO_BREAK: &str = "78f40b0a04ee5db325fc05a31fa2c4ca425876e491034e09cb3b57dc6ce08128";
+const REV_ALPHA_NO_BREAK: &str = "67d5aa4b81234967fef4f876d343cb7be5a77a150be6220399bc5e09f72b8ca3";
 
 /// The digest of `ALPHA_NO_BREAK_LF` in `models.ini`, and of
 /// `ALPHA_VALUE_LF`: the same rule in an LF file, and the section with
 /// `n-gpu-layers` changed to 100.
 const REV_ALPHA_NO_BREAK_LF: &str =
-    "e6c12aa4b53316f831665396b123a022057437bcd704368d0801ab6fd84d9b0c";
-const REV_ALPHA_VALUE_LF: &str = "069d734e050fa1304cc6fb26d603416387bf3fdfd3b05ed2903fb56213b54fbb";
+    "bebe67822aac87fee101ef9dbdd3cad762a2669d1ccd9e57e53e4e9536f2bbac";
+const REV_ALPHA_VALUE_LF: &str = "f5108ec1478610b39a75a5bce648f0a352837db978ccc158fbfbcfc17f745e98";
 
-/// The same hash over the whole file, and over the `[Bigger]` section that
+/// The hash over the whole file, and the document revision of the `[Bigger]` section that
 /// sits below `ALPHA` in `FILE_ALPHA`: a revision that is one of those is
 /// caught. The whole file is not a section, so its text is hashed as it is.
-const REV_WHOLE_FILE: &str = "0317f7d7dee7ccbf438037df9174511e0c024f71bb67a4df38dd647218629612";
-const REV_NEIGHBOUR: &str = "4df42a23afd713792db2097713ef67505f40f9292f980ddc84063ed9ab090d4e";
+const REV_WHOLE_FILE: &str = "387d8cd1a4ad2e8cecf22d61e31b39a5ff8d8cbc4caa898f1cc4648831270746";
+const REV_NEIGHBOUR: &str = "73c4e1dcdef3cf27babc2853354a17282b7dc9bb9f4499190751c9faa3e887f9";
 
 /// The same hash over `ZETA` in `models.ini`: the section both appended-file
 /// tests read, so their expected value is its own and not the one of a section
 /// of the file that does not hold it.
-const REV_ZETA: &str = "ee75c89e95c2a3dddc76087b72b411dfe3faa04c7c7f718c8b55bd4b06ffdfd2";
+const REV_ZETA: &str = "aaf35b70dc08c8f4a0a5ea163dd8f2317d7cd07969e6266c756e81722ba84387";
 
 /// SipHash-2-4 of `s` under `key`, the reference implementation's own
 /// init (`v0 ^= k0`, `v1 ^= k1`, `v2 ^= k0`, `v3 ^= k1` over the four
@@ -336,11 +304,19 @@ fn hashed_section(section: &str) -> &str {
     kept.strip_suffix('\n').unwrap_or(kept)
 }
 
-/// The expected revision of a section: the file's name, a newline, the
-/// section's lines as `hashed_section` cuts them.
+/// The expected document revision of a profile llama.cpp's pool alone holds, on a node not
+/// migrated: the record's section and each form's, in engine order, each preceded by its
+/// file's name and followed by a newline.
 fn revision_of(file: &str, section: &str) -> String {
+    assert_eq!(file, ON, "the document reads the live pools only");
     let mut digest = Sha256::new();
-    digest.update(format!("{file}\n{}", hashed_section(section)).as_bytes());
+    digest.update(
+        format!(
+            "model-profiles.ini\n\n{file}\n{}\nstrata/models.ini\n\n",
+            hashed_section(section)
+        )
+        .as_bytes(),
+    );
     digest
         .finalize()
         .iter()
@@ -381,25 +357,6 @@ fn fnv1a(text: &str) -> String {
         (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3)
     });
     format!("{hash:016x}")
-}
-
-/// The document of `ALPHA`: its id, the section's two keys as strings, no URL
-/// comment, `enabled` from the file it was read from, and the revision
-/// computed here.
-fn alpha_document(file: &str, enabled: bool) -> Value {
-    json!({
-        "id": "alpha",
-        "name": "alpha",
-        "engine": "llama.cpp",
-        "engineAvailable": true,
-        "enabled": enabled,
-        "origin": null,
-        "values": { "model": "C:\\Models\\alpha.gguf", "n-gpu-layers": "99" },
-        "projectUrl": "",
-        "revision": revision_of(file, ALPHA),
-        "tags": [],
-        "usedBy": [],
-    })
 }
 
 // ── Fakes ───────────────────────────────────────────────────────────────
@@ -901,8 +858,12 @@ impl App {
     /// Signed in as `alice`, `GET /api/profiles/model/{id}` for the id `id`.
     async fn read(&self, id: &str) -> Reply {
         let cookie = self.sign_in_as(USER).await;
-        self.get(&format!("/api/profiles/model/{id}"), Some(&cookie), &[])
-            .await
+        self.get(
+            &format!("/api/profiles/model/{id}/document"),
+            Some(&cookie),
+            &[],
+        )
+        .await
     }
 }
 
@@ -1013,7 +974,9 @@ impl Reply {
 #[tokio::test]
 async fn without_a_session_the_manager_is_not_asked() {
     let app = app_holding(FILE_ALPHA, "");
-    let reply = app.get("/api/profiles/model/alpha", None, &[]).await;
+    let reply = app
+        .get("/api/profiles/model/alpha/document", None, &[])
+        .await;
     reply.assert_error(StatusCode::UNAUTHORIZED, "session-required");
     reply.assert_no_manager_detail();
     assert_eq!(app.connects.load(Ordering::SeqCst), 0, "no connect");
@@ -1078,51 +1041,32 @@ async fn v1a_a_model_page_with_no_section_is_404_and_asks_no_names() {
     );
 }
 
-/// A section of `models.ini`: the whole document, field for field, read over
-/// one connect as the signed-in user, from both model profile files and nothing
-/// else.
-#[tokio::test]
-async fn a_section_of_the_enabled_file_answers_the_document() {
-    let app = app_holding(FILE_ALPHA, "");
-    let doc = app.read("alpha").await.document();
-    assert_eq!(doc, alpha_document(ON, true));
-    assert_eq!(
-        app.calls(),
-        [
-            format!("read {ON}"),
-            format!("read {OFF}"),
-            format!("read {TAGS}")
-        ],
-        "the two preset files, the enabled one first, then the record of the tags, nothing else"
-    );
-    assert_eq!(app.connects.load(Ordering::SeqCst), 1, "one connect");
-}
-
 /// The fields, exactly those listed: the list row's `model` string is not there,
 /// and the engine pair is not spelled another way.
 #[tokio::test]
 async fn the_document_has_the_pinned_fields() {
     let app = app_holding_pool(FILE_ALPHA, "", POOL);
     let doc = app.read("alpha").await.document();
-    let mut names: Vec<&String> = doc.as_object().expect("an object").keys().collect();
-    names.sort();
+    let fields = |value: &Value| -> Vec<String> {
+        let mut names: Vec<String> = value
+            .as_object()
+            .expect("an object")
+            .keys()
+            .cloned()
+            .collect();
+        names.sort();
+        names
+    };
     assert_eq!(
-        names,
-        [
-            "enabled",
-            "engine",
-            "engineAvailable",
-            "id",
-            "name",
-            "origin",
-            "projectUrl",
-            "revision",
-            "tags",
-            "usedBy",
-            "values"
-        ],
-        "{}",
-        doc
+        fields(&doc),
+        ["forms", "id", "name", "revision", "shadows", "tags", "usedBy", "values"],
+        "{doc}"
+    );
+    assert_eq!(fields(&doc["forms"]), ["llama.cpp", "strata"], "{doc}");
+    assert_eq!(
+        fields(&doc["forms"]["llama.cpp"]),
+        ["available", "origin", "projectUrl", "values"],
+        "{doc}"
     );
     assert_eq!(
         doc["usedBy"],
@@ -1138,8 +1082,10 @@ async fn the_id_is_matched_without_case_and_answered_as_the_file_spells_it() {
     let app = app_holding("[Alpha]\nmodel = /models/a.gguf\n", "");
     let doc = app.read("alpha").await.document();
     assert_eq!(doc["id"], "Alpha", "the file's spelling");
-    assert_eq!(doc["enabled"], true);
-    assert_eq!(doc["values"], json!({ "model": "/models/a.gguf" }));
+    assert_eq!(
+        doc["forms"]["llama.cpp"]["values"],
+        json!({ "model": "/models/a.gguf" })
+    );
     let same = app.read("ALPHA").await.document();
     assert_eq!(same, doc, "the same section, any case in the path");
 }
@@ -1183,11 +1129,12 @@ async fn the_read_answers_which_instance_profiles_name_the_model() {
         assert_eq!(
             calls,
             [
+                "read model-profiles.ini".to_string(),
                 format!("read {ON}"),
-                format!("read {OFF}"),
+                "read strata/models.ini".to_string(),
                 format!("read {TAGS}")
             ],
-            "{id}: the two preset files, then the record of the tags, nothing else but the pool"
+            "{id}: the three files, then the record of the tags, nothing else but the pool"
         );
     }
 }
@@ -1222,8 +1169,8 @@ async fn a_read_of_no_such_section_asks_the_pool_nothing() {
     assert_eq!(
         app.calls(),
         [
+            "read model-profiles.ini".to_string(),
             format!("read {ON}"),
-            format!("read {OFF}"),
             "read strata/models.ini".to_string()
         ],
         "the 404 answers from the section list, the pool never read"
@@ -1284,38 +1231,6 @@ async fn a_profile_whose_list_id_differs_in_case_from_its_text_still_counts() {
     );
 }
 
-/// A section in both files is the enabled one: the values and the revision of
-/// `models.ini`, and `enabled` true, as the list answers the same id.
-#[tokio::test]
-async fn a_section_in_both_files_is_the_enabled_copy() {
-    let app = app_holding(FILE_ALPHA, FILE_ALPHA);
-    let doc = app.read("alpha").await.document();
-    assert_eq!(doc["enabled"], true, "the enabled copy");
-    assert_eq!(doc["values"], alpha_document(ON, true)["values"]);
-    assert_eq!(doc["revision"], REV_ALPHA_ON, "the enabled file's revision");
-    assert_ne!(
-        doc["revision"],
-        json!(revision_of(OFF, ALPHA)),
-        "not the switched-off file's"
-    );
-}
-
-/// A section that is only in `models.ini.disabled` is read: `enabled` false,
-/// and its revision is keyed on the file it sits in, so the same text in
-/// `models.ini` is another revision.
-#[tokio::test]
-async fn a_section_that_is_only_disabled_is_answered_switched_off() {
-    let app = app_holding("[Other]\nmodel = /models/o.gguf\n", FILE_ALPHA);
-    let doc = app.read("alpha").await.document();
-    assert_eq!(doc, alpha_document(OFF, false));
-    assert_eq!(doc["revision"], REV_ALPHA_OFF, "keyed on the file name");
-    assert_ne!(
-        doc["revision"],
-        json!(revision_of(ON, ALPHA)),
-        "one text, two files, two sections"
-    );
-}
-
 /// `values` are the strings the file holds: the value trimmed, everything from
 /// a `;` cut, the file's separators kept, an empty value the empty string, the
 /// key spelled as the file spells it, and a key the section does not hold
@@ -1326,7 +1241,7 @@ async fn values_are_the_strings_the_file_holds() {
     let app = app_holding(file, "");
     let doc = app.read("Gamma").await.document();
     assert_eq!(
-        doc["values"],
+        doc["forms"]["llama.cpp"]["values"],
         json!({
             "model": "C:\\Models\\gamma gguf.gguf",
             "n-gpu-layers": "99",
@@ -1336,16 +1251,21 @@ async fn values_are_the_strings_the_file_holds() {
         "raw strings, as the file's parser reads them"
     );
     assert!(
-        doc["values"].get("ctx-size").is_none(),
+        doc["forms"]["llama.cpp"]["values"]
+            .get("ctx-size")
+            .is_none(),
         "a key the section does not hold is absent, not null: {}",
-        doc["values"]
+        doc["forms"]["llama.cpp"]["values"]
     );
     assert!(
-        doc["values"]["model"].is_string(),
+        doc["forms"]["llama.cpp"]["values"]["model"].is_string(),
         "a value is a string, never a number: {}",
-        doc["values"]
+        doc["forms"]["llama.cpp"]["values"]
     );
-    assert_eq!(doc["projectUrl"], "", "no `; url = ` comment");
+    assert_eq!(
+        doc["forms"]["llama.cpp"]["projectUrl"], "",
+        "no `; url = ` comment"
+    );
 }
 
 /// A section with no keys is a model profile the file declares with its header
@@ -1354,9 +1274,12 @@ async fn values_are_the_strings_the_file_holds() {
 async fn a_section_with_no_keys_answers_empty_values() {
     let app = app_holding("[Bare]\n\n[alpha]\nmodel = /models/a.gguf\n", "");
     let doc = app.read("Bare").await.document();
-    assert_eq!(doc["values"], json!({}), "an empty object");
+    assert_eq!(
+        doc["forms"]["llama.cpp"]["values"],
+        json!({}),
+        "an empty object"
+    );
     assert_eq!(doc["id"], "Bare");
-    assert_eq!(doc["enabled"], true);
 }
 
 /// A key written twice in the section reads as the last line, as the file's
@@ -1369,7 +1292,7 @@ async fn a_repeated_key_is_the_last_line() {
     );
     let doc = app.read("Delta").await.document();
     assert_eq!(
-        doc["values"],
+        doc["forms"]["llama.cpp"]["values"],
         json!({ "model": "/models/last.gguf" }),
         "the last line wins"
     );
@@ -1387,11 +1310,11 @@ async fn the_project_url_comes_from_the_url_comment() {
     );
     let doc = app.read("Eps").await.document();
     assert_eq!(
-        doc["projectUrl"], "https://example.org/a",
+        doc["forms"]["llama.cpp"]["projectUrl"], "https://example.org/a",
         "the first url comment"
     );
     assert_eq!(
-        doc["values"],
+        doc["forms"]["llama.cpp"]["values"],
         json!({ "model": "/models/e.gguf" }),
         "a comment is not a key"
     );
@@ -1418,16 +1341,11 @@ async fn the_global_section_is_not_a_model_profile() {
     // The files are read as they are for any other id: the answer comes from
     // the section list, which carries no `*`. One connect and two reads each,
     // and nothing else: no write, no status, no instance list.
-    let pair = [
-        format!("read {ON}"),
-        format!("read {OFF}"),
-        "read strata/models.ini".to_string(),
-    ];
-    let asked: Vec<String> = pair.iter().cloned().cycle().take(9).collect();
+    let asked: Vec<&str> = DOCUMENT_READS.iter().copied().cycle().take(9).collect();
     assert_eq!(
         app.calls(),
         asked,
-        "the two preset files and Strata's pool, three times"
+        "the record and the two pools, three times"
     );
     assert_eq!(app.connects.load(Ordering::SeqCst), 3, "one each");
 }
@@ -1475,11 +1393,11 @@ async fn an_unknown_id_is_not_found() {
     assert_eq!(
         app.calls(),
         [
+            "read model-profiles.ini".to_string(),
             format!("read {ON}"),
-            format!("read {OFF}"),
             "read strata/models.ini".to_string()
         ],
-        "both files were read"
+        "the record and both pools were read"
     );
 }
 
@@ -1517,7 +1435,7 @@ async fn a_refused_user_is_answered_403_and_signed_out() {
     let cookie = app.sign_in_as(USER).await;
     let other = app.sign_in_as("root").await;
     let reply = app
-        .get("/api/profiles/model/alpha", Some(&cookie), &[])
+        .get("/api/profiles/model/alpha/document", Some(&cookie), &[])
         .await;
     reply.assert_error(StatusCode::FORBIDDEN, "session-not-administrator");
     reply.assert_no_manager_detail();
@@ -1529,7 +1447,7 @@ async fn a_refused_user_is_answered_403_and_signed_out() {
         .assert_signed_in_as("root");
     assert_eq!(
         app.calls(),
-        [format!("read {ON}")],
+        ["read model-profiles.ini"],
         "the refusal ends the read: {:?}",
         app.calls()
     );
@@ -1553,7 +1471,7 @@ async fn a_manager_gone_during_the_read_is_unavailable() {
     let cookie = app.sign_in_as(USER).await;
     app.set_read_failure(Failure::Unavailable);
     let reply = app
-        .get("/api/profiles/model/alpha", Some(&cookie), &[])
+        .get("/api/profiles/model/alpha/document", Some(&cookie), &[])
         .await;
     reply.assert_error(StatusCode::SERVICE_UNAVAILABLE, "client-unavailable");
     reply.assert_no_manager_detail();
@@ -1568,7 +1486,7 @@ async fn a_manager_too_slow_is_unavailable() {
     app.set_read_pause_ms(2000);
     let cookie = app.sign_in_as(USER).await;
     let started = Instant::now();
-    app.get("/api/profiles/model/alpha", Some(&cookie), &[])
+    app.get("/api/profiles/model/alpha/document", Some(&cookie), &[])
         .await
         .assert_error(StatusCode::SERVICE_UNAVAILABLE, "client-unavailable");
     let took = started.elapsed();
@@ -1588,14 +1506,14 @@ async fn any_other_failure_is_client_other_and_keeps_the_session() {
     app.set_read_failure(Failure::Other("the read failed".into()));
     let cookie = app.sign_in_as(USER).await;
     let reply = app
-        .get("/api/profiles/model/alpha", Some(&cookie), &[])
+        .get("/api/profiles/model/alpha/document", Some(&cookie), &[])
         .await;
     reply.assert_error(StatusCode::BAD_GATEWAY, "client-other");
     reply.assert_no_manager_detail();
     app.get("/api/session", Some(&cookie), &[])
         .await
         .assert_signed_in_as(USER);
-    app.get("/api/profiles/model/alpha", Some(&cookie), &[])
+    app.get("/api/profiles/model/alpha/document", Some(&cookie), &[])
         .await
         .assert_error(StatusCode::BAD_GATEWAY, "client-other");
 }
@@ -1610,7 +1528,7 @@ async fn the_read_connects_as_the_signed_in_user() {
         let app = app_holding(FILE_ALPHA, "");
         let cookie = app.sign_in_as(user).await;
         assert_eq!(
-            app.get("/api/profiles/model/alpha", Some(&cookie), &[])
+            app.get("/api/profiles/model/alpha/document", Some(&cookie), &[])
                 .await
                 .document()["id"],
             "alpha",
@@ -1625,11 +1543,12 @@ async fn the_read_connects_as_the_signed_in_user() {
         assert_eq!(
             app.calls(),
             [
+                "read model-profiles.ini".to_string(),
                 format!("read {ON}"),
-                format!("read {OFF}"),
+                "read strata/models.ini".to_string(),
                 format!("read {TAGS}")
             ],
-            "{user}: the preset files, the record of the tags, and nothing else"
+            "{user}: the three files, the record of the tags, and nothing else"
         );
     }
 }
@@ -1642,7 +1561,7 @@ async fn a_name_in_the_request_is_never_the_principal() {
     let cookie = app.sign_in_as(USER).await;
     let doc = app
         .get(
-            "/api/profiles/model/alpha?user=root",
+            "/api/profiles/model/alpha/document?user=root",
             Some(&cookie),
             &[("x-user", "root"), ("x-principal", "root")],
         )
@@ -1658,16 +1577,15 @@ async fn a_name_in_the_request_is_never_the_principal() {
 
 // ── The route ───────────────────────────────────────────────────────────
 
-/// `POST` on the section path is not served: the method is not routed, so the
-/// section is never read. `DELETE` IS served there since MP2
-/// (`DELETE /api/profiles/model/{id}`, pinned in `model_profile_create.rs`).
+/// `POST` on the document path is not served: the method is not routed, so
+/// nothing is read.
 #[tokio::test]
-async fn post_on_the_section_path_is_not_served() {
+async fn post_on_the_document_path_is_not_served() {
     let app = app_holding(FILE_ALPHA, "");
     let cookie = app.sign_in_as(USER).await;
     let request = Request::builder()
         .method(Method::POST)
-        .uri("/api/profiles/model/alpha")
+        .uri("/api/profiles/model/alpha/document")
         .header(header::COOKIE, cookie)
         .header(header::CONTENT_TYPE, "application/json")
         .body(Body::from(json!({ "values": {} }).to_string()))
@@ -1676,7 +1594,7 @@ async fn post_on_the_section_path_is_not_served() {
     assert_eq!(
         reply.status,
         StatusCode::METHOD_NOT_ALLOWED,
-        "POST /api/profiles/model/alpha: {}",
+        "POST /api/profiles/model/alpha/document: {}",
         reply.body
     );
     assert_eq!(app.connects.load(Ordering::SeqCst), 0, "no connect");
@@ -1716,43 +1634,6 @@ async fn the_revision_is_the_hash_of_the_file_and_the_section() {
         revision,
         fnv1a(ALPHA),
         "not the unkeyed hash of the section"
-    );
-}
-
-/// The same section answers the same revision twice through one router, and
-/// a change to another section of the file does not move it: the page's
-/// `If-Match` pair stays valid while someone edits a neighbour, and a section
-/// appended after it leaves the one before alone. The appended section has a
-/// revision of its own, over its own text and the file it sits in.
-#[tokio::test]
-async fn the_revision_is_stable_across_another_section() {
-    let grown = format!("{FILE_ALPHA}{ZETA}");
-    let one = app_holding(FILE_ALPHA, "").read("alpha").await.document();
-    let twice = app_holding(FILE_ALPHA, "").read("alpha").await.document();
-    let after = app_holding(&grown, "").read("alpha").await.document();
-    assert_eq!(one["revision"], twice["revision"], "one router, twice");
-    assert_eq!(one["revision"], REV_ALPHA_ON);
-    assert_eq!(
-        after["revision"], one["revision"],
-        "a section added after it does not change it"
-    );
-    let appended = app_holding(&grown, "").read("Zeta").await.document();
-    assert_eq!(
-        appended["revision"], REV_ZETA,
-        "the appended section has a revision of its own"
-    );
-    assert_eq!(
-        appended["revision"],
-        json!(revision_of(ON, ZETA)),
-        "its own text, in the file it sits in"
-    );
-    assert_ne!(
-        appended["revision"], REV_NEIGHBOUR,
-        "not the hash of [Bigger], the section above it in the same file"
-    );
-    assert_ne!(
-        appended["revision"], one["revision"],
-        "two sections of one file are two identities"
     );
 }
 
@@ -1900,8 +1781,8 @@ async fn the_revision_is_the_same_under_another_key() {
         "the hash of the same input, whatever the router's key"
     );
     assert_eq!(
-        under_b["values"],
-        alpha_document(ON, true)["values"],
+        under_b["forms"]["llama.cpp"]["values"],
+        json!({ "model": "C:\\Models\\alpha.gguf", "n-gpu-layers": "99" }),
         "the values do not depend on the key"
     );
 }
@@ -1933,9 +1814,17 @@ async fn the_digest_covers_the_section_as_the_file_is_written() {
     }
 
     // The three parse to the same keys: only the text of the section differs.
-    let values = once.json()["values"].clone();
-    assert_eq!(values, twice.json()["values"], "the key written twice");
-    assert_eq!(values, crlf.json()["values"], "the other line endings");
+    let values = once.json()["forms"]["llama.cpp"]["values"].clone();
+    assert_eq!(
+        values,
+        twice.json()["forms"]["llama.cpp"]["values"],
+        "the key written twice"
+    );
+    assert_eq!(
+        values,
+        crlf.json()["forms"]["llama.cpp"]["values"],
+        "the other line endings"
+    );
 
     // And they are three different sections.
     let (a, b, c) = (once.token(), twice.token(), crlf.token());
@@ -1967,7 +1856,7 @@ async fn v2d_values_hold_no_name_key_and_name_still_answers() {
     set_names(&app, &[("model", "alpha", "Alpha tuned")]);
     let doc = app.read("alpha").await.document();
     assert_eq!(
-        doc["values"],
+        doc["forms"]["llama.cpp"]["values"],
         json!({ "model": "/models/a.gguf" }),
         "no name key is a value: {doc}"
     );
@@ -1981,7 +1870,7 @@ async fn v2d_a_key_only_starting_with_a_name_key_stays_in_values() {
     let app = app_holding(file, "");
     let doc = app.read("alpha").await.document();
     assert_eq!(
-        doc["values"],
+        doc["forms"]["llama.cpp"]["values"],
         json!({ "name-alt": "x", "display-name-alt": "y", "model": "/models/a.gguf" }),
         "{doc}"
     );
@@ -2010,14 +1899,15 @@ async fn s31_3_3_the_read_answers_the_shadows_of_the_model() {
     assert_eq!(
         app.read("alpha").await.document()["shadows"],
         json!([
-            { "profile": "beta", "profileName": "Big box", "id": "5a1b2c3d", "name": "Alpha tuned", "enabled": true },
-            { "profile": "gamma", "profileName": "Gamma box", "id": "5a1b2c3e", "name": "Alpha small", "enabled": true }
+            { "profile": "beta", "profileName": "Big box", "id": "5a1b2c3d", "name": "Alpha tuned", "enabled": true, "engine": "llama.cpp" },
+            { "profile": "gamma", "profileName": "Gamma box", "id": "5a1b2c3e", "name": "Alpha small", "enabled": true, "engine": "llama.cpp" }
         ]),
         "one item per Shadow, in the pool's order"
     );
-    assert!(
-        app.read("delta").await.document().get("shadows").is_none(),
-        "a model with no Shadow carries no `shadows` key: the document it always was"
+    assert_eq!(
+        app.read("delta").await.document()["shadows"],
+        json!([]),
+        "a model with no Shadow answers none"
     );
 }
 
@@ -2047,7 +1937,11 @@ async fn the_read_of_a_model_with_shadows_reads_the_pool_once() {
     let pool = format!("{POOL}\n[beta/5a1b2c3d]\nsame-as = alpha\ndisplay-name = Alpha tuned\n");
     let app = app_holding_pool(FILE_ALPHA, "", &pool);
     let doc = app.read("alpha").await.document();
-    assert!(doc.get("shadows").is_some(), "positive control: {doc}");
+    assert_eq!(
+        doc["shadows"].as_array().map(Vec::len),
+        Some(1),
+        "positive control: {doc}"
+    );
     let reads = app
         .calls()
         .iter()

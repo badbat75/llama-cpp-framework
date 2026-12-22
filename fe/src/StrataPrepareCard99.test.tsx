@@ -2,20 +2,13 @@
 // prepare card, read before one button: the scan, the builds, what Strata found,
 // what is missing, the two switches, what will be written, the name and where it
 // goes. The start and its refusals are in StrataPrepareStart99.test.tsx. Names: `99 99.n:`.
-import {
-  act,
-  cleanup,
-  fireEvent,
-  waitFor,
-  within,
-} from '@testing-library/react'
+import { act, cleanup, fireEvent, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { deferred, en, stubDialog } from './test/bff.ts'
 import {
   LLAMA,
   LLAMA_NAME,
   LLAMA_RAW,
-  READY,
   addCard,
   addForm,
   build,
@@ -277,40 +270,7 @@ test('99 99.8 (amended by 106.5: the derived files are no longer listed): with k
   expect(within(main).getByText(WRITES_TAIL, { exact: false })).toBeDefined()
 })
 
-// ── 99.9: the name and the instance profile ─────────────────────────────
-
-test('99 99.9: the name is prefilled with the llama.cpp profile name, or its id when it has none', async () => {
-  const { main, select } = await addCard({
-    strataScan: () => scanBody([build()]),
-  })
-  const name = within(main).getByRole('textbox', {
-    name: en('prepare-name'),
-  }) as HTMLInputElement
-  expect(name.value).toBe(LLAMA_NAME)
-  await within(main).findByText(en('prepare-scanned', 'Qwen 3 27B'))
-  fireEvent.change(select!, { target: { value: LLAMA_RAW } })
-  await waitFor(() =>
-    expect(
-      (
-        within(main).getByRole('textbox', {
-          name: en('prepare-name'),
-        }) as HTMLInputElement
-      ).value,
-    ).toBe(LLAMA_RAW),
-  )
-})
-
-test('99 99.9: a blank name is refused in the field before any send', async () => {
-  const { bff, main } = await addCard({ strataScan: () => scanBody([build()]) })
-  await within(main).findByText(en('prepare-scanned', 'Qwen 3 27B'))
-  const name = within(main).getByRole('textbox', { name: en('prepare-name') })
-  fireEvent.change(name, { target: { value: '   ' } })
-  fireEvent.click(
-    within(main).getByRole('button', { name: en('prepare-start') }),
-  )
-  expect(name.getAttribute('aria-invalid')).toBe('true')
-  expect(bff.to('POST', '/api/strata/prepare')).toHaveLength(0)
-})
+// ── 99.9: the instance profile ─────────────────────────────
 
 test('99 99.9: from the Add form the card says it is added to the instance profile by name', async () => {
   const { main } = await addCard({ strataScan: () => scanBody([build()]) })
@@ -321,48 +281,10 @@ test('99 99.9: from the Add form the card says it is added to the instance profi
 test('99 99.9: a card opened from a model page says to add it from the profile page', async () => {
   const { main } = await modelPage({ strataScan: () => scanBody([build()]) })
   fireEvent.click(
-    within(main).getByRole('button', { name: en('prepare-open') }),
+    within(main).getByRole('button', { name: en('prepare-open-add') }),
   )
   await within(main).findByText(en('prepare-scanned', 'Qwen 3 27B'))
   within(main).getByText(en('prepare-adds-to-none'))
-})
-
-test('99 99.9: Enter in the Name field sends no POST, neither the add nor the prepare start', async () => {
-  const { bff, main, form } = await addCard({
-    strataScan: () => scanBody([build()]),
-  })
-  await within(main).findByText(en('prepare-scanned', 'Qwen 3 27B'))
-  const name = within(main).getByRole('textbox', { name: en('prepare-name') })
-  fireEvent.keyDown(name, { key: 'Enter' })
-  fireEvent.submit(form)
-  expect(
-    bff.calls.filter((c) => c.method === 'POST'),
-    'no write',
-  ).toEqual([])
-})
-
-test('99 99.1: a typed name is kept when the same llama.cpp profile is chosen again', async () => {
-  const { main, select } = await addCard({
-    strataScan: () => scanBody([build()]),
-  })
-  await within(main).findByText(en('prepare-scanned', 'Qwen 3 27B'))
-  fireEvent.change(
-    within(main).getByRole('textbox', { name: en('prepare-name') }),
-    { target: { value: 'Mine' } },
-  )
-  fireEvent.change(select!, { target: { value: READY } })
-  fireEvent.change(select!, { target: { value: LLAMA } })
-  await within(main).findByRole('heading', {
-    level: 3,
-    name: en('prepare-title', LLAMA_NAME),
-  })
-  expect(
-    (
-      within(main).getByRole('textbox', {
-        name: en('prepare-name'),
-      }) as HTMLInputElement
-    ).value,
-  ).toBe('Mine')
 })
 
 test('99 99.6: prepare-cannot-start is not drawn under a build with missing files', async () => {

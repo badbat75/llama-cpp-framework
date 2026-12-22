@@ -179,6 +179,23 @@ What each part of the new page replaces:
   document and save), the list rows' `engine`, `engineAvailable` and `enabled`, and `name` in the prepare's body (400
   `downloads-malformed` from then on); the retired fe strings of section 6 leave `en_US.json`. The fe's row check (`isModelProfile`)
   stops requiring `engine` and `engineAvailable` in the same slice, or the list reads as failed once the bff drops them.
+- **Rulings on NB8c** (coordinator, 2026-12-22). MP121.16: an instance profile entry reads its model's values from the
+  form of its own engine, so a Strata entry reads the Strata form's `mmproj`, whatever other form the profile has.
+  MP121.14: when both reasons apply, the one in use is shown. MP121.13: `prepare-adds-to` and `prepare-adds-to-none`
+  stay beside `prepare-adds-form`; the Add form's prepare card loses the name field too. The create form's copy sources
+  (`NewModelProfile.tsx`) are filtered by the row's `engines`.
+  `prepare-custom` becomes "Strata has no known recipe for this fine-tune: it is prepared as a custom model." (the name
+  field it pointed at is gone). A row without `engines` is malformed: the fallback to `engine` and `engineAvailable` goes.
+  MP121.15, from the review: while any DELETE of this page is in flight no other opens; a removal that fails always shows
+  its words, also when the user typed meanwhile (the verb is then disabled for the unsaved edits); a 404 whose re-read
+  still finds the profile, without that form, says `model-profile-form-removed`, since the profile itself was not deleted.
+  From the browser review (2026-12-22): the llama.cpp part cannot be added back from the page, so its confirm says it,
+  `model-profile-remove-form-question-llama`: "Remove {0} from {1}? Its {1} settings are deleted and cannot be added back
+  to this profile; the shared settings and the other engine's stay. Its files stay in the models folder." Strata's keeps
+  `model-profile-remove-form-question`. The 504 of a form's removal has its own words, `model-profile-remove-form-unknown`:
+  "Not confirmed: the manager did not answer in time. If {0} is still on {1}, its part is still shown below." The three
+  buttons with an icon take `icon-button-gap`; the Engines row has `column-gap` and `margin-bottom` `--space-3`, and no
+  margin on its button.
 
 ## 5. Keyboard, focus order, screen reader
 
@@ -257,7 +274,7 @@ unchanged in their expects but for the Sampling card's new place.
 | `model-profiles-engines` | `engines=two&twoforms=one` | `#/profiles/model`: one row `Swift-Qwen4` whose Engines list holds `llama.cpp` and `Strata` (MP121.1, .2); probe: no `th` with the text "Engine"; chips' centres within 1 px; at 320 the name cell's muted line reads `llama.cpp, Strata` and every delete button's right edge is inside the table's scroll box (`.table-scroll` `scrollWidth` = `clientWidth`). Selectors read a chip's text through its span (`li:has(> span:text-is("Strata"))`): `li:text-is` never matches |
 | `model-profiles-engines-one` | `engines=two&stratamodels=one` | llama.cpp-only rows: each Engines cell one chip `llama.cpp`; the installed `strata-a` row reads `Strata`, never `strata` (MP121.2) |
 | `model-profile-two-forms` | `engines=two&twoforms=one` | `#/profiles/model/5e1a6831`: `h2` Every engine, llama.cpp, Strata in that order; card Sampling and reasoning in Every engine; no card "Sampling overrides"; buttons "Remove from llama.cpp" and "Remove from Strata" (MP121.6 to .9, .14); probe: each Remove's centre y within 1 px of its `h2`'s at 1280, its right edge at the part's right edge within 1 px |
-| `model-profile-engines-row` | `engines=two` | `#/profiles/model/Qwen3-27B`: label Engines, one chip llama.cpp, button Add to Strata; no Remove button; no `h2` Strata (MP121.12, .14); probe: label, chip and button centres within 1 px; gap chip to button 16 px (`--space-3`) |
+| `model-profile-engines-row` | `engines=two` | `#/profiles/model/Qwen3-27B`: label Engines, one chip llama.cpp, button Add to Strata; no Remove button; no `h2` Strata (MP121.12, .14); probe: label, chip and button centres within 1 px; gap chip to button 12 px (`--space-3`) |
 | `model-profile-one-engine` | (default, one engine) | `#/profiles/model/Qwen3-27B`: no label Engines, no `h2` Every engine; the second card is Sampling and reasoning (MP121.6, D2) |
 | `model-profile-add-strata` | `engines=two` | click Add to Strata, then the prepare card; gone: the field named "Name of the Strata model profile"; the text of `prepare-adds-form` (MP121.13) |
 | `model-profile-remove-confirm` | `engines=two&twoforms=one` | click Remove from Strata, then the group with `model-profile-remove-form-question` and the verb Remove (MP121.15) |

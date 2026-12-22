@@ -19,7 +19,7 @@ import Dialog from './Dialog.tsx'
 import { offerStart } from './DownloadPanel.tsx'
 import { Icon } from './Icon.tsx'
 import { EngineRadios, EnginesUnread } from './EngineChoice.tsx'
-import { LLAMA, STRATA, useEngines } from './engines.ts'
+import { LLAMA, STRATA, engineEntries, useEngines } from './engines.ts'
 import { type NameOf } from './Instances.tsx'
 import {
   CreateField,
@@ -215,7 +215,9 @@ function NewProfileForm({
   // A Strata profile starts empty or as a copy (98.5); its first choice says so.
   const first: Source = strata ? 'empty' : 'file'
   // The copy choice lists the profiles of the chosen engine only (98.4).
-  const copyRows = rows.filter((r) => r.engine === engine)
+  const copyRows = rows.filter((r) =>
+    (engineEntries(r) ?? []).some((e) => e.id === engine),
+  )
   const [errors, setErrors] = useState<{
     id?: string
     model?: string

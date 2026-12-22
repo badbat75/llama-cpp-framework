@@ -55,7 +55,8 @@ const PREPARE: &str = "/api/strata/prepare";
 const DOWNLOADS: &str = "/api/downloads";
 
 /// A valid prepare body with the optional instance profile.
-const VALID_PREPARE: &str = r#"{"profile":"1ffa699d","build":0,"name":"qwen-strata","mtp":false,"vision":true,"instanceProfile":"strata-inst"}"#;
+const VALID_PREPARE: &str =
+    r#"{"profile":"1ffa699d","build":0,"mtp":false,"vision":true,"instanceProfile":"strata-inst"}"#;
 
 type Log = Arc<Mutex<Vec<String>>>;
 
@@ -510,7 +511,7 @@ async fn a_prepare_without_a_valid_body_is_400_with_no_manager_asked() {
     for body in [
         "not json",
         "{}",
-        r#"{"build":0,"name":"x","mtp":false,"vision":false}"#,
+        r#"{"build":0,"mtp":false,"vision":false}"#,
     ] {
         let reply = app
             .send(Method::POST, PREPARE, Some(&cookie), Some(body))
@@ -535,8 +536,7 @@ async fn a_prepare_answers_202_with_the_job_and_asks_the_manager_as_the_user() {
     app.send(Method::POST, PREPARE, Some(&cookie), Some(VALID_PREPARE))
         .await
         .assert_accepted("dl00000001");
-    let without =
-        r#"{"profile":"1ffa699d","build":1,"name":"qwen-plain","mtp":true,"vision":false}"#;
+    let without = r#"{"profile":"1ffa699d","build":1,"mtp":true,"vision":false}"#;
     app.send(Method::POST, PREPARE, Some(&cookie), Some(without))
         .await
         .assert_accepted("dl00000001");
@@ -853,7 +853,7 @@ async fn a_malformed_query_with_a_session_is_400_model_profiles_malformed_with_n
 }
 
 /// A prepare body that breaks a rule of its shape (an extra key, an empty or
-/// control-character name, a build out of range or not a number, a profile that
+/// control-character instance profile, a build out of range or not a number, a profile that
 /// is not a generated id, a flag that is not a boolean, an instance profile that
 /// is null or not text) is 400 with no manager asked.
 #[tokio::test]
@@ -861,18 +861,18 @@ async fn a_prepare_that_breaks_a_rule_of_its_shape_is_400_with_no_manager_asked(
     let app = app_for(Fixture::default());
     let cookie = app.sign_in().await;
     let bodies = [
-        r#"{"profile":"1ffa699d","build":0,"name":"n","mtp":false,"vision":false,"extra":1}"#,
-        r#"{"profile":"1ffa699d","build":0,"name":"","mtp":false,"vision":false}"#,
-        r#"{"profile":"1ffa699d","build":0,"name":"a\u0007b","mtp":false,"vision":false}"#,
-        r#"{"profile":"1ffa699d","build":-1,"name":"n","mtp":false,"vision":false}"#,
-        r#"{"profile":"1ffa699d","build":"0","name":"n","mtp":false,"vision":false}"#,
-        r#"{"profile":"1ffa699d","build":4294967296,"name":"n","mtp":false,"vision":false}"#,
-        r#"{"profile":"1FFA699D","build":0,"name":"n","mtp":false,"vision":false}"#,
-        r#"{"profile":"../x","build":0,"name":"n","mtp":false,"vision":false}"#,
-        r#"{"profile":"1ffa699d","build":0,"name":"n","mtp":"yes","vision":false}"#,
-        r#"{"profile":"1ffa699d","build":0,"name":"n","mtp":false,"vision":1}"#,
-        r#"{"profile":"1ffa699d","build":0,"name":"n","mtp":false,"vision":false,"instanceProfile":null}"#,
-        r#"{"profile":"1ffa699d","build":0,"name":"n","mtp":false,"vision":false,"instanceProfile":5}"#,
+        r#"{"profile":"1ffa699d","build":0,"mtp":false,"vision":false,"extra":1}"#,
+        r#"{"profile":"1ffa699d","build":0,"mtp":false,"vision":false,"instanceProfile":""}"#,
+        r#"{"profile":"1ffa699d","build":0,"mtp":false,"vision":false,"instanceProfile":"a\u0007b"}"#,
+        r#"{"profile":"1ffa699d","build":-1,"mtp":false,"vision":false}"#,
+        r#"{"profile":"1ffa699d","build":"0","mtp":false,"vision":false}"#,
+        r#"{"profile":"1ffa699d","build":4294967296,"mtp":false,"vision":false}"#,
+        r#"{"profile":"1FFA699D","build":0,"mtp":false,"vision":false}"#,
+        r#"{"profile":"../x","build":0,"mtp":false,"vision":false}"#,
+        r#"{"profile":"1ffa699d","build":0,"mtp":"yes","vision":false}"#,
+        r#"{"profile":"1ffa699d","build":0,"mtp":false,"vision":1}"#,
+        r#"{"profile":"1ffa699d","build":0,"mtp":false,"vision":false,"instanceProfile":null}"#,
+        r#"{"profile":"1ffa699d","build":0,"mtp":false,"vision":false,"instanceProfile":5}"#,
     ];
     for body in bodies {
         let reply = app
@@ -926,23 +926,21 @@ async fn a_prepare_refusal_keeps_its_key_and_status() {
     }
 }
 
-/// NB7: `name` is optional and not used: a prepare without one is 202 and the manager is asked
-/// as for one with a name (the call carries none).
+/// MP121.17: `name` is retired from the prepare's body: a body that carries one, whatever it
+/// holds, is 400 `downloads-malformed` with the manager not asked.
 #[tokio::test]
-async fn nb7_a_prepare_without_a_name_is_202() {
+async fn a_prepare_that_carries_a_name_is_400_with_no_manager_asked() {
     let app = app_for(Fixture::default());
     let cookie = app.sign_in().await;
-    let body = r#"{"profile":"1ffa699d","build":0,"mtp":false,"vision":true}"#;
-    app.send(Method::POST, PREPARE, Some(&cookie), Some(body))
-        .await
-        .assert_accepted("dl00000001");
-    assert_eq!(
-        app.calls(),
-        vec![
-            "strata_prepare profile=1ffa699d build=0 instance=none mtp=false vision=true"
-                .to_string()
-        ]
-    );
+    for name in [r#""qwen-strata""#, r#""""#, "null"] {
+        let body = format!(
+            r#"{{"profile":"1ffa699d","build":0,"name":{name},"mtp":false,"vision":true}}"#
+        );
+        app.send(Method::POST, PREPARE, Some(&cookie), Some(&body))
+            .await
+            .assert_error(StatusCode::BAD_REQUEST, "downloads-malformed", &[]);
+    }
+    app.assert_asked_nothing("a prepare with a name");
 }
 
 /// NB7: a profile that already has a Strata form is 409 `strata-form-exists` naming it; a
@@ -1001,9 +999,10 @@ async fn a_prepare_past_the_write_limit_is_504_client_timeout() {
 async fn an_oversized_prepare_body_is_413_with_no_manager_asked() {
     let app = app_for(Fixture::default());
     let cookie = app.sign_in().await;
-    let name = "a".repeat(70 * 1024);
-    let body =
-        format!(r#"{{"profile":"1ffa699d","build":0,"name":"{name}","mtp":false,"vision":false}}"#);
+    let long = "a".repeat(70 * 1024);
+    let body = format!(
+        r#"{{"profile":"1ffa699d","build":0,"mtp":false,"vision":false,"instanceProfile":"{long}"}}"#
+    );
     app.send(Method::POST, PREPARE, Some(&cookie), Some(&body))
         .await
         .assert_error(StatusCode::PAYLOAD_TOO_LARGE, "payload-too-large", &[]);
@@ -1019,8 +1018,7 @@ async fn a_prepare_with_an_invalid_name_is_422_on_the_name_field() {
         ..Fixture::default()
     });
     let cookie = app.sign_in().await;
-    let body = r#"{"profile":"1ffa699d","build":0,"name":"bad name","mtp":false,"vision":false}"#;
-    app.send(Method::POST, PREPARE, Some(&cookie), Some(body))
+    app.send(Method::POST, PREPARE, Some(&cookie), Some(VALID_PREPARE))
         .await
         .assert_error_field(
             StatusCode::UNPROCESSABLE_ENTITY,

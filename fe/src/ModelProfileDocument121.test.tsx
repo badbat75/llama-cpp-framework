@@ -853,7 +853,7 @@ test('121 clarification: a Strata-only profile offers no way to add a llama.cpp 
     }),
   ).toEqual([])
   expect(
-    within(main).queryByRole('button', { name: en('prepare-open') }),
+    within(main).queryByRole('button', { name: en('prepare-open-add') }),
     'no prepare for Strata on a profile that is Strata already',
   ).toBeNull()
 })
@@ -886,14 +886,14 @@ test('121 clarification: on a node with one engine a llama.cpp-only profile offe
     'the page is drawn (positive control)',
   ).toBeTruthy()
   expect(
-    within(main).queryByRole('button', { name: en('prepare-open') }),
+    within(main).queryByRole('button', { name: en('prepare-open-add') }),
   ).toBeNull()
 })
 
-test('121 clarification (guard, green until NB8c): on a node with two engines a llama.cpp profile still offers Prepare for Strata', async () => {
+test('121 clarification (MP121.12): on a node with two engines a llama.cpp profile still offers Add to Strata', async () => {
   const { main } = await open(LLAMA_ONLY())
   expect(
-    within(main).getByRole('button', { name: en('prepare-open') }),
+    within(main).getByRole('button', { name: en('prepare-open-add') }),
   ).toBeTruthy()
 })
 

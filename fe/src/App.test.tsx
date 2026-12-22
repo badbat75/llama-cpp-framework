@@ -532,6 +532,10 @@ test('1a strings: en_US.json holds the English the brief gives (section 5.5)', (
   // RowDelete.tsx for every list (the Server page's model list, which showed
   // the On/Off word, left with brief 26.13).
   const removed = [
+    // Brief 121 (MP121.13, MP121.17): the prepare's button and name field.
+    'prepare-open',
+    'prepare-name',
+    'prepare-name-hint',
     // Brief 121 (MP121.17): the summary line and the per-engine sampling rows.
     'model-profile-summary-strata-pack',
     'model-profile-summary-strata-native',

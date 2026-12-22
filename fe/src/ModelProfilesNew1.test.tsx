@@ -39,7 +39,14 @@ const FILES = '/api/node/model-files'
 
 /** Three profiles, in the file order the list is read in. */
 function modelProfile(id: string, enabled: boolean, model = ''): ModelProfile {
-  return { id, engine: 'llama.cpp', engineAvailable: true, enabled, model }
+  return {
+    id,
+    engine: 'llama.cpp',
+    engineAvailable: true,
+    engines: [{ id: 'llama.cpp', available: true }],
+    enabled,
+    model,
+  }
 }
 
 const LIST: ModelProfile[] = [

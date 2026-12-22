@@ -5,19 +5,17 @@
 //! on the manager fails instead of hanging.
 //!
 //! The answer (fe/briefs/api-contract.md, `GET /api/profiles/model`): 200 and
-//! `[{"id", "engine", "engineAvailable", "enabled", "model", "usedBy"}]`,
-//! one entry per section of the engine's `models.ini` (enabled true) and
-//! `models.ini.disabled` (enabled false), read as the session's user:
+//! `[{"id", "name", "engines", "model", "usedBy", "tags"}]`,
+//! one entry per section of the engine's `models.ini` and
+//! `models.ini.disabled`, read as the session's user:
 //! - `id` as the file spells it, `model` the section's `model` key as the
 //!   model profile file holds it (no path resolution, no existence check, the
 //!   server machine's separators kept), `""` when the section has no `model`
 //!   key or it is empty. Every row carries a string `model`: a row without
 //!   one is a malformed reply for the web UI.
-//! - `engine` is the id of the engine whose model profile file holds the section:
-//!   llama.cpp for both files, the only engine today. `engineAvailable` is
-//!   true for every row while llama.cpp is the only engine: there is no
-//!   engines route to check it against, so the row simply says the engine
-//!   that owns the model profile file is installed.
+//! - `engines` is one `{id, available}` per engine that holds the profile
+//!   (`tests/nb7_one_model_profile.rs`); a row has no `engine`,
+//!   `engineAvailable` or `enabled` (MP121.17).
 //! - IP4f (`ARCHITECTURE.md` "Instance profiles", slice IP4 part f) retires the
 //!   assignment record: the list reads nothing of it and answers no
 //!   `assignments` field. A stray `assignments.ini` of an earlier install, and
@@ -112,16 +110,12 @@ model = /models/DeepSeek-R1-Distill-Qwen-32B-Q4_K_M.gguf\r\n\
 n-gpu-layers = 4\r\n\
 ";
 
-/// The seven fields of a row, `engine` and `engineAvailable` fixed to the only
-/// engine there is today, and `usedBy` empty: these tests' manager lists no
+/// The fields of a llama.cpp row, `usedBy` empty: these tests' manager lists no
 /// instance profile, so no profile names the model.
-fn row(id: &str, enabled: bool, model: &str) -> Value {
+fn row(id: &str, model: &str) -> Value {
     json!({
         "id": id,
-        "engine": "llama.cpp",
-        "engineAvailable": true,
         "engines": [{"id": "llama.cpp", "available": true}],
-        "enabled": enabled,
         "model": model,
         "name": id,
         "tags": [],
@@ -1140,19 +1134,11 @@ async fn both_files_answer_the_list_in_the_guis_order() {
     assert_eq!(
         app.list().await.rows(),
         vec![
-            row("zz-zama-70b", true, "/models/Zamba-70B-Q4_K_M.gguf"),
-            row("Qwen3.8-27B", true, "/models/Qwen3.8-27B-Q8_0.gguf"),
-            row("alpha", true, "C:\\Models\\alpha.gguf"),
-            row(
-                "mistral-7b",
-                false,
-                "/models/Mistral-7B-Instruct-v0.3-Q5_K_M.gguf"
-            ),
-            row(
-                "Bigger",
-                false,
-                "/models/DeepSeek-R1-Distill-Qwen-32B-Q4_K_M.gguf"
-            ),
+            row("zz-zama-70b", "/models/Zamba-70B-Q4_K_M.gguf"),
+            row("Qwen3.8-27B", "/models/Qwen3.8-27B-Q8_0.gguf"),
+            row("alpha", "C:\\Models\\alpha.gguf"),
+            row("mistral-7b", "/models/Mistral-7B-Instruct-v0.3-Q5_K_M.gguf"),
+            row("Bigger", "/models/DeepSeek-R1-Distill-Qwen-32B-Q4_K_M.gguf"),
         ]
     );
 }
@@ -1315,11 +1301,10 @@ async fn every_rows_cell_is_the_pool_ids_that_list_its_model() {
     }
 }
 
-/// A row carries exactly the fields of the contract, with the types the
-/// web UI reads: `engine` and `engineAvailable` for every row of both files
-/// (llama.cpp is the only engine, and it is available), `model` a string even
-/// for a section that has none, and `usedBy` an array of ids (IP4e: the
-/// instance profiles that list the model).
+/// MP121.17: a row carries exactly the fields of the contract, with the types the
+/// web UI reads. `engines` alone says where a profile lives: `engine`,
+/// `engineAvailable` and `enabled` are retired. `model` is a string even for a
+/// section that has none, and `usedBy` an array of ids (IP4e).
 #[tokio::test]
 async fn every_row_carries_exactly_its_fields() {
     let app = app_holding(FILE_ON, FILE_OFF);
@@ -1331,23 +1316,15 @@ async fn every_row_carries_exactly_its_fields() {
         names.sort_unstable();
         assert_eq!(
             names,
-            [
-                "enabled",
-                "engine",
-                "engineAvailable",
-                "engines",
-                "id",
-                "model",
-                "name",
-                "tags",
-                "usedBy"
-            ],
+            ["engines", "id", "model", "name", "tags", "usedBy"],
             "{row}"
         );
         assert!(row["id"].is_string(), "{row}");
-        assert_eq!(row["engine"], json!("llama.cpp"), "{row}");
-        assert_eq!(row["engineAvailable"], json!(true), "{row}");
-        assert!(row["enabled"].is_boolean(), "{row}");
+        assert_eq!(
+            row["engines"],
+            json!([{"id": "llama.cpp", "available": true}]),
+            "{row}"
+        );
         assert!(
             row["model"].is_string(),
             "a model the web UI can read: {row}"
@@ -1495,11 +1472,11 @@ model =\r\n\
     );
 }
 
-/// An id in both files is listed once, as enabled, with the section
+/// An id in both files is listed once, with the section
 /// `models.ini` holds (the copy llama-server serves): the id matched without
 /// case, as the GUI's list does.
 #[tokio::test]
-async fn an_id_in_both_files_is_listed_once_as_enabled() {
+async fn an_id_in_both_files_is_listed_once() {
     let on = "[Qwen3-32B]\r\nmodel = /models/on.gguf\r\n";
     let off = "[qwen3-32b]\r\nmodel = /models/off.gguf\r\n\
 [other]\r\nmodel = /models/other.gguf\r\n";
@@ -1507,8 +1484,8 @@ async fn an_id_in_both_files_is_listed_once_as_enabled() {
     assert_eq!(
         app.list().await.rows(),
         vec![
-            row("Qwen3-32B", true, "/models/on.gguf"),
-            row("other", false, "/models/other.gguf"),
+            row("Qwen3-32B", "/models/on.gguf"),
+            row("other", "/models/other.gguf"),
         ]
     );
 }
@@ -1537,8 +1514,8 @@ model = /models/Mistral-7B-Q5_K_M.gguf\r\n\
     assert_eq!(
         app.list().await.rows(),
         vec![
-            row("alpha", true, "/models/alpha.gguf"),
-            row("mistral-7b", false, "/models/Mistral-7B-Q5_K_M.gguf"),
+            row("alpha", "/models/alpha.gguf"),
+            row("mistral-7b", "/models/Mistral-7B-Q5_K_M.gguf"),
         ]
     );
 }
@@ -1552,9 +1529,9 @@ async fn a_missing_disabled_file_is_not_an_error() {
     assert_eq!(
         app.list().await.rows(),
         vec![
-            row("zz-zama-70b", true, "/models/Zamba-70B-Q4_K_M.gguf"),
-            row("Qwen3.8-27B", true, "/models/Qwen3.8-27B-Q8_0.gguf"),
-            row("alpha", true, "C:\\Models\\alpha.gguf"),
+            row("zz-zama-70b", "/models/Zamba-70B-Q4_K_M.gguf"),
+            row("Qwen3.8-27B", "/models/Qwen3.8-27B-Q8_0.gguf"),
+            row("alpha", "C:\\Models\\alpha.gguf"),
         ]
     );
     assert_eq!(

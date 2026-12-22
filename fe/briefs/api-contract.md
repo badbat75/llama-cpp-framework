@@ -1290,8 +1290,9 @@ Strata profile named after the source's served name, as today.
 ### What NB8 retires
 
 In the same commit as the web UI that stops reading them: `GET` and `PUT /api/profiles/model/{id}` (the per-engine
-document and save; 404 `unknown-route` from then on, the manager not asked), the list rows' `engine`, `engineAvailable`
-and `enabled`, and `name` in the prepare's body (400 `downloads-malformed`). Unchanged: the list, the create, the delete
+document and save; 405 from then on, since the path still serves `DELETE`, the manager not asked), the list rows' `engine`, `engineAvailable`
+and `enabled`, and `name` in the prepare's body (400 `downloads-malformed`). The document answers `id` as the
+file's section spells it, whatever the path's case. Unchanged: the list, the create, the delete
 (every form and the record) and its `?files=`, `.../files`, `.../name`, `.../tags`, `.../model-info`, the scan.
 
 ## Open on the bff side

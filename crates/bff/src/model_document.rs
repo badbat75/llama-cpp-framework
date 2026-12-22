@@ -155,9 +155,6 @@ pub(crate) fn join_rows(
         }
         rows.push(json!({
             "id": id,
-            "engine": Value::Null,
-            "engineAvailable": false,
-            "enabled": true,
             "model": "",
             "usedBy": client.used_by(&id)?,
             "tags": tags_in(tags, &id),
@@ -202,14 +199,15 @@ impl Files {
         id != "*" && ini::text::section_text(self.form(engine), id).is_some()
     }
 
-    /// Whether any file holds profile `id`; `*` is never one.
-    fn holds(&self, id: &str) -> bool {
-        id != "*"
-            && (self
-                .record
-                .as_deref()
-                .is_some_and(|record| ini::text::section_text(record, id).is_some())
-                || ENGINES.iter().any(|engine| self.has(*engine, id)))
+    /// Profile `id`, matched in any letter case, as the section of the first file holding it
+    /// spells it (the record, then the forms); `None` when no file does, and for `*`.
+    fn spelled(&self, id: &str) -> Option<String> {
+        self.record
+            .iter()
+            .chain([&self.llama, &self.strata])
+            .flat_map(|text| ini::parse_sections(text))
+            .map(|section| section.id)
+            .find(|held| held != "*" && held.eq_ignore_ascii_case(id))
     }
 
     /// The document's revision: an unkeyed SHA-256 over the record's section, then each
@@ -303,7 +301,7 @@ fn object(pairs: Vec<(String, String)>) -> Value {
 
 /// `GET /api/profiles/model/{id}/document`: the record and both forms of one profile, read as
 /// the signed-in user over one connect. 404 `no-model-profile-named` for an id no file holds and
-/// for `*`; the failures are the section read's ([`read_failed`]).
+/// for `*`; the failures are [`read_failed`]'s.
 async fn read(
     connect: Connect,
     timeout: Duration,
@@ -347,9 +345,10 @@ fn document(
     strata_on: bool,
 ) -> Result<Option<Value>, ClientError> {
     let files = read_files(client)?;
-    if !files.holds(id) {
+    let Some(id) = files.spelled(id) else {
         return Ok(None);
-    }
+    };
+    let id = id.as_str();
     let pool = pool_with_texts(client)?;
     let mut used_by = shadow_owners(&pool, id);
     if files.has(Engine::Strata, id) {
@@ -429,7 +428,7 @@ struct SaveBody {
 
 /// The body of `PUT .../document`, checked with no manager call: 400 `model-profiles-malformed`
 /// for a key outside its list or a value that is no text (or `null`); 422 `comment-markers` on
-/// the llama.cpp form, as today's save.
+/// the llama.cpp form ([`parse_body`]).
 fn parse_save(body: &Value) -> Result<SaveBody, BodyError> {
     let revision = body
         .get("revision")
@@ -515,7 +514,7 @@ async fn carrying_saved(answer: Response, saved: &[&'static str]) -> Response {
 /// `PUT /api/profiles/model/{id}/document`: the save of one profile, as the signed-in user. The
 /// body is checked first ([`parse_save`]), then the three files are read: a profile no form
 /// holds is 404, a stale revision 409 `model-profile-changed-elsewhere`, a form the profile
-/// lacks 400. The llama.cpp form passes today's source checks ([`source_checks`]). Each form
+/// lacks 400. The llama.cpp form passes the model source checks ([`source_checks`]). Each form
 /// in the body is one `UpdateModelProfileAs`, llama.cpp first, each with the whole neutral
 /// values and the whole form; a body of values alone is one call on the first form. Before
 /// each later call the files are read again, and a change by another writer (that form's
@@ -565,9 +564,9 @@ async fn save(
         Ok(Ok(Err(failure))) => return switch_failure(&sessions, &session, failure, false),
         Ok(Ok(Ok(read))) => read,
     };
-    if !files.holds(&id) {
+    let Some(id) = files.spelled(&id) else {
         return not_found(&id);
-    }
+    };
     if files.revision(&id) != request.revision {
         return error(StatusCode::CONFLICT, "model-profile-changed-elsewhere", &[]);
     }

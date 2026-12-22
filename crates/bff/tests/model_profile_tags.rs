@@ -561,10 +561,14 @@ async fn mt2_the_page_document_carries_the_tags_of_its_section() {
         (RECORD, "[alpha]\nTags = coding,fast\n"),
     ]));
     let cookie = app.sign_in().await;
-    let page = app.get("/api/profiles/model/alpha", Some(&cookie)).await;
+    let page = app
+        .get("/api/profiles/model/alpha/document", Some(&cookie))
+        .await;
     assert_eq!(page.status, StatusCode::OK, "{}", page.body);
     assert_eq!(tags_of(&page.json()), ["coding", "fast"]);
-    let bare = app.get("/api/profiles/model/beta", Some(&cookie)).await;
+    let bare = app
+        .get("/api/profiles/model/beta/document", Some(&cookie))
+        .await;
     assert_eq!(tags_of(&bare.json()), Vec::<String>::new());
 }
 
@@ -572,7 +576,9 @@ async fn mt2_the_page_document_carries_the_tags_of_its_section() {
 async fn mt2_a_record_the_manager_cannot_read_fails_the_page_read() {
     let app = app(Spec::holding(&[(ON, MODELS)]).with_broken(RECORD));
     let cookie = app.sign_in().await;
-    let page = app.get("/api/profiles/model/alpha", Some(&cookie)).await;
+    let page = app
+        .get("/api/profiles/model/alpha/document", Some(&cookie))
+        .await;
     page.assert_error(StatusCode::BAD_GATEWAY, "client-other");
 }
 
@@ -580,7 +586,9 @@ async fn mt2_a_record_the_manager_cannot_read_fails_the_page_read() {
 async fn mt2_a_tags_save_moves_no_revision() {
     let app = app(Spec::holding(&[(ON, MODELS)]));
     let cookie = app.sign_in().await;
-    let before = app.get("/api/profiles/model/alpha", Some(&cookie)).await;
+    let before = app
+        .get("/api/profiles/model/alpha/document", Some(&cookie))
+        .await;
     let revision = before.json()["revision"].clone();
     let saved = app
         .put(
@@ -590,7 +598,9 @@ async fn mt2_a_tags_save_moves_no_revision() {
         )
         .await;
     assert_eq!(saved.status, StatusCode::NO_CONTENT, "{}", saved.body);
-    let after = app.get("/api/profiles/model/alpha", Some(&cookie)).await;
+    let after = app
+        .get("/api/profiles/model/alpha/document", Some(&cookie))
+        .await;
     assert_eq!(
         tags_of(&after.json()),
         ["coding"],
@@ -648,7 +658,9 @@ async fn mt2_an_empty_list_clears_the_tags() {
         "{:?}",
         app.calls()
     );
-    let page = app.get("/api/profiles/model/alpha", Some(&cookie)).await;
+    let page = app
+        .get("/api/profiles/model/alpha/document", Some(&cookie))
+        .await;
     assert_eq!(tags_of(&page.json()), Vec::<String>::new());
 }
 
@@ -720,7 +732,9 @@ async fn mt2_a_list_the_manager_refuses_is_422_with_the_tags_field() {
         "{}",
         reply.body
     );
-    let again = app.get("/api/profiles/model/alpha", Some(&cookie)).await;
+    let again = app
+        .get("/api/profiles/model/alpha/document", Some(&cookie))
+        .await;
     assert_eq!(
         again.status,
         StatusCode::OK,

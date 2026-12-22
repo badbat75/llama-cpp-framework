@@ -234,6 +234,40 @@ test('99b.1: a done Strata row with no source draws no offer and reads no llama.
   ).toEqual([])
 })
 
+// ── Brief 121 NB8c: the offer once a prepare adds a form to the same profile ──
+
+test('121 MP121.16: a done row whose profile is its source draws no copy offer and reads no copy', async () => {
+  const { bff, panel } = await doneOffer({}, { profile: LLAMA })
+  await tick()
+  await waitFor(() =>
+    expect(panel.textContent).toContain(en('prepare-done', NAME)),
+  )
+  expect(
+    within(panel).queryByRole('button', { name: en('prepare-copy-delete') }),
+  ).toBeNull()
+  expect(panel.textContent).not.toContain(
+    en('prepare-copy-reading', LLAMA_NAME),
+  )
+  expect(readsOf(bff), 'the files are not read').toHaveLength(0)
+  expect(
+    bff.documents.map((c) => c.path),
+    'nor the document',
+  ).toEqual([])
+})
+
+test('121 MP121.17: the offer reads the copy by its document, never the retired route', async () => {
+  const { bff, panel } = await doneOffer()
+  await waitFor(() => expect(offerButton(panel)).toBeTruthy())
+  expect(bff.documents.map((c) => c.path)).toEqual([
+    `/api/profiles/model/${LLAMA}/document`,
+  ])
+  expect(
+    bff.calls.filter(
+      (c) => c.path === `/api/profiles/model/${LLAMA}` && c.via === undefined,
+    ),
+  ).toEqual([])
+})
+
 // ── 99b.2: the reads, and what a failed read draws (failure paths first) ─
 
 test('99b.2: a 404 on the profile read draws no offer and no alert', async () => {

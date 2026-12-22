@@ -6,7 +6,7 @@
 //! every call: the sections of `models.ini` (switched on, the file
 //! llama-server reads) then the sections of `models.ini.disabled` (switched
 //! off), each group in its file order, and an id present in both files listed
-//! once, as enabled, with the copy `models.ini` holds: the id matched without
+//! once, with the copy `models.ini` holds: the id matched without
 //! case, as the configurator's list does. A file the manager says is not there
 //! is an empty group, so a machine with no model profile file answers an empty list
 //! and not an error. Under the manager the disabled file is retired (IP7f,
@@ -19,16 +19,14 @@
 //! file it would stop applying to every model, with no row left in the list to
 //! bring it back.
 //!
-//! Every row carries the fields the web UI reads: `{"id", "engine",
-//! "engineAvailable", "enabled", "model", "usedBy"}`. `id` is the section as the file
+//! Every row carries the fields the web UI reads: `{"id", "model", "usedBy",
+//! "tags", "engines"}` and the profile's `name`. `id` is the section as the file
 //! spells it, `model` the section's `model` key as the file holds it (the
 //! inline comment ended by the file's parser, `""` when the section has no
-//! such key), `engine` the engine whose model profile file holds the section and
-//! `engineAvailable` literal true on a llama.cpp row. Strata's pool rows follow, `engine`
-//! strata, every one enabled, `engineAvailable` false when Strata is not
-//! installed (98.10, `strata_rows`), `model` the section's `native`. Each row also
-//! carries `engines` (NB7), one `{"id", "available"}` per form of the profile; on a
-//! migrated node a profile is one row (`model_document::join_rows`).
+//! such key). Strata's pool rows follow, `model` the section's `native`. `engines`
+//! (NB7) is one `{"id", "available"}` per form of the profile, `available` false
+//! for Strata when it is not installed (98.10, `strata_rows`); on a migrated node
+//! a profile is one row (`model_document::join_rows`).
 //! `usedBy` is the ids of the instance profiles whose entries list that model,
 //! in the pool's order (the design's IP4, "Model profiles"): the Models page's
 //! Used by cell and its delete minus read it. The instances are read with the
@@ -43,9 +41,7 @@
 //! when there is no manager or it answers later than `timeout`, and 502
 //! `client-other` for anything else.
 //!
-//! `PUT /api/profiles/model/{id}` is the save of one model profile, the body
-//! `{"revision", "values"}`: the section's keys are rewritten in place in the
-//! file that holds it; see [`save`].
+//! The document of one profile and its save are `model_document`'s.
 //! `GET /api/profiles/model/{id}/model-info` is the layer facts of one model
 //! profile's model, relayed from the manager's `ModelInfoAs`; see
 //! [`model_info`].
@@ -61,7 +57,7 @@ use crate::control;
 use crate::instance_pool::affected_of;
 use crate::names;
 use crate::origin::body_refusal;
-use crate::server::{sha256_hex, timeout_answer, WriteState};
+use crate::server::{timeout_answer, WriteState};
 use crate::session::{error, json_body, Sessions};
 use crate::strata_profiles;
 use crate::{Client, Connect};
@@ -76,9 +72,9 @@ use pai_core::client::{
 };
 use pai_core::linked_files::Role;
 use pai_core::{checks, ini, model_tags};
-use serde_json::{json, Map, Value};
+use serde_json::{json, Value};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// The engine's file of switched-on model profiles, the one llama-server reads.
 pub(crate) const MODELS: &str = "models.ini";
@@ -170,8 +166,8 @@ pub(crate) fn read_failed(
 
 /// The answer of a read through the manager: `outcome` is the blocking task
 /// under the deadline, and `answer` is what the page gets from the value the
-/// task read. The list and the section read answer their failures here, on the
-/// same rule as the server read (`server.rs`):
+/// task read. The failures are answered here, on the same rule as the server
+/// read (`server.rs`):
 /// 503 `client-unavailable` when there is no manager, it went away, or it
 /// answers later than the deadline; 403 `session-not-administrator` when the
 /// manager refused the signed-in user, ending that session ([`not_administrator`]);
@@ -199,12 +195,10 @@ pub(crate) fn read_answer<T>(
 }
 
 /// One model profile of the pool, as the two files hold it: the `id` as the
-/// first file that holds it spells it, its `model` key, and whether it sits in
-/// the file llama-server reads.
+/// first file that holds it spells it, and its `model` key.
 pub(crate) struct PoolRow {
     pub(crate) id: String,
     pub(crate) model: String,
-    pub(crate) enabled: bool,
 }
 
 /// The pool's model profiles in the two files: the switched-on sections in their
@@ -225,12 +219,10 @@ pub(crate) fn pool(on: &Option<ManagerFile>, off: &Option<ManagerFile>) -> Vec<P
         .map(|section| PoolRow {
             model: model_of(&section),
             id: section.id,
-            enabled: true,
         })
         .chain(off.into_iter().map(|section| PoolRow {
             model: model_of(&section),
             id: section.id,
-            enabled: false,
         }))
         .collect()
 }
@@ -261,9 +253,6 @@ fn rows(
         .map(|row| {
             Ok(json!({
                 "id": row.id,
-                "engine": crate::ENGINE_LLAMA_CPP,
-                "engineAvailable": true,
-                "enabled": row.enabled,
                 "model": row.model,
                 "usedBy": shadow_owners(&instance_pool, &row.id),
                 "tags": tags_in(record, &row.id),
@@ -273,10 +262,9 @@ fn rows(
         .collect()
 }
 
-/// The rows of Strata's model pool (98.10), after llama.cpp's: every section is
-/// enabled, as the Strata document says, `engineAvailable` whether Strata is
-/// installed, `usedBy` as the Strata document computes it. A pool that cannot be
-/// read (an older manager, no file) leaves the Strata rows out; the
+/// The rows of Strata's model pool (98.10), after llama.cpp's: the engine's
+/// `available` whether Strata is installed, `usedBy` as the manager answers it. A
+/// pool that cannot be read (an older manager, no file) leaves the Strata rows out; the
 /// manager's refusal of the user is still the list's failure.
 fn strata_rows(
     client: &dyn ManagerClient,
@@ -294,9 +282,6 @@ fn strata_rows(
         .map(|section| {
             Ok(json!({
                 "id": section.id,
-                "engine": strata_profiles::ENGINE_STRATA,
-                "engineAvailable": strata_on,
-                "enabled": true,
                 "model": section.keys.get("native").cloned().unwrap_or_default(),
                 "usedBy": client.used_by(&section.id)?,
                 "tags": tags_in(record, &section.id),
@@ -1066,134 +1051,6 @@ fn create_field(key: &str, args: &[String]) -> String {
     }
 }
 
-/// `GET /api/profiles/model/{id}`: the document of one model profile, the entry of the
-/// contract (`fe/briefs/api-contract.md`, "the model profile page"). The page shows
-/// the keys and the values as the file holds them and runs no check of its own,
-/// so this only reads, over one connect made for the session's user:
-/// `models.ini` first, then `models.ini.disabled`, as the list reads them.
-///
-/// A section is matched in any letter case, as the list's ids are, and
-/// llama-server's global `[*]` is never an answer: nothing in either file of
-/// that name is 404 `no-model-profile-named` ([`not_found`]), the id echoed only when
-/// it is a name a model profile can carry. The failures are the list's, on the same
-/// rule as the server read: 401 `session-required` with the manager not even
-/// connected to, 403 `session-not-administrator` when the manager refuses the
-/// signed-in user, which ends that session and stops the read, 503
-/// `client-unavailable` when there is no manager, it goes away, or it answers
-/// later than `timeout`, and 502 `client-other` for anything else, which keeps
-/// the session.
-pub(crate) async fn read(
-    connect: Connect,
-    timeout: Duration,
-    versions_dir: Vec<std::path::PathBuf>,
-    sessions: Arc<Sessions>,
-    id: String,
-    headers: HeaderMap,
-) -> Response {
-    let Some((session, identity)) = sessions.current(&headers) else {
-        return error(StatusCode::UNAUTHORIZED, "session-required", &[]);
-    };
-    let user = identity.user;
-    let name = id.clone();
-    // Strata's availability is the node's version files (98c.B1).
-    let listed = crate::node::installed_engines(versions_dir).await;
-    let available = listed
-        .iter()
-        .any(|engine| engine.engine == strata_profiles::ENGINE_STRATA);
-    let read = names::with_names(
-        connect,
-        timeout,
-        user,
-        move |client| {
-            // A profile Strata's pool holds is Strata's document (98c.B1), whether or not
-            // Strata is installed (98.10); `engineAvailable` says which. With Strata
-            // installed its pool is read first; without it, only after llama.cpp's
-            // files hold no such section.
-            let strata_document =
-                |client: &dyn ManagerClient| -> Result<Option<Value>, ClientError> {
-                    let Some(pool) =
-                        strata_pool(client)?.filter(|f| strata_profiles::holds(&f.text, &name))
-                    else {
-                        return Ok(None);
-                    };
-                    let revision = section_revision(strata_profiles::MODELS, &pool.text, &name);
-                    let mut document =
-                        strata_profiles::model_document(&pool.text, &name, &revision, available);
-                    document["usedBy"] = json!(client.used_by(&name)?);
-                    document["tags"] = json!(tags_in(&client.read_file(MODEL_TAGS)?, &name));
-                    Ok(Some(document))
-                };
-            if available {
-                if let Some(document) = strata_document(client)? {
-                    return Ok(Some(document));
-                }
-            }
-            let on = client.read_file(MODELS)?;
-            let off = client.read_file(MODELS_DISABLED)?;
-            let Some(mut document) = document(&on, &off, &name) else {
-                // No section: the answer comes from the 404, and the pool is never
-                // read for it.
-                return if available {
-                    Ok(None)
-                } else {
-                    strata_document(client)
-                };
-            };
-            // The pool is read once for `usedBy` and the Shadows. A read that
-            // fails here goes to `used_by`, whose answer (a transport's own, or
-            // the same failure) the page has always had.
-            let pool = pool_with_texts(client);
-            document["usedBy"] = match &pool {
-                Ok(pool) => json!(shadow_owners(pool, &name)),
-                Err(_) => json!(client.used_by(&name)?),
-            };
-            // Only a model with Shadows says so: the answer of a model none of
-            // the profiles holds through a Shadow is the document it always was.
-            let shadows = match pool {
-                Ok(pool) => shadows_of_model(&pool, &name),
-                Err(ClientError::Other(_) | ClientError::Invalid(_)) => Vec::new(),
-                Err(failure) => return Err(failure),
-            };
-            if !shadows.is_empty() {
-                document["shadows"] = json!(shadows);
-            }
-            document["tags"] = json!(tags_in(&client.read_file(MODEL_TAGS)?, &name));
-            // The origin is a fact beside the document: a refusal that names no
-            // origin (`not-on-this-os`, `no-model-profile-named`) or a manager
-            // without the verb leaves the page its document, with `null`. A
-            // refusal of the user and a manager that is gone still fail the read.
-            document["origin"] = match client.model_origin(&name) {
-                Ok(origin) => origin_json(origin),
-                Err(ClientError::Invalid(_) | ClientError::Other(_)) => Value::Null,
-                Err(failure) => return Err(failure),
-            };
-            Ok(Some(document))
-        },
-        Option::is_some,
-    );
-    match read.await {
-        // Neither file has a section of that name: no model profile, nothing to read.
-        Ok((None, _)) => not_found(&id),
-        Ok((Some(mut document), names)) => {
-            names::put_own_name(&mut document, "model", &names);
-            // Each Shadow's instance profile, named as the names give it (STEP 31).
-            for shadow in document
-                .get_mut("shadows")
-                .and_then(Value::as_array_mut)
-                .into_iter()
-                .flatten()
-            {
-                let profile = shadow["profile"].as_str().unwrap_or_default().to_owned();
-                let mut named = json!({});
-                names::put_name(&mut named, "instance", &profile, &names);
-                shadow["profileName"] = named["name"].clone();
-            }
-            axum::Json(document).into_response()
-        }
-        Err(failure) => read_failed(&sessions, &session, failure),
-    }
-}
-
 /// The Shadows of the model profile `model` (STEP 31): one `{profile, id, name}`
 /// per entry of each instance profile of `pool` whose `same-as` names it, in the
 /// pool's order. The pool is read by [`pool_with_texts`], so a manager that
@@ -1213,47 +1070,6 @@ pub(crate) fn shadows_of_model(pool: &[InstanceProfileInfo], model: &str) -> Vec
         .collect()
 }
 
-/// The document of `id` in the two files, the enabled one first: a section in
-/// both is the enabled copy, as the list answers the same id. The seven fields
-/// the page reads: `id` as the file spells it, the list row's engine pair,
-/// `enabled` for the file the section was found in, `values` the section's keys
-/// and values as that file's parser reads them (verbatim: no canonicalization
-/// and no check, so a model profile the manager would refuse today is one the page can
-/// still show), `projectUrl` the section's `; url = ` comment, read by the
-/// configurator's reader in `pai-core` (`ini::project_url_of`), empty when the
-/// section has none, and `revision` ([`section_revision`]). The eighth,
-/// `usedBy`, is empty here: the route fills it with the instance profiles that
-/// list the model ([`Client::used_by`]), asking the pool only for a section it
-/// found.
-fn document(on: &Option<ManagerFile>, off: &Option<ManagerFile>, id: &str) -> Option<Value> {
-    for (file, name, enabled) in [(on, MODELS, true), (off, MODELS_DISABLED, false)] {
-        let Some(text) = file.as_ref().map(|file| file.text.as_str()) else {
-            continue;
-        };
-        for section in sections(file) {
-            if is_global(&section.id) || !section.id.eq_ignore_ascii_case(id) {
-                continue;
-            }
-            return Some(json!({
-                "id": section.id,
-                "engine": crate::ENGINE_LLAMA_CPP,
-                "engineAvailable": true,
-                "enabled": enabled,
-                "values": section
-                    .keys
-                    .into_iter()
-                    .filter(|(key, _)| !pai_core::profile_ids::is_name_key(key))
-                    .map(|(key, value)| (key, json!(value)))
-                    .collect::<Map<_, _>>(),
-                "projectUrl": ini::project_url_of(&section.comments),
-                "revision": section_revision(name, text, &section.id),
-                "usedBy": Vec::<Value>::new(),
-            }));
-        }
-    }
-    None
-}
-
 /// The answer to `GET /api/profiles/model/{id}/model-info`: the layer facts of
 /// the model of one model profile (L2 of "Layers, MoE and tensor placement on
 /// the web model profile page", `ARCHITECTURE.md`), relayed from the manager's
@@ -1263,7 +1079,7 @@ fn document(on: &Option<ManagerFile>, off: &Option<ManagerFile>, id: &str) -> Op
 /// ([`Sessions::current`]), so a model profile page opened late keeps the
 /// sign-in alive.
 ///
-/// The failures are the list's and the section read's ([`read_answer`]) beside
+/// The failures are the list's ([`read_answer`]) beside
 /// one of the model profile reads: the manager's keyed refusal that no model
 /// profile is named is answered by [`model_info_refused`] and keeps the session
 /// (a typo is not a lost sign-in), 403 `session-not-administrator` ends the
@@ -1354,7 +1170,7 @@ fn model_info_document(reply: &ModelInfoReply) -> Value {
 
 /// The answer to one of the manager's keyed refusals of a model info read: its
 /// key and its values as the page's answer, 404 for `no-model-profile-named`
-/// (the section read's own answer for a name no file holds, [`not_found`]) and
+/// (the document's own answer for a name no file holds, [`not_found`]) and
 /// 422 for any other check the manager runs, [`refused`] answering the same way.
 /// The session lives on: a refusal of a NAME is
 /// not a refusal of the signed-in user.
@@ -1380,30 +1196,10 @@ fn keyed(status: StatusCode, key: &str, args: &[&str]) -> Response {
     (status, axum::Json(json!({ "key": key, "args": args }))).into_response()
 }
 
-/// A section's revision: the SHA-256 in lowercase hex of the file's name, a
-/// newline, and the section's own text as the file holds it: from its header
-/// through its last non-blank line, WITHOUT that last line's own ending (`\n`,
-/// `\r\n` or a lone `\r`). The endings BETWEEN the lines are the file's.
-///
-/// Unkeyed, so it is the same in every bff process: a restart leaves an open page
-/// current (defect 19d, ARCHITECTURE.md "Revisions that do not go stale on their
-/// own", (a)). A revision is a function of the section's text alone, which the
-/// signed-in user reads through the manager anyway.
-///
-/// The file's name is in it, so the same text in the other file, the model profile
-/// switched off, is another model profile to the page. The section's text alone is in
-/// it, keys, values and comments in the file's spelling and order: a neighbour
-/// added to the file leaves it where it was, and a key added to the section
-/// moves it at once. The blank lines and the last line's ending are cut because
-/// they belong to no section: a file whose last section has no final break, the
-/// same file with that break added, and that file with a section appended below,
-/// all are the same model profile to the page.
-pub(crate) fn section_revision(file: &str, text: &str, id: &str) -> String {
-    sha256_hex(format!("{file}\n{}", section_body(text, id)).as_bytes())
-}
-
-/// The text of section `id` of `text` a revision covers ([`section_revision`]): from its header
-/// through its last non-blank line, without that line's own ending; empty when there is none.
+/// The text of section `id` of `text` a revision covers: from its header through its last
+/// non-blank line, without that line's own ending (`\n`, `\r\n` or a lone `\r`); empty when there
+/// is none. The endings between the lines are the file's. The blank lines and the last line's
+/// ending belong to no section, so a section appended below leaves the text as it was.
 pub(crate) fn section_body(text: &str, id: &str) -> String {
     let section = ini::text::section_text(text, id).unwrap_or_default();
     let mut end = section.len();
@@ -1418,50 +1214,6 @@ pub(crate) fn section_body(text: &str, id: &str) -> String {
     let body = body.strip_suffix('\n').unwrap_or(body);
     let body = body.strip_suffix('\r').unwrap_or(body);
     body.to_string()
-}
-
-/// The section a save starts from: the file that holds it, the text of that
-/// file as the manager read it (the compare and swap expects it), with the
-/// connect made for the signed-in user, reused for the write and for the model
-/// file listing the save checks a `model` against. `NotFound` when neither
-/// model profile file has a section of that name.
-enum Read {
-    Found {
-        client: Arc<Client>,
-        file: String,
-        text: String,
-    },
-    NotFound,
-}
-
-/// The file that holds the section `id`, read as the signed-in user over one
-/// connect: `models.ini` first, so a section in both files is the enabled one,
-/// as the list and the section read answer the same id. A file the manager says
-/// is not there holds nothing, and llama-server's global `[*]` is not a model profile.
-fn read_section(connect: &Connect, user: &str, id: &str) -> Result<Read, ClientError> {
-    let client = connect(Some(user))?;
-    let on = client.read_file(MODELS)?.map(|file| file.text);
-    let found_on =
-        !is_global(id) && ini::text::section_text(on.as_deref().unwrap_or(""), id).is_some();
-    let (file, text) = if found_on {
-        // The section is in the file llama-server reads: that is the one the
-        // save edits, and the disabled file is never opened for it.
-        (MODELS.to_string(), on.unwrap_or_default())
-    } else {
-        let off = client.read_file(MODELS_DISABLED)?.map(|file| file.text);
-        let Some(off) = off else {
-            return Ok(Read::NotFound);
-        };
-        if is_global(id) || ini::text::section_text(&off, id).is_none() {
-            return Ok(Read::NotFound);
-        }
-        (MODELS_DISABLED.to_string(), off)
-    };
-    Ok(Read::Found {
-        client: Arc::new(client),
-        file,
-        text,
-    })
 }
 
 /// The three keys of the model source of the section `id` of `text`, as
@@ -1529,208 +1281,6 @@ async fn list_models(
         reply.dir,
         reply.files.into_iter().map(|row| row.path).collect(),
     ))
-}
-
-/// `PUT /api/profiles/model/{id}`: the save of one model profile, as the signed-in user. The
-/// body is the object [`parse_body`] reads, the answer is exactly `{"revision",
-/// "running", "notConverged"}`: `revision` the revision of the section as it now
-/// stands in the file, so the card can go on editing, and the manager's own
-/// answer of its write, the affected answer the instance's writes answer too
-/// ([`crate::instance_pool::save_answer`]): `running` the instances the write
-/// left running, `notConverged` the instances it did not leave fitted, each with
-/// the manager's key. The bff lists no instance and asks no state of its own.
-/// The session is read first, so with no session the manager is not
-/// even connected to (401), and only a signed-in request sees a body over
-/// `origin::MAX_BODY` refused by the extractor with a 413 (as the boot write).
-///
-/// The session and the body answer first, so a body nothing can be made of (400
-/// `model-profiles-malformed`, bytes of another content type included: [`json_body`]
-/// is the gate, as the server save's) and a value no check
-/// allows (422, [`field_of`]) reach no manager. The file is read next: a name
-/// no file holds, and llama-server's global `[*]`, are 404 `no-model-profile-named`
-/// ([`not_found`]) with nothing written.
-/// The section's revision ([`section_revision`]) is then compared with the one
-/// the body carries: a card that started from an older text is 409
-/// `model-profile-changed-elsewhere` with nothing written, and a body that asks for the
-/// text the file already holds answers 200 and writes nothing.
-///
-/// The model source is checked on the section as the save leaves it (slice M3b
-/// of "Choosing the model file on the web"): exactly one of `model` and
-/// `hf-repo`, `hf-file` only beside a repo, else 422 `model-profile-bad-source`
-/// marking `model`. A `model` the body changed is a path the manager's walk of
-/// the engine's models folder names ([`list_models`], asked in this save), as
-/// are a changed `mmproj` and `model-draft` file. The download keys (`hf-repo`,
-/// `hf-file`, `hf-repo-draft`, `mmproj-url`) are not judged here and Hugging
-/// Face is asked for nothing: the manager's `model-profile-download-key`
-/// refusal reaches the caller as the usual 422 ([`field_of`]). A cleared
-/// `mmproj-url` takes the `mmproj` beside it. Every refusal of the bff answers
-/// before the write is asked, so the file keeps the source it had.
-///
-/// The write is the compare and swap, expecting the text this request read, so
-/// the file is never changed under a card that read it earlier. When the file
-/// moved in between, the save reads it once more and checks the section's
-/// revision on the fresh text: the same, the edits are applied to that text and
-/// checked and written again; another, 409 `model-profile-changed-elsewhere`. A
-/// second refusal of the compare is that same 409. Neither refused compare wrote
-/// anything, and the retry is inside the same write limit. The manager's
-/// check of the section is 422 ([`field_of`]). A refusal of the signed-in user,
-/// at the connect, the read or the write, is 403 and ends that session; the
-/// other answers keep it ([`switch_failure`]).
-///
-/// The two limits are the server save's ([`crate::server::save`], the same
-/// [`WriteState`]): the reads answer within `timeout` and a time limit that runs
-/// out while no write was asked is 503 `client-unavailable`; from the moment a
-/// write was sent its outcome is unknown, and the answer is 504
-/// `client-timeout`, within `write_timeout`. The retry's re-read (on `Changed`)
-/// is bounded by what is left of `write_timeout`, so it answers 503 at that
-/// limit when it runs out, never at the read's own `timeout`. A write only
-/// starts while the answer is still wanted, so a task left behind by a deadline
-/// writes nothing.
-/// Once the write landed the model profile is the one the body asked for, so a limit
-/// that runs out on the answer that follows is the 200 with the manager's
-/// answer empty: the safe answer for an answer the bff never got. A
-/// body that changes nothing has no write to ask, so the state is settled as
-/// done before the instances' state is asked, and a limit that runs out there
-/// is that same 200, never the 503 that tells the page an edit was lost while
-/// the file is the one the body asked for.
-///
-/// The save is handed both limits, where the server save is handed the longer
-/// one alone: its reads answer within `timeout`, as every other read does.
-#[allow(clippy::too_many_arguments)]
-pub(crate) async fn save(
-    connect: Connect,
-    timeout: Duration,
-    write_timeout: Duration,
-    versions_dir: Vec<std::path::PathBuf>,
-    sessions: Arc<Sessions>,
-    id: String,
-    headers: HeaderMap,
-    body: Result<Bytes, BytesRejection>,
-) -> Response {
-    let Some((session, identity)) = sessions.current(&headers) else {
-        return error(StatusCode::UNAUTHORIZED, "session-required", &[]);
-    };
-    let body = match body {
-        Ok(body) => body,
-        Err(rejection) => return body_refusal(&rejection, "model-profiles-malformed"),
-    };
-    let Some(body) = json_body(&headers, &body) else {
-        return error(StatusCode::BAD_REQUEST, "model-profiles-malformed", &[]);
-    };
-    // A profile Strata's pool holds is saved to Strata's file (98c.B1), on a node
-    // with Strata installed.
-    let strata_on = strata_profiles::listed(&crate::node::installed_engines(versions_dir).await);
-    if strata_on {
-        if let Some(answer) = save_strata(
-            connect.clone(),
-            write_timeout,
-            sessions.clone(),
-            session.clone(),
-            id.clone(),
-            identity.user.clone(),
-            body.clone(),
-        )
-        .await
-        {
-            return answer;
-        }
-    }
-    let (sent, edits) = match parse_body(&body) {
-        Ok(pair) => pair,
-        Err(BodyError::Malformed) => {
-            return error(StatusCode::BAD_REQUEST, "model-profiles-malformed", &[])
-        }
-        Err(BodyError::Refused { key, args, field }) => return refused(&key, &args, Some(&field)),
-    };
-    let user = identity.user;
-    let started = Instant::now();
-    let mut found = match read_within(&connect, &user, &id, timeout, &sessions, &session).await {
-        Ok(found) => found,
-        Err(answer) => return *answer,
-    };
-    let mut retried = false;
-    loop {
-        let Read::Found { client, file, text } = found else {
-            return not_found(&id);
-        };
-        if section_revision(&file, &text, &id) != sent {
-            return error(StatusCode::CONFLICT, "model-profile-changed-elsewhere", &[]);
-        }
-        let new_text = match source_checks(
-            &sessions,
-            &session,
-            Arc::clone(&client),
-            timeout,
-            &text,
-            &id,
-            &edits,
-        )
-        .await
-        {
-            Ok(new_text) => new_text,
-            Err(answer) => return *answer,
-        };
-        let written = section_revision(&file, &new_text, &id);
-        let changed = new_text != text;
-        let state = Arc::new(WriteState::new());
-        let mine = state.clone();
-        let ask = tokio::task::spawn_blocking(move || -> Result<Affected, ClientError> {
-            let touched = if changed {
-                if !mine.may_write() {
-                    return Ok(Affected::default());
-                }
-                let touched = client.write_file_if(&file, &new_text, &text)?;
-                mine.landed();
-                touched
-            } else {
-                // Nothing to write, the text the body asked for is the text the
-                // file holds: the save is settled there, so a limit that runs out
-                // on what follows finds it done, as a write that landed does. The
-                // manager answered no write, so it names no instance.
-                mine.nothing_to_write();
-                Affected::default()
-            };
-            // The write's own answer is all the save reports: the instances the
-            // write left running, and the ones it could not bring round, are the
-            // manager's knowledge, carried by its answer of the write (IP4e).
-            Ok(touched)
-        });
-        let left = write_timeout.saturating_sub(started.elapsed());
-        return match tokio::time::timeout(left, ask).await {
-            Ok(Ok(Ok(touched))) => saved(&written, &touched),
-            Ok(Ok(Err(ClientError::Changed))) if !retried => {
-                // The compare found the file moved. Nothing was written, so the
-                // save reads the file once more and checks its own section again
-                // (the revision check at the top of the loop); a second `Changed`
-                // is the answer below.
-                retried = true;
-                found = match read_within(
-                    &connect,
-                    &user,
-                    &id,
-                    write_timeout.saturating_sub(started.elapsed()),
-                    &sessions,
-                    &session,
-                )
-                .await
-                {
-                    Ok(fresh) => fresh,
-                    Err(answer) => return *answer,
-                };
-                continue;
-            }
-            Ok(Ok(Err(failure))) => switch_failure(&sessions, &session, failure, state.sent()),
-            Ok(Err(_join)) => error(StatusCode::BAD_GATEWAY, "client-other", &[]),
-            // A write never asked leaves the file the one that was read (503); a
-            // write asked has an unknown outcome (504). A write that landed, or a
-            // body that asked for the text the file already holds, leaves the model
-            // profile the one the body asked for: only the manager's answer stayed
-            // unknown, so the save names no instance.
-            Err(_elapsed) => {
-                timeout_answer(state.timed_out(), saved(&written, &Affected::default()))
-            }
-        };
-    }
 }
 
 /// The body's `edits` applied to the section `id` of `text`, the llama.cpp file that holds it,
@@ -1804,45 +1354,6 @@ pub(crate) async fn source_checks(
     Ok(apply(&bound, &new_text, id))
 }
 
-/// The section's read for a save, within `timeout`: the answer of the failure
-/// when there is none to read (`switch_failure`, as the first read answers it).
-async fn read_within(
-    connect: &Connect,
-    user: &str,
-    id: &str,
-    timeout: Duration,
-    sessions: &Arc<Sessions>,
-    session: &str,
-) -> Result<Read, Box<Response>> {
-    let (connect, user, name) = (connect.clone(), user.to_string(), id.to_string());
-    let ask = tokio::task::spawn_blocking(move || read_section(&connect, &user, &name));
-    match tokio::time::timeout(timeout, ask).await {
-        Err(_elapsed) => Err(Box::new(error(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "client-unavailable",
-            &[],
-        ))),
-        Ok(Err(_join)) => Err(Box::new(error(
-            StatusCode::BAD_GATEWAY,
-            "client-other",
-            &[],
-        ))),
-        Ok(Ok(Err(failure))) => Err(Box::new(switch_failure(sessions, session, failure, false))),
-        Ok(Ok(Ok(found))) => Ok(found),
-    }
-}
-
-/// The 200 of a save: exactly `{"revision", "running", "notConverged"}`, the
-/// section's revision as the file now holds it, beside the manager's own answer
-/// of its write (the affected answer, as the instance's writes answer it).
-fn saved(revision: &str, touched: &Affected) -> Response {
-    (
-        StatusCode::OK,
-        axum::Json(crate::instance_pool::save_answer(revision, touched)),
-    )
-        .into_response()
-}
-
 /// The text of Strata's model pool, `None` when the manager has no such file (a
 /// node with no Strata). A name the manager refuses reads as no file too.
 pub(crate) fn strata_pool(client: &dyn ManagerClient) -> Result<Option<ManagerFile>, ClientError> {
@@ -1852,75 +1363,7 @@ pub(crate) fn strata_pool(client: &dyn ManagerClient) -> Result<Option<ManagerFi
     }
 }
 
-/// The save of a profile Strata's pool holds (98c.B1): the section is read from
-/// `strata/models.ini`, checked against the revision the page sent, its keys
-/// judged by [`strata_profiles::model_text`] before anything is written, and
-/// written compare-and-swap. `None` when the pool does not hold the profile: the
-/// llama.cpp save runs.
-async fn save_strata(
-    connect: Connect,
-    write_timeout: Duration,
-    sessions: Arc<Sessions>,
-    session: String,
-    id: String,
-    user: String,
-    body: Value,
-) -> Option<Response> {
-    let sent = body.get("revision").and_then(Value::as_str)?.to_string();
-    let answered = Arc::new(Mutex::new(String::new()));
-    let landed_as = answered.clone();
-    let state = Arc::new(WriteState::new());
-    let mine = state.clone();
-    let ask = tokio::task::spawn_blocking(move || -> Result<Option<Affected>, ClientError> {
-        let client = connect(Some(user.as_str()))?;
-        let Some(pool) = strata_pool(&*client)?.filter(|f| strata_profiles::holds(&f.text, &id))
-        else {
-            return Ok(None);
-        };
-        if section_revision(strata_profiles::MODELS, &pool.text, &id) != sent {
-            return Err(ClientError::Changed);
-        }
-        let Some(values) = strata_profiles::body_values(&body) else {
-            return Err(ClientError::Invalid(pai_core::checks::Refusal {
-                key: "model-profiles-malformed",
-                values: Vec::new(),
-            }));
-        };
-        let text =
-            strata_profiles::model_text(&pool.text, &id, &values).map_err(ClientError::Invalid)?;
-        // A body that changes nothing has no write to ask, as llama.cpp's save (98c).
-        if text == pool.text {
-            *landed_as.lock().unwrap_or_else(|e| e.into_inner()) =
-                section_revision(strata_profiles::MODELS, &text, &id);
-            mine.nothing_to_write();
-            return Ok(Some(Affected::default()));
-        }
-        if !mine.may_write() {
-            return Ok(Some(Affected::default()));
-        }
-        *landed_as.lock().unwrap_or_else(|e| e.into_inner()) =
-            section_revision(strata_profiles::MODELS, &text, &id);
-        let touched = client.write_file_if(strata_profiles::MODELS, &text, &pool.text)?;
-        mine.landed();
-        Ok(Some(touched))
-    });
-    let answer = match tokio::time::timeout(write_timeout, ask).await {
-        Ok(Ok(Ok(None))) => return None,
-        Ok(Ok(Ok(Some(touched)))) => saved(&names::answered(&answered), &touched),
-        Ok(Ok(Err(ClientError::Invalid(refusal)))) if refusal.key == "model-profiles-malformed" => {
-            error(StatusCode::BAD_REQUEST, "model-profiles-malformed", &[])
-        }
-        Ok(Ok(Err(failure))) => switch_failure(&sessions, &session, failure, state.sent()),
-        Err(_) => timeout_answer(
-            state.timed_out(),
-            saved(&names::answered(&answered), &Affected::default()),
-        ),
-        Ok(Err(_)) => error(StatusCode::BAD_GATEWAY, "client-other", &[]),
-    };
-    Some(answer)
-}
-
-/// Why [`parse_body`] refuses the body of `PUT /api/profiles/model/{id}`: the two
+/// Why [`parse_body`] refuses the llama.cpp form of a save: the two
 /// answers the save gives before it reads a file, as the server save's
 /// [`crate::server::BodyAnswer`] answers them.
 pub(crate) enum BodyError {
@@ -1966,14 +1409,14 @@ pub(crate) enum ModelProfileBodyAnswer {
     },
 }
 
-/// The body of `PUT /api/profiles/model/{id}`, applied to `file_text`, the text of the
+/// The llama.cpp form of a save, applied to `file_text`, the text of the
 /// model profile file that holds the section named by `id`: the object
 /// `{"revision": <the revision of the card the edit started from>, "values":
 /// {"<key>": <value>, ...}}`, a `null` value removing that key. The checks of
 /// [`parse_body`] answer first, then [`apply`] writes the edits: every check
 /// answers before the first edit is applied, so a refused body writes nothing.
 ///
-/// The save calls [`parse_body`] and [`apply`] with the file's text in between,
+/// The document's save calls [`parse_body`] and [`apply`] with the file's text in between,
 /// so a body nothing can be made of is answered before a model profile file is read.
 /// This is the whole of it, the tests' entry to it: it is built only under
 /// `cfg(test)`, because no route calls it, only the body's own tests in
@@ -2000,7 +1443,7 @@ pub(crate) fn body_to_text(body: &[u8], file_text: &str, id: &str) -> ModelProfi
 /// out of `checks::WEB_MODEL_PROFILE_KEYS`, the list `pai-core` pins.
 const NULL_ONLY_KEYS: [&str; 2] = ["model-url", "docker-repo"];
 
-/// The body of `PUT /api/profiles/model/{id}`, read and checked, the file it edits
+/// The llama.cpp form of a save, read and checked, the file it edits
 /// looked at nowhere: the revision it carries and its edits, sorted by key
 /// ([`Edits`]) whatever the order the body's `values` map came in.
 ///

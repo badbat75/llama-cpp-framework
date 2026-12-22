@@ -68,18 +68,6 @@ test('107 107.1: a scoped rule makes every field of the card one column, beating
   expect(decl(rule!.body, 'grid-template-columns')).toBe('minmax(0, 1fr)')
 })
 
-test('107 107.1: the name field keeps its label before its input in the same field', async () => {
-  const { main } = await addCard({
-    strataScan: () => scanBody([build()]),
-  })
-  await within(main).findByText(SCANNED)
-  const input = within(main).getByLabelText(en('prepare-name'))
-  const label = card(main).querySelector(`label[for="${input.id}"]`)!
-  expect(
-    label.compareDocumentPosition(input) & Node.DOCUMENT_POSITION_FOLLOWING,
-  ).toBeTruthy()
-})
-
 test('107 107.1 (coder rule): every child of a card field takes the one column, whatever the wide-screen rule says', () => {
   const rule = RULES.find((r) =>
     parts(r).includes('.strata-prepare .field > *'),
@@ -181,7 +169,9 @@ test('107 107.3: no items and a size draws the size sentence without any "makes"
     strataScan: () => scanBody([build({ prepared: [] })]),
   })
   await within(main).findByText(SCANNED)
-  expect(within(main).getByLabelText(en('prepare-name'))).toBeDefined()
+  expect(
+    within(main).getByRole('switch', { name: en('prepare-mtp') }),
+  ).toBeDefined()
   expect(card(main).textContent).not.toContain('Strata makes')
 })
 

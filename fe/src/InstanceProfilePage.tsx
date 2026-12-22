@@ -1257,10 +1257,6 @@ function ModelSection({
   const engines = useEngines()
   // A prepare the card has in flight: Escape keeps the form open (99.24).
   const [preparing, setPreparing] = useState(false)
-  // The name the card holds, kept while the choice is another group's (99.1).
-  const [cardName, setCardName] = useState<{ id: string; text: string } | null>(
-    null,
-  )
   // The add: open, the model chosen, the words under the select, the add in
   // flight.
   const [adding, setAdding] = useState(false)
@@ -1408,7 +1404,6 @@ function ModelSection({
     setTyped(false)
     setSentName(null)
     setNameError('')
-    setCardName(null)
   }
 
   /** The `+`: the form opens with its choice at rest, and an open Add another
@@ -2314,8 +2309,6 @@ function ModelSection({
                 name: names.nameOf('instance', profile) ?? profile,
               }}
               onCancel={closeAdd}
-              keptName={cardName?.id === chosen ? cardName.text : undefined}
-              onNameTyped={(text) => setCardName({ id: chosen, text })}
               onPrepared={(started) => {
                 if (started !== null && chosenNow.current === chosen)
                   flushSync(() => {

@@ -224,6 +224,7 @@ function poolRow(id: string): ModelProfile {
     id,
     engine: 'llama.cpp',
     engineAvailable: true,
+    engines: [{ id: 'llama.cpp', available: true }],
     usedBy: [],
     model: `/m/${id}.gguf`,
   }

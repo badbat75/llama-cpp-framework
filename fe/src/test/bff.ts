@@ -2527,7 +2527,6 @@ export const EN: Record<string, string> = {
   'prepare-group-prepare': 'Prepare for Strata, from llama.cpp',
   'prepare-cannot-start':
     'Strata cannot prepare this model: its scan found no usable build.',
-  'prepare-open': 'Prepare for Strata',
   'prepare-saved-note': 'Strata scans the saved file of this profile.',
   'prepare-title': 'Prepare {0} for Strata',
   'prepare-scanning': 'Scanning {0} with Strata…',
@@ -2551,7 +2550,7 @@ export const EN: Record<string, string> = {
   'prepare-scan-again': 'Scan again',
   'prepare-build-legend': 'Model to prepare',
   'prepare-custom':
-    'Strata has no known recipe for this fine-tune: it is prepared as a custom model and named by the name below.',
+    'Strata has no known recipe for this fine-tune: it is prepared as a custom model.',
   'prepare-found': 'Found',
   'prepare-role-model': 'Model',
   'prepare-role-shard1': 'Model, part 1',
@@ -2577,9 +2576,6 @@ export const EN: Record<string, string> = {
   'prepare-writes-what': 'Strata makes these files from it: {0}.',
   'prepare-writes-what-one': 'Strata makes this file from it: {0}.',
   'prepare-file-meta': '{0} \u00b7 {1}',
-  'prepare-name': 'Name of the Strata model profile',
-  'prepare-name-hint':
-    "The new model profile this makes in Strata's own list. The llama.cpp profile is not changed.",
   'prepare-adds-to':
     'When it is ready it is added to {0} as a configuration: switched on if nothing in {0} is on, otherwise off.',
   'prepare-adds-to-none':
@@ -2656,6 +2652,26 @@ export const EN: Record<string, string> = {
     'The node no longer reports preparing {0}: its manager may have restarted. Prepare it again to resume.',
   'api-strata-discard-unsafe':
     'The partial files are not removed: their folder is a link or nested too deep to remove safely. The row stays listed.',
+  // Brief 121, NB8c (section 6): the engine actions.
+  'prepare-open-add': 'Add to Strata',
+  'prepare-adds-form':
+    'When it is ready, {0} can be served by Strata too, under the same name.',
+  'model-profile-engines': 'Engines',
+  'model-profile-remove-form': 'Remove from {0}',
+  'model-profile-remove-form-in-use':
+    'Configurations in {0} serve it on this engine: remove them there first.',
+  'model-profile-remove-form-unsaved': 'Save or discard your changes first.',
+  'model-profile-remove-form-question-llama':
+    "Remove {0} from {1}? Its {1} settings are deleted and cannot be added back to this profile; the shared settings and the other engine's stay. Its files stay in the models folder.",
+  'model-profile-remove-form-unknown':
+    'Not confirmed: the manager did not answer in time. If {0} is still on {1}, its part is still shown below.',
+  'model-profile-remove-form-question':
+    "Remove {0} from {1}? Its {1} settings are deleted; the shared settings and the other engine's stay. Its files stay in the models folder.",
+  'model-profile-remove-form-verb': 'Remove',
+  'model-profile-form-removed': '{0} was removed from {1}.',
+  'api-model-profile-form-assigned':
+    '{0} has configurations in {1} on this engine, so it cannot be removed from it. Remove each configuration from its instance profile first.',
+  'api-strata-form-exists': '{0} is already on Strata.',
 }
 
 /** The brief's English of `key`, `{N}` filled by position; a typo throws. */
@@ -3149,6 +3165,7 @@ export const MODEL_PROFILES: ModelProfile[] = [
     name: 'Qwen3.6-35B-A3B-UD-Q4_K_XL',
     engine: 'llama.cpp',
     engineAvailable: true,
+    engines: [{ id: 'llama.cpp', available: true }],
     enabled: false,
     usedBy: [],
     model:
@@ -3159,6 +3176,7 @@ export const MODEL_PROFILES: ModelProfile[] = [
     name: 'gemma-3-12b-it',
     engine: 'llama.cpp',
     engineAvailable: true,
+    engines: [{ id: 'llama.cpp', available: true }],
     enabled: false,
     usedBy: [],
     model: '',
@@ -4247,8 +4265,8 @@ export type BffOptions = {
   instances?: Instance[] | Answer
   /** GET /api/profiles/model: the model profiles, or the reply. Default MODEL_PROFILES. */
   modelProfiles?: ModelProfile[] | Answer
-  /** Send the `modelProfiles` rows as given, with no `engines` filled in: a bff
-   *  from before NB7 (brief 121, the NB8a review). */
+  /** Send the `modelProfiles` rows as given, with no `engines` filled in and the
+   *  retired fields left as the fixture has them (brief 121, MP121.17). */
   modelProfilesRaw?: boolean
   /**
    * GET /api/node/model-files (brief 22, 22 P.4): the rows to answer 200 with,
@@ -4384,6 +4402,17 @@ export type BffOptions = {
   modelProfileSave?: (
     body: unknown,
     id: string,
+    n: number,
+    init?: RequestInit,
+  ) => Response | Promise<Response>
+  /**
+   * DELETE /api/profiles/model/{id}/forms/{engine} (brief 121, MP121.15): the
+   * reply to the n-th delete (from 1) of that path. Default 200 with empty
+   * `running` and `notConverged`.
+   */
+  modelFormDelete?: (
+    id: string,
+    engine: string,
     n: number,
     init?: RequestInit,
   ) => Response | Promise<Response>
@@ -5235,23 +5264,25 @@ export function fakeBff(options: BffOptions = {}) {
     if (route === 'GET /api/profiles/model') {
       const p = options.modelProfiles ?? MODEL_PROFILES
       // NB7: every row carries `engines`; a fixture row of the older shape gets
-      // the one entry its `engine` and `engineAvailable` name (brief 121).
+      // the one entry its `engine` and `engineAvailable` name (brief 121). The
+      // retired `engine`, `engineAvailable` and `enabled` are never sent
+      // (MP121.17) unless the test asks for the rows as given.
       if (Array.isArray(p))
         return Promise.resolve(
           reply(
             200,
-            p.map((row) =>
-              options.modelProfilesRaw === true ||
-              row.engines !== undefined ||
-              typeof row.engine !== 'string'
-                ? row
-                : {
-                    ...row,
-                    engines: [
-                      { id: row.engine, available: row.engineAvailable },
-                    ],
-                  },
-            ),
+            p.map((row) => {
+              if (options.modelProfilesRaw === true || !isObj(row)) return row
+              const sent: Record<string, unknown> = { ...row }
+              if (sent.engines === undefined && typeof sent.engine === 'string')
+                sent.engines = [
+                  { id: sent.engine, available: sent.engineAvailable },
+                ]
+              delete sent.engine
+              delete sent.engineAvailable
+              delete sent.enabled
+              return sent
+            }),
           ),
         )
       return track(answered, 'model', answer(p, init), 'list')
@@ -5298,6 +5329,11 @@ export function fakeBff(options: BffOptions = {}) {
       return Promise.resolve(options.strataScan(profile, n))
     }
     if (route === 'POST /api/strata/prepare') {
+      // MP121.17: `name` left the body; the bff answers it `downloads-malformed`.
+      if (isObj(body) && 'name' in body)
+        return Promise.resolve(
+          reply(400, { key: 'downloads-malformed', args: [] }),
+        )
       const n = calls.filter((c) => c.path === '/api/strata/prepare').length
       return Promise.resolve(
         options.strataPrepare
@@ -5588,9 +5624,12 @@ export function fakeBff(options: BffOptions = {}) {
           : reply(204),
       )
     }
-    const modelInfo = /^GET \/api\/profiles\/model\/([^/]+)\/model-info$/.exec(
-      route,
-    )
+    // `?engine=` names the form whose file is read (MP121.16); without it, the
+    // llama.cpp one.
+    const modelInfo =
+      /^GET \/api\/profiles\/model\/([^/]+)\/model-info(\?engine=(llama\.cpp|strata))?$/.exec(
+        route,
+      )
     if (modelInfo) {
       // Only a test that names no `modelInfo` gets the default: a test that
       // names a literal `null`, an array or a string body means that body, so
@@ -5645,32 +5684,26 @@ export function fakeBff(options: BffOptions = {}) {
             : reply(204),
       )
     }
-    const modelProfileSave = /^PUT \/api\/profiles\/model\/([^/]+)$/.exec(route)
-    if (modelProfileSave) {
-      const id = decodeURIComponent(modelProfileSave[1]!)
-      const n = calls.filter(
-        (c) => c.method === 'PUT' && c.path === path,
-      ).length
-      // IP5.0 (fe/briefs/22-model-sources.md): a save answers `running`, the
-      // ids of the running instances whose render lists the model. The default
-      // stays the pre-IP5 `running: false`, the shape the page reads today:
-      // the page's restart offer of 17d.4a moves to the array with the slice,
-      // and the suites brief 26 rewrites read this. IP5's tests, and every
-      // suite that pins the offer, name their own answer.
-      return Promise.resolve(
-        options.modelProfileSave
-          ? options.modelProfileSave(body, id, n, init)
-          : reply(200, { revision: 'r2', running: false }),
-      )
+    // MP121.17: the per-engine document and save are retired (404 `unknown-route`
+    // from the bff, the manager not asked). The call stays in the log, so a page
+    // that still sends one fails loudly; `/document` above is the only way to the
+    // `modelProfile` and `modelProfileSave` options.
+    if (/^(GET|PUT) \/api\/profiles\/model\/[^/?]+$/.test(route)) {
+      return Promise.resolve(reply(404, { key: 'unknown-route', args: [] }))
     }
-    const modelProfileRead = /^GET \/api\/profiles\/model\/([^/]+)$/.exec(route)
-    if (modelProfileRead) {
-      const id = decodeURIComponent(modelProfileRead[1]!)
-      return withName(
-        id,
-        options.modelProfile
-          ? options.modelProfile(id, init)
-          : reply(200, modelProfileDoc({}, { id })),
+    // MP121.15: one form of a model profile is removed.
+    const modelForm =
+      /^DELETE \/api\/profiles\/model\/([^/]+)\/forms\/([^/?]+)$/.exec(route)
+    if (modelForm) {
+      const id = decodeURIComponent(modelForm[1]!)
+      const engine = decodeURIComponent(modelForm[2]!)
+      const n = calls.filter(
+        (c) => c.method === 'DELETE' && c.path === path,
+      ).length
+      return Promise.resolve(
+        options.modelFormDelete
+          ? options.modelFormDelete(id, engine, n, init)
+          : reply(200, { running: [], notConverged: [] }),
       )
     }
     const serverProfileRead = /^GET \/api\/profiles\/server\/([^/]+)$/.exec(

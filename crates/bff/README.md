@@ -163,7 +163,7 @@ runtime (axum).
 | `GET /api/node/metrics/history?range=<r>` | `{"range", "step", "series": [{"name", "points"}]}`, `range` one of `1h`, `4h`, `24h`, `7d`, `30d`, bound 10 s; 503 `metrics-unavailable` on Windows ([below](#the-logs-and-the-nodes-metrics)) |
 | `POST /api/downloads` | `{"repo", "file", "sidecars", "name"}` in: 202 `{"job"}` once the manager started a Hugging Face download, for a signed-in user, under the write's 15 s ([below](#downloads)) |
 | `GET /api/strata/scan?profile=<id>` | The manager's scan of a llama.cpp model profile's GGUF files as `{"builds", "problems", "catalog"}` (`catalog`: the titles of the builds Strata can prepare, in its order, `[]` when its scan names none; core's `ScanAnswer`, its multi-word fields in camelCase: `canStart`, `optionalMissing`), for a signed-in user, as that user; 401 `session-required` with no session (before the query is read); 400 `model-profiles-malformed` for a missing or malformed `profile`; 422 `no-model-profile-named` and the keyed refusals with their key (S8d5, [below](#strata-prepare)) |
-| `POST /api/strata/prepare` | `{"profile", "build", "name", "mtp", "vision", "instanceProfile"?}` in: 202 `{"job"}` once the manager started the Strata prepare as a download job, for a signed-in user, under the write's 15 s; 400 `downloads-malformed` for a body of another shape ([below](#strata-prepare)) |
+| `POST /api/strata/prepare` | `{"profile", "build", "mtp", "vision", "instanceProfile"?}` in: 202 `{"job"}` once the manager started the Strata prepare as a download job, for a signed-in user, under the write's 15 s; 400 `downloads-malformed` for a body of another shape ([below](#strata-prepare)) |
 | `GET /api/downloads` | `{"jobs": [{"job", "state", "name", "repo", "done", "total", "profile", "error", "engine", "phase", "shadow", "source", "shadowName"}]}` in start order, for a signed-in user; a poll that moves no idle deadline; `{"jobs": []}` on Windows ([below](#downloads)) |
 | `DELETE /api/downloads/{job}` | 204 with no body: without a query the job is cancelled and its partial kept, with `?discard=1` its partials are dropped; any other query is 400 `downloads-malformed` ([below](#downloads)) |
 | `GET /api/settings` | The node's settings as the manager reads them (`pai_core::client::node_settings_json` of its `NodeSettings`: `settings`, an object keyed by setting id, each `{value, effective, reason, default}`, on Windows the `node.models-dir` row also `"readOnly": true` (the manager refuses that save there, `not-on-this-os`; absent elsewhere, NS6b2 1a89e9b9), and, on `web.listen` and `gateway.listen`, `bind`, `port`, `legacy`, `revision` and `urls` (BL5s, [below](#the-node)), the `gateway` row of another shape (present while the gateway is installed, GQ2c): each of `inFlight`, `queueLength`, `queueWait`, `bodySize`, `affinityTtl` (GW5c), `keepalive` (GQ7b, booleans where the figures are numbers), `keepaliveIdle`, `keepaliveInterval` and `keepaliveCount` a `{value, effective}` (`value` null when the file holds no line or no boolean, `effective` the figure or switch in use), beside `revision` (the section's) and a keyed `reason`, null when every line passes (the `default` of the four rows, the text of the value the node uses when its file says nothing, is added by the bff from the `pai-core` constants, 144a1f00; the `gateway` row has none), and the gateway unit `{installed, enabled, state, open}`, `open` the manager's `no`, `loopback` or `network`: whether the gateway answers without a key and to whom, NK2 a0f0fe91, [crates/README.md](../README.md#through-the-manager-linux-windows)), asked as the bff itself on a read's bound (`node.rs` `settings`, NS3); a page read; 401 `session-required` with no session, the manager not asked; 503 `client-unavailable` when there is no manager or it is late, 502 `client-other` otherwise, no detail (`tests/node_settings.rs`) |
@@ -188,16 +188,14 @@ runtime (axum).
 | `GET /api/profiles/names` | `{"server": {<id>: <name>}, "instance": {...}, "model": {...}}` for a signed-in user, all three keys even when a pool is empty; its failures are those of the pools' reads ([below](#profile-names)) |
 | `PUT /api/profiles/server/{id}/name`, `PUT /api/profiles/instance/{id}/name` | `{"name"}` in, 204 with no body; 400 `server-profile-malformed` or `instance-profile-malformed` for a body that is not that one key; a taken or bad name is 409 or 422 ([below](#profile-names)) |
 | `PUT /api/profiles/model/{id}/name` | `{"name"}` in, 200 `{"running", "notConverged"}`; 400 `model-profiles-malformed` for a body that is not that one key; a taken or bad name is 409 or 422 ([below](#profile-names)) |
-| `GET /api/profiles/model` | The model profile rows for a signed-in user, llama-server's global `[*]` never among them: `[{"id": "<model profile id>", "name": "<text>", "engine": "llama.cpp", "engineAvailable": true, "enabled": <bool>, "model": "<model file>", "usedBy": [<instance profile id>, ...], "tags": [<text>, ...]}]`, followed by the rows of Strata's model pool (`engine` `strata`, every one enabled, `engineAvailable` false when Strata is not installed) ([below](#the-model-profile-routes)); a `model-tags.ini` that cannot be read fails the list as the other records do (MT2, 65bae318) |
+| `GET /api/profiles/model` | The model profile rows for a signed-in user, llama-server's global `[*]` never among them: `[{"id", "name", "model", "usedBy", "tags", "engines"}]`, `engines` one `{"id", "available"}` per form ([below](#the-list)); a `model-tags.ini` that cannot be read fails the list as the other records do (MT2, 65bae318) |
 | `POST /api/profiles/model` | `{"id", "from"}` or `{"id", "values"}` in: a new model profile, 201 `{"id"}`, for a signed-in user, under the write's 15 s; `name` in place of `id` is a create by name, 201 `{"id"}` the manager drew ([below](#the-create-and-the-delete)) An optional `engine` (a create by `name` only): `strata` writes the profile to Strata's pool, `{"name", "from"?}` or `{"name"}` with no source and no `values` (98.B2); an engine the node does not list is 422 `unknown-engine` with `field` `engine`, before the manager is asked. |
 | `DELETE /api/profiles/model/{id}` | 204 with no body once the manager removed a model profile no instance profile lists, for a signed-in user, under the write's 15 s; a listed one is 409 `model-profile-assigned` `[id, "<a>, <b>"]` ([below](#the-create-and-the-delete)) |
 | `DELETE /api/profiles/model/{id}?files=<roles>` | `files` a list of `model`, `mmproj`, `draft`, `ple`, each once: 200 `{"running", "notConverged", "removed", "kept", "failed", "outside", "strataKept"}` the profile removed with the files of the asked roles, for a signed-in user; a file another profile still links is 409 `model-profile-file-shared` `[path, profile...]` (one value per other profile, never joined) and nothing is removed ([below](#the-delete-with-its-files)) |
 | `GET /api/profiles/model/{id}/files` | `{"files": [{"role", "path", "shards", "size", "usedBy", "deletable"}]}`: the files the model profile links that exist, in the order `model`, `mmproj`, `draft`, `ple`, for a signed-in user; 404 `no-model-profile-named` for an unknown id ([below](#the-delete-with-its-files)) |
-| `GET /api/profiles/model/{id}` | One model profile for a signed-in user: `{"id", "name", "engine", "engineAvailable", "enabled", "values", "projectUrl", "revision", "usedBy", "tags"}`, plus `shadows` (STEP 31: `[{"profile", "profileName", "id", "name", "enabled"}]`, `enabled` as the Shadow's row has it, one per Shadow of the model in each instance profile, present only when there is one, so the page can say why the delete is refused) ([below](#the-model-profile-page)); `tags` is the profile's list in `model-tags.ini` (MT2); `origin` is `{"repo", "tag", "commit"}` of the profile's `model` in `model-origins.ini` (CM6; `tag` may be `""`), `null` when there is no row, and also when the origin cannot be read (`not-on-this-os`, `no-model-profile-named`, a manager without the verb): the read still answers 200 |
 | `PUT /api/profiles/model/{id}/tags` | `{"tags": [<text>, ...]}` in: 204 with no body once the manager wrote the profile's list in `model-tags.ini` (MT2, 65bae318; no revision, the file is not `models.ini`), for a signed-in user, under the write's limit as the delete's. 400 `tags-malformed` for a body that is not that object of strings, 422 with `field` `tags` for a list the manager refused, 404 `no-model-profile-named` for a profile the manager does not hold, 401 `session-required` with no session |
-| `PUT /api/profiles/model/{id}` | The model profile page's save of the keys that changed: `{"revision", "values"}` in, `{"revision", "running", "notConverged"}` out, for a signed-in user, the section rewritten in place in `models.ini` ([below](#the-save)) For a Strata profile (98c.B1): a value that is not text, or a line break in one, is 400 `model-profiles-malformed`, as llama.cpp's save answers it; an unchanged text writes nothing; a `revision` that is stale is 409 `model-profile-changed-elsewhere`. |
-| `GET /api/profiles/model/{id}/document` | NB7: one model profile across the engines, for a signed-in user: `{"id", "name", "values", "tags", "revision", "usedBy", "shadows", "forms"}`, `values` the neutral keys in the neutral spelling, `forms` one entry per engine (`null` where the profile has no form), `shadows` rows carrying `engine`; 404 `no-model-profile-named` for an id no file holds and for `*` ([below](#one-model-profile-for-every-engine)) |
-| `PUT /api/profiles/model/{id}/document` | NB7: `{"revision", "values"?, "forms"?}` in, `{"revision", "running", "notConverged"}` out: one `UpdateModelProfileAs` per form in the body, llama.cpp first; a refusal is 422 `{"key", "args", "field", "part", "saved"}` ([below](#one-model-profile-for-every-engine)) |
+| `GET /api/profiles/model/{id}/document` | One model profile across the engines, for a signed-in user: `{"id", "name", "values", "tags", "revision", "usedBy", "shadows", "forms"}` ([below](#the-model-profile-page)) |
+| `PUT /api/profiles/model/{id}/document` | The model profile page's save of the keys that changed: `{"revision", "values"?, "forms"?}` in, `{"revision", "running", "notConverged"}` out, for a signed-in user ([below](#the-save)) |
 | `DELETE /api/profiles/model/{id}/forms/{engine}` | NB7: `RemoveModelProfileFormAs`, 200 `{"running", "notConverged"}`; 409 `model-profile-assigned`, 404 `no-model-profile-named` for a profile with no form there, an engine that is not `llama.cpp` or `strata` 404 `unknown-route` with the manager not asked |
 | `GET /api/profiles/server` | The node's server profiles, the manager's rows in its order, for a signed-in user: `[{"id", "name", "engine", "port", "tags", "instance", "usedBy"}]` (a Strata row, `engine` `strata`, also carries `engineAvailable`, false when Strata is not installed), `instance` the id of the instance running the profile, `null` when none does, `usedBy` the instance profiles naming it ([below](#the-server-profile-pool)) |
 | `POST /api/profiles/server` | `{"engine", "id", "port"}` in: a new profile of the defaults, 201 `{"id"}`, for a signed-in user. `{"engine", "name"}` in place of `id` (and `from`) is a create by name: the manager draws the id and answers 201 `{"id"}`; an `id` beside `name`, or a non-null `port`, is 400 `server-profile-malformed` ([below](#profile-names)). `from` beside `port` copies `server@<from>.ini` byte for byte; a source that is not there is 422 `no-server-profile-named` with `field: "from"` ([below](#the-server-profile-pool)) |
@@ -991,10 +989,12 @@ never removed on a record read failure. The 503 and 504 are the create's. A retr
 
 ## The model profile routes
 
-`GET /api/profiles/model`, `GET /api/profiles/model/{id}` and `PUT /api/profiles/model/{id}`
-(`crates/bff/src/model_profiles.rs`, built 2026-11-17; the third of the page's reads, the model's facts
-`GET /api/profiles/model/{id}/model-info`, [below](#the-model-info); the create and the delete, 76163d1, [below](#the-create-and-the-delete); `PLAN.md` step 10 items 11, 11b, 11c and 11e, the
-designs "The switch on and off (item 11b)" and "Saving a preset from the web" in `ARCHITECTURE.md`):
+`GET /api/profiles/model` (`crates/bff/src/model_profiles.rs`) and `GET` and
+`PUT /api/profiles/model/{id}/document` (`crates/bff/src/model_document.rs`; the third of the page's
+reads, the model's facts `GET /api/profiles/model/{id}/model-info`, [below](#the-model-info); the
+create and the delete, 76163d1, [below](#the-create-and-the-delete); `PLAN.md` step 10 items 11, 11b,
+11c and 11e, step 32, the designs "The switch on and off (item 11b)" and "Saving a preset from the web"
+in `ARCHITECTURE.md`):
 the Model profiles page's list, the read, the save and the delete of one model profile, and
 the model source a save carries. Since IP5 (0d855368) the web UI has no on/off switch and the page owns no
 placement key, so the save carries no placement key ([below](#the-save)). IP4f (3a378163) retired the
@@ -1009,34 +1009,42 @@ the manager refuses that user. The list reads the instance profile pool on the s
 row's `usedBy` ([below](#the-instance-profile-pool)), and the save reports the manager's own answer of
 its write, the instances left running and the ones left unfitted.
 
-What they read is the manager's model profile pool `models.ini` in the engine's config directory
+A model profile is its record, a section of `model-profiles.ini` (the name and the neutral values),
+and one form per engine, a section of `models.ini` (llama.cpp) or `strata/models.ini` (Strata). A node
+not yet migrated has no `model-profiles.ini`: the same shapes are then built from the two engine pools
+alone. They are in the engine's config directory
 (`paths::engine_config_dir`: `/etc/llama.cpp/` on Linux, `%ProgramData%\llama.cpp\config\` on Windows),
-the same file `pai model-profile` and the web UI's model profile routes read, and the one the engine reads
-the sections of. The manager's start folds the switched-off pool of an earlier install into it and
+`models.ini` being the file `pai model-profile` reads and the one llama-server reads the
+sections of. The manager's start folds the switched-off pool of an earlier install into it and
 removes `models.ini.disabled`, and a write of that name is refused as a name it does not serve (IP7f,
 1724495d): the bff's list still reads the file, whose sections land after the others as switched-off
-rows, and on a migrated node there are none. The two names are constants in the code:
+rows, and on a migrated node there are none. The file names are constants in the code:
 the `{id}` of the URL is a section name, matched in any letter case, never a path.
 
 ### The list
 
-One read of each file, and one row per section except llama-server's global `[*]`,
-`[{"id", "engine", "engineAvailable", "enabled", "model", "usedBy"}]`:
+One row per profile, never llama-server's global `[*]`:
+`[{"id", "name", "model", "usedBy", "tags", "engines"}]`.
 
-- `id` as the file spells it; `engine` the engine whose model profile file holds the section (`llama.cpp`,
-  then Strata's pool rows as `strata`, every one enabled). `engineAvailable` is true on a llama.cpp row;
-  on a Strata row it is whether Strata is installed (the engines of `GET /api/engines`), so a Strata row
-  of an uninstalled Strata is listed with it false (98.10, `strata_rows`).
-- `model` is the section's `model` key as the file holds it, no path resolution and no existence
-  check, `""` when the section has no such key: every row carries a string.
+- `id` as the file spells it; `name` the display name ([above](#profile-names)).
+- `engines` is one `{"id", "available"}` per form the profile has, llama.cpp first; `available` is true
+  for llama.cpp and, for Strata, whether Strata is installed (the engines of `GET /api/engines`), so a
+  Strata form of an uninstalled Strata is listed with it false (98.10, `strata_rows`). A Strata pool
+  that cannot be read leaves its rows out; a refusal of the user still fails the list.
+- On a migrated node a profile with a form on both engines is one row (`model_document::join_rows`), and
+  a record section with no form is a row with `engines` `[]`. On a node not migrated every row has one
+  engine.
+- `model` is the llama.cpp form's `model` key as the file holds it, else the Strata form's `native`, with
+  no path resolution and no existence check, else `""`: every row carries a string.
 - **`usedBy`** (IP4e, answered by IP8 c828957d) is the ids of the instance profiles whose entry
   sections list this model, in the pool's own order: no verb answers it, the bff reads the instance
   profile pool on the same connect and looks at each profile's entries ([below](#the-instance-profile-pool)).
   A model profile no instance profile lists carries `[]`. The pool is read as the signed-in user, so a
   refusal of that user is the 403 below, and a pool that cannot be read fails the list, never answering
   rows with an empty `usedBy`, which would tell the page that nothing serves the model.
-- The order the list answers: the switched-on sections, then the switched-off ones, each group in file
-  order; an id in both files is listed once, as on. The web UI does not sort.
+- The order the list answers: `models.ini`'s sections, then the retired `models.ini.disabled`'s (an id in
+  both listed once, with the `models.ini` copy), then Strata's rows that joined none, then the record's
+  sections with no form. The web UI does not sort.
 - llama-server's global `[*]` is not a model profile, it is the defaults every model profile starts from, so it is
   never a row, in either file, and the sections beside it keep their place.
 - A missing file is an empty group, not an error: no `models.ini` answers `[]`.
@@ -1133,76 +1141,70 @@ carried), `outside` the paths of the files outside the four subfolders and `stra
 after it was handed over is 504 `client-timeout`, its outcome unknown; before, 503 `client-unavailable`.
 
 Tests: `crates/bff/tests/model_profile_files.rs` (the list and the delete with files) and
-`crates/bff/tests/model_profile_origin.rs` (the read's `origin`).
+`crates/bff/tests/model_profile_origin.rs` (the document's `origin`).
 
 ### The model profile page
 
-`GET /api/profiles/model/{id}` (`model_profiles.rs` `read`) is the read of one model profile, the route
-`#/profiles/model/<id>` reads (`fe/src/ModelProfilePage.tsx`, reached from the model profiles table's id link): the page
-whose save is [below](#the-save). Since IP5 (0d855368) that page draws the model's own keys only (its Tags card aside, a list in `model-tags.ini`): a card's rows
-are the ones whose key is in `checks::MODEL_PROFILE_STAY_KEYS` (mirrored by `STAY_KEYS` in
-`fe/src/ModelProfileCards.tsx`, a card dropped when no field of it stays), so the GPU distribution, Tensor
-placement, Hardware config and Resource / context cards are off the page, every key of `checks::PLACEMENT_KEYS`
-with them; there is no on/off switch, and the page asks [the model info](#the-model-info) and the node's devices
-for nothing. Its head carries the list's Used by row
-(`usedBy`: "No instance profile" muted, or one link per instance profile) and under it a note saying the
-placement lives in the instance profile's entry, with a link to the first of them. The read
-answers `usedBy` as the list's rows do (IP4e, c6a1eec3, the list's `usedBy` bullet above), so
-each link of the row goes to its instance profile's page (IP6b, c1f6be46) and the note's to the
-entry of this model in the first of them (IP6c, b6080ec3). This route only reads. One connect as the
-session's user, one read of each file, under the reads'
-5 s `MANAGER_TIMEOUT`. The `{id}` is a section name, matched in any letter case, never a path, and
-the enabled file is read first: a section in both files answers the `models.ini` copy, as the list
-does the same id. An id that Strata's pool holds too answers Strata's document when Strata is installed
-(its pool is read first) and llama.cpp's when it is not; a Strata profile alone opens with
-`engineAvailable` false when Strata is uninstalled. The answer is exactly eight fields:
+`GET /api/profiles/model/{id}/document` (`model_document.rs` `read`) is the read of one model profile
+across the engines: `#/profiles/model/<id>` reads it (`fe/src/ModelProfilePage.tsx`, reached from the
+model profiles table's id link), and so does the instance profile's entry page. The earlier per-engine
+`GET` and `PUT /api/profiles/model/{id}` are **retired** (NB8c): both are a bare 405, the manager not
+asked, the path serving `DELETE` alone.
 
-- `id`, `engine`, `engineAvailable`: the list row's, the id as the file spells it.
-- `enabled`: which of the two files the section was found in. The page shows nothing of it since IP5 (0d855368):
-  the field is in the answer, the page has no switch.
-- `values`: the section's keys as that file's parser reads them (`ini::parse_sections`), an object of
-  strings, no path resolution and no check: the key as the file spells it, the value trimmed and cut
-  at the first `;` or `#` (`q8#0` reads as `q8`), a key repeated in the section keeping its last
-  line, and two keys differing only in case being two entries, and the name key left out (ffbfc09b; the name is `name`, [above](#profile-names)). Verbatim on purpose: a model profile the
-  manager would refuse at a save is one the page can still show.
-- `projectUrl`: the section's `; url = ` comment, `""` when it has none. It is a whole-line comment
-  of the section, read by the reader that moved to `pai-core` (`ini::project_url_of` over
-  `ini::comment_value`, 36a892d), so `pai` and the page answer one URL: `;` or `#`, any spacing
-  around the `=`, the first such comment, the word whole (`; urls are below` is prose).
-- `revision`: the SHA-256, lowercase hex, of a text, UNKEYED (19d B1, 88e4d387: the server file's and
-  the server profile's revisions stay keyed, [above](#the-server-file-of-an-instance)), the text being the file's name, a newline, and the
-  section as the file holds it: from its header through its last non-blank line, without that line's
-  own ending (`section_revision`). Nothing in it is drawn at a start, so the same section gives the
-  same revision after a bff restart. In it: the section's keys, values and comments in the file's
-  spelling and order, and which of the two files holds it, so the model profile switched off is another
-  model profile to the page. Not in it: a section changed beside it, a section appended to the file, the
-  file's final line break, the blank lines after the section's last line. The save consumes it: the
-  page sends it back at the `PUT` and a revision that is no longer the section's is 409, one
-  that a restart alone never makes stale ([below](#the-save)).
-- `usedBy`: the list row's, filled in once the section is found: the pool is read on the same
-  connect, and the 404 of no such section asks it nothing
-  (`a_read_of_no_such_section_asks_the_pool_nothing`).
+One connect as the session's user under the reads' 5 s `MANAGER_TIMEOUT`, reading the record, both pools,
+the tags and the instance profiles. The `{id}` is matched in any letter case and answered as the first
+file that holds it spells it (the record, `models.ini`, then `strata/models.ini`). The retired
+`models.ini.disabled` is not read here. The fields:
+
+- `id`, `name` ([above](#profile-names)).
+- `values`: the record's neutral keys only (`NEUTRAL_KEYS` less the name), in the neutral spelling; on a
+  node not migrated, those of the first form (`temp` read as `temperature`, `repeat-penalty` as
+  `repetition-penalty`, the later line of a key held twice). A key the file does not hold is absent.
+- `forms`: `{"llama.cpp", "strata"}`, `null` where the profile has no form. Else `values` holds the
+  section's other keys (no name key, no neutral key) and `available` says whether the engine can be used
+  (true for llama.cpp, Strata installed for Strata). The llama.cpp form also carries `projectUrl`, the
+  section's `; url = ` comment or `""` (`ini::project_url_of`), and `origin`, `{"repo", "tag", "commit"}`
+  of its `model` in `model-origins.ini` (CM6; `tag` may be `""`): `null` with no row, and when the manager
+  refuses the origin read.
+- Every value is as the file's parser reads it (`ini::parse_sections`): trimmed, cut at the first `;` or
+  `#` (`q8#0` reads as `q8`), a repeated key keeping its last line, no path resolution and no check, so a
+  profile the manager would refuse at a save can still be shown.
+- `tags`: the profile's list in `model-tags.ini` (MT2).
+- `usedBy`: the instance profiles whose entries list it, both engines'.
+- `shadows`: `[{"profile", "profileName", "id", "name", "enabled", "engine"}]`, one per Shadow of the model
+  in each instance profile, `[]` when none (STEP 31: the page can say why a delete is refused).
+- `revision`: the SHA-256, lowercase hex, unkeyed, of the record's section and each form's section, each
+  preceded by its file's name (`Files::revision`). A section is taken from its header through its last
+  non-blank line, without that line's ending (`section_body`), so it survives a bff restart and another
+  profile's edit leaves it. The save sends it back ([below](#the-save)).
 
 | Status | Body | When |
 | --- | --- | --- |
-| 200 | the eight fields | the read answered |
+| 200 | the document | the read answered |
 | 401 | `session-required` | no session, the manager not connected to |
 | 403 | `session-not-administrator` | the manager refused the read for that user; the session ends, as the list's |
-| 404 | `no-model-profile-named` | neither file has that section, or the name is llama-server's global `*`, never a model profile. `args` is `[id]` for a name a model profile can carry at all, `[]` for one the id check refuses and for a run of dots |
+| 404 | `no-model-profile-named` | no file holds that section, or the name is llama-server's global `*`. `args` is `[id]` for a name a model profile can carry, `[]` for one the id check refuses and for a run of dots |
 | 503 | `client-unavailable` | no manager, one that went away during the read, or one that outlives the 5 s deadline |
 | 502 | `client-other` | anything else, never the manager's detail |
 
-A read runs no content check and writes nothing. `POST` and `DELETE` on the path are 405, and a path
-below it, `/api/profiles/model/alpha/*`, is the keyed 404 `unknown-route` (JSON, LO1), and no
-connect to the manager.
+A read runs no content check and writes nothing.
+
+`DELETE /api/profiles/model/{id}/forms/{engine}` (`remove_form`) removes one form, keeping the record,
+the tags, the other form and the files on disk, through `RemoveModelProfileFormAs` under the write's
+15 s: 200 `{"running", "notConverged"}`; 404 `unknown-route` for an `{engine}` other than `llama.cpp` or
+`strata`; 404 `no-model-profile-named` for a profile with no form on it; 409 `model-profile-assigned`
+while an instance profile of that engine holds a Shadow of it; another refusal of the manager is 422;
+401, 403, 503, 504 and 502 as the save's.
 
 ### The save
 
-`PUT /api/profiles/model/{id}` (`model_profiles.rs` `save`, 3eb24b2, the design "Saving a preset from the web" in
-`ARCHITECTURE.md`) is the model profile page's save: `{"revision", "values"}` in, `{"revision", "running",
-"notConverged"}` out (the affected answer, as the instance's writes answer it, IP4e). `values` is an object of the keys the page touched, a string the text to write and `null` the
-key to remove, and the section is rewritten in place: the keys the body does not list, the comments
-and the rest of the file stand. The keys the body may touch are `checks::WEB_MODEL_PROFILE_KEYS`: the
+`PUT /api/profiles/model/{id}/document` (`model_document.rs` `save`) is the model profile page's save:
+`{"revision", "values"?, "forms"?: {"llama.cpp"?, "strata"?}}` in, `{"revision", "running",
+"notConverged"}` out. Each object holds only the keys that changed, a string the text to write and `null`
+the key to remove: `values` the neutral keys, each form its engine's own. The manager edits each section
+in place (02h D-a): the keys not listed, the comments and the rest of the file stand byte for byte.
+
+The keys the llama.cpp form may touch are `checks::WEB_MODEL_PROFILE_KEYS` less the neutral ones: the
 GPU distribution keys `device`, `split-mode` and `tensor-split` joined them at 66b2bb3 (the design's
 G1), the page's control for them being the GPU distribution card, which IP5 (0d855368) took off the model
 profile page (`fe/briefs/14-gpu-distribution.md`); `n-cpu-moe` at 4cfa909 (L3, an
@@ -1217,60 +1219,52 @@ the manager on a tree its migration has written (`checks::model_profile_placemen
 takes; the page has the words for that refusal (`api-model-profile-placement-key`, IP5.7), which show only
 for a key of a hand-edited file.
 
+The Strata form takes `strata_cfg::MODEL_KEYS` less the name and the neutral keys.
+
 The body is read in full before a file is opened, and is refused whole:
 
-- Not `application/json`, not JSON, no `revision` string, no `values` object, a value that is
-  neither a string nor `null`, a key outside `checks::WEB_MODEL_PROFILE_KEYS` in its exact spelling:
-  400 `model-profiles-malformed`, the manager not asked.
-- A value empty, holding a control character beyond a tab, or starting or ending with a Unicode
-  space beyond a space or a tab (the writer keeps that byte, the parser reads it away):
-  400 `model-profiles-malformed`. Values arrive trimmed of the spaces and tabs no reader keeps.
-- A value holding a `;` or a `#` (`checks::comment_markers`): 422 `comment-markers`, the keys in
-  `args` sorted, the first of them as `field`.
+- 400 `model-profiles-malformed`, the manager not asked: not `application/json`, not JSON, no `revision`
+  string, `values` or `forms` not an object, an unknown engine, a key outside its list, a value that is
+  neither a string nor `null`. A neutral or Strata value holding a control character is refused too; a
+  neutral value is trimmed of spaces and tabs and must not be empty.
+- A llama.cpp form value empty, holding a control character beyond a tab, or starting or ending with a
+  Unicode space beyond a space or a tab (the writer keeps that byte, the parser reads it away): the same
+  400. Its values are trimmed of the spaces and tabs no reader keeps.
+- A llama.cpp form value holding a `;` or a `#` (`checks::comment_markers`): 422 `comment-markers`, the
+  keys in `args` sorted, the first of them as `field`.
 
-Then one connect as the signed-in user reads `models.ini` and, when the section is not in it, the
-retired `models.ini.disabled` (the reads'
-5 s), the file order the list's, and answers the first section of that name in the pair; llama-server's
-global `[*]` is no model profile, so 404 `no-model-profile-named`. The section's revision
-([above](#the-model-profile-page)) must equal the body's, else 409 `model-profile-changed-elsewhere` with nothing
-written: the page's copy is stale.
+Then one connect as the signed-in user reads the three files (the reads' 5 s): no file holding the
+section, no form, or llama-server's global `[*]` is 404 `no-model-profile-named`; a revision that is not
+the body's is 409 `model-profile-changed-elsewhere`; a form named that the profile lacks is 400. A
+llama.cpp form then passes [the source checks](#the-source-a-save-carries).
 
-The edits go to the file sorted by key, so the bytes written do not depend on the order of the
-body's map, through `ini::text::set_key` and `text::remove_key`: the key line in the section's own
-spelling, a line that already holds the value left byte for byte, a key the section holds twice
-collapsed onto its first occurrence. The whole new text goes to the manager as a compare and swap
-against the text that was read. When the compare answers `Changed` (the file moved in between), the save
-reads the file once more, within the write's 15 s, and looks at its own section on that fresh text (19d B1):
-unchanged, the edits are applied to the fresh text and written again; changed, 409
-`model-profile-changed-elsewhere`; removed, 404 `no-model-profile-named`; a read that fails, or a limit that
-runs out before the second write, 503 (the retry's re-read is bounded by what is left of the write's limit);
-a second `Changed` is that 409, and no refused compare wrote anything. The manager runs
-its content checks on the write, and its refusal is the 422 shape of the other writes:
-its key, its args, and `field`, the key for the form to mark. One line is exempt from its
-comment-marker check (26f5413, decision c1): a key line a section of either file holds byte for
-byte, id, key and raw value, so an untouched commented line carried over whole is no refusal. A body
-whose edits leave the text as it is writes nothing and answers 200.
+Each form in the body is one `UpdateModelProfileAs`, llama.cpp first, each sending the whole neutral list
+and the whole form, so a body of `values` alone is one call, on the first form. Each call carries the
+manager's revision of that engine's view, and before each later call the files are read again: a change by
+another writer to that form's section or to the record's neutral values stops the save with 409. There is
+no retry on a 409. A later call that fails leaves the earlier ones written.
 
-The 200 carries the section's revision as the file now holds it, beside the manager's own answer of its
-write (`Affected`, IP4e): `running` the ids of the running instances the write left drifting, so their
-launch no longer matches the files, and `notConverged` the instances the write leaves not yet fitted,
-each `{"instance", "key", "args"}` with the manager's key. A write that renders nothing, a profile no
-instance profile lists among them, answers both empty, and a limit that runs out after the write landed
-answers the same.
+The 200 carries the document's new revision. `running` is the ids of the running instances left drifting,
+so their launch no longer matches the files, and `notConverged` the instances left not yet fitted, each
+`{"instance", "key", "args"}`, both the union of the calls' answers.
 
 | Status | Body | When |
 | --- | --- | --- |
-| 200 | `{"revision", "running", "notConverged"}` | the write landed and the manager accepted it, the revision the section as the file now holds it, `running` and `notConverged` the manager's answer of its write; also a body that asked for the text the file already holds, nothing written; and a limit that ran out after the write landed, both empty |
-| 400 | `model-profiles-malformed` | the body is not a model profile save, the manager not asked |
+| 200 | `{"revision", "running", "notConverged"}` | every call landed; also a limit that ran out after they all had, `running` and `notConverged` empty |
+| 400 | `model-profiles-malformed` | above |
 | 401 | `session-required` | no session, the manager not asked |
-| 403 | `session-not-administrator` | the manager refused the read or the write for that user; the session ends |
-| 404 | `no-model-profile-named` | neither file has that section, or the name is llama-server's global `*`. `args` as the page read's |
-| 409 | `model-profile-changed-elsewhere` | the body's revision is not the section's, or the compare and swap found its file changed and the section with it (a file changed beside the section is retried once, [above](#the-save)): nothing written |
+| 403 | `session-not-administrator` | the manager refused a read or a write for that user; the session ends |
+| 404 | `no-model-profile-named` | above; `args` as the page read's |
+| 409 | `model-profile-changed-elsewhere` | the revision is stale, the manager's revision of a call is (`Changed`), or another writer came between two calls |
 | 413 | `payload-too-large` | a body over the bff's 64 KiB limit ([above](#saving-the-server-file)) |
-| 422 | `{"key", "args", "field"}` | the bff's comment-marker check of a value, or the manager's refusal of the new file, among them `model-profile-model-missing` (args the model profile, the instance and the file, `field` `model`: a file the new render puts in effect on an instance is not on the node), `model-profile-over-memory` (args the model profile, the instance, the MiB it needs and the MiB those GPUs have, no `field`: a model profile the write makes larger does not fit the usable memory of the GPUs the instance's server profile names, 5fb7b0e), `device-bad-name` (args the key and the entry, `field` the key: a `device`, `device-draft` or `mmproj-device` entry llama.cpp's parser throws on, judged on the value the preset reader sees, never against the node's probe) and `tensor-split-format` (args the whole value, `field` `tensor-split`: weights the engine's parser throws on); `override-no-pattern`, `override-no-device`, and on a changed line `override-tensor-space` (a space at the ends of a rule's pattern or device) and `override-bad-device` (a device not of letters, digits and `_`, or the CPU not spelled `CPU`), args the rule's position first, `field` `override-tensor`; `model-profile-device-outside` (args the model profile, the instance, the key and the device, 4cfa909: see [the device bound](#the-device-bound)), `model-profile-placement-key` (args and `field` the key: a key of `checks::PLACEMENT_KEYS` left in the section, the manager's check above), the manager's `model-profile-bad-projector-url` (args the URL) and `model-profile-projector-off` (args the value), and its `model-profile-download-key` (CM4, rule 6: args the key, `field` the key; a body that sets `hf-repo`, `hf-repo-draft`, `mmproj-url`, `hf-file` or another download key is refused there, the bff fetches and checks nothing for them: [the source a save carries](#the-source-a-save-carries)) |
+| 422 | `{"key", "args", "field"}` | the bff's comment-marker or source check |
+| 422 | `{"key", "args", "field"?, "part", "saved"}` | the manager's refusal of a call: `part` is `model` when `field` is a neutral key the body changed, else the engine of that call; `saved` the engines already written. Among them among them `model-profile-model-missing` (args the model profile, the instance and the file, `field` `model`: a file the new render puts in effect on an instance is not on the node), `model-profile-over-memory` (args the model profile, the instance, the MiB it needs and the MiB those GPUs have, no `field`: a model profile the write makes larger does not fit the usable memory of the GPUs the instance's server profile names, 5fb7b0e), `device-bad-name` (args the key and the entry, `field` the key: a `device`, `device-draft` or `mmproj-device` entry llama.cpp's parser throws on, judged on the value the preset reader sees, never against the node's probe) and `tensor-split-format` (args the whole value, `field` `tensor-split`: weights the engine's parser throws on); `override-no-pattern`, `override-no-device`, and on a changed line `override-tensor-space` (a space at the ends of a rule's pattern or device) and `override-bad-device` (a device not of letters, digits and `_`, or the CPU not spelled `CPU`), args the rule's position first, `field` `override-tensor`; `model-profile-device-outside` (args the model profile, the instance, the key and the device, 4cfa909: see [the device bound](#the-device-bound)), `model-profile-placement-key` (args and `field` the key: a key of `checks::PLACEMENT_KEYS` left in the section, the manager's check above), the manager's `model-profile-bad-projector-url` (args the URL) and `model-profile-projector-off` (args the value), and its `model-profile-download-key` (CM4, rule 6: args the key, `field` the key; a body that sets `hf-repo`, `hf-repo-draft`, `mmproj-url`, `hf-file` or another download key is refused there, the bff fetches and checks nothing for them: [the source a save carries](#the-source-a-save-carries)) |
 | 503 | `client-unavailable` | no manager, with no write asked yet |
-| 504 | `client-timeout` | from the moment a write was asked and its outcome is unknown, the rule the server save shares ([above](#saving-the-server-file)): a limit that runs out before any write is 503 and the file is what it was, one that runs out after the write landed is the 200 above. The writes' 15 s are counted from the request, the reads' 5 s spent first taken off |
+| 504 | `client-timeout` | a write was asked and its outcome is unknown, the rule the server save shares ([above](#saving-the-server-file)); the writes' 15 s are counted from the request |
 | 502 | `client-other` | anything else, never the manager's detail |
+
+A failure after a call has written carries `saved` whatever its status, so the page reads the document
+again; on a 504 it is a lower bound, the call in flight being unknown.
 
 ### The source a save carries
 
@@ -1354,6 +1348,9 @@ manager cuts the list at the first row past 20 000 rows or 917 504 bytes of the 
 sets `tensorsTruncated`. The bff relays the list as it comes: it sorts, filters and caps nothing. The
 read moves the session's idle deadline, as a user read does.
 
+With `?engine=llama.cpp` or `?engine=strata` the facts are of that form's file (`ModelInfoOfAs`); any
+other query is 400 `model-profiles-malformed`; without it the read is `ModelInfoAs`.
+
 | Status | Body | When |
 | --- | --- | --- |
 | 200 | the document above | the manager answered |
@@ -1363,29 +1360,6 @@ read moves the session's idle deadline, as a user read does.
 | 422 | `{"key", "args"}` | another keyed refusal of the manager; the session kept |
 | 503 | `client-unavailable` | no manager, or one that outlives the 5 s read deadline |
 | 502 | `client-other` | anything else, never the manager's detail |
-
-### One model profile for every engine
-
-NB7 (`model_document.rs`, the contract in `fe/briefs/api-contract.md` "NB7: one model profile for every
-engine") adds routes that serve a profile's record (`model-profiles.ini`) and its forms (`models.ini`,
-`strata/models.ini`) as one; today's routes stay until NB8. Each list row gains `engines`, one
-`{"id", "available"}` per form, llama.cpp first; a Strata row's `model` is its `native`. On a migrated node
-(the record exists) a profile on both engines is one row, and a record section with no form is a row with
-`engines` `[]` and `engine` `null`. On a node not migrated every shape is built from the pools: the neutral
-keys of the section (`temp` read as `temperature`, `repeat-penalty` as `repetition-penalty`, the later line of
-a key held twice) are `values`, the other keys the form's.
-
-The document's `revision` is an unkeyed SHA-256 over the record's section and each form's section, each
-preceded by its file's name, so another profile's edit leaves it. The save checks its body with no manager
-call (400 `model-profiles-malformed` for a key outside its list: the seven neutral keys, the web's llama.cpp
-keys minus their neutral spellings, Strata's model keys minus the name and the neutral ones; for a form the
-profile lacks; for a value that is no text or `null`), runs today's `comment-markers` and source checks on the
-llama.cpp form, then sends each changed form whole with the whole neutral list, each call's revision the
-manager's view section (the second read after the first write). A refusal's `part` is `model` when its field
-is a neutral key the body changed, else the engine of the refused call; `saved` lists the engines already
-written. The manager edits each section in place (02h D-a): a kept line stays byte for byte, comments stay.
-`GET .../model-info?engine=<e>` asks `ModelInfoOfAs` for that form (400 `model-profiles-malformed` for another
-value); without it, today's `ModelInfoAs`.
 
 ### A model profile in both files
 
@@ -1491,7 +1465,9 @@ a `value` carrying `hf-file` only for a tag that names several candidates; besid
 rows relayed as the manager answered them, asked as the signed-in user, with the 401 that asks nothing,
 the 403 that ends the session, the 503 of no manager and of an answer past the bound, and the 502 with no
 detail. The source keys of a save (M3b) are pinned in `tests/model_profile_save.rs` (68 test attributes
-on this tree, a count, not a run). **Nothing here has been called against
+on this tree, a count, not a run). Since NB8c the `model_profile_read`, `model_profile_save`,
+`model_profile_origin` and `model_profile_tags` suites drive the document routes; the counts and runs
+above are of the earlier ones. **Nothing here has been called against
 a real manager**: no signed-in route has (the real install of 2.99.1 on Ubuntu 26.04 answered
 `/api/version` and `/api/instances` (that read of 2026-11-14 predates the `Instances` call, which no
 real manager has answered), [above](#running-it)), and on Windows the code is type-checked
@@ -1639,10 +1615,11 @@ the prepare of one build as a download job. Both act as the signed-in user throu
 `optionalMissing`). With no session it is 401 `session-required`, checked before the query is read; a missing or
 malformed `profile` is then 400 `model-profiles-malformed`, the manager not asked.
 
-**The prepare** takes `{"profile", "build", "name", "mtp", "vision"}` and, optionally, `"instanceProfile"`; any other
-key or shape is 400 `downloads-malformed`, the manager not asked. The answer is 202 `{"job"}`, the job's row read
+**The prepare** takes `{"profile", "build", "mtp", "vision"}` and, optionally, `"instanceProfile"`; any other
+key (a `name` included, NB8c) or shape is 400 `downloads-malformed`, the manager not asked. The answer is 202 `{"job"}`, the job's row read
 through the list with `engine` `strata`. A job already running is 409 `download-busy`. The manager's refusals of the
-prepare keep their keys: 409 `model-profile-name-taken` `[name]` with `field` `name`; 422 `strata-build-unknown`;
+prepare keep their keys: 409 `model-profile-name-taken` `[name]` with `field` `name` (a node not migrated, where the
+job makes a new Strata profile; on a migrated one it adds the Strata form to `profile`); 422 `strata-build-unknown`;
 422 `strata-instance-profile-unknown`; 409 `strata-form-exists` `[name]` for a profile that already has a Strata
 form, and a neutral value Strata refuses 422 under Strata's key with `field` the key (NB7).
 
@@ -1871,8 +1848,8 @@ nobody out; a sign-out and a sign-in read it again. An old `#/models` bookmark i
 | `#/` | The Overview: the version (`/api/version`, a fixed message on any failure) and the instances (`/api/instances`) as a table of instance, each a link to its page, and state (the five known states as Running, Stopped, Starting, Stopping, Failed; another as `Unknown (<name>)`), with an engine column only when they run on more than one engine; a message when there is none. The section is named by the host the shell read. Each tile carries its facts with the list, no read of its own: the port, the tags, and a Start at boot row from `boot`, absent when that is `null` (fe slice 12 T1, boot from 13 N.1). A tile whose `converged` is `false` also says `Latest settings not applied` (`unfit-tile`, NC, ac9a1c09; the reason is on the instance page). Each tile ends with the instance page's run buttons (Start, Stop, Restart, the ones its state cannot use disabled, the names carrying the instance, the run logic shared with the instance page in `fe/src/run.ts`, A1 ffa71ac): one write at a time per tile, the outcome in a status or alert line under them with a link to the instance page, an accepted write whose state has not settled saying it was sent, a 504 reading the list again at once, and a 409 `instance-no-model-profiles` saying the instance has no model profile to serve. Both reads are 401 with no session, so an unsigned visitor has nothing to show (user, 2026-11-19; the sign-in-only shell the web UI shows here is `fe/briefs/09-signin-only.md`, slices S1a and S1b) | signed in; otherwise the sign-in form in its place |
 | `#/sign-in` | The sign-in form (`POST /api/session`) | anyone |
 | `#/instances/<id>` | The instance's id, engine and state (from `/api/instances`, kept live), Start, Stop and Restart (`POST /api/instances/<id>/start`, `/stop`, `/restart`; a 409 `instance-no-model-profiles` says the instance has no model profile to serve, A1 ffa71ac), Start at boot (`GET` and `PUT /api/instances/<id>/boot`, both behind the session), the tags field (`PUT /api/instances/<id>/tags`, 12 T1), and a pencil after the heading, named for editing the display name, whose Save sends `PUT /api/instances/<id>/label` (f70d631, 16 17f.5 to 17f.9, 17f2 4c53fb5: the field opens with the label, a text that trims to the label the instance has sends nothing, an empty one clears it and the focus goes back to the pencil, a 504 says the write is not confirmed; 17f's **Rename** is gone). The Server section names the server profile the record gives the instance, as a link to that profile's page: the Server form is on the profile's page, not here (17a.10, 098c177). Under it, the **Instance profile** section names the instance profile the record gives the instance, as a link, with a select of every other profile of the pool and a button that writes the choice through `PUT /api/instances/<id>/profile` (26.13, IP6f de3f9d3f), and the **Address** section is the host and the port of the record, each checked before it sends and written by `PUT /api/instances/<id>/address` (26.14); each answers the affected answer and says a restart is needed when `running` names the instance. 17d's Server profile switch and 17e's Model profiles section are gone with them, the instance profile carrying both | signed in; otherwise the sign-in form in its place |
-| `#/profiles/model` | The model profiles of every engine (`GET /api/profiles/model`) as a table of four columns, Model profile, Engine (with "(not available)" when its engine is not), Used by and Actions (`fe/src/ModelProfiles.tsx`), the rows in the list's order, filterable and sortable. Each name's cell shows the row's `tags` as muted text, and the filter finds them (31 B.3, MT3). No on/off switch since IP5 (0d855368): the switch route is retired ([above](#the-switch)). The Used by cell reads the row's `usedBy`, the instance profiles listing the model, answered by the list since IP8 (c828957d), and `No instance profile` (`model-profiles-unused`) when it is empty. Each row ends with a 40 px minus named `Delete model profile <id>` (`fe/src/RowDelete.tsx`, 22D4 eb042d8): inert (`aria-disabled`, drawn inactive) with the reason `An instance profile uses it: remove it from that instance profile to delete this one.` while `usedBy` names one, the one rule of `fe/src/modelProfileDelete.ts` the page shares (IP5.3, IP5.6); pressing it opens a confirm as a row of the table right after the row, whose **Delete** sends `DELETE /api/profiles/model/<id>`; the row leaves the list when it lands, every row's minus going inactive with the write, and a refusal reads the list again and puts its words on the line above the table (409 `model-profile-assigned` naming the profile and the instance profiles, 404 `no-model-profile-named` saying it is gone, a 504 `Not confirmed:` read again to see whether it went), the focus landing on the next row's minus ([above](#the-create-and-the-delete)). At the end of the list a `+` named **New model profile** (`fe/src/NewModelProfile.tsx`, 22C1, 22C2) discloses the create form: the Name, and the **Start from** picker of three choices, a model file on this node read from `GET /api/node/model-files`, a Hugging Face repo's file read from `GET /api/hf/files`, or a copy of a profile the pool holds (CP3 67b52e46), sent as `POST /api/profiles/model` with `{id, values}` or `{id, from}` ([above](#the-create-and-the-delete)) | signed in; otherwise the sign-in form in its place |
-| `#/profiles/model/<id>` | One model profile, read once from `GET /api/profiles/model/<id>`, reached from the row's id link in that table (`fe/src/ModelProfilePage.tsx`): the way back to the list, the id as the heading, the Tags card first among the cards (its list saved at once through `PUT /api/profiles/model/<id>/tags`, outside the Save bar; 31 A.2), the summary line naming the engine and the model file, and the head's Used by row (IP5.4: `No instance profile` muted, or one link per instance profile) with, under it, the note (`model-profile-placement-elsewhere`, 85.4, ee838812) that context, GPUs, layers, batch and cache are set for the model in each instance profile that lists it, one link per profile to its entry of this model, the links landing on that entry page ([below](#the-instance-profile-pool), IP6, `fe/briefs/26-instance-profiles.md`); with no profile listing it, `model-profile-placement-none` says so and links the Instance profiles page (`#/profiles/instance`). Its card titled **Cache reuse** (`model-profile-cache-reuse-card`, 85.5, ee838812) is the `kv-cache` card; the entry page keeps "KV cache". The page's cards are the model's own keys, IP5.5: the rows of its eight cards whose key is in `checks::MODEL_PROFILE_STAY_KEYS`, mirrored by `STAY_KEYS` in `fe/src/ModelProfileCards.tsx` (the model source, the `mmproj` and `model-draft` picks, the sampling, chat and reasoning, embeddings, `cache-reuse`, the image tokens, the speculation bounds), so every placement key of `checks::PLACEMENT_KEYS` is off the page, among them the GPU list `device`, `split-mode`, `tensor-split` and its rule rows, `n-gpu-layers`, `n-cpu-moe`, `moe-cache-mib`, the context and the batches, the cache types, the draft and vision devices, the memory fit, `load-on-startup`. The model's facts line is gone with them, so the page asks [the model info](#the-model-info) and `GET /api/node/devices` for nothing, and there is no on/off switch (22 D4.9, A2 b3b1446 and `fe/src/modelProfileSwitch.ts` are gone). The card fields, the rule rows (`fe/src/TensorPlacement.tsx`) and the Blocks mode (`fe/src/gpuBlocks.ts`) stay in the code, filtered out by `STAY_KEYS` here, and drawn by the instance profile's entry page (IP6c b6080ec3, [below](#the-instance-profile-pool)). A save sends `PUT /api/profiles/model/<id>` with the page's revision and the keys that changed (2h.2, 9ea579d) and never a placement key (IP5.7); on a 409 the page reads again, makes the fresh revision and values its base and keeps the user's edits on top, to be reviewed and saved again (19d-F1, brief 41). The Save bar is the settings section's last child, sticky to the viewport's bottom edge (22 L2.B1, the user's ruling of 2026-11-26, reversing 22 D2.5 and D2.6), its group ordered Discard, Save changes, Delete (22 D4.30, L2.A2): **Delete model profile** (`model-profile-delete`) last of them, switched off with the reason of `fe/src/modelProfileDelete.ts` while `usedBy` names one (IP5.6); pressing it opens the confirm under them, whose **Delete** sends `DELETE /api/profiles/model/<id>`, and the page becomes the paragraph that says it is gone (e1eea89, 28a028f, 22D4 eb042d8, `fe/briefs/22-model-sources.md` 22 D.1 to 22 D.7 and 22 D4.9 to 22 D4.14); a refusal whose read again took the Delete away leaves its words in a paragraph of the bar's own | signed in; otherwise the sign-in form in its place |
+| `#/profiles/model` | The model profiles of every engine (`GET /api/profiles/model`) as a table of four columns, Model profile, Engines (marked "(not available)" for an engine that is not), Used by and Actions (`fe/src/ModelProfiles.tsx`), the rows in the list's order, filterable and sortable. Each name's cell shows the row's `tags` as muted text, and the filter finds them (31 B.3, MT3). No on/off switch since IP5 (0d855368): the switch route is retired ([above](#the-switch)). The Used by cell reads the row's `usedBy`, the instance profiles listing the model, answered by the list since IP8 (c828957d), and `No instance profile` (`model-profiles-unused`) when it is empty. Each row ends with a 40 px minus named `Delete model profile <id>` (`fe/src/RowDelete.tsx`, 22D4 eb042d8): inert (`aria-disabled`, drawn inactive) with the reason `An instance profile uses it: remove it from that instance profile to delete this one.` while `usedBy` names one, the one rule of `fe/src/modelProfileDelete.ts` the page shares (IP5.3, IP5.6); pressing it opens a confirm as a row of the table right after the row, whose **Delete** sends `DELETE /api/profiles/model/<id>`; the row leaves the list when it lands, every row's minus going inactive with the write, and a refusal reads the list again and puts its words on the line above the table (409 `model-profile-assigned` naming the profile and the instance profiles, 404 `no-model-profile-named` saying it is gone, a 504 `Not confirmed:` read again to see whether it went), the focus landing on the next row's minus ([above](#the-create-and-the-delete)). At the end of the list a `+` named **New model profile** (`fe/src/NewModelProfile.tsx`, 22C1, 22C2) discloses the create form: the Name, and the **Start from** picker of three choices, a model file on this node read from `GET /api/node/model-files`, a Hugging Face repo's file read from `GET /api/hf/files`, or a copy of a profile the pool holds (CP3 67b52e46), sent as `POST /api/profiles/model` with `{id, values}` or `{id, from}` ([above](#the-create-and-the-delete)) | signed in; otherwise the sign-in form in its place |
+| `#/profiles/model/<id>` | One model profile, read from `GET /api/profiles/model/<id>/document`, reached from the row's id link in that table (`fe/src/ModelProfilePage.tsx`): the way back to the list, the id as the heading, the Tags card first among the cards (its list saved at once through `PUT /api/profiles/model/<id>/tags`, outside the Save bar; 31 A.2), and the head's Used by row (IP5.4: `No instance profile` muted, or one link per instance profile) with, under it, the note (`model-profile-placement-elsewhere`, 85.4, ee838812) that context, GPUs, layers, batch and cache are set for the model in each instance profile that lists it, one link per profile to its entry of this model, the links landing on that entry page ([below](#the-instance-profile-pool), IP6, `fe/briefs/26-instance-profiles.md`); with no profile listing it, `model-profile-placement-none` says so and links the Instance profiles page (`#/profiles/instance`). Its card titled **Cache reuse** (`model-profile-cache-reuse-card`, 85.5, ee838812) is the `kv-cache` card; the entry page keeps "KV cache". The page's cards are the model's own keys, IP5.5: the rows of its eight cards whose key is in `checks::MODEL_PROFILE_STAY_KEYS`, mirrored by `STAY_KEYS` in `fe/src/ModelProfileCards.tsx` (the model source, the `mmproj` and `model-draft` picks, the sampling, chat and reasoning, embeddings, `cache-reuse`, the image tokens, the speculation bounds), so every placement key of `checks::PLACEMENT_KEYS` is off the page, among them the GPU list `device`, `split-mode`, `tensor-split` and its rule rows, `n-gpu-layers`, `n-cpu-moe`, `moe-cache-mib`, the context and the batches, the cache types, the draft and vision devices, the memory fit, `load-on-startup`. The model's facts line is gone with them, so the page asks [the model info](#the-model-info) and `GET /api/node/devices` for nothing, and there is no on/off switch (22 D4.9, A2 b3b1446 and `fe/src/modelProfileSwitch.ts` are gone). The card fields, the rule rows (`fe/src/TensorPlacement.tsx`) and the Blocks mode (`fe/src/gpuBlocks.ts`) stay in the code, filtered out by `STAY_KEYS` here, and drawn by the instance profile's entry page (IP6c b6080ec3, [below](#the-instance-profile-pool)). A save sends `PUT /api/profiles/model/<id>/document` with the page's revision and the keys that changed (2h.2, 9ea579d) and never a placement key (IP5.7); on a 409 the page reads again, makes the fresh revision and values its base and keeps the user's edits on top, to be reviewed and saved again (19d-F1, brief 41). The Save bar is the settings section's last child, sticky to the viewport's bottom edge (22 L2.B1, the user's ruling of 2026-11-26, reversing 22 D2.5 and D2.6), its group ordered Discard, Save changes, Delete (22 D4.30, L2.A2): **Delete model profile** (`model-profile-delete`) last of them, switched off with the reason of `fe/src/modelProfileDelete.ts` while `usedBy` names one (IP5.6); pressing it opens the confirm under them, whose **Delete** sends `DELETE /api/profiles/model/<id>`, and the page becomes the paragraph that says it is gone (e1eea89, 28a028f, 22D4 eb042d8, `fe/briefs/22-model-sources.md` 22 D.1 to 22 D.7 and 22 D4.9 to 22 D4.14); a refusal whose read again took the Delete away leaves its words in a paragraph of the bar's own | signed in; otherwise the sign-in form in its place |
 | `#/profiles/server` | The server profile pool (`fe/src/ServerProfiles.tsx`, 17a, 17b): the pool read once each time the page opens from `GET /api/profiles/server`, one row per profile in the reply's order, the id a link to its page, the tags, and the instance profiles that name it each a link to its page (IP6f, de3f9d3f, 26.16: the port is the instance's, so the list lost its port column), the rows not sorted. At the end of the list a 40 px `+` (e73d922, 17b2.1) discloses the **Create** form in place: its one field is the name (26.16), sent as `POST /api/profiles/server` as `{engine, id}`, and the **Start from** fieldset (CP3 67b52e46) sends `{engine, id, from}` to copy a profile of the pool; a 201 opens the new profile's page, and a 503 or 504 reading the list again to say whether the profile landed (17b.4, 17b.5). Each row ends with a 40 px minus named `Delete server profile <id>` (`fe/src/RowDelete.tsx`, 22D4 eb042d8): it is switched off (`aria-disabled`, drawn inactive) while an instance profile names the profile, and its reason `An instance profile uses it: give that instance profile another server profile to delete this one.` shows as a line under the minus on hover and on focus; pressing it opens a confirm as a row of the table right after the row, whose **Delete** sends `DELETE /api/profiles/server/<id>`; the row leaves the list when it lands, every row's minus going inactive with the write, and a refusal reads the list again and puts its words on the line above the table (409 `client-server-profile-in-use` naming the instance, 404 `client-no-server-profile` saying it is gone, a 504 `Not confirmed:` read again to see whether it went) | signed in; otherwise the sign-in form in its place |
 | `#/profiles/server/<id>` | One server profile's page (`fe/src/ServerProfilePage.tsx`, 17a.5 to 17a.9, 17b.6 to 17b.9): the way back, the id as the heading, and the whole Server form of that profile, read from `GET /api/profiles/server/<id>` (the server document plus `instance`) and saved as `PUT` there. Under the heading a definition row says **Used by**: `No instance profile` as muted text, or the instance profiles that name the profile, each a link to its page (22 D2.10, 26.16). The Save bar at the end of the form starts its group with **Delete server profile** (22 D4.10): switched off while an instance profile names the profile, its reason `An instance profile uses it: give that instance profile another server profile to delete this one.` a visible line under the bar's buttons; pressing it opens the confirm under them, whose **Delete** sends `DELETE /api/profiles/server/<id>` (22 D2.8, 22D4 eb042d8); a 409 `client-server-profile-in-use` read again leaves the words in a paragraph of the bar's own | signed in; otherwise the sign-in form in its place |
 | `#/profiles/instance` | The instance profile pool (`fe/src/InstanceProfiles.tsx`, IP6a c1a0500d, 26.2): the pool read once each time the page opens from `GET /api/profiles/instance`, one row per profile in the reply's order, the id a link to its page, its server profile a link to that page, the model count, and the instances that run it, the columns not sorting (below 480 px the Server profile column folds into the name cell as a muted second line). The list's `+` at the end of the list discloses the create form (26.4): the name, a select of the node's server profiles read with the list, and the **Start from** fieldset (CP3 67b52e46), sent as `POST /api/profiles/instance` with `{id, server}` or `{id, from}`. With the copy radio checked and a source chosen, the source's entries show below the fieldset as a checked list with the in-use mark (no hide flag: S22 f13f10be removed the one 82 section 8 added, `fe/briefs/83-hide-flag-gone.md`), and the copy posts `carry` once any candidate is unchecked (82 section 8, S20b-5, `fe/briefs/82-add-form-listed-models.md`). Each row ends with the shared trash can (26.3): switched off with its reason while `usedBy` names an instance, its **Delete** sending `DELETE /api/profiles/instance/<id>` | signed in; otherwise the sign-in form in its place |
@@ -1955,7 +1932,8 @@ of one instance, and the five new keys of the list, over the same fake (IP4d, 87
 ([above](#the-instance-profile-pool)) over the same fake, whose `Instances` rows make `usedBy` and
 whose own compare answers a stale revision (IP4c, e69b8f98); `tests/model_profiles.rs`,
 `tests/model_profile_read.rs`, `tests/model_profile_save.rs` and `tests/model_profile_create.rs` drive the model
-profile list, the section read, the save and the create and the delete over the same fake manager, whose
+profile list, the document, its save, the create and the delete, and `tests/nb7_one_model_profile.rs` the
+document of a migrated node and the retired routes' 405, over fake managers; in the first four the
 compare and swap lands only when the `expected` text is what the fake answered for that file in that
 test (a missing file answers `Changed`, as the real manager does) and every write is recorded as
 `(name, contents, expected)`, so the order of the two writes, the whole text of each and the channel

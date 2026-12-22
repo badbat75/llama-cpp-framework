@@ -68,6 +68,7 @@ function modelProfile(
     id,
     engine,
     engineAvailable,
+    engines: [{ id: engine, available: engineAvailable }],
     model,
     usedBy: inUse ? ['default'] : [],
   }

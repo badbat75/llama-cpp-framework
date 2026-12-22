@@ -117,8 +117,7 @@ async fn scan_profile(
 }
 
 /// `POST /api/strata/prepare` `{"profile", "build", "mtp", "vision", "instanceProfile"?}`: starts the
-/// prepare of build `build` of the scan of `profile`, as the signed-in user. A `name` is still accepted
-/// (an earlier web UI sends one) and ignored: the model is named after the profile (NB6).
+/// prepare of build `build` of the scan of `profile`, as the signed-in user.
 /// The answer is 202 `{"job"}`. A body that is not that shape is 400 `downloads-malformed`, the manager not
 /// asked.
 async fn start_prepare(
@@ -186,8 +185,7 @@ async fn start_prepare(
 
 /// A prepare's request, shaped: the keys of [`prepare_request`] and no other, the profile a generated id, the
 /// build a whole number, the flags booleans, and the instance profile, when given, non-empty text without
-/// control characters. A `name` is allowed, checked as before when given (non-empty text without
-/// control characters) and not used.
+/// control characters.
 struct PrepareRequest {
     profile: String,
     build: u32,
@@ -198,14 +196,7 @@ struct PrepareRequest {
 
 fn prepare_request(body: &Value) -> Option<PrepareRequest> {
     let object = body.as_object()?;
-    const KEYS: [&str; 6] = [
-        "profile",
-        "build",
-        "name",
-        "mtp",
-        "vision",
-        "instanceProfile",
-    ];
+    const KEYS: [&str; 5] = ["profile", "build", "mtp", "vision", "instanceProfile"];
     if object.keys().any(|key| !KEYS.contains(&key.as_str())) {
         return None;
     }
@@ -216,9 +207,6 @@ fn prepare_request(body: &Value) -> Option<PrepareRequest> {
             .filter(|t| !t.is_empty() && !t.chars().any(char::is_control))
             .map(str::to_string)
     };
-    if object.contains_key("name") {
-        text("name")?;
-    }
     let profile = object
         .get("profile")?
         .as_str()

@@ -1,4 +1,4 @@
-//! The body of `PUT /api/profiles/model/{id}` on its own: the new text of the model profile
+//! The llama.cpp form of `PUT /api/profiles/model/{id}/document` on its own: the new text of the model profile
 //! file, a 400, or a 422, out of the request body, the text of the file and the
 //! model profile's id. No manager, no session, no route and no write: those belong to
 //! the rest of "Saving a model profile from the web" in `ARCHITECTURE.md`. The web page

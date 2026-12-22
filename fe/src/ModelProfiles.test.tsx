@@ -50,7 +50,14 @@ function modelProfile(
   engineAvailable = true,
   model = '',
 ): ModelProfile {
-  return { id, engine, engineAvailable, enabled, model }
+  return {
+    id,
+    engine,
+    engineAvailable,
+    engines: [{ id: engine, available: engineAvailable }],
+    enabled,
+    model,
+  }
 }
 
 /** The app at #/profiles/model; returns the fake bff and main. */
@@ -248,18 +255,6 @@ test('2a.17, 2b.22: any other status or key, a malformed body (a row without a s
     ['200 [string]', () => reply(200, ['secret-detail'])],
     ['200 [null]', () => reply(200, [null])],
     [
-      '200 a row without engineAvailable',
-      () =>
-        reply(200, [
-          {
-            model: '',
-            id: 'secret-detail',
-            engine: 'llama.cpp',
-            enabled: true,
-          },
-        ]),
-    ],
-    [
       '200 a row without id',
       () =>
         reply(200, [
@@ -267,18 +262,7 @@ test('2a.17, 2b.22: any other status or key, a malformed body (a row without a s
             model: '',
             engine: 'secret-detail',
             engineAvailable: true,
-            enabled: true,
-          },
-        ]),
-    ],
-    [
-      '200 a row without engine',
-      () =>
-        reply(200, [
-          {
-            model: '',
-            id: 'secret-detail',
-            engineAvailable: true,
+            engines: [{ id: 'llama.cpp', available: true }],
             enabled: true,
           },
         ]),
@@ -292,33 +276,24 @@ test('2a.17, 2b.22: any other status or key, a malformed body (a row without a s
             id: 7,
             engine: 'secret-detail',
             engineAvailable: true,
+            engines: [{ id: 'llama.cpp', available: true }],
             enabled: true,
           },
         ]),
     ],
     [
-      '200 engine null',
+      '200 engines not a list',
       () =>
-        reply(200, [
-          {
-            model: '',
-            id: 'secret-detail',
-            engine: null,
-            engineAvailable: true,
-            enabled: true,
-          },
-        ]),
+        reply(200, [{ model: '', id: 'secret-detail', engines: 'llama.cpp' }]),
     ],
     [
-      '200 engineAvailable a number',
+      '200 a form with available a number',
       () =>
         reply(200, [
           {
             model: '',
             id: 'secret-detail',
-            engine: 'llama.cpp',
-            engineAvailable: 1,
-            enabled: true,
+            engines: [{ id: 'llama.cpp', available: 1 }],
           },
         ]),
     ],
@@ -330,6 +305,7 @@ test('2a.17, 2b.22: any other status or key, a malformed body (a row without a s
             id: 'secret-detail',
             engine: 'llama.cpp',
             engineAvailable: true,
+            engines: [{ id: 'llama.cpp', available: true }],
             enabled: true,
           },
         ]),
@@ -342,6 +318,7 @@ test('2a.17, 2b.22: any other status or key, a malformed body (a row without a s
             id: 'secret-detail',
             engine: 'llama.cpp',
             engineAvailable: true,
+            engines: [{ id: 'llama.cpp', available: true }],
             enabled: true,
             model: 7,
           },
@@ -355,6 +332,7 @@ test('2a.17, 2b.22: any other status or key, a malformed body (a row without a s
             id: 'secret-detail',
             engine: 'llama.cpp',
             engineAvailable: true,
+            engines: [{ id: 'llama.cpp', available: true }],
             enabled: true,
             model: null,
           },
@@ -369,6 +347,7 @@ test('2a.17, 2b.22: any other status or key, a malformed body (a row without a s
             id: 'secret-detail',
             engine: 'llama.cpp',
             engineAvailable: true,
+            engines: [{ id: 'llama.cpp', available: true }],
             enabled: true,
           },
         ]),
@@ -381,8 +360,7 @@ test('2a.17, 2b.22: any other status or key, a malformed body (a row without a s
           {
             model: '',
             id: 'secret-detail',
-            engine: 'llama.cpp',
-            enabled: false,
+            engines: [{ id: 'llama.cpp' }],
           },
         ]),
     ],

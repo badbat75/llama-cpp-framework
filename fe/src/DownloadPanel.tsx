@@ -288,6 +288,7 @@ export default function DownloadPanel({
   onReread,
   onStatus,
   rereadRows,
+  hideDoneOf,
 }: {
   /** The download starts the create form signals (brief 48, CM7b): `count` grows
    *  on every one, a confirmed start and one the manager did not answer in time
@@ -304,6 +305,8 @@ export default function DownloadPanel({
   onStatus: (text: string) => void
   /** The list's rows and names read again in place, for a job's done (48.17). */
   rereadRows: () => void
+  /** A profile whose done row is not drawn: its Strata form was removed. */
+  hideDoneOf?: string
 }) {
   const uid = useId()
   const headingId = `${uid}-download-heading`
@@ -667,7 +670,8 @@ export default function DownloadPanel({
     if (!kept) onReread()
   }
 
-  if (!visible) return null
+  if (!visible || (shown.kind === 'done' && shown.job.profile === hideDoneOf))
+    return null
   const running =
     shown.kind === 'job' && shown.job.state === 'running' && !pollStopped
   const strata = shownEngine(shown) === STRATA

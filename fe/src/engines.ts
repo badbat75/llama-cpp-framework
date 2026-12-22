@@ -49,19 +49,10 @@ export function engineName(id: string): string {
 export type EngineEntry = { id: string; available: boolean }
 
 /** A model list row's forms (NB7, brief 121): its `engines`, each entry an
- *  object with a string `id` and a boolean `available`, else null when one is
- *  not; a row with no `engines` (a bff from before NB7) has the one form its
- *  `engine` and `engineAvailable` name, llama.cpp and available by default. */
+ *  object with a string `id` and a boolean `available`, else null. */
 export function engineEntries(
   row: Record<string, unknown>,
 ): EngineEntry[] | null {
-  if (row.engines === undefined)
-    return [
-      {
-        id: typeof row.engine === 'string' ? row.engine : LLAMA,
-        available: row.engineAvailable !== false,
-      },
-    ]
   if (!Array.isArray(row.engines)) return null
   const entries: EngineEntry[] = []
   for (const e of row.engines) {
@@ -74,6 +65,14 @@ export function engineEntries(
     entries.push({ id: e.id, available: e.available })
   }
   return entries
+}
+
+/** The words of one form (MP121.2): the engine's display name, with the
+ *  not-available words when the node does not run it. */
+export function engineWords(e: EngineEntry): string {
+  return e.available
+    ? engineName(e.id)
+    : t('model-profiles-engine-not-available', engineName(e.id))
 }
 
 /** The engine rule (98.7): one reading for every page and list. */

@@ -75,7 +75,9 @@ export default function PrepareDone({
           {tail}
         </p>
       )}
-      {row.source !== null && (
+      {/* MP121.16: a prepare that added the form to its own profile leaves no
+          copy to delete (brief 121, D6). */}
+      {row.source !== null && row.source !== row.profile && (
         <CopyOffer
           key={row.job}
           source={row.source}
@@ -122,7 +124,7 @@ async function readCopy(source: string): Promise<Read> {
   const id = encodeURIComponent(source)
   try {
     const [profile, files] = await Promise.all([
-      call(`/api/profiles/model/${id}`),
+      call(`/api/profiles/model/${id}/document`),
       call(`/api/profiles/model/${id}/files`),
     ])
     if (profile.status === 401 || files.status === 401) return { kind: 'ended' }

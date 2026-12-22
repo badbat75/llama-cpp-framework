@@ -312,10 +312,9 @@ async fn l4_model_list_carries_the_strata_row_when_strata_is_installed() {
         .call(Method::GET, "/api/profiles/model", None)
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(row(&body, "gamma")["engine"], json!("strata"), "{body}");
     assert_eq!(
-        row(&body, "gamma")["engineAvailable"],
-        json!(true),
+        row(&body, "gamma")["engines"],
+        json!([{"id": "strata", "available": true}]),
         "{body}"
     );
 }
@@ -326,10 +325,9 @@ async fn l5_model_list_marks_the_strata_row_unavailable_when_only_its_profiles_r
         .call(Method::GET, "/api/profiles/model", None)
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(row(&body, "gamma")["engine"], json!("strata"), "{body}");
     assert_eq!(
-        row(&body, "gamma")["engineAvailable"],
-        json!(false),
+        row(&body, "gamma")["engines"],
+        json!([{"id": "strata", "available": false}]),
         "{body}"
     );
 }
@@ -340,8 +338,11 @@ async fn l6_model_list_llama_rows_are_unchanged() {
         let app = make();
         let (_, body) = app.call(Method::GET, "/api/profiles/model", None).await;
         let alpha = row(&body, "alpha");
-        assert_eq!(alpha["engine"], json!("llama.cpp"), "{body}");
-        assert_eq!(alpha["engineAvailable"], json!(true), "{body}");
+        assert_eq!(
+            alpha["engines"],
+            json!([{"id": "llama.cpp", "available": true}]),
+            "{body}"
+        );
         assert_eq!(alpha["model"], json!("a.gguf"), "{body}");
     }
 }
@@ -383,11 +384,10 @@ async fn d1_the_strata_server_profile_opens_with_its_engine_unavailable() {
 #[tokio::test]
 async fn d2_the_strata_model_profile_opens_with_its_engine_unavailable() {
     let (status, doc) = profiles_only()
-        .call(Method::GET, "/api/profiles/model/gamma", None)
+        .call(Method::GET, "/api/profiles/model/gamma/document", None)
         .await;
     assert_eq!(status, StatusCode::OK, "{doc}");
-    assert_eq!(doc["engine"], json!("strata"), "{doc}");
-    assert_eq!(doc["engineAvailable"], json!(false), "{doc}");
+    assert_eq!(doc["forms"]["strata"]["available"], json!(false), "{doc}");
 }
 
 #[tokio::test]
@@ -405,7 +405,6 @@ async fn d4_the_documents_are_available_when_strata_is_installed() {
     let app = installed();
     for uri in [
         "/api/profiles/server/beta",
-        "/api/profiles/model/gamma",
         "/api/profiles/instance/p2/models/s1",
     ] {
         let (status, doc) = app.call(Method::GET, uri, None).await;
@@ -413,4 +412,9 @@ async fn d4_the_documents_are_available_when_strata_is_installed() {
         assert_eq!(doc["engine"], json!("strata"), "{uri}: {doc}");
         assert_eq!(doc["engineAvailable"], json!(true), "{uri}: {doc}");
     }
+    let (status, doc) = app
+        .call(Method::GET, "/api/profiles/model/gamma/document", None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{doc}");
+    assert_eq!(doc["forms"]["strata"]["available"], json!(true), "{doc}");
 }

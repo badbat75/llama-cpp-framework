@@ -228,14 +228,14 @@ const STRATA_STATES = [
   {
     name: 'model-profiles-new-engine',
     probe: 'strata-note-geometry',
-    set: 'session=admin&engines=two',
+    set: 'session=admin&engines=two&modelpool=empty',
     hash: '#/profiles/model',
     expect: [{ selector: '#page-heading' }],
     opens: [
       { click: `main button:has(svg path[d="M12 5v14"])`, then: 'main form fieldset:has(> legend :text-is("Engine"))' },
       // 107.19: the note's marker is the `then` of the click that draws it (an expect runs before the opens).
       { click: 'main form label:text-is("Strata") input', then: `main form fieldset:has(> legend :text-is("Engine")) .field-hint:has-text("${NEW_ENGINE_NOTE}")` },
-      // 106.21, 106.23: the stub's default model list has no Strata row, so no Start from.
+      // 106.21, 106.23: the list has no Strata row, so no Start from (the default list holds one).
       { gone: 'main form fieldset:has(> legend :text-is("Start from"))' },
     ],
   },
@@ -456,8 +456,8 @@ const STRATA_STATES = [
     probe: 'prepare-card-geometry',
     set: 'session=admin&engines=two&scan=ready',
     hash: '#/profiles/model/Qwen3-27B',
-    expect: [{ selector: 'main button', text: S['prepare-open'] }],
-    opens: [{ click: `main button:text-is("${S['prepare-open']}")`, then: `main :text("${S['prepare-found']}")` }],
+    expect: [{ selector: 'main button', text: 'Add to Strata' }],
+    opens: [{ click: `main button:has-text("Add to Strata")`, then: `main :text("${S['prepare-found']}")` }],
   },
   // Brief 99 (S8d6b): the Strata prepare row of the Download panel.
   {
@@ -2958,8 +2958,14 @@ const STATES = [
       },
       { selector: 'main h3', text: 'Sampling overrides', absent: true },
       { selector: 'main p.model-profile-summary', absent: true },
+      {
+        selector: 'main section[aria-labelledby]:has(h2:text-is("llama.cpp")) button:has-text("Remove from llama.cpp")',
+      },
+      {
+        selector: 'main section[aria-labelledby]:has(h2:text-is("Strata")) button:has-text("Remove from Strata")',
+      },
     ],
-    probe: 'model-profile-parts',
+    probe: ['model-profile-parts', 'model-profile-remove-buttons'],
     partOrder: ['Every engine', 'llama.cpp', 'Strata'],
   },
   {
@@ -2973,6 +2979,9 @@ const STATES = [
       { selector: 'main h3', text: 'Sampling and reasoning' },
       { selector: 'main h2', text: 'Every engine', absent: true },
       { selector: 'main h2:text-is("llama.cpp")', absent: true },
+      // The Engines row alone: the Tags card draws a `ul.chips` of its own.
+      { selector: 'main [data-row="engines"]', absent: true },
+      { selector: 'main button', text: 'Add to Strata', absent: true },
     ],
     probe: 'model-profile-parts',
     partOrder: [],
@@ -2990,6 +2999,8 @@ const STATES = [
       { selector: 'main h2:text-is("llama.cpp")', absent: true },
       { selector: 'main h3', text: S['model-profile-assets'], absent: true },
       { selector: 'main button:has-text("llama.cpp")', absent: true },
+      { selector: 'main button', text: 'Add to Strata', absent: true },
+      { selector: 'main button:has-text("Remove from")', absent: true },
     ],
     probe: 'model-profile-parts',
     partOrder: ['Every engine', 'Strata'],
@@ -3004,10 +3015,66 @@ const STATES = [
       { selector: 'main section[aria-labelledby] h2', text: 'Every engine' },
       { selector: 'main section[aria-labelledby] h2', text: 'llama.cpp' },
       { selector: 'main h2:text-is("Strata")', absent: true },
-      { selector: 'main button', text: S['prepare-open'] },
+      { selector: 'main button', text: 'Add to Strata' },
     ],
     probe: 'model-profile-parts',
     partOrder: ['Every engine', 'llama.cpp'],
+  },
+  // Brief 121 NB8c (MP121.12 to MP121.15). The texts are literals, as above.
+  {
+    name: 'model-profile-engines-row',
+    set: 'session=admin&engines=two',
+    hash: `#/profiles/model/${MODEL_PROFILE_ID}`,
+    expect: [
+      { selector: 'main ul.chips li > span:text-is("llama.cpp")' },
+      { selector: 'main button', text: 'Add to Strata' },
+      { selector: 'main button:has-text("Remove from")', absent: true },
+      { selector: 'main h2:text-is("Strata")', absent: true },
+    ],
+    probe: 'model-profile-engines-row',
+  },
+  {
+    // MP121.13: the card without the name field.
+    name: 'model-profile-add-strata',
+    set: 'session=admin&engines=two&scan=ready',
+    hash: `#/profiles/model/${MODEL_PROFILE_ID}`,
+    probe: 'prepare-card-geometry',
+    expect: [{ selector: 'main button', text: 'Add to Strata' }],
+    opens: [
+      { click: 'main button:has-text("Add to Strata")', then: `main :text("${S['prepare-found']}")` },
+      { wait: 'main .strata-prepare:has-text("can be served by Strata too"):not(:has(input[type="text"]))' },
+    ],
+  },
+  {
+    // MP121.15: the confirm in place; the verb is never pressed.
+    name: 'model-profile-remove-confirm',
+    set: 'session=admin&engines=two&twoforms=one',
+    hash: '#/profiles/model/5e1a6831',
+    expect: [{ selector: 'main button', text: 'Remove from Strata' }],
+    opens: [
+      {
+        click: 'main button:has-text("Remove from Strata")',
+        then: 'main [role="group"]:has-text("Remove Swift-Qwen4 from Strata?") button.primary.danger:text-is("Remove")',
+      },
+      { wait: `main [role="group"]:has-text("Remove Swift-Qwen4 from Strata?") button:text-is("${S['confirm-cancel']}"):focus` },
+    ],
+  },
+  {
+    // MP121.14: a Strata configuration uses the profile: the Remove waits, its reason a tip.
+    name: 'model-profile-remove-in-use',
+    set: 'session=admin&engines=two&twoforms=used',
+    hash: '#/profiles/model/5e1a6831',
+    expect: [
+      { selector: 'main button[aria-disabled="true"]', text: 'Remove from Strata' },
+      { selector: 'main button[aria-disabled="true"]:has-text("Remove from llama.cpp")', absent: true },
+    ],
+    // The Remove looks disabled (aria-disabled): the click is forced, as in `instance-remove-tip-tap`.
+    open: {
+      click: 'main button:has-text("Remove from Strata")',
+      then: 'main .hint-tip:has-text("serve it on this engine")',
+      force: true,
+    },
+    probe: 'hint-tip-clear',
   },
   {
     // MP121.11: a profile with no form: the Notice, the Tags card, no Save bar.
@@ -10237,6 +10304,102 @@ async function modelProfileParts(page, width, state) {
   )
 }
 
+/** Brief 121 NB8c (review): the icon of a verb with words is centred on the button within 1 px and `--space-2`
+ *  before the words. Runs in the page, on the button that reads `words`. */
+function iconBesideWords(words) {
+  const button = [...document.querySelectorAll('main button')].find((b) => b.textContent.trim() === words)
+  const icon = button?.querySelector('.icon')
+  const text = button && [...button.childNodes].find((n) => n.nodeType === 3 && n.data.trim())
+  if (!icon || !text) return [`icon: no "${words}" with an icon and words`]
+  const probe = document.createElement('div')
+  probe.style.cssText = 'position:absolute;visibility:hidden;width:var(--space-2)'
+  document.body.appendChild(probe)
+  const space = probe.getBoundingClientRect().width
+  probe.remove()
+  const range = document.createRange()
+  range.selectNodeContents(text)
+  const i = icon.getBoundingClientRect()
+  const b = button.getBoundingClientRect()
+  const off = (i.top + i.bottom) / 2 - (b.top + b.bottom) / 2
+  const gap = range.getBoundingClientRect().left - i.right
+  const found = []
+  if (Math.abs(off) > 1) found.push(`icon: "${words}" draws its icon ${off.toFixed(1)} px off the button's centre`)
+  if (Math.abs(gap - space) > 1) found.push(`icon: "${words}" has ${gap.toFixed(1)} px between icon and words, not ${space}`)
+  return found
+}
+
+/** Brief 121 NB8c (MP121.12): the Engines row. At 1280 px the label, the chip and Add to Strata stand on
+ *  one line, their centres within 1 px, and the button `--space-3` after the last chip; no sideways scroll. */
+async function modelProfileEnginesRow(page, width) {
+  const icon = await page.evaluate(iconBesideWords, 'Add to Strata')
+  const row = await page.evaluate((w) => {
+    const found = []
+    const word = (el) => (el?.textContent ?? '').replace(/\s+/g, ' ').trim()
+    const list = document.querySelector('main ul.chips[aria-labelledby]')
+    const label = list && document.getElementById(list.getAttribute('aria-labelledby'))
+    const add = [...document.querySelectorAll('main button')].find((b) => word(b) === 'Add to Strata')
+    if (!list || !label || !add) return [`engines row: no labelled chip list or no Add to Strata at ${w} px (MP121.12)`]
+    if (word(label) !== 'Engines') found.push(`engines row: the label reads "${word(label)}" at ${w} px (MP121.12)`)
+    const chips = [...list.querySelectorAll(':scope > li')].map((li) => li.getBoundingClientRect())
+    const button = add.getBoundingClientRect()
+    if (w >= 1280) {
+      const middle = (r) => (r.top + r.bottom) / 2
+      const centres = [label.getBoundingClientRect(), chips[0], button].map(middle)
+      if (Math.max(...centres) - Math.min(...centres) > 1)
+        found.push(`engines row: label, chip and button centres read ${centres.map(Math.round).join(', ')} at ${w} px (MP121.12)`)
+      const probe = document.createElement('div')
+      probe.style.cssText = 'position:absolute;visibility:hidden;width:var(--space-3)'
+      document.body.appendChild(probe)
+      const space = probe.getBoundingClientRect().width
+      probe.remove()
+      const gap = button.left - chips[chips.length - 1].right
+      if (Math.abs(gap - space) > 1) found.push(`engines row: ${gap} px between the chip and Add to Strata, not ${space} (MP121.12)`)
+    } else {
+      // Wrapped under the label, the button starts where the label does.
+      const start = button.left - label.getBoundingClientRect().left
+      if (button.top >= chips[0].bottom && Math.abs(start) > 1)
+        found.push(`engines row: Add to Strata wraps ${start} px right of the label at ${w} px (MP121.12)`)
+    }
+    if (document.documentElement.scrollWidth > window.innerWidth + 1)
+      found.push(`engines row: the page scrolls sideways at ${w} px (MP121.12)`)
+    return found
+  }, width)
+  return [...icon, ...row]
+}
+
+/** Brief 121 NB8c (MP121.14): each engine part's Remove button. At 1280 px its centre is on the h2's and its
+ *  right edge on the part's, within 1 px; 40 px high at every width; no sideways scroll. */
+async function modelProfileRemoveButtons(page, width) {
+  const icons = []
+  for (const engine of ['llama.cpp', 'Strata']) icons.push(...(await page.evaluate(iconBesideWords, `Remove from ${engine}`)))
+  const rows = await page.evaluate((w) => {
+    const found = []
+    const word = (el) => (el?.textContent ?? '').replace(/\s+/g, ' ').trim()
+    for (const engine of ['llama.cpp', 'Strata']) {
+      const h2 = [...document.querySelectorAll('main section[aria-labelledby] h2')].find((h) => word(h) === engine)
+      const section = h2?.closest('section[aria-labelledby]')
+      const button = section && [...section.querySelectorAll('button')].find((b) => word(b) === `Remove from ${engine}`)
+      if (!button) {
+        found.push(`remove: no Remove from ${engine} in its part at ${w} px (MP121.14)`)
+        continue
+      }
+      const b = button.getBoundingClientRect()
+      const h = h2.getBoundingClientRect()
+      if (b.height < 40) found.push(`remove: Remove from ${engine} is ${b.height} px high at ${w} px (MP121.14)`)
+      if (w >= 1280) {
+        const off = (b.top + b.bottom) / 2 - (h.top + h.bottom) / 2
+        if (Math.abs(off) > 1) found.push(`remove: Remove from ${engine} is ${off} px off its heading's centre (MP121.14)`)
+        const edge = section.getBoundingClientRect().right - b.right
+        if (Math.abs(edge) > 1) found.push(`remove: Remove from ${engine} ends ${edge} px short of its part's right edge (MP121.14)`)
+      }
+    }
+    if (document.documentElement.scrollWidth > window.innerWidth + 1)
+      found.push(`remove: the page scrolls sideways at ${w} px (MP121.14)`)
+    return found
+  }, width)
+  return [...icons, ...rows]
+}
+
 /** Brief 116 (CL116.3 to CL116.5): the unknown-architecture notice is right after the summary line, inside a
  *  status wrapper; its architecture span wraps inside itself and the page has no sideways scroll. */
 async function archUnknownNotice(page, width) {
@@ -10921,6 +11084,8 @@ const PROBES = {
   'model-profiles-narrow': modelsListNarrow,
   'model-profiles-engines': modelsListEngines,
   'model-profile-parts': modelProfileParts,
+  'model-profile-engines-row': modelProfileEnginesRow,
+  'model-profile-remove-buttons': modelProfileRemoveButtons,
   'nav-column': navColumn,
   'instance-profiles-narrow': instanceListNarrow,
   'instance-profile-models-narrow': instanceProfileModelsNarrow,

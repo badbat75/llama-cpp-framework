@@ -218,12 +218,19 @@ today's `models.ini`.
   its save (MP121.6 to .11 and .18 to .23, done 2026-12-22; the designer's advice, not built: with a llama.cpp form
   alone show that engine's default instead of "each engine's default", the no-engine notice links to the Model profiles
   list, `--space-3` between the Origin row and "On this page" at 320 px, Reasoning effort's default text inline as on the
-  rows above it), NB8c the engine actions and the retired routes (MP121.12 to .17); NB9 in five slices (ARCHITECTURE.md, the slices of "Engine-neutral model profiles", 2026-12-22):
+  rows above it), NB8c the engine actions and the retired routes (MP121.12 to .17, done 2026-12-22); NB9 in five slices (ARCHITECTURE.md, the slices of "Engine-neutral model profiles", 2026-12-22):
   NB9a the manager on a migrated tree (`ReadFile` of the tags, llama.cpp's value rules on the sampling, `view` ignoring
   the id's case), NB9b the start around the migration (gate still off), NB9c `pai` under the manager (its reads joined,
   its writes split), NB9e the gate on with a Windows CI run and the skills, NB9d macOS, which does not hold the gate;
   before NB9e's deploy the installed debs are copied out of `dist/` and no sweep, bench or hand edit of the pools runs; then the deploy check (every `models@<id>.ini` `same_preset`
   before and after, `run@<id>.json` byte for byte, no "restart pending") and the hand merge.
+  Then the docs pass: api-contract.md (rows ~94-95, sections ~591-772 and 924, the "proposed" header of NB7, ~1157,
+  ~1374) and ARCHITECTURE.md (~613, ~6188) and `docs/architecture/system.html:258` still name the retired
+  `GET`/`PUT /api/profiles/model/{id}`; the contract says a form the profile lacks is refused before any manager call,
+  while the code answers a stale revision first (the code stays); the two `#/profiles/model` rows of the bff README's web
+  UI table describe the page before NB8; crates/README.md lacks the new manager verbs; the doc comment on `create` in
+  `model_profiles.rs` names `enabled: true`. Designer's advice on the removal, not built: the verb "Remove from Strata"
+  instead of "Remove", the prepare card's two last lines joined into one.
 - Done when: the design is accepted and built, today's profiles migrate with the same llama-server flags.
 
 ### 39. The gateway page's synopsis (user, 2026-12-18; after step 32, the user's order; on hold: the user, 2026-12-18, "stop at steps 39 and 38, try to close everything else")
@@ -615,7 +622,8 @@ pre-releases (Windows and macOS installers have run only in CI with a minimal en
   Watch: the `33 E2.9 ... no Connect button` pin was seen red once, focus on the h1 at HfConnect33 1120,
   not reproduced.
 - IP7b: the real-machine check, one short sweep on the GPUs, needs the user's go-ahead.
-- Test flakes (red under load, green alone): `ModelProfilePage.test.tsx` 2d.63 (title asserted before the
+- Test flakes (red under load, green alone): `HfConnect33.test.tsx` 33 E2.4, pai-bff's session
+  `ten_checks_in_flight_hold_the_address`, `ModelProfilePage.test.tsx` 2d.63 (title asserted before the
   effect writes it), `NodeNav.test.tsx` ~211 (a read count), `SignInOnly.test.tsx` S1a.10,
   `NamesPagesV2b.test.tsx` and `NamesPagesV2b2.test.tsx` 28 V2b.1, InstanceProfiles1 26.2, Instances17c
   17c.7a, InstanceProfiles5 26.13, ServerProfilePage2 17b.9, LogScreen71a LG.6, NamesStoreV2a 28 V2a.4 round 3

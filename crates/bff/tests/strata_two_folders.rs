@@ -411,30 +411,15 @@ async fn t6_a_server_save_of_the_strata_profile_goes_to_strata_s_file() {
 #[tokio::test]
 async fn t7_the_model_document_of_a_strata_profile_is_strata_s() {
     let (status, doc) = real()
-        .call(Method::GET, "/api/profiles/model/gamma", None)
+        .call(Method::GET, "/api/profiles/model/gamma/document", None)
         .await;
     assert_eq!(status, StatusCode::OK, "{doc}");
-    assert_eq!(doc["engine"], json!("strata"), "{doc}");
+    assert_eq!(doc["forms"]["strata"]["available"], json!(true), "{doc}");
     assert_eq!(
-        doc["values"],
+        doc["forms"]["strata"]["values"],
         json!({ "arch": "hy4", "pack": "/models/g" }),
         "{doc}"
     );
-}
-
-#[tokio::test]
-async fn t8_a_model_save_of_a_strata_profile_goes_to_strata_models_ini() {
-    let app = real();
-    let revision = app.revision_of("/api/profiles/model/gamma").await;
-    let (status, body) = app
-        .call(
-            Method::PUT,
-            "/api/profiles/model/gamma",
-            Some(json!({ "values": { "arch": "inkling2" }, "revision": revision })),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(app.log(), vec!["write strata/models.ini".to_string()]);
 }
 
 #[tokio::test]
