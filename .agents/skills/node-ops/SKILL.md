@@ -53,7 +53,10 @@ takes only the keys that say where the model's memory sits").
   then a restart.
 - Nothing in the framework passes environment variables to an instance: those (e.g. `KMP_BLOCKTIME=0`)
   are a systemd drop-in, `/etc/systemd/system/llama.cpp@.service.d/<name>.conf` plus `daemon-reload`, and
-  they are machine config, not framework config, so say so when you report one.
+  they are machine config, not framework config, so say so when you report one. For a test on one
+  instance, use a drop-in in `llama.cpp@<id>.service.d/` and leave the shared one alone. Without the
+  variable the model process runs with `KMP_BLOCKTIME=200`, ggml's own value: on NemoChonk 0 against 200
+  leaves decode unchanged and takes a cold prefill from about 7 CPU cores to 1 (2026-12-22).
 
 ### Changing and restarting
 
