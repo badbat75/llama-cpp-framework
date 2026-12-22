@@ -115,6 +115,10 @@ takes only the keys that say where the model's memory sits").
   `sudo perf record -k CLOCK_MONOTONIC` beside it; without `-k` perf's default clock runs about 7.3 s
   behind rocprofv3's timestamps and the two cannot be aligned. In the trace, `Stream_Id` tells the
   contexts apart: the target's stream per card, the MTP draft's own stream, a copy stream.
+  Add `--hip-runtime-trace` to see whether decode replays HIP graphs (`hipGraphLaunch`): on this node it
+  does, for the target on each card and for the draft (2026-12-22), so the microsecond gaps between
+  kernels are GPU dispatch gaps inside a graph, not host launch overhead. The memory-copy CSV records no
+  byte counts: infer sizes from the tensor shapes and say so.
 
 ### Reporting
 
