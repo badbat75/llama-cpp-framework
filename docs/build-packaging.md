@@ -652,7 +652,8 @@ prints them). The `.rpm` requires `strata = 0.2.33-pai1` and conflicts with an o
 links resolve (`dpkg-deb -c`). Both `.deb`s are installed on this machine (2026-12-16, `dpkg -l`: `strata` and
 `strata-hip` 0.2.33+pai1). Checked again 2026-12-21: `strata` and `strata-hip` v0.2.36.1+pai1, built and installed
 on this machine with `xtask install` and the two `.deb`s, the upgrade over 0.2.33+pai1; the `strata@0f902a3d`
-instance served Swift through the gateway during the 2026-12-21 check.
+instance served Swift through the gateway during the 2026-12-21 check. Checked again 2026-12-22: v0.2.38+pai1, installed
+the same way over 0.2.36.1+pai1 with no Strata instance running; `/etc/strata` and the running services were untouched.
 
 **NemoChonk on this node** (2026-12-21, read by hand from the engine log, the journal and the live Strata configuration, not in bench.db). `pai strata import`
 created instance `609b1812` (`:23623`) from the local Ultra and Vision packs and the separate `tokenizer/` directory. The live model profile records
