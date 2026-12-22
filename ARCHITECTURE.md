@@ -5271,12 +5271,95 @@ https://github.com/ggml-org/llama.cpp/issues/18609).
    file deletion would run as LocalSystem in a folder every instance account can modify (`ALL SERVICES`), where a planted junction turns a
    SYSTEM write or delete into one anywhere; dropping to an instance's virtual account is not available outside its service. Decided
    (user, 2026-12-06): on Windows the three answer `not-on-this-os` until designed, the section delete working as before.
+   The file deletion is designed since 2026-12-23 (CM9w below, not built).
 
 Built: CM1 to CM8b (608ac301 to 00a033c0); the adoption ran on this node 2026-12-08. CM9 built (`PLAN.md` step 26, 2026-12-17):
 under the manager `pai model-profile delete --delete-files` calls `DeleteModelProfileWithFiles` and deletes no file in the client, the
 manager the one judge of a shared file ("Unattended clients" "Files on disk"). Linux only: on Windows the verb answers
 `not-on-this-os` (rule 13), so the command refuses there and deletes nothing; Direct (macOS) deletes in the client as before. The review
 leftovers are in `PLAN.md` "Bugs first".
+
+### CM9w: the delete with files on Windows (`PLAN.md` step 26, open point 1): designed 2026-12-23, not built
+
+`LinkedFiles` and `DeleteModelProfileWithFiles` (and their `As` forms) answer on Windows as on Linux: same rules, order, refusals and
+wire, so no `PROTOCOL` change. It replaces rule 13 for the deletion only; the download job and the adoption stay `not-on-this-os`.
+
+**The threat.** The manager is LocalSystem; the models folder is writable by every service account (`ALL SERVICES`, modify) and by `pai`.
+A compromised llama-server may swap a folder for a junction between a check by path and a delete by path, so that SYSTEM deletes
+a file elsewhere. Deleting files inside the models folder gives it nothing: it may already do that itself.
+
+**Which identity deletes.**
+
+| Option | Cost and risk | Verdict |
+| --- | --- | --- |
+| **A. The manager itself, on the handle it checked** | One small Win32 module, no process, no token. SYSTEM's rights stay, so the check must hold on the opened object, not on its path | **Chosen** |
+| B. Impersonate the pipe client | `pai` opens the pipe at `SECURITY_IDENTIFICATION`: the server "cannot impersonate the client" [1]. Raising it lends the user's whole token to the pipe's server, and an `As` call's client is the bff, not the user | Rejected |
+| C. A child with a lesser token | An instance's virtual account has no token outside its service; `LocalService` has no write there; a restricted SYSTEM token is more code to get right, unrunnable here, and still needs A's check against a swap | Rejected |
+
+When step 14's P6 moves the manager to `NT SERVICE\private-ai-manager`, a member of `ALL SERVICES`, A works unchanged with less right.
+
+**The delete of one file**, after the refusals and `contained` (which stay the first filter, and decide `deletable` and `outside`):
+
+1. Open the path once: access `DELETE | FILE_READ_ATTRIBUTES`, all three share modes, existing only, `FILE_FLAG_OPEN_REPARSE_POINT` ("normal
+   reparse point processing will not occur" [2]; a final link is opened as itself), without `FILE_FLAG_BACKUP_SEMANTICS`, which a directory needs [2].
+2. On that handle: a regular file, not a reparse point.
+3. On that handle: `GetFinalPathNameByHandleW` (normalized, DOS name), "the path that is returned when a path is fully resolved" [3], must
+   equal the path asked, whole, from the drive letter, ASCII case and `/` or `\` aside. The flag in 1 covers only the last component, so
+   a junction above the file is followed, and shows here. Comparing the whole path also covers the models folder itself and its parents.
+   No match, any error, a `\\?\UNC\` answer or a `:` past the drive letter (a stream): not deleted.
+4. `SetFileInformationByHandle(FileDispositionInfo)` on the same handle, which needs `DELETE` [4]; close it. The path is never used again, so a swap after
+   step 1 changes nothing: the object is the one checked. A hard link planted there removes only its own name.
+
+The emptied folders go the same way, innermost first and only below the four subfolders: empty by `is_plain_empty_dir`, opened with
+`FILE_FLAG_BACKUP_SEMANTICS` added, a directory and no reparse point, the same comparison; the first that fails ends the walk. The subfolders
+themselves never go. No `remove-files` child on Windows: the hidden command keeps answering `not-on-this-os`.
+
+**Fails closed, accepted.** A models folder reached through a junction, a mount folder, a `subst` drive, a share or an 8.3 name deletes
+nothing: each file is reported `failed` (`remove-job-failed`), and `ModelsDir` must name the real path. A profile spelling the models folder in another
+letter case reads `outside`, kept. A read-only file fails; the attribute is not cleared.
+
+**Who may call.** `configure`, asked before anything is read: a member of `pai` or the local system on the pipe; the bff's account for a
+current member of `pai` on `As`. The listing stats the paths a profile names, as LocalSystem; `ModelInfo` already opens them for `control`, so
+no new reach. The guarded call is logged as on Linux.
+
+**A file in use.** The assigned-profile refusal comes first. Past it, a file some process holds without `FILE_SHARE_DELETE` cannot be opened for
+deletion ("no process can open the file or device if it requests delete access" [2]), and a delete also fails on a memory-mapped file [5]:
+the row is `failed` with Windows' own message, the others go, the section does not come back (rule 8). llama.cpp reads models through `_wfopen` and
+maps them, so a loaded model is expected to answer this (inferred, not run). A holder that did share delete lets the mark succeed: the file reads
+`removed` and goes when the last handle closes [5]; its folder may stay.
+
+**Slices.**
+
+- **CM9w-1, the manager.** `remove_files.rs`: the Windows gates of the two verbs, of `with_remove_child` and of their helpers go; `RemoveSpawner`'s Windows
+  stub becomes `HandleRemover`, a `RemoveChild` running in process over a seam `open(path, dir) -> handle`, `is_at(handle, path)`, `mark_deleted(handle)`; the
+  pure `same_final(asked, final)` on strings; `pai_core::linked_files` gives the folders to prune, innermost first, which `remove_empty_dirs`
+  then uses too. New `windows/remove_by_handle.rs`: the three calls, `std`'s `OpenOptionsExt` for the open, so only [3] and [4] are `unsafe`.
+  `windows/entry.rs` wires it. Done when, on Linux: `same_final` accepts case, `/` and the `\\?\` prefix, and refuses another folder, a prefix of
+  the name, UNC, a stream and `..`; with a scripted seam a file not at its path is never marked, a failed open is reported and the rest go, the
+  folder walk stops at the first failure. `cm3b_10` is replaced by its Windows opposite. The Windows glue: `cargo check` and `clippy` for `x86_64-pc-windows-gnu`.
+- **CM9w-2, the proof in CI.** `remove_by_handle`'s tests (`cfg(windows)`) on real NTFS, calling the remover **without** `contained`, or its filter would
+  hide the handle check: a file goes; a parent that is a junction (`mklink /J`), and a models folder that is one, leave the target's file; a file
+  held open without delete sharing fails and stays; an empty folder goes, a full one and a junction stay. The fixture resolves its temporary root first (`%TEMP%` may be an 8.3
+  name, which the comparison refuses). `installers-windows.yml` gains
+  `cargo test -p pai-manager --lib remove_by_handle` after the build (the workflow's first `cargo test`), and a step after the web address move,
+  before the second engine repair: as a fresh `pai` member, on a small file and a section the step wrote, `pai model-profile delete <id>
+  --delete-files all` exits 0, section, file and repository folder gone, `models\models` standing; a second profile through a junction to a folder
+  outside keeps its file. `xtask/src/ci_windows.rs` pins both. Done when a run is green.
+- **CM9w-3, the words.** The docs and comments that say Windows refuses; the web's `delete-files-not-here` stays as the fallback for that refusal.
+
+**Is it worth building before a real Windows machine exists?** Yes: the runner is real Windows with real NTFS, and what matters here (junctions,
+sharing, the pipe, LocalSystem) runs there. CM9w-1 does not deploy to a user before CM9w-2 is green. **Unchecked after both:** a swap
+racing the delete (argued from the handle, not raced), a file held by a real llama-server with a model loaded or only mapped, the delete from the
+web UI, folders on ReFS, exFAT or a share, and a real user's machine. Microsoft's pages read do not say that marking a full folder fails: hence the
+emptiness check first and the test.
+
+**NS6w** meets the same threat for a write; the handle and final path check is reusable there, its identity question is not settled here.
+
+Sources: [1] https://learn.microsoft.com/en-us/windows/win32/secauthz/impersonation-levels;
+[2] https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-createfilew;
+[3] https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-getfinalpathnamebyhandlew;
+[4] https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-setfileinformationbyhandle;
+[5] https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-deletefilew (said of `DeleteFile`; assumed for [4]).
 
 ## Live GPU memory on the node page (`PLAN.md` bugs, "the node page's stale GPU memory", user 2026-12-06): built (LM1 b3d9378c to LM5 13f882a3, 2026-12-09); superseded by the observer (user, 2026-12-11: LV "Always running, and the node's metrics"), the node read's memory removed by M7 (1528e692)
 
