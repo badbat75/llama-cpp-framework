@@ -548,6 +548,9 @@ Windows CI 51170694143 green on 32e5b8b7, macOS CI 51192866430 green on 6d61e602
 **13c. Strata as the second engine** (user, 2026-11-17; open, after the manager's instance slices): the
 manager runs and configures a Strata instance beside the llama.cpp ones.
 
+- To check (seen 2026-12-23): Strata's process has neither `HSA_USERPTR_FOR_PAGED_MEM` nor `HSA_SVM_FOR_PAGED_MEM`, which GT1 sets to 0
+  for llama.cpp on HIP. Whether Strata needs them, and whether they explain the ~3.5 s before the first token on some conversation
+  switches, is a measurement, not known.
 - **NM, the NemoChonk web UI** (user, 2026-12-20; the build, the core, the import side and the first start closed
   2026-12-21: v0.2.36.1, NM1-NM3 8aa649bc, the instance 609b1812 created by `pai strata import` from the official
   Ultra and Vision packs with the card's parameters; the user asked Swift stopped, the instance loaded Ultra +
@@ -800,7 +803,9 @@ The ROCm, CUDA and Vulkan libraries are packaged once and shared by the engines 
 carrying its own.
 
 - Designed 2026-12-23 (ARCHITECTURE.md "One copy of the GPU runtimes for every engine", with the measurements): GS1 hard links
-  inside `strata-hip` (+pai2, d2ecc535, installed: .deb 2,098 to 945 MB, installed size 5.9 to 3.2 GiB; its real load is run with GS2); GS2, no code, both engines started on scratch folders of links, the gate for the rest; GS3 the
+  inside `strata-hip` (+pai2, d2ecc535, installed: .deb 2,098 to 945 MB, installed size 5.9 to 3.2 GiB; loaded with Swift on both cards, 33,385 tokens at 2,707 t/s); GS2 passed
+  2026-12-23 (Strata, the embedder on one and two cards and NemoChonk each ran with every ROCm library, the hipBLASLt kernels and
+  RCCL's `.kpack` read from one shared folder through links; Strata on Swift loads no RCCL); next GS3 the
   package `private-ai-rocm-<dist>`, `llama.cpp-rocm` its links, `llama.cpp` +pai5 without the stale libraries it ships today; GS4
   `strata-hip` its links; GS5 the docs. CUDA waits for the first strata-cuda build, Windows and macOS repeat nothing. If GS2 fails
   the step stops at GS1.
