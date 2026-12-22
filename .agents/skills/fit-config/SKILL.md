@@ -50,9 +50,9 @@ render. Do not redo its arithmetic.
 
        pai instance-profile --instance <I> placement <P> <M> 'device=ROCm0,ROCm1' ...
 
-   The keys: the row's, corrected by step 2 and the table below. Under the manager (Linux)
-   a download's `--instance-profile` adds the model with no fit placement (PLAN step 35,
-   DL1), so the keys come from this call, from the row's.
+   The keys: the row's, corrected by step 2 and the table below. A download's
+   `--instance-profile` already saved the fit's placement (since ecbc50da): correct it with
+   this call where the table below says so.
 4. Check: `pai instance-profile --instance <I> show <P>` (the entry), then read the
    rendered section in the instance's `models@<I>.ini` (read only). The manager re-checks
    the memory at the render and refuses with a reason; a refusal means back to step 2.

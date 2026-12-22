@@ -116,6 +116,8 @@ the isolated e2e phases, `PAI_TEST_ISOLATED_BOUND_MS`) is in `crates/README.md` 
 
 - Windows, packaging and CI behaviour: text and type checks only (`cargo check -p <crate> --all-targets --target x86_64-pc-windows-gnu`); report it as compile-checked, never as a red, and say what Linux proves.
 - Build absolute paths per OS (`#[cfg(windows)]` `C:\...`); `/mnt/...` is relative on Windows.
+- The Linux run never executes `cfg(windows)` tests: the Windows CI does, by name filter (`installers-windows.yml`), and a filter silently skips what it misses. List every filter after `--` there and pin it in `xtask/src/ci_windows.rs`.
+- pai-cli tests have no GPU: inject a budget with `p35_budget_override`. A child's printed marker leads with `\n`, or libtest's `test ... ` prefix glues to it.
 
 ## Pitfalls
 

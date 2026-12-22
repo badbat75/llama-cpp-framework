@@ -776,8 +776,7 @@ fn deleted_json(deleted: &DeletedFiles) -> Value {
 /// `GET /api/profiles/model/{id}/files` (CM6): the files a model profile links that
 /// exist, in the role order model, mmproj, draft, read as the signed-in user with
 /// the read's limit. An unknown profile is 404 `no-model-profile-named`; the
-/// manager's other keyed refusals (on Windows `not-on-this-os`) are 422, and the
-/// rest is [`read_answer`]'s.
+/// manager's other keyed refusals are 422, and the rest is [`read_answer`]'s.
 pub(crate) async fn linked_files(
     connect: Connect,
     timeout: Duration,

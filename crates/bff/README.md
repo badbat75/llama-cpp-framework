@@ -1127,7 +1127,7 @@ row has its `role`, its `path` (the first shard, as the profile writes it), its 
 delete removes), its `size` (their bytes together), its `usedBy` (the other profiles linking any of them, `[]`
 when none) and `deletable`, false for a file outside the models folder's four subfolders, which the delete
 keeps. An unknown id is 404 `no-model-profile-named` `[id]`; any other keyed refusal of the manager is 422 with
-its key (`not-on-this-os` on Windows).
+its key.
 
 **The delete** takes `files` as a comma-separated list of `model`, `mmproj`, `draft` and `ple`, each at most once. Any
 other query (none, an empty, repeated or unknown word, a second parameter) is 400 `model-profiles-malformed`,
