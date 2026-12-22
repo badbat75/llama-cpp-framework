@@ -231,8 +231,8 @@ today's `models.ini`.
   instead of "Remove", the prepare card's two last lines joined into one.
 - Done when: the design is accepted and built, today's profiles migrate with the same llama-server flags.
 - Then a release (user, 2026-12-22: "at the end of step 32, let us make a release"), with the `release` skill, `xtask test` first.
-  Only what works goes in it (user, 2026-12-22): Strata 0.2.37 if it passes the long-prompt test
-  of 2026-12-22, else 0.2.36.1, never 0.2.38. The user means Strata's packages to be in it: 0.2.36.1's `strata-hip` packages are over GitHub's
+  Only what works goes in it (user, 2026-12-22): Strata 0.2.36.1, since 0.2.37 failed the
+  long-prompt test of 2026-12-22 as 0.2.38 did. The user means Strata's packages to be in it: 0.2.36.1's `strata-hip` packages are over GitHub's
   2 GiB per asset (.deb 2,151,234,572 bytes, .rpm 2,441,341,029; the limit is 2,147,483,648), so
   a stronger compression is tried first (coordinator); a file still over the limit stays out and the notes say so.
 - After the release (user, 2026-12-22, for the night, in place of the stop after step 32): go on with steps 35, 26, 31, 33,
@@ -705,9 +705,10 @@ manager runs and configures a Strata instance beside the llama.cpp ones.
 - Gateway after a configuration rename (seen 2026-12-17): between the save and the instance's restart the gateway lists NO model for the Strata instance (the backend up, serving the old name; the gateway's list follows the render's new name, ARCHITECTURE.md "Renaming a Shadow"), so clients lose the model until the restart instead of keeping the old name. Find whether llama.cpp instances behave the same; the list should follow what the backend serves (or keep the running name) until the restart.
 - `pai gateway on` fails while the unit is off and unloaded (seen 2026-12-21, reproduced by hand): `set_gateway_enabled(true)` (manager service.rs 2644) runs `reset_failed` first and systemd's `ResetFailedUnit` on a unit systemd no longer has loaded answers `NoSuchUnit: Unit private-ai-gateway.service not loaded.` (`systemctl reset-failed` on the unloaded unit exits 1); after `pai gateway off` the unit is stopped, disabled and garbage-collected, so every later `pai gateway on` fails until something else loads the unit (here: `systemctl enable --now` by hand). Fix: load the unit (as `unit_state`'s `LoadUnit` does) before the reset, or ignore `NoSuchUnit` from it; a seam test pins on, off, on. Done 2026-12-21 (see the commit): the reset's `NoSuchUnit` is answered ok (a unit systemd has unloaded has nothing failed to reset), the stop kept strict (`StopUnit` loads the unit from its file, so its `NoSuchUnit` is only the not-installed case the state refusal catches first); the seam tests ns7a_10 and ns7a_11 pin both directions. Instances' units are enabled and so never unloaded; scope stays the gateway switch.
 - Strata 0.2.38 (engine 0.1.90) hangs on every prompt of about 33k tokens on the two R9700 (2026-12-22, three of three;
-  0.2.36.1 with the same configuration passes): the node is back on 0.2.36.1. Logs and the test script:
-  `~/.cache/private-ai/strata-0.2.38-hang-20261222`. Until a later release passes that script, no 0.2.38 on this node:
-  `xtask install` without names would take it from `dist/` as the newest. Reported upstream 2026-12-22 (user's
+  0.2.36.1 with the same configuration passes): the node is back on 0.2.36.1. Built and tried the same day, 0.2.37 (engine 0.1.89) hangs
+  the same way, two of two with the same page faults, so it came with 0.2.37. Logs and the test script:
+  `~/.cache/private-ai/strata-0.2.38-hang-20261222`, `strata-0.2.37-test-20261222` beside it. Until a later release passes that script, neither on this node:
+  their packages are out of `dist/`, in `~/.cache/private-ai/strata-hangs-here`, so `xtask install` cannot take them. Reported upstream 2026-12-22 (user's
   go-ahead): https://github.com/Niko1221/Strata/issues/7242#issuecomment-7968851791; look there before the next try.
 - About 40 pai-manager tests still resolve the real `/etc/llama.cpp` and `/etc/strata` with no redirect (found 2026-12-22
   while fixing the 13 that read `/etc/private-ai/`: the pipe `*_as_*` and `version_*`, dv1*, cm8*, bls4, sd1, sd3, au3 and

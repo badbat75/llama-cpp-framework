@@ -657,7 +657,8 @@ the same way over 0.2.36.1+pai1; `/etc/strata` and the running services were unt
 Swift-Qwen4-35B-A3B-Q8_K_XL on two R9700 (kernel 7.0.0-48) answered short prompts, but each of three prompts of about
 33,000 tokens stopped the engine ("no progress for 60 s during a request (reading the prompt (batched)"), with GPU page
 faults in the kernel log. With 0.2.36.1+pai1 put back and the same configuration and requests, both long prompts
-passed with no fault, so this machine stays on 0.2.36.1. It resembles upstream's open issue #7242 (that it is the same
+passed with no fault, so this machine stays on 0.2.36.1. 0.2.37 (engine 0.1.89), built and tried the same evening, stopped
+on both long prompts with the same faults: the defect came with 0.2.37. It resembles upstream's open issue #7242 (that it is the same
 is an assumption).
 
 **NemoChonk on this node** (2026-12-21, read by hand from the engine log, the journal and the live Strata configuration, not in bench.db). `pai strata import`
