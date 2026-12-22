@@ -117,7 +117,11 @@ takes only the keys that say where the model's memory sits").
   several requests, not one. The temperature a request really ran at is in the slot's `sampler params`
   journal line, printed when the request starts (`temp = ...`): read it instead of assuming from the body.
 - Record `/proc/loadavg` with every measured request and repeat a leg that ran under load: other agents'
-  CPU jobs (load about 27 on 24 CPUs) slowed a decode cycle by up to 12% (2026-12-22).
+  CPU jobs (load about 27 on 24 CPUs) slowed a decode cycle by up to 12% (2026-12-22). Do not hold a run
+  until the node is quiet: a gate at 1 core stalled a test behind another build's links, while rows taken
+  beside 3 busy cores were as good as the quiet ones.
+- Judge a VRAM floor after the first request and a long prefill: with an MTP draft the card dips to
+  150-260 MiB free for about a second between the load and the first request, whatever the settings.
 - A drafter's numbers for ONE request are the slot's `draft acceptance` line; the `common_specu:
   statistics` lines add up over the model child's whole life, every request since its load.
 - The ROCm tools are in the TheRock dist, not on PATH: `rocprofv3` is
