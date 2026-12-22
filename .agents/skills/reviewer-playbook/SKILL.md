@@ -45,3 +45,5 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
 - A version-suffix slice touches every consumer of the version string: trace deb `Version:`, the rpm EVR split (`evr` takes the first `+`, so a second `+` rides in the release), the Depends/Requires min (must stay ref-less and outrank-satisfiable), and the file stems; pin the min-side rule with a test (R41, 2026-12-20).
 - A guard that edits INI text: compare the writers' and the readers' idea of a header, bracket and white space (`ini::header_name` is the one rule), and try a section dropped, re-added, repeated, in another letter case. In the record a section is not the profile, its form is.
 - A check keyed on "engines that have a form" passes everything for a brand-new id: trace the client that writes the record before the form.
+- A start-time migration step: trace its second and third start against every state the newer verbs create (a profile with two forms), not only against its own output.
+- A file in a folder the instance's account owns: `O_NOFOLLOW` still blocks on a FIFO; a root reader or writer needs `O_NONBLOCK` and a regular-file check too.

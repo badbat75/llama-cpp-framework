@@ -7996,7 +7996,9 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         };
         // NB4: the model profile record, after the Shadows (they carry the served names) and
         // before the render pass; a stop is logged and the render reads the pools as they are.
-        if NEUTRAL_MIGRATION_AT_START && shadows_ok {
+        if NEUTRAL_MIGRATION_AT_START
+            && neutral_migration_may_run(!migrated.is_empty(), self.rekey_failed(), shadows_ok)
+        {
             self.migrate_neutral();
         }
         // CM5: the one-time adoption of the Hugging Face cache folders, before
@@ -8087,7 +8089,16 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         };
         let record_path = crate::paths::model_profiles_ini();
         let node_tags_path = crate::paths::system_config_dir().join(MODEL_TAGS_FILE);
-        let record = read(&record_path)?.unwrap_or_default();
+        let write = |path: &std::path::Path, text: &str| {
+            let io = |e: std::io::Error| format!("{}: {:?}", path.display(), e.kind());
+            if let Some(parent) = path.parent() {
+                std::fs::create_dir_all(parent).map_err(io)?;
+            }
+            write_served_file(path, &ConfigFile::Models, text, &*self.group).map_err(io)
+        };
+        let held = read(&record_path)?;
+        let missing = held.is_none();
+        let record = held.unwrap_or_default();
         let mut pools = [String::new(), String::new()];
         let mut shadows = [String::new(), String::new()];
         let mut tags: [Option<String>; 2] = [None, None];
@@ -8096,8 +8107,16 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             shadows[i] = read(&dirs[i].join(INSTANCE_PROFILES_FILE))?.unwrap_or_default();
             tags[i] = read(&dirs[i].join(MODEL_TAGS_FILE))?;
         }
-        let plan = neutral::plan(&record, [&pools[0], &pools[1]], [&shadows[0], &shadows[1]])?;
+        let pooled = [pools[0].as_str(), pools[1].as_str()];
+        if let (true, Some(id)) = (missing, neutral::id_in_both(pooled)) {
+            return Err(format!("id {id} is in both pools"));
+        }
+        let plan = neutral::plan(&record, pooled, [&shadows[0], &shadows[1]])?;
         if plan.is_empty() && tags.iter().all(Option::is_none) {
+            // The record is what says the tree is migrated: there even when empty.
+            if missing {
+                write(&record_path, "")?;
+            }
             return Ok(Vec::new());
         }
         let node_tags = read(&node_tags_path)?.unwrap_or_default();
@@ -8122,13 +8141,6 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         }
         let io = |what: &std::path::Path, e: std::io::Error| {
             format!("{}: {:?}", what.display(), e.kind())
-        };
-        let write = |path: &std::path::Path, text: &str| {
-            if let Some(parent) = path.parent() {
-                std::fs::create_dir_all(parent).map_err(|e| io(path, e))?;
-            }
-            write_served_file(path, &ConfigFile::Models, text, &*self.group)
-                .map_err(|e| io(path, e))
         };
         // Backups first, once: a file already there is an earlier run's. Every file the step may
         // touch, when it exists.
@@ -8192,6 +8204,8 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         }
         if let Some(text) = &plan.record {
             write(&record_path, text)?;
+        } else if missing {
+            write(&record_path, &record)?;
         }
         if next_tags != node_tags {
             write(&node_tags_path, &next_tags)?;
@@ -8224,9 +8238,8 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             };
             let digest = digest_of(new.as_bytes(), &launch);
             let rest = text.split_once('\n').map_or("", |(_, rest)| rest);
-            // In place, never a rename: the instance's own account owns the file and writes it at
-            // launch. A short write only reads as pending, cleared at the next start.
-            let _ = std::fs::write(&file, format!("{digest}\n{rest}"));
+            // A short write only reads as pending, cleared at the next start.
+            let _ = restamp_applied(&file, &format!("{digest}\n{rest}"));
         }
         Ok(plan.log)
     }
@@ -8341,10 +8354,24 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             let mut draws = std::iter::from_fn(|| (self.id_random)()).take(ID_DRAW_MAX);
             let strata = self.engine_dir(Engine::Strata);
             let map = super::rekey::draw_map(dir, &strata, &mut draws)?;
+            // A tree with the record keeps the model names there, so the pool takes none.
+            let refused = super::rekey::rekey_record(
+                &crate::paths::model_profiles_ini(),
+                &crate::paths::system_config_dir().join(MODEL_TAGS_FILE),
+                dir,
+                &map,
+            )?;
             let mut write = |path: &std::path::Path, text: &str| {
                 super::rekey::write_rekeyed(path, text, &*self.group)
             };
-            super::rekey::apply_map_at(dir, &map, &mut write)?;
+            for (old, id) in refused.iter().flatten() {
+                self.action_log.record(&format!(
+                    "action=\"migrate\" target={:?} caller=- principal=- account=- outcome={:?}",
+                    "model-profiles.ini",
+                    format!("{old} not renamed to {id}, which is there: both kept")
+                ));
+            }
+            super::rekey::apply_map_at(dir, &map, refused.is_none(), &mut write)?;
         }
         Ok(())
     }
@@ -12622,6 +12649,48 @@ fn pair_stands(dir: &std::path::Path, id: &str, pair: &(String, Option<String>))
         }
 }
 
+/// Whether the start may run [`Manager::migrate_neutral`]: not over a failed step 1, re-key or
+/// Shadow migration, or the record would be keyed by names a later start changes.
+fn neutral_migration_may_run(
+    step1_failed: bool,
+    rekey_failed: bool,
+    shadows_migrated: bool,
+) -> bool {
+    !step1_failed && !rekey_failed && shadows_migrated
+}
+
+/// The re-stamp of an `applied` file, in place, never a rename: the instance's own account owns
+/// the file and its folder, and the manager writes as root. So only a regular file that is there
+/// is written, never through a link, and a FIFO is not waited for.
+fn restamp_applied(file: &std::path::Path, text: &str) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::io::Write as _;
+        let mut out = open_applied(file, nix::fcntl::OFlag::O_WRONLY)?;
+        out.set_len(0)?;
+        out.write_all(text.as_bytes())
+    }
+    #[cfg(not(unix))]
+    {
+        std::fs::write(file, text)
+    }
+}
+
+/// `path` opened with `access`, when it is a regular file and no link; never blocks.
+#[cfg(unix)]
+fn open_applied(
+    path: &std::path::Path,
+    access: nix::fcntl::OFlag,
+) -> std::io::Result<std::fs::File> {
+    use nix::fcntl::{open, OFlag};
+    let flags = access | OFlag::O_NOFOLLOW | OFlag::O_NONBLOCK | OFlag::O_CLOEXEC;
+    let file = std::fs::File::from(open(path, flags, nix::sys::stat::Mode::empty())?);
+    if !file.metadata()?.is_file() {
+        return Err(std::io::ErrorKind::InvalidInput.into());
+    }
+    Ok(file)
+}
+
 /// NB4: whether the manager's start runs [`Manager::migrate_neutral`]. Off until NB9 moves the
 /// bff and `pai` to the neutral record: the readers there still read the raw `models.ini`.
 pub(crate) const NEUTRAL_MIGRATION_AT_START: bool = false;
@@ -12652,17 +12721,12 @@ pub(super) fn read_applied(id: &str) -> Option<String> {
     let path = applied_file(id)?;
     #[cfg(unix)]
     {
-        use nix::fcntl::{open, OFlag};
-        use nix::sys::stat::Mode;
         use std::io::Read as _;
-        let fd = open(
-            &path,
-            OFlag::O_RDONLY | OFlag::O_NOFOLLOW | OFlag::O_CLOEXEC,
-            Mode::empty(),
-        )
-        .ok()?;
         let mut text = String::new();
-        std::fs::File::from(fd).read_to_string(&mut text).ok()?;
+        open_applied(&path, nix::fcntl::OFlag::O_RDONLY)
+            .ok()?
+            .read_to_string(&mut text)
+            .ok()?;
         Some(text)
     }
     #[cfg(not(unix))]

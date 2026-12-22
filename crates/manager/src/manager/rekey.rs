@@ -17,7 +17,8 @@ use pai_core::node_config::{fill_folder, models_dir_setting, Fill, ServerProfile
 use pai_core::paths::valid_instance_id;
 use pai_core::profile_ids::{
     apply_map_instance_profiles, apply_map_instances, apply_map_models, apply_map_server_file,
-    parse_rekey_map, RekeyMap, INSTANCE_PROFILE_KEY, SERVER_PROFILE_KEY, SERVER_PROFILE_NAME_KEY,
+    parse_rekey_map, RekeyMap, INSTANCE_PROFILE_KEY, MODEL_NAME_KEY, SERVER_PROFILE_KEY,
+    SERVER_PROFILE_NAME_KEY,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
@@ -329,6 +330,96 @@ pub fn fill_models_dir(
     Ok(Some(fill))
 }
 
+/// M4 on a tree with the model profile record: `record`'s sections and the node's tags file
+/// `tags` take the ids, before the pools of `dir` do, the record backed up first. An old name
+/// goes into the record where neither it nor the pool's section holds a name. Answers
+/// None for a tree without the record, which is left alone; else the renames refused because
+/// the id has a section already, both sections kept: no failure of the re-key. Running it again
+/// changes nothing.
+pub fn rekey_record(
+    record: &Path,
+    tags: &Path,
+    dir: &Path,
+    map: &RekeyMap,
+) -> Result<Option<Vec<(String, String)>>, RekeyError> {
+    if !record.try_exists().map_err(io_at(record))? {
+        return Ok(None);
+    }
+    check_map(map).map_err(|reason| RekeyError {
+        path: dir.join(MAP_FILE),
+        cause: Cause::Malformed(reason),
+    })?;
+    let text = read_text(record).map_err(io_at(record))?;
+    let models_path = dir.join(MODELS_FILE);
+    let models = read_text(&models_path).map_err(io_at(&models_path))?;
+    let (mut next, mut refused) = rename_model_sections(&text, map);
+    for (old, id) in &map.model {
+        let pooled = [old, id]
+            .into_iter()
+            .find(|name| ini::text::section_text(&models, name).is_some());
+        let Some(pooled) = pooled else {
+            continue;
+        };
+        if holds_model_name(&models, pooled) || holds_model_name(&next, id) {
+            continue;
+        }
+        if ini::text::section_text(&next, id).is_none() {
+            let eol = ini::detect_eol(&next);
+            if !next.is_empty() {
+                if !next.ends_with('\n') {
+                    next.push_str(eol);
+                }
+                next.push_str(eol);
+            }
+            next.push_str(&format!("[{id}]{eol}"));
+        }
+        next = ini::text::set_key(&next, id, MODEL_NAME_KEY, old);
+    }
+    if next != text {
+        check_backup(record)?;
+        let parent = record.parent().unwrap_or_else(|| Path::new("."));
+        let name = record.file_name().unwrap_or_default().to_string_lossy();
+        ensure_backup(parent, &name, None, PRE_UUID).map_err(io_at(record))?;
+        write_whole(record, &next, None, POOL_MODE).map_err(io_at(record))?;
+    }
+    let held = read_text(tags).map_err(io_at(tags))?;
+    refused.extend(rename_model_sections(&held, map).1);
+    rewrite_if_changed(
+        tags,
+        &mut |path, text| write_whole(path, text, None, POOL_MODE),
+        |text| rename_model_sections(text, map).0,
+    )
+    .map_err(io_at(tags))?;
+    refused.sort();
+    refused.dedup();
+    Ok(Some(refused))
+}
+
+/// `text` with the sections of the map's model profiles renamed to their ids, nothing else, and
+/// the (old, id) pairs refused because the id has a section already.
+fn rename_model_sections(text: &str, map: &RekeyMap) -> (String, Vec<(String, String)>) {
+    let mut text = text.to_string();
+    let mut refused = Vec::new();
+    for (old, id) in &map.model {
+        match ini::text::rename_section(&text, old, id) {
+            Ok(renamed) => text = renamed,
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+                refused.push((old.clone(), id.clone()));
+            }
+            // No section under the old name: nothing to rename.
+            Err(_) => {}
+        }
+    }
+    (text, refused)
+}
+
+/// True when section `id` of `text` holds a model name that is not blank.
+fn holds_model_name(text: &str, id: &str) -> bool {
+    ini::section_keys(text, id)
+        .iter()
+        .any(|(key, value)| key.eq_ignore_ascii_case(MODEL_NAME_KEY) && !value.trim().is_empty())
+}
+
 /// M4: the map applied to the pools, the instance record and the server
 /// profiles. The map is checked first, before any write. Each file is handed to
 /// `write` in the design's order (the server profiles, the pools, the record),
@@ -343,13 +434,15 @@ pub fn apply_map(
     map: &RekeyMap,
     write: &mut dyn FnMut(&Path, &str) -> io::Result<()>,
 ) -> io::Result<()> {
-    apply_map_at(dir, map, write).map_err(RekeyError::into_io)
+    apply_map_at(dir, map, true, write).map_err(RekeyError::into_io)
 }
 
-/// [`apply_map`], answering the file the apply failed on.
+/// [`apply_map`], answering the file the apply failed on. With `names` false the model pool's
+/// sections are renamed and take no name.
 pub fn apply_map_at(
     dir: &Path,
     map: &RekeyMap,
+    names: bool,
     write: &mut dyn FnMut(&Path, &str) -> io::Result<()>,
 ) -> Result<(), RekeyError> {
     check_map(map).map_err(|reason| RekeyError {
@@ -371,8 +464,14 @@ pub fn apply_map_at(
     })
     .map_err(io_at(&profiles))?;
     let models = dir.join(MODELS_FILE);
-    rewrite_if_changed(&models, write, |text| apply_map_models(text, map))
-        .map_err(io_at(&models))?;
+    rewrite_if_changed(&models, write, |text| {
+        if names {
+            apply_map_models(text, map)
+        } else {
+            rename_model_sections(text, map).0
+        }
+    })
+    .map_err(io_at(&models))?;
     let record = dir.join(INSTANCES_FILE);
     rewrite_if_changed(&record, write, |text| apply_map_instances(text, map))
         .map_err(io_at(&record))?;

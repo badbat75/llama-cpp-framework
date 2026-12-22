@@ -9167,3 +9167,167 @@ fn nb9a_t_a_strata_pool_write_with_a_bracket_line_cannot_rename_e2e() {
         crate::manager::service::nb9a_t_a_strata_pool_write_with_a_bracket_line_cannot_rename_e2e,
     );
 }
+
+#[test]
+fn nb9b_a_a_nameless_pool_still_writes_the_record_e2e() {
+    isolated(
+        "tests::nb9b_a_a_nameless_pool_still_writes_the_record_e2e",
+        crate::manager::service::nb9b_a_a_nameless_pool_still_writes_the_record_e2e,
+    );
+}
+
+#[test]
+fn nb9b_b_a_fresh_node_writes_the_record_once_e2e() {
+    isolated(
+        "tests::nb9b_b_a_fresh_node_writes_the_record_once_e2e",
+        crate::manager::service::nb9b_b_a_fresh_node_writes_the_record_once_e2e,
+    );
+}
+
+#[test]
+fn nb9b_c_a_record_that_cannot_be_written_stops_the_run_e2e() {
+    isolated(
+        "tests::nb9b_c_a_record_that_cannot_be_written_stops_the_run_e2e",
+        crate::manager::service::nb9b_c_a_record_that_cannot_be_written_stops_the_run_e2e,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn nb9b_d_a_linked_applied_is_left_alone_e2e() {
+    isolated(
+        "tests::nb9b_d_a_linked_applied_is_left_alone_e2e",
+        crate::manager::service::nb9b_d_a_linked_applied_is_left_alone_e2e,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn nb9b_e_a_fifo_applied_does_not_block_the_migration_e2e() {
+    isolated(
+        "tests::nb9b_e_a_fifo_applied_does_not_block_the_migration_e2e",
+        crate::manager::service::nb9b_e_a_fifo_applied_does_not_block_the_migration_e2e,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn nb9b_f_a_folder_applied_does_not_stop_the_migration_e2e() {
+    isolated(
+        "tests::nb9b_f_a_folder_applied_does_not_stop_the_migration_e2e",
+        crate::manager::service::nb9b_f_a_folder_applied_does_not_stop_the_migration_e2e,
+    );
+}
+
+#[test]
+fn nb9b_the_rekey_renames_the_record_with_the_forms_e2e() {
+    isolated(
+        "tests::nb9b_the_rekey_renames_the_record_with_the_forms_e2e",
+        rekey_wire_e2e::nb9b_the_rekey_renames_the_record_with_the_forms_e2e,
+    );
+}
+
+#[test]
+fn nb9b_the_rekey_renames_the_node_tags_e2e() {
+    isolated(
+        "tests::nb9b_the_rekey_renames_the_node_tags_e2e",
+        rekey_wire_e2e::nb9b_the_rekey_renames_the_node_tags_e2e,
+    );
+}
+
+#[test]
+fn nb9b_a_record_that_cannot_be_rekeyed_leaves_the_forms_e2e() {
+    isolated(
+        "tests::nb9b_a_record_that_cannot_be_rekeyed_leaves_the_forms_e2e",
+        rekey_wire_e2e::nb9b_a_record_that_cannot_be_rekeyed_leaves_the_forms_e2e,
+    );
+}
+
+#[test]
+fn nb9b_a_record_backup_that_fails_stops_the_rekey_e2e() {
+    isolated(
+        "tests::nb9b_a_record_backup_that_fails_stops_the_rekey_e2e",
+        rekey_wire_e2e::nb9b_a_record_backup_that_fails_stops_the_rekey_e2e,
+    );
+}
+
+#[test]
+fn nb9b_a_crash_between_record_and_form_finishes_at_the_next_start_e2e() {
+    isolated(
+        "tests::nb9b_a_crash_between_record_and_form_finishes_at_the_next_start_e2e",
+        rekey_wire_e2e::nb9b_a_crash_between_record_and_form_finishes_at_the_next_start_e2e,
+    );
+}
+
+#[test]
+fn nb9b_a_rekey_with_no_record_creates_none_e2e() {
+    isolated(
+        "tests::nb9b_a_rekey_with_no_record_creates_none_e2e",
+        rekey_wire_e2e::nb9b_a_rekey_with_no_record_creates_none_e2e,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn nb9b_g_a_fifo_applied_reads_as_no_record_e2e() {
+    isolated(
+        "tests::nb9b_g_a_fifo_applied_reads_as_no_record_e2e",
+        crate::manager::service::nb9b_g_a_fifo_applied_reads_as_no_record_e2e,
+    );
+}
+
+#[test]
+fn nb9b_the_rekey_names_the_record_and_never_the_form_e2e() {
+    isolated(
+        "tests::nb9b_the_rekey_names_the_record_and_never_the_form_e2e",
+        rekey_wire_e2e::nb9b_the_rekey_names_the_record_and_never_the_form_e2e,
+    );
+}
+
+#[test]
+fn nb9b_the_rekey_keeps_the_record_name_and_never_names_the_form_e2e() {
+    isolated(
+        "tests::nb9b_the_rekey_keeps_the_record_name_and_never_names_the_form_e2e",
+        rekey_wire_e2e::nb9b_the_rekey_keeps_the_record_name_and_never_names_the_form_e2e,
+    );
+}
+
+#[test]
+fn nb9b_the_rekey_names_a_profile_the_record_does_not_hold_e2e() {
+    isolated(
+        "tests::nb9b_the_rekey_names_a_profile_the_record_does_not_hold_e2e",
+        rekey_wire_e2e::nb9b_the_rekey_names_a_profile_the_record_does_not_hold_e2e,
+    );
+}
+
+#[test]
+fn nb9b_h_a_two_form_profile_on_a_migrated_tree_is_accepted_e2e() {
+    isolated(
+        "tests::nb9b_h_a_two_form_profile_on_a_migrated_tree_is_accepted_e2e",
+        crate::manager::service::nb9b_h_a_two_form_profile_on_a_migrated_tree_is_accepted_e2e,
+    );
+}
+
+#[test]
+fn nb9b_i_two_forms_with_two_values_lose_neither_e2e() {
+    isolated(
+        "tests::nb9b_i_two_forms_with_two_values_lose_neither_e2e",
+        crate::manager::service::nb9b_i_two_forms_with_two_values_lose_neither_e2e,
+    );
+}
+
+#[test]
+fn nb9b_a_hand_written_name_survives_the_rekey_and_the_migration_e2e() {
+    isolated(
+        "tests::nb9b_a_hand_written_name_survives_the_rekey_and_the_migration_e2e",
+        rekey_wire_e2e::nb9b_a_hand_written_name_survives_the_rekey_and_the_migration_e2e,
+    );
+}
+
+#[test]
+fn nb9b_a_refused_record_rename_is_logged_and_drops_nothing_e2e() {
+    isolated(
+        "tests::nb9b_a_refused_record_rename_is_logged_and_drops_nothing_e2e",
+        rekey_wire_e2e::nb9b_a_refused_record_rename_is_logged_and_drops_nothing_e2e,
+    );
+}

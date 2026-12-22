@@ -681,3 +681,292 @@ pub(crate) fn rekey_wire_record_pool_e2e() {
         log.0.lock().unwrap()
     );
 }
+
+// ── NB9b point 2: the re-key renames the record's sections too ──────────
+
+/// Profiles added under a name on a migrated tree: one with sampling only, one renamed.
+const RECORD: &str =
+    "[old-model]\ntemperature = 0.3\n\n[old-model2]\ndisplay-name = Nice\ntop-k = 5\n";
+
+/// The un-migrated fixture with a model profile record beside it.
+fn seed_with_record() -> (tempfile::TempDir, std::path::PathBuf) {
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    let config = seed();
+    fs::write(crate::paths::model_profiles_ini(), RECORD).expect("record");
+    (dir, config)
+}
+
+fn record_text() -> String {
+    fs::read_to_string(crate::paths::model_profiles_ini()).unwrap_or_default()
+}
+
+/// The record holds the two profiles under their ids, each with its values and a name.
+fn assert_record_rekeyed() {
+    let sections: BTreeMap<String, BTreeMap<String, String>> =
+        pai_core::ini::parse_sections(&record_text())
+            .into_iter()
+            .map(|s| (s.id, s.keys))
+            .collect();
+    let keys = |list: &[(&str, &str)]| -> BTreeMap<String, String> {
+        list.iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect()
+    };
+    assert_eq!(
+        sections,
+        BTreeMap::from([
+            (
+                "5e6f7a8b".to_string(),
+                keys(&[("display-name", "old-model"), ("temperature", "0.3")])
+            ),
+            (
+                "6f7a8b9c".to_string(),
+                keys(&[("display-name", "Nice"), ("top-k", "5")])
+            ),
+        ]),
+        "{}",
+        record_text()
+    );
+}
+
+fn record_beside(suffix: &str) -> std::path::PathBuf {
+    let mut name = crate::paths::model_profiles_ini().into_os_string();
+    name.push(suffix);
+    name.into()
+}
+
+/// A folder where a file is to be written, so the write fails.
+fn block(path: &Path) {
+    fs::create_dir_all(path.join("blocker")).expect("blocker");
+}
+
+pub(crate) fn nb9b_the_rekey_renames_the_record_with_the_forms_e2e() {
+    let (_dir, config) = seed_with_record();
+
+    let log = Log::default();
+    let m = manager(AcceptAll, &log, &IDS);
+    let _ = m.start_up();
+
+    assert!(!m.rekey_failed());
+    let models = fs::read_to_string(config.join("models.ini")).expect("models");
+    assert!(models.contains("[5e6f7a8b]"), "control: the form: {models}");
+    assert_record_rekeyed();
+    assert_eq!(
+        fs::read_to_string(record_beside(".pre-uuid"))
+            .ok()
+            .as_deref(),
+        Some(RECORD),
+        "the backup holds the record as it was"
+    );
+}
+
+/// The tags a profile added under a name holds in the node's file follow it to its id.
+pub(crate) fn nb9b_the_rekey_renames_the_node_tags_e2e() {
+    let (_dir, _config) = seed_with_record();
+    let tags = crate::paths::system_config_dir().join("model-tags.ini");
+    fs::write(&tags, "[old-model]\nTags = chat\n").expect("tags");
+
+    let _ = manager(AcceptAll, &Log::default(), &IDS).start_up();
+
+    let sections = pai_core::ini::parse_sections(&fs::read_to_string(&tags).expect("tags"));
+    let held: Vec<_> = sections
+        .iter()
+        .map(|s| (s.id.as_str(), s.keys.get("Tags").map(String::as_str)))
+        .collect();
+    assert_eq!(held, [("5e6f7a8b", Some("chat"))]);
+}
+
+/// The record is written before the form: a record write that fails leaves the form under its
+/// names, the re-key marked failed.
+pub(crate) fn nb9b_a_record_that_cannot_be_rekeyed_leaves_the_forms_e2e() {
+    let (_dir, config) = seed_with_record();
+    block(&record_beside(".tmp"));
+
+    let m = manager(AcceptAll, &Log::default(), &IDS);
+    let _ = m.start_up();
+
+    assert!(
+        m.rekey_failed(),
+        "the failed record write is a failed re-key"
+    );
+    assert_eq!(record_text(), RECORD);
+    assert_eq!(
+        fs::read_to_string(config.join("models.ini")).expect("models"),
+        MODELS
+    );
+}
+
+/// No backup, no rewrite: a folder in the backup's place stops the re-key before any write.
+pub(crate) fn nb9b_a_record_backup_that_fails_stops_the_rekey_e2e() {
+    let (_dir, config) = seed_with_record();
+    block(&record_beside(".pre-uuid"));
+
+    let m = manager(AcceptAll, &Log::default(), &IDS);
+    let _ = m.start_up();
+
+    assert!(m.rekey_failed());
+    assert_eq!(record_text(), RECORD);
+    assert_eq!(
+        fs::read_to_string(config.join("models.ini")).expect("models"),
+        MODELS
+    );
+}
+
+/// The record re-keyed, the form not yet: the next start finishes from the map, the record's
+/// sections neither lost nor doubled.
+pub(crate) fn nb9b_a_crash_between_record_and_form_finishes_at_the_next_start_e2e() {
+    let (_dir, config) = seed_with_record();
+    let blocked = config.join("models.ini.tmp");
+    block(&blocked);
+    let first = manager(AcceptAll, &Log::default(), &IDS);
+    let _ = first.start_up();
+    assert!(first.rekey_failed(), "control: the form write failed");
+    assert_eq!(
+        fs::read_to_string(config.join("models.ini")).expect("models"),
+        MODELS,
+        "control: the form is not re-keyed"
+    );
+    assert_record_rekeyed();
+
+    fs::remove_dir_all(&blocked).expect("unblock");
+    let second = manager(AcceptAll, &Log::default(), &[]);
+    let _ = second.start_up();
+
+    assert!(!second.rekey_failed());
+    let models = fs::read_to_string(config.join("models.ini")).expect("models");
+    assert!(
+        models.contains("[5e6f7a8b]") && models.contains("[6f7a8b9c]"),
+        "{models}"
+    );
+    assert!(!config.join("rekey-map.ini").exists(), "the map is gone");
+    assert_record_rekeyed();
+    assert_eq!(form_name(&config, "5e6f7a8b"), None);
+}
+
+/// A tree with no record: the re-key makes none, and no backup of one.
+pub(crate) fn nb9b_a_rekey_with_no_record_creates_none_e2e() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    seed();
+
+    let m = manager(AcceptAll, &Log::default(), &IDS);
+    let _ = m.start_up();
+
+    assert!(!m.rekey_failed());
+    assert!(!crate::paths::model_profiles_ini().exists());
+    assert!(!record_beside(".pre-uuid").exists());
+}
+
+/// The `display-name` the form of model profile `id` holds.
+fn form_name(config: &Path, id: &str) -> Option<String> {
+    let models = fs::read_to_string(config.join("models.ini")).expect("models");
+    let section = pai_core::ini::parse_sections(&models)
+        .into_iter()
+        .find(|s| s.id == id)
+        .unwrap_or_else(|| panic!("control: [{id}] is re-keyed: {models}"));
+    section.keys.get("display-name").cloned()
+}
+
+/// The `display-name` the record gives model profile `id`.
+fn record_name(id: &str) -> Option<String> {
+    pai_core::ini::parse_sections(&record_text())
+        .into_iter()
+        .find(|s| s.id == id)
+        .and_then(|s| s.keys.get("display-name").cloned())
+}
+
+/// The start of the fixture beside a record.
+fn start_with_record() -> (tempfile::TempDir, std::path::PathBuf) {
+    let (dir, config) = seed_with_record();
+    let m = manager(AcceptAll, &Log::default(), &IDS);
+    let _ = m.start_up();
+    assert!(!m.rekey_failed(), "control: the re-key ran");
+    (dir, config)
+}
+
+/// NB9b point 2: a record section with no name takes the old one, the form none.
+pub(crate) fn nb9b_the_rekey_names_the_record_and_never_the_form_e2e() {
+    let (_dir, config) = start_with_record();
+
+    assert_eq!(form_name(&config, "5e6f7a8b"), None, "no name in the form");
+    assert_eq!(record_name("5e6f7a8b").as_deref(), Some("old-model"));
+}
+
+/// NB9b point 2: a name the record holds stays, and the old one goes nowhere.
+pub(crate) fn nb9b_the_rekey_keeps_the_record_name_and_never_names_the_form_e2e() {
+    let (_dir, config) = start_with_record();
+
+    assert_eq!(form_name(&config, "6f7a8b9c"), None, "no name in the form");
+    assert_eq!(record_name("6f7a8b9c").as_deref(), Some("Nice"));
+}
+
+/// NB9b point 2: a profile the record has no section for (hand-added, no sampling) keeps its
+/// name there, not in the form.
+pub(crate) fn nb9b_the_rekey_names_a_profile_the_record_does_not_hold_e2e() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    let config = seed();
+    fs::write(crate::paths::model_profiles_ini(), "").expect("an empty record");
+
+    let _ = manager(AcceptAll, &Log::default(), &IDS).start_up();
+
+    assert_eq!(form_name(&config, "5e6f7a8b"), None, "no name in the form");
+    assert_eq!(record_name("5e6f7a8b").as_deref(), Some("old-model"));
+    assert_eq!(record_name("6f7a8b9c").as_deref(), Some("old-model2"));
+}
+
+/// NB9b point 2: a pool section with its own `display-name` on a tree with the record: after the
+/// re-key and the migration the hand-written name is the profile's, never the old section name.
+pub(crate) fn nb9b_a_hand_written_name_survives_the_rekey_and_the_migration_e2e() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    let config = seed();
+    fs::write(
+        config.join("models.ini"),
+        "[old-model]\nmodel = a.gguf\ndisplay-name = Hand\n[old-model2]\nmodel = b.gguf\n",
+    )
+    .expect("models");
+    fs::write(crate::paths::model_profiles_ini(), "").expect("record");
+
+    let m = manager(AcceptAll, &Log::default(), &IDS);
+    let _ = m.start_up();
+    assert!(!m.rekey_failed(), "control: the re-key ran");
+    assert!(m.migrate_neutral());
+
+    assert_eq!(record_name("5e6f7a8b").as_deref(), Some("Hand"));
+    assert_eq!(form_name(&config, "5e6f7a8b"), None);
+}
+
+/// NB9b point 2, a retry: the record holds the new id beside a leftover `[old-model]`, so that
+/// rename is refused: it is logged, and both sections keep what they hold.
+pub(crate) fn nb9b_a_refused_record_rename_is_logged_and_drops_nothing_e2e() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    let config = seed();
+    fs::write(config.join("rekey-map.ini"), map_text(&fixture_map())).expect("map");
+    let record =
+        "[old-model]\ntemperature = 0.3\n\n[5e6f7a8b]\ndisplay-name = old-model\ntop-k = 5\n";
+    fs::write(crate::paths::model_profiles_ini(), record).expect("record");
+
+    let log = Log::default();
+    // Ids for the Shadows alone: the map already names every profile.
+    let spare: Vec<[u8; 4]> = (1..=8u8).map(|n| [0xe0 + n; 4]).collect();
+    let _ = manager(AcceptAll, &log, &spare).start_up();
+
+    let held = pai_core::ini::parse_sections(&record_text());
+    let key = |id: &str, key: &str| {
+        held.iter()
+            .find(|s| s.id == id)
+            .and_then(|s| s.keys.get(key).cloned())
+    };
+    assert_eq!(key("old-model", "temperature").as_deref(), Some("0.3"));
+    assert_eq!(key("5e6f7a8b", "top-k").as_deref(), Some("5"));
+    let lines = log.0.lock().unwrap().clone();
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.contains("old-model") && l.contains("5e6f7a8b")),
+        "the refused rename is in the action log: {lines:?}"
+    );
+}

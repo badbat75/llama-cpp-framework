@@ -33538,3 +33538,292 @@ pub(crate) fn nb9a_u_a_pool_write_with_a_form_feed_header_keeps_both_names_e2e()
 pub(crate) fn nb9a_t_a_strata_pool_write_with_a_bracket_line_cannot_rename_e2e() {
     nb9a_pool_bracket_line("strata/models.ini", Engine::Strata, "native", "");
 }
+
+// ── NB9b: the start around the migration ────────────────────────────────
+
+/// NB9b point 1: a failed step 1 (the model data model migration) skips the neutral migration.
+#[test]
+fn nb9b_the_migration_is_skipped_after_a_failed_step_1() {
+    assert!(!neutral_migration_may_run(true, false, true));
+}
+
+/// NB9b point 1: a failed re-key skips it, or the record would be keyed by names the next
+/// start's re-key changes.
+#[test]
+fn nb9b_the_migration_is_skipped_after_a_failed_rekey() {
+    assert!(!neutral_migration_may_run(false, true, true));
+}
+
+/// NB9b point 1: a failed Shadow migration skips it (today's behaviour, kept).
+#[test]
+fn nb9b_the_migration_is_skipped_after_a_failed_shadow_migration() {
+    assert!(!neutral_migration_may_run(false, false, false));
+}
+
+#[test]
+fn nb9b_the_migration_runs_when_every_step_before_it_landed() {
+    assert!(neutral_migration_may_run(false, false, true));
+}
+
+/// NB9b point 4: the re-stamp of a file that is a link writes nothing through it.
+#[cfg(unix)]
+#[test]
+fn nb9b_a_restamp_does_not_write_through_a_link() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let (target, link) = (dir.path().join("target"), dir.path().join("applied"));
+    std::fs::write(&target, "KEEP").expect("target");
+    std::os::unix::fs::symlink(&target, &link).expect("link");
+    let answer = restamp_applied(&link, "new\n");
+    assert_eq!(std::fs::read_to_string(&target).expect("target"), "KEEP");
+    assert!(answer.is_err(), "refused");
+}
+
+/// NB9b point 4: a FIFO with no reader in the file's place is refused, never waited for.
+#[cfg(unix)]
+#[test]
+fn nb9b_a_restamp_of_a_fifo_does_not_block() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let fifo = dir.path().join("applied");
+    nix::unistd::mkfifo(&fifo, nix::sys::stat::Mode::from_bits_truncate(0o600)).expect("fifo");
+    let (done, answer) = std::sync::mpsc::channel();
+    let path = fifo.clone();
+    std::thread::spawn(move || done.send(restamp_applied(&path, "new\n").is_err()));
+    let refused = answer.recv_timeout(std::time::Duration::from_secs(2));
+    if refused.is_err() {
+        // Release the writer the open left waiting.
+        let _ = std::fs::read(&fifo);
+    }
+    assert_eq!(refused, Ok(true), "refused at once");
+}
+
+/// NB9b point 4: a regular file is rewritten whole, a longer old text truncated.
+#[test]
+fn nb9b_a_restamp_of_a_regular_file_replaces_its_text() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let file = dir.path().join("applied");
+    std::fs::write(&file, "a much longer old text\n").expect("old");
+    restamp_applied(&file, "new\n").expect("written");
+    assert_eq!(std::fs::read_to_string(&file).expect("applied"), "new\n");
+}
+
+/// NB9b point 3: a pool of nameless profiles with tags: the run writes the record, empty, so the
+/// node's tags file it moved the tags to is the one the readers take.
+#[cfg(test)]
+pub(crate) fn nb9b_a_a_nameless_pool_still_writes_the_record_e2e() {
+    let t = Nb4::new("[1a1a1a1a]\nmodel = /m/a.gguf\n", None, "");
+    std::fs::write(t.llama.join("model-tags.ini"), "[1a1a1a1a]\nTags = chat\n").expect("tags");
+
+    assert!(t.manager().migrate_neutral(), "{}", t.log());
+
+    assert!(
+        !t.llama.join("model-tags.ini").exists(),
+        "control: the tags moved"
+    );
+    assert_eq!(
+        std::fs::read_to_string(crate::paths::model_profiles_ini())
+            .ok()
+            .as_deref()
+            .map(str::trim),
+        Some(""),
+        "an empty record is there"
+    );
+}
+
+/// NB9b point 3: a fresh node, nothing to split: the record is written, and the next run writes
+/// nothing.
+#[cfg(test)]
+pub(crate) fn nb9b_b_a_fresh_node_writes_the_record_once_e2e() {
+    let t = Nb4::new("", None, "");
+    let record = crate::paths::model_profiles_ini();
+    let modified = || std::fs::metadata(&record).and_then(|m| m.modified()).ok();
+
+    assert!(t.manager().migrate_neutral(), "{}", t.log());
+    assert!(record.exists(), "the record is written");
+
+    let (before, stamp) = (t.snapshot(), modified());
+    let lines = t.log.lock().unwrap().len();
+    std::thread::yield_now();
+    assert!(t.manager().migrate_neutral());
+    assert_eq!(t.snapshot(), before, "no file added or changed");
+    assert_eq!(modified(), stamp, "the record is not rewritten");
+    assert_eq!(t.log.lock().unwrap().len(), lines, "and nothing is logged");
+}
+
+/// NB9b point 3, the write failing: the run stops there, the engine's tags still in place.
+#[cfg(test)]
+pub(crate) fn nb9b_c_a_record_that_cannot_be_written_stops_the_run_e2e() {
+    let t = Nb4::new("[1a1a1a1a]\nmodel = /m/a.gguf\n", None, "");
+    let tags = "[1a1a1a1a]\nTags = chat\n";
+    std::fs::write(t.llama.join("model-tags.ini"), tags).expect("tags");
+    let mut tmp = crate::paths::model_profiles_ini().into_os_string();
+    tmp.push(".tmp");
+    nb5_block(tmp.into());
+
+    assert!(
+        !t.manager().migrate_neutral(),
+        "the step stops: {}",
+        t.log()
+    );
+
+    assert_eq!(
+        std::fs::read_to_string(t.llama.join("model-tags.ini"))
+            .ok()
+            .as_deref(),
+        Some(tags),
+        "the engine's tags are kept"
+    );
+    assert!(!crate::paths::system_config_dir()
+        .join("model-tags.ini")
+        .exists());
+}
+
+/// A tree whose migration re-stamps instance `7c7c7c7c`: its render stands and `applied` holds
+/// the digest of it. Answers the tree, the `applied` path and its text.
+#[cfg(all(test, unix))]
+fn nb9b_standing() -> (Nb4, std::path::PathBuf, String) {
+    let pool = "[swift]\ntemp = 0.6\nmodel = /models/swift.gguf\ndisplay-name = Swift\n";
+    let profiles =
+        "[p]\nServerProfile = seamsrv\n[p/swift]\nsame-as = swift\ndisplay-name = Swift\n";
+    let t = Nb4::new(pool, None, profiles);
+    let put = |name: &str, text: &str| std::fs::write(t.llama.join(name), text).expect(name);
+    put(
+        "instances.ini",
+        "[7c7c7c7c]\nInstanceProfile = p\nPort = 23640\n",
+    );
+    put("server@seamsrv.ini", "[Server]\nHostname = 127.0.0.1\n");
+    let failures = t.manager().render_all_locked();
+    assert!(failures.is_empty(), "{failures:?}");
+    let text = applied_text(&pair_digest("7c7c7c7c").expect("pair"), "127.0.0.1", "1");
+    let file = applied_file("7c7c7c7c").expect("path");
+    std::fs::create_dir_all(file.parent().unwrap()).expect("state dir");
+    (t, file, text)
+}
+
+/// The migration of `t` run on a thread, `None` when it has not answered in time.
+#[cfg(all(test, unix))]
+fn nb9b_migrate_bounded(t: &Nb4) -> Option<bool> {
+    let manager = t.manager();
+    let (done, answer) = std::sync::mpsc::channel();
+    std::thread::spawn(move || done.send(manager.migrate_neutral()));
+    answer.recv_timeout(std::time::Duration::from_secs(2)).ok()
+}
+
+/// NB9b point 4: `applied` is a link to a file holding the old digest: the target keeps its
+/// bytes, the migration finishes.
+#[cfg(all(test, unix))]
+pub(crate) fn nb9b_d_a_linked_applied_is_left_alone_e2e() {
+    let (t, file, text) = nb9b_standing();
+    let target = t.llama.join("elsewhere");
+    std::fs::write(&target, &text).expect("target");
+    std::os::unix::fs::symlink(&target, &file).expect("link");
+
+    assert_eq!(nb9b_migrate_bounded(&t), Some(true), "{}", t.log());
+
+    assert_eq!(std::fs::read_to_string(&target).expect("target"), text);
+    assert!(std::fs::symlink_metadata(&file).expect("link").is_symlink());
+    assert!(crate::paths::model_profiles_ini().exists(), "it finished");
+}
+
+/// NB9b point 4: a FIFO in `applied`'s place neither blocks the start nor fails it.
+#[cfg(all(test, unix))]
+pub(crate) fn nb9b_e_a_fifo_applied_does_not_block_the_migration_e2e() {
+    let (t, file, _) = nb9b_standing();
+    nix::unistd::mkfifo(&file, nix::sys::stat::Mode::from_bits_truncate(0o600)).expect("fifo");
+
+    assert_eq!(
+        nb9b_migrate_bounded(&t),
+        Some(true),
+        "the migration answers: {}",
+        t.log()
+    );
+}
+
+/// NB9b point 4: a folder in `applied`'s place is left as it is.
+#[cfg(all(test, unix))]
+pub(crate) fn nb9b_f_a_folder_applied_does_not_stop_the_migration_e2e() {
+    let (t, file, _) = nb9b_standing();
+    std::fs::create_dir_all(&file).expect("folder");
+
+    assert_eq!(nb9b_migrate_bounded(&t), Some(true), "{}", t.log());
+
+    assert!(file.is_dir());
+}
+
+/// NB9b point 4, the read a client reaches: a FIFO in `applied`'s place is no usable record, so
+/// the instance reads pending, at once, as one with no `applied` does.
+#[cfg(all(test, unix))]
+pub(crate) fn nb9b_g_a_fifo_applied_reads_as_no_record_e2e() {
+    let (t, file, _) = nb9b_standing();
+    assert!(
+        t.manager().pending_restart("7c7c7c7c"),
+        "control: no record"
+    );
+    nix::unistd::mkfifo(&file, nix::sys::stat::Mode::from_bits_truncate(0o600)).expect("fifo");
+
+    let manager = t.manager();
+    let (done, answer) = std::sync::mpsc::channel();
+    std::thread::spawn(move || done.send(manager.pending_restart("7c7c7c7c")));
+
+    assert_eq!(
+        answer.recv_timeout(std::time::Duration::from_secs(2)).ok(),
+        Some(true)
+    );
+}
+
+/// NB9b review: on a migrated tree a profile with a form on each engine holds one id in both
+/// pools by design (a prepare, a hand merge). The run accepts it and writes nothing. The record
+/// is there empty too, as a fresh node's.
+#[cfg(test)]
+pub(crate) fn nb9b_h_a_two_form_profile_on_a_migrated_tree_is_accepted_e2e() {
+    for record in ["[1111111a]\ndisplay-name = Alpha\n", ""] {
+        let t = Nb4::new(
+            "[1111111a]\nmodel = /m/a.gguf\n",
+            Some("[1111111a]\nnative = /m/a\n"),
+            "",
+        );
+        std::fs::write(crate::paths::model_profiles_ini(), record).expect("the record");
+        let before = t.snapshot();
+
+        assert!(t.manager().migrate_neutral(), "{record:?}: {}", t.log());
+
+        assert_eq!(t.snapshot(), before, "{record:?}: no byte changed");
+    }
+}
+
+/// NB9b review: a neutral key added by hand to both forms of one profile, with two values: the
+/// first (llama.cpp's) goes to the record, the other stays in its form, logged.
+#[cfg(test)]
+pub(crate) fn nb9b_i_two_forms_with_two_values_lose_neither_e2e() {
+    let t = Nb4::new(
+        "[1111111a]\nmodel = /m/a.gguf\ntemp = 0.4\n",
+        Some("[1111111a]\nnative = /m/a\ntemperature = 0.7\n"),
+        "",
+    );
+    std::fs::write(
+        crate::paths::model_profiles_ini(),
+        "[1111111a]\ndisplay-name = Alpha\n",
+    )
+    .expect("the record");
+    let form = |dir: &std::path::Path| std::fs::read_to_string(dir.join("models.ini")).ok();
+
+    assert!(t.manager().migrate_neutral(), "{}", t.log());
+
+    assert_eq!(
+        nb4_key(&nb4_record(), "1111111a", "temperature").as_deref(),
+        Some("0.4")
+    );
+    assert_eq!(
+        form(&t.llama).as_deref(),
+        Some("[1111111a]\nmodel = /m/a.gguf\n")
+    );
+    assert_eq!(
+        form(&t.strata).as_deref(),
+        Some("[1111111a]\nnative = /m/a\ntemperature = 0.7\n"),
+        "the other value is kept"
+    );
+    let log = t.log();
+    assert!(
+        log.contains("1111111a") && log.contains("temperature"),
+        "logged: {log}"
+    );
+}

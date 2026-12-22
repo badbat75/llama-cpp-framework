@@ -83,6 +83,11 @@ fn guard(
             let key = key.trim();
             let neutral = neutral_key(engine, key)
                 .or_else(|| NEUTRAL_KEYS.iter().find(|n| **n == key).copied());
+            let global = engine == Engine::LlamaCpp && id == "*";
+            // A blank name is no name: the line goes, the record takes nothing from it.
+            if neutral == Some("display-name") && value.trim().is_empty() && !global {
+                continue;
+            }
             let held = neutral.and_then(|n| {
                 record
                     .iter()
@@ -91,7 +96,6 @@ fn guard(
                     .find_map(|(_, keys)| keys.get(n))
                     .map(|v| (n, v))
             });
-            let global = engine == Engine::LlamaCpp && id == "*";
             if let (Some((n, held)), false) = (held, global) {
                 if held != value.trim() && !is_own_rename(n, held, value.trim()) {
                     log.push(format!(
@@ -139,8 +143,10 @@ fn restore(form: &str, kept: &[String]) -> String {
     out
 }
 
-/// The plan for `record`, `pools` and `shadows`; an `Err` stops the step with nothing written.
-pub(super) fn plan(record: &str, pools: [&str; 2], shadows: [&str; 2]) -> Result<Plan, String> {
+/// The id the two `pools` both hold, in any letter case: what the first migration refuses, as
+/// one record section cannot be split out of two unrelated profiles. On a tree with the record
+/// it is one profile with a form on each engine.
+pub(super) fn id_in_both(pools: [&str; 2]) -> Option<String> {
     let ids = |pool: &str| -> Vec<String> {
         parse_sections(pool)
             .into_iter()
@@ -148,19 +154,20 @@ pub(super) fn plan(record: &str, pools: [&str; 2], shadows: [&str; 2]) -> Result
             .filter(|id| id != "*")
             .collect()
     };
-    let (first, second) = (ids(pools[0]), ids(pools[1]));
-    if let Some(id) = first
-        .iter()
+    let second = ids(pools[1]);
+    ids(pools[0])
+        .into_iter()
         .find(|id| second.iter().any(|other| other.eq_ignore_ascii_case(id)))
-    {
-        return Err(format!("id {id} is in both pools"));
-    }
+}
+
+/// The plan for `record`, `pools` and `shadows`; an `Err` stops the step with nothing written.
+pub(super) fn plan(record: &str, pools: [&str; 2], shadows: [&str; 2]) -> Result<Plan, String> {
     let before = record_of(record);
     let mut model = before.clone();
     let mut plan = Plan::default();
     for (i, engine) in [Engine::LlamaCpp, Engine::Strata].into_iter().enumerate() {
         let mut kept = Vec::new();
-        let guarded = guard(engine, pools[i], &before, &mut kept, &mut plan.log);
+        let guarded = guard(engine, pools[i], &model, &mut kept, &mut plan.log);
         let (rec, form) = split(engine, &guarded);
         for (id, keys) in record_of(&rec) {
             match model
