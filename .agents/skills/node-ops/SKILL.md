@@ -65,7 +65,8 @@ takes only the keys that say where the model's memory sits").
 3. A save does NOT touch the running engine: `pai` answers "restart it to apply". Say plainly which values
    are SAVED and which are ACTIVE; they differ until the restart.
 4. Restart: `pai control restart --instance "<name or id>"`, and ONLY with the user's go-ahead. Check
-   `/slots` immediately before (`curl -s http://127.0.0.1:<port>/slots`): a slot with
+   `/slots` immediately before (`curl -s "http://127.0.0.1:<port>/slots?model=<served alias>"`: under
+   the router a bare `/slots` answers `400 model name is missing`): a slot with
    `"is_processing": true` is a live request, and the standing rule here is not to interrupt one.
    Nothing blocks a NEW request from arriving during the restart; say so rather than claiming a safe window.
 5. The command returns before the unit settles (`systemctl is-active` can read `deactivating` for a few
