@@ -1258,6 +1258,11 @@ pub fn model_profiles_ini() -> PathBuf {
     system_config_dir().join("model-profiles.ini")
 }
 
+/// The model profile record `pai` keeps beside the per-user pool where there is no manager.
+pub fn user_model_profiles_ini() -> PathBuf {
+    config_dir().join("model-profiles.ini")
+}
+
 /// The list of architectures the installed llama.cpp supports (LA2).
 ///
 /// Under the redirect `<data root>/llama-share/architectures.txt`, else

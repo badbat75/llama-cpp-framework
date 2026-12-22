@@ -306,6 +306,21 @@ impl ManagerBackend {
     }
 }
 
+/// A per-user file's text, `None` when it does not exist.
+pub(crate) fn read_user_file(path: &Path) -> std::io::Result<Option<String>> {
+    match std::fs::read_to_string(path) {
+        Ok(text) => Ok(Some(text)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+/// Replace the per-user record.
+fn write_user_record(text: &str) -> Result<(), String> {
+    let path = crate::paths::user_model_profiles_ini();
+    crate::ini::atomic_write(&path, text).map_err(|e| e.to_string())
+}
+
 /// The manager's name of the record of the model profiles' neutral keys.
 const RECORD_FILE: &str = "model-profiles.ini";
 
@@ -458,11 +473,17 @@ impl Backend {
     /// text to show.
     pub fn read_config(&self, file: ConfigFile) -> Result<Option<String>, String> {
         match self {
-            Backend::Direct => match std::fs::read_to_string(file.user_path()) {
-                Ok(text) => Ok(Some(text)),
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-                Err(e) => Err(e.to_string()),
-            },
+            Backend::Direct => {
+                let text = read_user_file(&file.user_path()).map_err(|e| e.to_string())?;
+                if file != ConfigFile::Server {
+                    if let Some(form) = &text {
+                        if let Some(record) = self.record().map_err(|e| e.text())? {
+                            return Ok(Some(model_pool::view(Engine::LlamaCpp, &record, form)));
+                        }
+                    }
+                }
+                Ok(text)
+            }
             Backend::Manager(m) => m.read_config(file).map_err(|e| e.text()),
         }
     }
@@ -473,21 +494,54 @@ impl Backend {
         match self {
             Backend::Direct => {
                 let path = file.user_path();
+                let mut contents = contents.to_string();
+                if file != ConfigFile::Server {
+                    if let Some(record) = self.record().map_err(|e| e.text())? {
+                        let after = record_after(&record, &contents);
+                        if after != record {
+                            write_user_record(&after)?;
+                        }
+                        contents = model_pool::split(Engine::LlamaCpp, &contents).1;
+                    }
+                }
                 if let Some(parent) = path.parent() {
                     std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
                 }
-                crate::ini::atomic_write(&path, contents).map_err(|e| e.to_string())
+                crate::ini::atomic_write(&path, &contents).map_err(|e| e.to_string())
             }
             Backend::Manager(m) => m.write_config(file, contents).map_err(|e| e.text()),
         }
     }
 
-    /// The record of the model profiles' neutral keys; `None` where there is
-    /// none, `Direct` included.
+    /// The record of the model profiles' neutral keys, the per-user one on
+    /// `Direct`; `None` where there is none.
     pub fn record(&self) -> Result<Option<String>, ClientError> {
         match self {
-            Backend::Direct => Ok(None),
+            Backend::Direct => read_user_file(&crate::paths::user_model_profiles_ini())
+                .map_err(|e| ClientError::Io(e.to_string())),
             Backend::Manager(m) => m.record(),
+        }
+    }
+
+    /// Take the record's section of `old` with its profile: removed when `new`
+    /// is `None`, renamed when `new` differs in letter case only. `Direct`
+    /// only: the manager's verbs keep their own record.
+    pub(crate) fn drop_record_section(&self, old: &str, new: Option<&str>) -> Result<(), String> {
+        if !matches!(self, Backend::Direct) {
+            return Ok(());
+        }
+        let Some(record) = self.record().map_err(|e| e.text())? else {
+            return Ok(());
+        };
+        let after = match new {
+            Some(new) if new.eq_ignore_ascii_case(old) => {
+                crate::ini::text::rename_section(&record, old, new).ok()
+            }
+            _ => crate::ini::text::delete_section(&record, old),
+        };
+        match after {
+            Some(after) => write_user_record(&after),
+            None => Ok(()),
         }
     }
 

@@ -57,6 +57,7 @@ pub mod migrate_model;
 pub mod model_pool;
 pub mod model_tags;
 pub mod net_ifaces;
+pub mod neutral;
 pub mod node_sample;
 // The node's models folder: `manager.ini`'s `[Node]` setting, its per-OS
 // default and the fill UL0's migration writes (ARCHITECTURE.md, amendment (6)).

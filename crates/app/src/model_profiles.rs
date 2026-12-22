@@ -1860,7 +1860,9 @@ pub fn delete(id: &str) -> io::Result<()> {
             files.write(file, &rest)?;
         }
     }
-    Ok(())
+    files
+        .drop_record_section(id, None)
+        .map_err(io::Error::other)
 }
 
 pub fn rename(old_id: &str, new_id: &str) -> io::Result<()> {
@@ -1887,7 +1889,16 @@ pub fn rename(old_id: &str, new_id: &str) -> io::Result<()> {
             strings::t("model-profile-id-charset"),
         ));
     }
-    rename_with(server_control::backend(), old_id, new)
+    let files = server_control::backend();
+    rename_with(files, old_id, new)?;
+    // Where `pai` keeps the files, the old id goes from both: the other one may
+    // hold the stale twin of an interrupted switch.
+    if matches!(files, server_control::Backend::Direct) && !new.eq_ignore_ascii_case(old_id) {
+        return delete(old_id);
+    }
+    files
+        .drop_record_section(old_id, Some(new))
+        .map_err(io::Error::other)
 }
 
 /// `rename_with` over explicit paths.

@@ -19,6 +19,9 @@ mod au5g_lint;
 mod deps_lint;
 mod lock_walk;
 mod mod_readers;
+// Not on Windows: `migration::run` reads the real login entry there.
+#[cfg(not(windows))]
+mod nb9d;
 mod s7b_journal;
 mod v3b;
 mod v3c;

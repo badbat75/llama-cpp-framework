@@ -2042,6 +2042,15 @@ fn nb4_i_an_id_clash_in_another_case_stops_too_e2e() {
 }
 
 #[test]
+fn nb4_j_no_free_name_is_logged_and_stops_the_run_e2e() {
+    // ── NB4 review: the migration's resume, backups and id clash ────────
+    isolated(
+        "tests::nb4_j_no_free_name_is_logged_and_stops_the_run_e2e",
+        crate::manager::service::nb4_j_no_free_name_is_logged_and_stops_the_run_e2e,
+    );
+}
+
+#[test]
 fn nb9e_a_the_start_migrates_a_two_pool_tree_e2e() {
     // ── NB9e: the start migrates ────────────────────────────────────────
     isolated(

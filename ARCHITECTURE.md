@@ -8461,7 +8461,7 @@ S8d7 not run; S10 and S11 moved to `PLAN.md` step 38. The shape engines' follow-
    design (recommended); (d) a save of Strata's pool cannot add or remove a profile (`strata-pool-sections`;
    recommended: create and delete own those rules).
 
-## Engine-neutral model profiles (`PLAN.md` step 32, user 2026-12-15): designed 2026-12-18 (option B, the user's choice the same day); NB1 to NB9e built, the migration on; NB9d (macOS) open
+## Engine-neutral model profiles (`PLAN.md` step 32, user 2026-12-15): designed 2026-12-18 (option B, the user's choice the same day); built, the migration on
 
 The requirement (user, 2026-12-15): the model's own settings in a model profile are written with neutral names, and each
 engine's render translates them; the Shadow is the model's form for one engine, in that engine's terms. Done when today's
@@ -8627,8 +8627,12 @@ the new key; neutral names on macOS too.
     - **On macOS** the record is `paths::config_dir()/model-profiles.ini`, made by `pai`. The parked
       `models.ini.disabled` is a second form over the same record. At its start `pai` runs the manager's own migration
       plan on the per-user files (`neutral::plan`, moved to `pai-core`: one rule for a conflict on every OS), with the
-      `.pre-neutral` backups. Before it starts llama-server it writes the view to `<data root>/state/models.ini` and
-      passes that file to `--models-preset`; a failed write refuses the start. Tested on Linux through `Backend::Direct`,
+      `.pre-neutral` backups. Before it starts llama-server it writes the view, without `display-name` (llama.cpp
+      refuses a key it does not know), to `<data root>/state/models.ini` and passes that file to `--models-preset`; a
+      failed write refuses the start. As built (NB9d, 2026-12-22): both files are llama.cpp forms; an id in both is an
+      interrupted switch, never a refusal; a delete and a rename take the record's section with them, and a rename
+      removes a stale twin in the other file; the start's notes come from `cli.toml`, and a value written by hand that
+      the record contradicts is named at every start and dropped at the next save. Tested on Linux through `Backend::Direct`,
       built in CI; no Mac has run a model.
     - **The names a user meets.** `model-profile show` prints `temperature` and `repetition-penalty`. A benchmark's own
       `--temp`, a spec's `temp` and the parameters recorded in `bench.db` keep their spelling (point 15).

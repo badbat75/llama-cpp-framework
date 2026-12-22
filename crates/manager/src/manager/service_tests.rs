@@ -31482,7 +31482,7 @@ pub(crate) fn nb4_a_swift_pair_is_split_renamed_and_idempotent_e2e() {
     // The rename is in the action log.
     let log = t.log();
     assert!(
-        log.contains("strata-swift") && log.contains("Swift_cp01"),
+        log.contains(r#"action="migrate" target="model-profiles.ini" caller=- principal=- account=- outcome="strata-swift: renamed Swift to Swift_cp01""#),
         "{log}"
     );
 
@@ -31543,6 +31543,24 @@ pub(crate) fn nb4_c_an_id_in_both_pools_writes_nothing_e2e() {
     assert!(!crate::paths::model_profiles_ini().exists(), "no record");
     assert_eq!(t.snapshot(), before, "no file changed");
     assert!(t.log().contains('x'), "logged, naming the id: {}", t.log());
+}
+
+/// NB9d review: a name and its `_cp01` to `_cp99` all taken stops the step, the log saying for
+/// which profile.
+#[cfg(test)]
+pub(crate) fn nb4_j_no_free_name_is_logged_and_stops_the_run_e2e() {
+    let pool: String = (0..=100)
+        .map(|n| format!("[s{n:03}]\nmodel = /m/{n}.gguf\ndisplay-name = Dup\n"))
+        .collect();
+    let t = Nb4::new(&pool, None, "");
+
+    assert!(!t.manager().migrate_neutral(), "the step stops");
+
+    assert!(
+        t.log().contains(r#"action="migrate" target="models.ini" caller=- principal=- account=- outcome="no free name for s100""#),
+        "{}",
+        t.log()
+    );
 }
 
 /// NB4 point 8: the render of a migrated pool keeps llama-server's flags, and the `applied`
@@ -31643,7 +31661,11 @@ pub(crate) fn nb4_e_a_start_after_a_crash_resumes_e2e() {
         Some("0.9"),
         "the record wins nothing it did not hold"
     );
-    assert!(t.log().contains('c'), "the conflict is logged: {}", t.log());
+    assert!(
+        t.log().contains(r#"action="migrate" target="model-profiles.ini" caller=- principal=- account=- outcome="c: temp kept in the form, the record holds temperature = 0.9""#),
+        "the conflict is logged: {}",
+        t.log()
+    );
     assert_eq!(
         std::fs::read_to_string(t.llama.join("models.ini.pre-neutral"))
             .ok()

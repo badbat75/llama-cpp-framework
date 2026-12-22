@@ -146,6 +146,22 @@ const LAUNCH_GRACE: std::time::Duration = std::time::Duration::from_millis(2500)
 
 // ── Process control (start / stop) ───────────────────────────────────────
 
+/// Write the file llama-server's `--models-preset` reads, `<data root>/state/models.ini`,
+/// and answer it: the view of the per-user pool and the record, without the name keys,
+/// which llama.cpp refuses as it does any key it does not know.
+pub fn preset_file() -> io::Result<std::path::PathBuf> {
+    let view = crate::server_control::Backend::Direct
+        .read_config(crate::server_control::ConfigFile::Models)
+        .map_err(io::Error::other)?
+        .unwrap_or_default();
+    let preset = pai_core::profile_ids::strip_name_keys(&view);
+    let dir = crate::paths::data_root().join("state");
+    std::fs::create_dir_all(&dir)?;
+    let path = dir.join("models.ini");
+    crate::ini::atomic_write(&path, &preset)?;
+    Ok(path)
+}
+
 /// Launch llama-server.exe with args from server.ini + models.ini.
 ///
 /// Returns `Some(cfg)` (the config the process was ACTUALLY launched with)
@@ -188,7 +204,7 @@ pub fn start() -> io::Result<Option<crate::server_cfg::ServerConfig>> {
     })?;
 
     let cfg = crate::server_cfg::load().unwrap_or_default();
-    let models_path = crate::paths::models_ini();
+    let models_path = preset_file()?;
 
     let log_path = crate::paths::server_log();
     if let Some(log_dir) = log_path.parent() {
@@ -477,14 +493,15 @@ const LINE_CONTINUATION: char = '`';
 const LINE_CONTINUATION: char = '\\';
 
 /// Returns the command line `start()` would launch, reconstructed from
-/// server.ini (the same deterministic args). Formatted for readability: the
+/// server.ini (the same deterministic args), writing the preset file it names
+/// (`None` when that fails). Formatted for readability: the
 /// executable and each `--flag [value]` group sit on their own line, joined
 /// with the shell's line-continuation character (`` ` `` on Windows, `\` on
 /// POSIX) so the whole block can be pasted straight into a terminal.
 pub fn command_line() -> Option<String> {
     let cfg = crate::server_cfg::load().unwrap_or_default();
     let exe = crate::paths::llama_server_exe()?;
-    let models_path = crate::paths::models_ini();
+    let models_path = preset_file().ok()?;
     Some(render_command_line(
         &exe.to_string_lossy(),
         &server_args(&cfg, &models_path),

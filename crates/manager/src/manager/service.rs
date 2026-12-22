@@ -8240,7 +8240,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             // A short write only reads as pending, cleared at the next start.
             let _ = restamp_applied(&file, &format!("{digest}\n{rest}"));
         }
-        Ok(plan.log)
+        Ok(plan.log.iter().map(neutral::line).collect())
     }
 
     /// M8 (`ARCHITECTURE.md`, UL0 step 19): the re-key of the instances, run by

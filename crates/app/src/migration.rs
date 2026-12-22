@@ -4,7 +4,9 @@
 //! (`startup::migrate_old_entry`). Nothing here prints: `main` reports each
 //! failure through a strings key.
 
-use crate::server_control::{Backend, ConfigFile};
+use crate::server_control::{read_user_file, Backend, ConfigFile};
+use pai_core::engine::Engine;
+use pai_core::neutral::{NoFreeName, Note};
 use std::io;
 use std::path::Path;
 
@@ -15,19 +17,95 @@ pub struct Migration {
     pub trees: Vec<pai_core::migrate::TreeMove>,
     /// `Ok(true)` when an old login entry was found and replaced.
     pub login_entry: io::Result<bool>,
+    /// What the split of the per-user model profiles renamed or kept, or why
+    /// it stopped.
+    pub split: Result<Vec<Note>, SplitError>,
+}
+
+/// Why the split stopped.
+#[derive(Debug)]
+pub enum SplitError {
+    /// A file that could not be read or written, with its path.
+    File(String),
+    NoFreeName(NoFreeName),
 }
 
 /// Run the migration (see the module header).
 pub fn run() -> Migration {
+    let trees = pai_core::migrate::migrate_old_trees();
+    let login_entry = crate::startup::migrate_old_entry();
+    // A tree that did not move is tried again next start: nothing is written
+    // into the new one before it.
+    let split = if trees.iter().all(|t| t.result.is_ok()) {
+        split_model_profiles()
+    } else {
+        Ok(Vec::new())
+    };
     Migration {
-        trees: pai_core::migrate::migrate_old_trees(),
-        login_entry: crate::startup::migrate_old_entry(),
+        trees,
+        login_entry,
+        split,
     }
 }
 
+/// Where there is no manager, `pai` splits its two model profile files into the
+/// record and the forms itself, by the manager's plan, both files being
+/// llama.cpp's (`ARCHITECTURE.md`, "Engine-neutral model profiles", point 12).
+/// The record is written first, then each form, so a stop between two writes is
+/// finished by the next start; it is there even when empty, so that later
+/// writes split.
+fn split_model_profiles() -> Result<Vec<Note>, SplitError> {
+    if !matches!(crate::server_control::backend(), Backend::Direct) {
+        return Ok(Vec::new());
+    }
+    let failed = |path: &Path, e: io::Error| SplitError::File(format!("{}: {e}", path.display()));
+    let read = |path: &Path| read_user_file(path).map_err(|e| failed(path, e));
+    let write = |path: &Path, text: &str| {
+        path.parent()
+            .map_or(Ok(()), std::fs::create_dir_all)
+            .and_then(|()| pai_core::ini::atomic_write(path, text))
+            .map_err(|e| failed(path, e))
+    };
+    let record_path = crate::paths::user_model_profiles_ini();
+    let files = [
+        crate::paths::models_ini(),
+        crate::paths::models_disabled_ini(),
+    ];
+    let held = read(&record_path)?;
+    let pools = [read(&files[0])?, read(&files[1])?].map(Option::unwrap_or_default);
+    let plan = pai_core::neutral::plan(
+        held.as_deref().unwrap_or_default(),
+        [(Engine::LlamaCpp, &pools[0]), (Engine::LlamaCpp, &pools[1])],
+        ["", ""],
+    )
+    .map_err(SplitError::NoFreeName)?;
+    // Each pool as it was, once: a backup already there is an earlier run's.
+    for (path, (pool, form)) in files.iter().zip(pools.iter().zip(&plan.forms)) {
+        let mut backup = path.clone().into_os_string();
+        backup.push(".pre-neutral");
+        let backup = std::path::PathBuf::from(backup);
+        if form.is_some() && !backup.exists() {
+            write(&backup, pool)?;
+        }
+    }
+    match &plan.record {
+        Some(record) => write(&record_path, record)?,
+        None if held.is_none() => write(&record_path, "")?,
+        None => {}
+    }
+    for (path, form) in files.iter().zip(&plan.forms) {
+        if let Some(form) = form {
+            write(path, form)?;
+        }
+    }
+    // A kept conflict is answered at every start, until one of its two goes.
+    Ok(plan.log)
+}
+
 impl Migration {
-    /// Every failure, each as one line through the strings file, for `main`
-    /// to print once the strings reader is set.
+    /// Every failure, and what the split renamed or kept, each as one line
+    /// through the strings file, for `main` to print once the strings reader
+    /// is set.
     pub fn errors(&self) -> Vec<String> {
         let mut lines: Vec<String> = self
             .trees
@@ -49,6 +127,28 @@ impl Migration {
                 "migration-login-failed",
                 &[&e.to_string()],
             ));
+        }
+        match &self.split {
+            Ok(notes) => lines.extend(notes.iter().map(|note| match note {
+                Note::Renamed { id, old, new } => {
+                    crate::strings::fill("migration-split-renamed", &[id, old, new])
+                }
+                Note::Kept {
+                    id,
+                    key,
+                    neutral,
+                    held,
+                } => crate::strings::fill("migration-split-kept", &[id, key, neutral, held]),
+            })),
+            Err(e) => {
+                let why = match e {
+                    SplitError::File(why) => why.clone(),
+                    SplitError::NoFreeName(NoFreeName(id)) => {
+                        crate::strings::fill("migration-split-no-name", &[id])
+                    }
+                };
+                lines.push(crate::strings::fill("migration-split-failed", &[&why]));
+            }
         }
         lines
     }
