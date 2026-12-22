@@ -1014,7 +1014,7 @@ fn step(
     use nix::errno::Errno;
     use nix::fcntl::{openat, AtFlags, OFlag};
     use nix::sys::stat::{fstatat, Mode, SFlag};
-    let kind_of = |mode: u32| SFlag::from_bits_truncate(mode) & SFlag::S_IFMT;
+    let kind_of = |mode: nix::libc::mode_t| SFlag::from_bits_truncate(mode) & SFlag::S_IFMT;
     let stat = match fstatat(dir, name, AtFlags::AT_SYMLINK_NOFOLLOW) {
         Ok(stat) => stat,
         Err(Errno::ENOENT) => return Ok(Step::Done),

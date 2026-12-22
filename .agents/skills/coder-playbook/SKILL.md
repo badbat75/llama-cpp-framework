@@ -151,3 +151,4 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills". The 
 - A confirm opened from sibling buttons: every opener returns while any DELETE of the page is in flight, and its state is cleared when a re-read takes its host away.
 - A button with an icon beside words takes `icon-button-gap`; `RowConfirm`'s verb is always `#confirm-delete`.
 - On a migrated tree an engine's `models.ini` holds the form alone: in the manager, code that reads names or sampling uses `read_models_pool_of` (the view), never `read_models_pool` (raw).
+- macOS types can be checked from Linux: `cargo check -p <crate> --target aarch64-apple-darwin` with `CC_aarch64_apple_darwin` and `AR_aarch64_apple_darwin` pointing at stub scripts that only create their output file (the bundled SQLite). Run it when unix code changes: `mode_t` is u16 there, so take `nix::libc::mode_t`, never `u32`.
