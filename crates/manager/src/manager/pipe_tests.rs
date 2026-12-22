@@ -2070,6 +2070,13 @@ fn the_model_profile_create_and_delete_ask_tune_and_a_refused_caller_changes_not
 /// `invalid-model-profile-id`.
 #[test]
 fn the_model_profile_verbs_answer_the_rules_refusals() {
+    pai_core::isolated::isolated(
+        "manager::pipe::tests::the_model_profile_verbs_answer_the_rules_refusals",
+        the_model_profile_verbs_answer_the_rules_refusals_phase,
+    );
+}
+
+fn the_model_profile_verbs_answer_the_rules_refusals_phase() {
     let c = core(true);
     let (result, replies) = serve(
         &c,

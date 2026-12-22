@@ -177,3 +177,4 @@ the isolated e2e phases, `PAI_TEST_ISOLATED_BOUND_MS`) is in `crates/README.md` 
 - A dry run of the manager's start on copied node files needs the engines' version files too, or the renders lose ROCm's `load-mode`; and keep `TMPDIR` out of the session scratch folder for `pai-manager` (the ownership checks fail there).
 - pai-app's `runstate::start` and `stop` cannot run on a node with live llama-servers (`stop` would kill them); `command_line` can, from a hard link of the test binary beside a stand-in `llama-server`. Such a re-exec inside `isolated` captures the inner output (`.output()`), or its "1 passed" is counted.
 - To fail the Shadow migration alone: an entry with no `same-as` and `with_id_random(|| None)`.
+- A pai-manager test over `with_engine_dirs` still reads `system_config_dir()` (the model profile record, manager.ini): run one that renders or writes through `pai_core::isolated`, or it passes or fails by what this machine has installed.

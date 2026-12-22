@@ -14217,6 +14217,13 @@ fn guarded_calls(m: &AuthCore, who: &Requester) -> Vec<Result<(), ManagerError>>
 /// no account lookup, and no question about whose account the bff's is.
 #[test]
 fn a_request_with_no_principal_is_the_callers_own() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::a_request_with_no_principal_is_the_callers_own",
+        a_request_with_no_principal_is_the_callers_own_phase,
+    );
+}
+
+fn a_request_with_no_principal_is_the_callers_own_phase() {
     let alice = Caller(":1.42".into());
     let who = Requester {
         caller: alice.clone(),
@@ -25814,6 +25821,13 @@ fn au3_records(allow: bool, account: Option<&str>) -> Vec<String> {
 
 #[test]
 fn au3_a_granted_record_carries_the_account() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::au3_a_granted_record_carries_the_account",
+        au3_a_granted_record_carries_the_account_phase,
+    );
+}
+
+fn au3_a_granted_record_carries_the_account_phase() {
     let lines = au3_records(true, Some("alice"));
     assert_eq!(lines.len(), 1, "one record: {lines:?}");
     assert!(
@@ -25846,6 +25860,13 @@ fn au3_a_refused_record_carries_the_account() {
 
 #[test]
 fn au3_an_unresolved_account_is_a_bare_dash() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::au3_an_unresolved_account_is_a_bare_dash",
+        au3_an_unresolved_account_is_a_bare_dash_phase,
+    );
+}
+
+fn au3_an_unresolved_account_is_a_bare_dash_phase() {
     // The design's fallback: `-` when the name does not resolve.
     let lines = au3_records(true, None);
     assert_eq!(lines.len(), 1, "one record: {lines:?}");
@@ -25858,6 +25879,13 @@ fn au3_an_unresolved_account_is_a_bare_dash() {
 
 #[test]
 fn au3_a_hostile_account_name_forges_no_second_record_or_field() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::au3_a_hostile_account_name_forges_no_second_record_or_field",
+        au3_a_hostile_account_name_forges_no_second_record_or_field_phase,
+    );
+}
+
+fn au3_a_hostile_account_name_forges_no_second_record_or_field_phase() {
     let name = "mallory\" outcome=ok\naction=\"start\" account=\"root";
     let lines = au3_records(true, Some(name));
     assert_eq!(lines.len(), 1, "one record: {lines:?}");
@@ -28697,6 +28725,13 @@ fn seam_set_instance_label_writes_the_handed_strata_record() {
 /// folder's `models.ini`. The profile name is fresh, so only the handed file holds it. Reads only.
 #[test]
 fn seam_profile_names_lists_the_handed_strata_model_profiles() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::seam_profile_names_lists_the_handed_strata_model_profiles",
+        seam_profile_names_lists_the_handed_strata_model_profiles_phase,
+    );
+}
+
+fn seam_profile_names_lists_the_handed_strata_model_profiles_phase() {
     let llama = tempfile::tempdir().expect("llama.cpp folder");
     let strata = tempfile::tempdir().expect("Strata folder");
     std::fs::write(
@@ -30622,9 +30657,9 @@ fn seam_render_folder() -> tempfile::TempDir {
     llama
 }
 
-/// The manager of the render seam pins, over the handed folders and no data-root redirect, and the
-/// pass it runs. The production folders are not writable by the test user, so a pass that wrote
-/// them would fail rather than land; nothing here touches `/etc`.
+/// The manager of the render seam pins, over the handed folders, and the pass it runs. A render
+/// also reads the record in `system_config_dir`, so a caller runs `isolated`: nothing here reaches
+/// `/etc`.
 #[cfg(test)]
 fn seam_render_pass(llama: &tempfile::TempDir) -> Vec<(String, ManagerError)> {
     let strata = tempfile::tempdir().expect("Strata folder");
@@ -30642,6 +30677,13 @@ fn seam_render_pass(llama: &tempfile::TempDir) -> Vec<(String, ManagerError)> {
 /// writes `models@<id>.ini` and `launch@<id>.ini` into the handed folder, never the production one.
 #[test]
 fn seam_render_pass_writes_the_handed_pair() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::seam_render_pass_writes_the_handed_pair",
+        seam_render_pass_writes_the_handed_pair_phase,
+    );
+}
+
+fn seam_render_pass_writes_the_handed_pair_phase() {
     let llama = seam_render_folder();
     let failures = seam_render_pass(&llama);
     assert!(
@@ -30658,6 +30700,13 @@ fn seam_render_pass_writes_the_handed_pair() {
 /// renders the two valid ids into the handed folder and gives the invalid one no file.
 #[test]
 fn seam_render_pass_renders_every_valid_handed_id_and_skips_an_invalid_one() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::seam_render_pass_renders_every_valid_handed_id_and_skips_an_invalid_one",
+        seam_render_pass_renders_every_valid_handed_id_and_skips_an_invalid_one_phase,
+    );
+}
+
+fn seam_render_pass_renders_every_valid_handed_id_and_skips_an_invalid_one_phase() {
     let llama = seam_render_folder();
     let record = llama.path().join("instances.ini");
     let mut text = std::fs::read_to_string(&record).expect("record");
@@ -30689,6 +30738,13 @@ fn seam_render_pass_renders_every_valid_handed_id_and_skips_an_invalid_one() {
 /// pool of the handed folder (`render_of_id`).
 #[test]
 fn seam_render_reads_the_handed_model_profiles() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::seam_render_reads_the_handed_model_profiles",
+        seam_render_reads_the_handed_model_profiles_phase,
+    );
+}
+
+fn seam_render_reads_the_handed_model_profiles_phase() {
     let llama = seam_render_folder();
     let _ = seam_render_pass(&llama);
     let models = std::fs::read_to_string(llama.path().join("models@7c7c7c7c.ini"))
@@ -30703,6 +30759,13 @@ fn seam_render_reads_the_handed_model_profiles() {
 /// `profile_file`/`instance_cfg`) and the handed record's port (`launch_render`).
 #[test]
 fn seam_render_reads_the_handed_server_profile_and_record() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::seam_render_reads_the_handed_server_profile_and_record",
+        seam_render_reads_the_handed_server_profile_and_record_phase,
+    );
+}
+
+fn seam_render_reads_the_handed_server_profile_and_record_phase() {
     let llama = seam_render_folder();
     let _ = seam_render_pass(&llama);
     let launch = std::fs::read_to_string(llama.path().join("launch@7c7c7c7c.ini"))
@@ -30756,7 +30819,9 @@ fn seam_set_instance_address_reads_the_handed_strata_server_profile() {
 }
 
 /// The manager of the seam pins that write: the bff vouching for `alice`, a fake group, every unit
-/// stopped, over the handed `llama` folder and an empty Strata folder, and no data-root redirect.
+/// stopped, over the handed `llama` folder and an empty Strata folder. A save also reads the
+/// files of `system_config_dir`, so a caller runs `isolated`: the redirected engine folders are
+/// not the handed ones, so the pin still tells them apart.
 #[cfg(test)]
 fn seam_writer(
     llama: &tempfile::TempDir,
@@ -30787,6 +30852,13 @@ fn seam_writer(
 /// instance.
 #[test]
 fn seam_a_save_judges_the_model_files_of_the_handed_instances() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::seam_a_save_judges_the_model_files_of_the_handed_instances",
+        seam_a_save_judges_the_model_files_of_the_handed_instances_phase,
+    );
+}
+
+fn seam_a_save_judges_the_model_files_of_the_handed_instances_phase() {
     let llama = seam_render_folder();
     let (m, who) = seam_writer(&llama);
     let moved = "[seamqwen]\nmodel = /nonexistent/seam-moved.gguf\ndisplay-name = SeamQwen\n";
@@ -30829,6 +30901,13 @@ pub(crate) fn seam_remove_instance_removes_the_handed_pair_e2e() {
 /// (`models@<id>.ini` in the handed folder), not the production folder.
 #[test]
 fn seam_create_instance_writes_the_handed_render() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::seam_create_instance_writes_the_handed_render",
+        seam_create_instance_writes_the_handed_render_phase,
+    );
+}
+
+fn seam_create_instance_writes_the_handed_render_phase() {
     let llama = seam_render_folder();
     let (m, who) = seam_writer(&llama);
     let answer = m.create_instance(&who, "llama.cpp", "newseam1", "seamp");
@@ -30845,6 +30924,13 @@ fn seam_create_instance_writes_the_handed_render() {
 /// drift.
 #[test]
 fn seam_pending_restart_reads_the_handed_pair() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::seam_pending_restart_reads_the_handed_pair",
+        seam_pending_restart_reads_the_handed_pair_phase,
+    );
+}
+
+fn seam_pending_restart_reads_the_handed_pair_phase() {
     let llama = seam_render_folder();
     let _ = seam_render_pass(&llama);
     let (m, _) = seam_writer(&llama);
