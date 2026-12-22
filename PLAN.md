@@ -517,7 +517,7 @@ released work is in `git log` and the guides (`crates/bff/README.md`, `fe/DESIGN
 step keeps only what is open and the rulings that still bind it.
 
 **Latest release: 2.99.7 on 2026-12-23** (tag `2.99.7`, Linux pre-release, twenty packages, Strata's four among them;
-Windows CI 51170694143 green on 32e5b8b7, the macOS CI not run). The earlier 2.99 releases are Linux-only pre-releases too
+Windows CI 51170694143 green on 32e5b8b7, macOS CI 51192866430 green on 6d61e602, the release's code). The earlier 2.99 releases are Linux-only pre-releases too
 (Windows and macOS installers have run only in CI with a minimal engine).
 
 **Left from the 2.99.6 list:**
