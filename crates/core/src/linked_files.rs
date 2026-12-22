@@ -286,33 +286,35 @@ pub fn delete(chosen: &[LinkedFile], models_dir: &str, even_if_shared: bool) -> 
 /// Returns the folders removed.
 pub fn remove_empty_dirs(file: &Path, models_dir: &str) -> Vec<PathBuf> {
     let mut removed = Vec::new();
-    let models_dir = models_dir.trim();
-    if models_dir.is_empty() {
-        return removed;
-    }
-    let Some(start) = file.parent() else {
-        return removed;
-    };
-    let Some(levels) = depth_inside_subfolder(start, Path::new(models_dir)) else {
-        return removed;
-    };
-    let mut dir = start.to_path_buf();
-    for _ in 0..levels {
+    for dir in folders_to_prune(file, models_dir) {
         if !is_plain_empty_dir(&dir) || fs::remove_dir(&dir).is_err() {
             break;
         }
-        removed.push(dir.clone());
-        match dir.parent() {
-            Some(p) => dir = p.to_path_buf(),
-            None => break,
-        }
+        removed.push(dir);
     }
     removed
 }
 
+/// The folders above `file` a delete may prune once empty, innermost first,
+/// strictly below one of ModelsDir's four subfolders (see the module header).
+pub fn folders_to_prune(file: &Path, models_dir: &str) -> Vec<PathBuf> {
+    let models_dir = models_dir.trim();
+    if models_dir.is_empty() {
+        return Vec::new();
+    }
+    let Some(start) = file.parent() else {
+        return Vec::new();
+    };
+    let levels = depth_inside_subfolder(start, Path::new(models_dir)).unwrap_or(0);
+    std::iter::successors(Some(start), |dir| dir.parent())
+        .take(levels)
+        .map(Path::to_path_buf)
+        .collect()
+}
+
 /// A real folder (not a link: removing a junction or a symlink would not even
 /// look at what it points to) with nothing in it.
-fn is_plain_empty_dir(dir: &Path) -> bool {
+pub fn is_plain_empty_dir(dir: &Path) -> bool {
     let is_dir = fs::symlink_metadata(dir)
         .map(|m| m.is_dir() && !m.file_type().is_symlink())
         .unwrap_or(false);

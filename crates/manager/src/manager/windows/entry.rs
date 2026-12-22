@@ -4,6 +4,7 @@
 //! instead.
 
 use super::pipe_server::{self, WinManager};
+use super::remove_by_handle::NtfsHandles;
 use super::scm::{ScmComponents, ScmService};
 use super::{
     controls_accepted, ends_instance, ends_manager, exit_report, instance_save_target,
@@ -11,6 +12,7 @@ use super::{
     ERROR_SERVICE_SPECIFIC_ERROR, STOP_TICK, STOP_WAIT_HINT,
 };
 use crate::manager::action_log::{manager_log_path, FileActionLog};
+use crate::manager::remove_files::HandleRemover;
 use crate::manager::service::{
     os_random, ActionLog, HostNodeFacts, Manager, ProbedGpus, SystemResolver,
 };
@@ -122,7 +124,9 @@ fn run_manager(report: Report) -> std::io::Result<()> {
         // kernel, the device tree, and the cached Vulkan child.
         .with_node_facts(HostNodeFacts::for_node())
         // The framework's own services, read over the SCM.
-        .with_components(ScmComponents),
+        .with_components(ScmComponents)
+        // The delete of a model profile's files, on the handle it checked.
+        .with_remove_child(HandleRemover(NtfsHandles)),
     );
     // The listing that swallows a read failure answers "no instances", and a
     // sync against no instances deletes the service of every one: the entry

@@ -1507,7 +1507,6 @@ pub struct Manager<S: ServiceControl, A: Authority, R: Resolver> {
     /// ([`super::remove_files::RemoveChild`]); `None` until a daemon wires one
     /// with [`Self::with_remove_child`], which refuses a delete that has files
     /// to remove without it. Memory only, like the download child.
-    #[cfg(not(windows))]
     pub(super) remove_child: Option<std::sync::Arc<dyn super::remove_files::RemoveChild>>,
     /// CM5 (ARCHITECTURE.md "An instance serves only its own model profiles",
     /// decision 7): the adoption child this manager runs its cache adoptions
@@ -1569,7 +1568,6 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             next_job: std::sync::atomic::AtomicU64::new(1),
             #[cfg(not(windows))]
             staging_remover: Box::new(|path, _| std::fs::remove_dir_all(path)),
-            #[cfg(not(windows))]
             remove_child: None,
             #[cfg(not(windows))]
             adopt_child: None,

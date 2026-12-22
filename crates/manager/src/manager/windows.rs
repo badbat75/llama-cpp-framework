@@ -18,6 +18,8 @@ mod pipe_server;
 #[cfg(windows)]
 pub mod protected_file;
 #[cfg(windows)]
+pub mod remove_by_handle;
+#[cfg(windows)]
 pub mod scm;
 
 /// The manager's own service, registered by the MSI.

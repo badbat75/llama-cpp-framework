@@ -416,3 +416,162 @@ fn cm9_child_prunes_the_emptied_repo_folder_and_keeps_the_subfolder() {
         out.dirs_removed
     );
 }
+
+// ── CM9w: the delete by handle, over a scripted seam ─────────────────────────
+
+/// CM9w: the final path of a handle is the path asked, whole, ASCII case, `/` or `\` and the
+/// `\\?\` prefix aside; anything else is refused, UNC, a stream and `..` included.
+#[test]
+fn cm9w_same_final_accepts_only_the_path_asked() {
+    for (asked, last) in [
+        (r"C:\srv\models\a.gguf", r"\\?\C:\srv\models\a.gguf"),
+        (r"c:\SRV\Models\A.GGUF", r"\\?\C:\srv\models\a.gguf"),
+        ("C:/srv/models/a.gguf", r"\\?\C:\srv\models\a.gguf"),
+    ] {
+        assert!(same_final(asked, last), "accepted: {asked} at {last}");
+    }
+    for (asked, last) in [
+        (r"C:\srv\models\a.gguf", r"\\?\C:\srv\elsewhere\a.gguf"),
+        (r"C:\srv\models\a.gguf", r"\\?\D:\srv\models\a.gguf"),
+        (r"C:\srv\models\a.gguf", r"\\?\C:\srv\models\a.gguf.bak"),
+        (r"C:\srv\models\a.gguf", r"\\?\C:\srv\models\a.ggu"),
+        (r"C:\srv\models\é.gguf", r"\\?\C:\srv\models\É.gguf"),
+        (r"\\host\share\a.gguf", r"\\?\UNC\host\share\a.gguf"),
+        (r"C:\srv\models\a.gguf:s", r"\\?\C:\srv\models\a.gguf:s"),
+        (r"C:\srv\models\x\..\a.gguf", r"\\?\C:\srv\models\a.gguf"),
+    ] {
+        assert!(!same_final(asked, last), "refused: {asked} at {last}");
+    }
+}
+
+/// A seam over the real disk that records what was opened and marked. `elsewhere` names the
+/// paths whose handle is not at them, `held` the paths that cannot be opened.
+#[derive(Default, Clone)]
+struct Scripted {
+    elsewhere: Vec<PathBuf>,
+    held: Vec<PathBuf>,
+    opened: std::sync::Arc<std::sync::Mutex<Vec<(PathBuf, bool)>>>,
+    marked: std::sync::Arc<std::sync::Mutex<Vec<PathBuf>>>,
+}
+
+impl Handles for Scripted {
+    type Handle = PathBuf;
+
+    fn open(&self, path: &Path, dir: bool) -> std::io::Result<PathBuf> {
+        self.opened.lock().expect("opened").push((path.into(), dir));
+        if self.held.iter().any(|p| p == path) {
+            return Err(std::io::Error::other("held by another process"));
+        }
+        Ok(path.into())
+    }
+
+    fn is_at(&self, handle: &PathBuf, path: &Path) -> bool {
+        handle == path && !self.elsewhere.iter().any(|p| p == path)
+    }
+
+    fn mark_deleted(&self, handle: PathBuf) -> std::io::Result<()> {
+        self.marked.lock().expect("marked").push(handle.clone());
+        if handle.is_dir() {
+            std::fs::remove_dir(handle)
+        } else {
+            std::fs::remove_file(handle)
+        }
+    }
+}
+
+/// A models folder holding `names` in `models/org/repo`: the folder, the org's, the repo's
+/// and the files.
+fn placed(names: &[&str]) -> (tempfile::TempDir, PathBuf, PathBuf, Vec<PathBuf>) {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let org = dir.path().join("models").join("org");
+    let repo = org.join("repo");
+    std::fs::create_dir_all(&repo).expect("mkdir");
+    let files = names
+        .iter()
+        .map(|name| {
+            let file = repo.join(name);
+            std::fs::write(&file, "gguf").expect("place");
+            file
+        })
+        .collect();
+    (dir, org, repo, files)
+}
+
+/// CM9w: a file whose handle is not at its path is never marked and is reported failed.
+#[test]
+fn cm9w_a_file_not_at_its_path_is_never_marked() {
+    let (dir, _, _, files) = placed(&["a.gguf"]);
+    let seam = Scripted {
+        elsewhere: files.clone(),
+        ..Scripted::default()
+    };
+    let out = HandleRemover(seam.clone())
+        .run(dir.path(), &files)
+        .expect("CM9w: the remover reports");
+    let message = crate::strings::fill("remove-job-failed", &[&files[0].display().to_string()]);
+    assert_eq!(out.failed, vec![(files[0].clone(), message)]);
+    assert!(out.removed.is_empty() && out.dirs_removed.is_empty());
+    assert!(seam.marked.lock().expect("marked").is_empty());
+    assert!(files[0].is_file());
+}
+
+/// CM9w: a file that cannot be opened is reported with the system's message and the rest go;
+/// once its folders are empty they go by handle too, innermost first, never the subfolder.
+#[test]
+fn cm9w_a_held_file_is_reported_and_the_rest_go_and_emptied_folders_follow() {
+    let (dir, org, repo, files) = placed(&["held.gguf", "b.gguf"]);
+    let seam = Scripted {
+        held: vec![files[0].clone()],
+        ..Scripted::default()
+    };
+    let remover = HandleRemover(seam.clone());
+    let out = remover.run(dir.path(), &files).expect("CM9w: the report");
+    assert_eq!(
+        out.failed,
+        vec![(files[0].clone(), "held by another process".to_string())]
+    );
+    assert_eq!(out.removed, vec![(files[1].clone(), 4)]);
+    assert!(out.dirs_removed.is_empty() && files[0].is_file());
+
+    let free = HandleRemover(Scripted {
+        held: Vec::new(),
+        ..seam.clone()
+    });
+    let out = free.run(dir.path(), &files[..1]).expect("CM9w: the report");
+    assert_eq!(out.dirs_removed, vec![repo.clone(), org.clone()]);
+    assert!(!org.exists() && dir.path().join("models").is_dir());
+    let folders: Vec<PathBuf> = seam
+        .opened
+        .lock()
+        .expect("opened")
+        .iter()
+        .filter(|(_, is_dir)| *is_dir)
+        .map(|(p, _)| p.clone())
+        .collect();
+    assert_eq!(
+        folders,
+        vec![repo, org],
+        "the folders are opened as folders"
+    );
+}
+
+/// CM9w: an emptied folder whose handle is not at its path stays, and the walk ends there.
+#[test]
+fn cm9w_the_folder_walk_stops_at_the_first_failure() {
+    let (dir, org, repo, files) = placed(&["a.gguf"]);
+    let seam = Scripted {
+        elsewhere: vec![repo.clone()],
+        ..Scripted::default()
+    };
+    let out = HandleRemover(seam.clone())
+        .run(dir.path(), &files)
+        .expect("CM9w: the report");
+    assert_eq!(out.removed, vec![(files[0].clone(), 4)]);
+    assert!(out.failed.is_empty() && out.dirs_removed.is_empty());
+    assert!(repo.is_dir());
+    assert_eq!(
+        *seam.opened.lock().expect("opened"),
+        vec![(files[0].clone(), false), (repo, true)],
+        "the walk never reaches {org:?}"
+    );
+}

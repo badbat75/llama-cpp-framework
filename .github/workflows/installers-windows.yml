@@ -3,8 +3,9 @@
 # first compile of llama.cpp's and the framework's MSIs, then the automatable
 # steps of the installer test plan (installer/AGENTS.md): the framework alone
 # refused, both installed, their folders, services and web service checked, a
-# repair of each, a second repair of the engine with the instance record
-# standing (the IP8 pair rule), a silent uninstall of both and what is left.
+# repair of each, a model profile deleted with its files (CM9w, after the delete
+# by handle's own tests on NTFS), a second repair of the engine with the instance
+# record standing (the IP8 pair rule), a silent uninstall of both and what is left.
 # The MSIs and every msiexec log are uploaded, pass or fail. Pinned as text by
 # xtask/src/ci_windows.rs.
 #
@@ -94,6 +95,15 @@ jobs:
           $ErrorActionPreference = 'Stop'
           cargo run -p xtask -- build
           if ($LASTEXITCODE -ne 0) { throw "xtask build failed ($LASTEXITCODE)" }
+
+      - name: The delete by handle on NTFS (CM9w)
+        timeout-minutes: 30
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # The manager's Windows delete runs nowhere else: its tests on real
+          # NTFS, and the phase where both verbs answer as on Linux.
+          cargo test -p pai-manager --lib -- remove_by_handle cm3b_10
+          if ($LASTEXITCODE -ne 0) { throw "cargo test failed ($LASTEXITCODE)" }
 
       - name: Free disk space after the build
         if: always()
@@ -570,6 +580,50 @@ jobs:
           } finally {
             Remove-LocalUser -Name $paiUser -ErrorAction SilentlyContinue
           }
+
+      - name: Delete a model profile with its files (CM9w)
+        timeout-minutes: 10
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $pai = Join-Path (Get-ItemProperty 'HKLM:\Software\private-ai').InstallDir 'bin\pai.exe'
+          $pool = "$env:ProgramData\llama.cpp\config\models.ini"
+          $models = "$env:ProgramData\private-ai\models"
+          # Two small files this step writes itself: one in a repository folder,
+          # one behind a junction to a folder outside the models folder.
+          $repo = "$models\models\ci-cm9w\repo"
+          $outside = "$env:ProgramData\ci-cm9w-outside"
+          $link = "$models\models\ci-cm9w-link"
+          New-Item -Force -ItemType Directory $repo, $outside | Out-Null
+          Set-Content -LiteralPath "$repo\ci.gguf" -Value 'gguf' -NoNewline
+          Set-Content -LiteralPath "$outside\ci.gguf" -Value 'gguf' -NoNewline
+          cmd /c mklink /J $link $outside
+          if ($LASTEXITCODE -ne 0) { throw "mklink /J exited $LASTEXITCODE" }
+          Add-Content -LiteralPath $pool -Value "`r`n[c9a0f1e1]`r`nmodel = $repo\ci.gguf`r`n[c9a0f1e2]`r`nmodel = $link\ci.gguf"
+          # A fresh logon, for the manager to read the group pai from its token.
+          $paiUser = 'ci-pai-user'
+          $secret = 'Aa1!' + [guid]::NewGuid().ToString('N')
+          New-LocalUser -Name $paiUser -Password (ConvertTo-SecureString $secret -AsPlainText -Force) | Out-Null
+          try {
+            Add-LocalGroupMember -Group pai -Member $paiUser
+            $paiCred = New-Object System.Management.Automation.PSCredential($paiUser, (ConvertTo-SecureString $secret -AsPlainText -Force))
+            New-Item -Force -ItemType Directory "$PWD\build\windows" | Out-Null
+            foreach ($id in 'c9a0f1e1', 'c9a0f1e2') {
+              $out = "$PWD\build\windows\ci-cm9w-$id.log"
+              $err = "$PWD\build\windows\ci-cm9w-$id-err.log"
+              $p = Start-Process $pai -Credential $paiCred -WorkingDirectory "$env:SystemRoot\System32" -Wait -PassThru -WindowStyle Hidden -ArgumentList 'model-profile', 'delete', $id, '--delete-files', 'all' -RedirectStandardOutput $out -RedirectStandardError $err
+              Get-Content -LiteralPath $out, $err
+              if ($p.ExitCode -ne 0) { throw "pai model-profile delete $id exited $($p.ExitCode)" }
+              if (Select-String -LiteralPath $pool -SimpleMatch "[$id]" -Quiet) { throw "the section [$id] is still in models.ini" }
+            }
+          } finally {
+            Remove-LocalUser -Name $paiUser -ErrorAction SilentlyContinue
+          }
+          if (Test-Path -LiteralPath "$repo\ci.gguf") { throw 'the model file was not deleted' }
+          if (Test-Path -LiteralPath "$models\models\ci-cm9w") { throw 'the emptied repository folders were not removed' }
+          if (-not (Test-Path -LiteralPath "$models\models")) { throw 'the delete removed models\models' }
+          if (-not (Test-Path -LiteralPath "$outside\ci.gguf")) { throw 'the delete took the file outside the junction' }
+          cmd /c rmdir $link
+          Remove-Item -Recurse -Force -LiteralPath $outside
 
       - name: Repair the engine with the record standing (test plan step 7, the IP8 pair)
         timeout-minutes: 20

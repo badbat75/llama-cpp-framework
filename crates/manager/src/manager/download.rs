@@ -458,7 +458,6 @@ pub fn origin_section(
 }
 
 /// `path` relative to `root`, `/`-separated: the origin row's section name.
-#[cfg(not(windows))]
 pub(super) fn relative_to(path: &Path, root: &Path) -> String {
     path.strip_prefix(root)
         .unwrap_or(path)
@@ -485,7 +484,6 @@ pub(super) fn failure_text(error: &ManagerError) -> String {
 /// line break forges the next line of an INI file) and no `[` or `]` (the
 /// section header's brackets), the rule a model profile's free text is held to
 /// plus the brackets.
-#[cfg(not(windows))]
 pub(super) fn writable_result_text(text: &str) -> bool {
     !text.contains(['[', ']']) && !text.chars().any(char::is_control)
 }

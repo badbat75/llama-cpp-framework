@@ -316,3 +316,26 @@ fn delete_keeps_shared_unless_forced_and_reports_failures() {
         "the folder still has content"
     );
 }
+
+/// CM9w: the folders a delete prunes, innermost first, never the subfolder, and none for a
+/// file outside the four subfolders or reached with a `..`.
+#[test]
+fn cm9w_the_folders_to_prune_are_innermost_first_and_below_the_subfolders() {
+    let m = Path::new("/srv/models");
+    let dir = m.to_string_lossy().into_owned();
+    let repo = m.join("mtps").join("org").join("repo");
+    assert_eq!(
+        folders_to_prune(&repo.join("f.gguf"), &dir),
+        vec![repo.clone(), m.join("mtps").join("org")]
+    );
+    for file in [
+        m.join("mtps").join("f.gguf"),
+        m.join("other").join("org").join("f.gguf"),
+        m.join("models").join("..").join("x").join("f.gguf"),
+    ] {
+        assert!(
+            folders_to_prune(&file, &dir).is_empty(),
+            "nothing to prune above {file:?}"
+        );
+    }
+}

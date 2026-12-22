@@ -4038,10 +4038,10 @@ fn cm3b_9_an_unreadable_pool_removes_nothing() {
 
 #[test]
 #[cfg(windows)]
-fn cm3b_10_on_windows_both_verbs_answer_not_on_this_os() {
+fn cm3b_10_on_windows_both_verbs_answer_as_on_linux() {
     isolated(
-        "tests::cm3b_10_on_windows_both_verbs_answer_not_on_this_os",
-        cm3b_remove::cm3b_10_on_windows_both_verbs_answer_not_on_this_os,
+        "tests::cm3b_10_on_windows_both_verbs_answer_as_on_linux",
+        cm3b_remove::cm3b_10_on_windows_both_verbs_answer_as_on_linux,
     );
 }
 

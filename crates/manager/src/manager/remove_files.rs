@@ -13,24 +13,18 @@
 //! reported and does not bring the section back. A file outside the models
 //! folder's four subfolders is kept and named back (`outside`).
 //!
-//! On Windows both verbs answer the keyed refusal `not-on-this-os`
-//! (decision 13): there the delete would run as LocalSystem in a folder every
-//! instance account can modify, and dropping to an instance's virtual account
-//! is not available outside its service.
+//! On Windows the delete runs in the manager's own process, as LocalSystem, in
+//! a folder every instance account can modify ([`HandleRemover`],
+//! ARCHITECTURE.md CM9w): each file and emptied folder is checked and deleted
+//! on one handle, so a swapped junction cannot send the delete elsewhere.
 
-#[cfg(not(windows))]
-use crate::manager::service;
-#[cfg(not(windows))]
-use crate::manager::service::Action;
-#[cfg(not(windows))]
-use crate::manager::service::Requester;
 use crate::manager::service::{
-    AsRequester, Authority, Manager, ManagerError, Resolver, ServiceControl,
+    self, Action, AsRequester, Authority, Manager, ManagerError, Requester, Resolver,
+    ServiceControl,
 };
 use pai_core::checks::Refusal;
 use pai_core::linked_files::{self as files, Outcome, Role};
 use std::path::{Component, Path, PathBuf};
-#[cfg(not(windows))]
 use std::sync::Arc;
 
 /// One file a profile's section names, with the verdict of the delete: whether
@@ -59,18 +53,15 @@ pub struct Deleted {
 }
 
 /// What a delete takes of a section's files: the paths inside the models folder
-/// to remove and the names of the ones outside, kept. On Windows the two verbs
-/// answer `not-on-this-os` before any selection runs, so it exists there only
-/// for the unit tests, as the CM3b fixtures do.
-#[cfg_attr(windows, allow(dead_code))]
+/// to remove and the names of the ones outside, kept.
 struct Selection {
     remove: Vec<PathBuf>,
     outside: Vec<String>,
 }
 
 /// The seam of the removal child. The production implementation spawns the
-/// hidden `remove-files` subcommand as the instance account; a test implements
-/// it in-process (as CM3 fakes [`super::download::DownloadChild`]).
+/// hidden `remove-files` subcommand as the instance account on Linux and is the
+/// in-process [`HandleRemover`] on Windows; a test implements it in-process (as CM3 fakes [`super::download::DownloadChild`]).
 pub trait RemoveChild: Send + Sync {
     /// Removes every file named, then the folders they left empty below the
     /// subfolders, and answers what it removed, failed on and emptied. The
@@ -79,56 +70,104 @@ pub trait RemoveChild: Send + Sync {
     fn run(&self, models_dir: &Path, files: &[PathBuf]) -> Result<Outcome, String>;
 }
 
-#[cfg(windows)]
-fn not_on_this_os() -> ManagerError {
-    ManagerError::Invalid(Refusal {
-        key: "not-on-this-os",
-        values: Vec::new(),
-    })
+/// The three operations the Windows delete makes on a file or an emptied
+/// folder, each on the handle `open` answered (ARCHITECTURE.md CM9w).
+pub trait Handles: Send + Sync {
+    type Handle;
+    /// Opens `path` for deletion, `dir` for an emptied folder.
+    fn open(&self, path: &Path, dir: bool) -> std::io::Result<Self::Handle>;
+    /// Whether the opened object is of the kind asked and sits at `path`.
+    fn is_at(&self, handle: &Self::Handle, path: &Path) -> bool;
+    /// Marks the opened object deleted and closes it.
+    fn mark_deleted(&self, handle: Self::Handle) -> std::io::Result<()>;
+}
+
+/// The removal child that runs in process over [`Handles`]: one open per file
+/// or folder, the check and the delete on that handle. It applies no path
+/// filter of its own: the delete's `contained` runs before it.
+pub struct HandleRemover<H>(pub H);
+
+impl<H: Handles> HandleRemover<H> {
+    /// Deletes the object at `path` on the handle it checked; the error is the
+    /// message reported for the path.
+    fn remove(&self, path: &Path, dir: bool) -> Result<(), String> {
+        let handle = self.0.open(path, dir).map_err(|e| e.to_string())?;
+        if !self.0.is_at(&handle, path) {
+            return Err(crate::strings::fill(
+                "remove-job-failed",
+                &[&path.display().to_string()],
+            ));
+        }
+        self.0.mark_deleted(handle).map_err(|e| e.to_string())
+    }
+}
+
+impl<H: Handles> RemoveChild for HandleRemover<H> {
+    fn run(&self, models_dir: &Path, files: &[PathBuf]) -> Result<Outcome, String> {
+        let mut out = Outcome::default();
+        for file in files {
+            // Only reported: the delete itself never goes by the path again.
+            let size = std::fs::symlink_metadata(file).map_or(0, |m| m.len());
+            match self.remove(file, false) {
+                Ok(()) => out.removed.push((file.clone(), size)),
+                Err(message) => out.failed.push((file.clone(), message)),
+            }
+        }
+        // After every file, as the Linux child: shards share one folder.
+        let models_dir = models_dir.display().to_string();
+        for (file, _) in &out.removed {
+            for dir in files::folders_to_prune(file, &models_dir) {
+                if !files::is_plain_empty_dir(&dir) || self.remove(&dir, true).is_err() {
+                    break;
+                }
+                out.dirs_removed.push(dir);
+            }
+        }
+        Ok(out)
+    }
+}
+
+/// Whether the final path of an opened handle (`GetFinalPathNameByHandleW`, DOS
+/// name) is the path asked, whole, from the drive letter: ASCII case, `/` or `\`
+/// and the `\\?\` prefix aside. Anything but a drive path, a `..` or a `:` past
+/// the drive letter (a stream) is refused.
+pub fn same_final(asked: &str, final_path: &str) -> bool {
+    let asked = asked.replace('/', "\\");
+    let final_path = final_path.strip_prefix(r"\\?\").unwrap_or(final_path);
+    let drive = asked
+        .as_bytes()
+        .first()
+        .is_some_and(u8::is_ascii_alphabetic)
+        && asked.get(1..3) == Some(":\\");
+    drive
+        && !asked[2..].contains(':')
+        && !asked.split('\\').any(|part| part == "..")
+        && asked.eq_ignore_ascii_case(final_path)
 }
 
 impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     /// This manager running its file removals with `child`, in place of the
-    /// none it starts with. The daemon wires [`RemoveSpawner`]; a test wires
-    /// its fake. On Windows there is no delete (the verbs answer
-    /// `not-on-this-os`), so the child is dropped.
-    #[cfg(not(windows))]
+    /// none it starts with. The daemon wires [`RemoveSpawner`] on Linux and
+    /// [`HandleRemover`] on Windows; a test wires its fake.
     pub fn with_remove_child(mut self, child: impl RemoveChild + 'static) -> Self {
         self.remove_child = Some(Arc::new(child));
-        self
-    }
-
-    /// On Windows both verbs answer `not-on-this-os` before anything else, so
-    /// a wired child is refused there too (decision 13).
-    #[cfg(windows)]
-    pub fn with_remove_child(self, _child: impl RemoveChild + 'static) -> Self {
         self
     }
 
     /// `LinkedFilesAs` (CM3b): every file `profile`'s section links, with its
     /// role, size, the other profiles that link it and whether the delete may
     /// take it. An id the pool does not name is refused `no-model-profile-named`.
-    /// On Windows the verb answers `not-on-this-os`.
     pub fn linked_files<W: AsRequester>(
         &self,
         who: &W,
         profile: &str,
     ) -> Result<Vec<LinkedRow>, ManagerError> {
-        #[cfg(windows)]
-        {
-            let _ = (who, profile);
-            Err(not_on_this_os())
-        }
-        #[cfg(not(windows))]
-        {
-            let who = who.as_requester();
-            self.authorize_as(&who, Action::Configure)?;
-            self.linked_rows(profile)
-        }
+        let who = who.as_requester();
+        self.authorize_as(&who, Action::Configure)?;
+        self.linked_rows(profile)
     }
 
-    /// The body of [`Manager::linked_files`] off Windows.
-    #[cfg(not(windows))]
+    /// The body of [`Manager::linked_files`].
     fn linked_rows(&self, profile: &str) -> Result<Vec<LinkedRow>, ManagerError> {
         // A Strata profile's files are the prepare job's: no llama.cpp section links them (S7m4).
         if pai_core::engine::model_profile_engine(profile)
@@ -169,7 +208,8 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     /// the empty folders behind them, and each removed file's origin row goes
     /// with it. A file the child could not remove is reported back and does not
     /// restore the section; a file outside the folder is kept and named in
-    /// [`Deleted::outside`]. On Windows the verb answers `not-on-this-os`.
+    /// [`Deleted::outside`]. On Windows the child is [`HandleRemover`], running
+    /// as the manager.
     pub fn delete_model_profile_with_files<W: AsRequester>(
         &self,
         who: &W,
@@ -177,28 +217,19 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         roles: &[Role],
         even_if_shared: bool,
     ) -> Result<Deleted, ManagerError> {
-        #[cfg(windows)]
-        {
-            let _ = (who, profile, roles, even_if_shared);
-            Err(not_on_this_os())
-        }
-        #[cfg(not(windows))]
-        {
-            let who = who.as_requester();
-            self.authorize_as(&who, Action::Configure)?;
-            let answer = self.delete_with_files(&who, profile, roles, even_if_shared);
-            self.record_action(
-                "delete_model_profile_with_files",
-                profile,
-                Some(&who),
-                &answer,
-            );
-            answer
-        }
+        let who = who.as_requester();
+        self.authorize_as(&who, Action::Configure)?;
+        let answer = self.delete_with_files(&who, profile, roles, even_if_shared);
+        self.record_action(
+            "delete_model_profile_with_files",
+            profile,
+            Some(&who),
+            &answer,
+        );
+        answer
     }
 
-    /// The body of [`Manager::delete_model_profile_with_files`] off Windows.
-    #[cfg(not(windows))]
+    /// The body of [`Manager::delete_model_profile_with_files`].
     fn delete_with_files(
         &self,
         who: &Requester,
@@ -341,7 +372,6 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
 /// that cannot be read is the read's error: the delete refuses before anything goes, since the
 /// manager cannot tell which files Strata names (fail closed). A pool the install has none of
 /// names nothing.
-#[cfg_attr(windows, allow(dead_code))]
 fn strata_named() -> Result<Vec<PathBuf>, ManagerError> {
     let pool =
         crate::paths::engine_config_dir_of(pai_core::engine::Engine::Strata).join("models.ini");
@@ -363,16 +393,12 @@ fn strata_named() -> Result<Vec<PathBuf>, ManagerError> {
 
 /// `path` resolved as far as the disk knows it, so a spelling with `..` or a link names the same
 /// file; a path not on disk is compared as written.
-#[cfg_attr(windows, allow(dead_code))]
 fn canonical(path: &Path) -> PathBuf {
     std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
 /// The first file of an asked role another profile still links, its name for
-/// the refusal's value; `None` when none is shared. On Windows the verbs answer
-/// `not-on-this-os` before any check runs, so it exists there only for the unit
-/// tests, as the CM3b fixtures do.
-#[cfg_attr(windows, allow(dead_code))]
+/// the refusal's value; `None` when none is shared.
 fn shared_file(listed: &[files::LinkedFile], roles: &[Role]) -> Option<String> {
     listed
         .iter()
@@ -382,14 +408,12 @@ fn shared_file(listed: &[files::LinkedFile], roles: &[Role]) -> Option<String> {
 
 /// The refusal's values: the file, then one value per other profile, never joined
 /// (a profile name may hold `", "`).
-#[cfg_attr(windows, allow(dead_code))]
 fn shared_refusal_values(name: String, others: Vec<String>) -> Vec<String> {
     std::iter::once(name).chain(others).collect()
 }
 
 /// The sections of llama.cpp's pool `form` as the readers see them, so the other users of a
 /// file carry the names the record holds.
-#[cfg(not(windows))]
 fn named_sections(form: &str) -> Vec<pai_core::ini::Section> {
     pai_core::ini::parse_sections(&service::models_view(
         pai_core::engine::Engine::LlamaCpp,
@@ -399,7 +423,6 @@ fn named_sections(form: &str) -> Vec<pai_core::ini::Section> {
 
 /// The other profiles linking the file [`shared_file`] names, by their display
 /// names (`used_by`), sorted: the refusal's second value. Empty when none is shared.
-#[cfg_attr(windows, allow(dead_code))]
 fn shared_others(listed: &[files::LinkedFile], roles: &[Role]) -> Vec<String> {
     let mut others = listed
         .iter()
@@ -412,10 +435,7 @@ fn shared_others(listed: &[files::LinkedFile], roles: &[Role]) -> Vec<String> {
 
 /// What the delete takes of a section's files: every shard of an asked entry
 /// that sits below one of the four subfolders, and the names of the asked ones
-/// outside them, kept (decision 8). On Windows the verbs answer
-/// `not-on-this-os` before any selection runs, so it exists there only for the
-/// unit tests, as the CM3b fixtures do.
-#[cfg_attr(windows, allow(dead_code))]
+/// outside them, kept (decision 8).
 fn select(listed: &[files::LinkedFile], roles: &[Role], models_dir: &Path) -> Selection {
     let mut out = Selection {
         remove: Vec::new(),
@@ -438,10 +458,7 @@ fn select(listed: &[files::LinkedFile], roles: &[Role], models_dir: &Path) -> Se
 /// folder, so a file reached through a linked parent is not contained (CM3b
 /// review D1); and, when it exists on disk, a real file (a link is never
 /// removed, whatever it points to). A path not on disk yet passes the lexical
-/// half: the child only removes what it finds there. On Windows the verbs
-/// answer `not-on-this-os` before any selection runs, so it exists there only
-/// for the unit tests, as the CM3b fixtures do.
-#[cfg_attr(windows, allow(dead_code))]
+/// half: the child only removes what it finds there.
 fn contained(path: &Path, models_dir: &Path) -> bool {
     let Ok(rel) = path.strip_prefix(models_dir) else {
         return false;
@@ -500,7 +517,6 @@ fn contained(path: &Path, models_dir: &Path) -> bool {
 /// A name that cannot go into an INI is no row's name: nothing is touched. The
 /// row is best effort: the file is gone either way, and a failure here does not
 /// un-remove it.
-#[cfg(not(windows))]
 fn drop_origin_row(config_dir: &Path, models_dir: &Path, file: &Path) {
     let name = super::download::relative_to(file, models_dir);
     if !super::download::writable_result_text(&name) {
@@ -645,28 +661,6 @@ impl RemoveChild for RemoveSpawner {
         }
 
         parse_report(&line).ok_or_else(|| crate::strings::t("remove-job-no-result"))
-    }
-}
-
-/// The production spawner on Windows: the two verbs answer `not-on-this-os`
-/// before any delete runs (decision 13), so the spawner exists only for the
-/// daemon to wire, and its run answers the same refusal should anything ever
-/// reach it.
-#[cfg(not(unix))]
-pub struct RemoveSpawner;
-
-#[cfg(not(unix))]
-impl RemoveSpawner {
-    /// The spawner on Windows ignores its arguments.
-    pub fn new(_exe: impl Into<PathBuf>, _account: &str) -> Self {
-        Self
-    }
-}
-
-#[cfg(not(unix))]
-impl RemoveChild for RemoveSpawner {
-    fn run(&self, _models_dir: &Path, _files: &[PathBuf]) -> Result<Outcome, String> {
-        Err(crate::strings::t("not-on-this-os"))
     }
 }
 

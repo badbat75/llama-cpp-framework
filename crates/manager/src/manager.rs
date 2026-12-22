@@ -1295,8 +1295,8 @@ fn run(args: &[String]) -> Result<i32, (i32, String)> {
         }
         // The hidden child `remove_files::RemoveSpawner` spawns (CM3b): it runs
         // as the instance account, removes the files and prints its report on
-        // stdout. On Windows both delete verbs answer `not-on-this-os` before
-        // any child runs (decision 13).
+        // stdout. Windows has no such child: the manager deletes in process
+        // (`remove_files::HandleRemover`).
         ManagerCommand::RemoveFiles(models_dir, files) => {
             #[cfg(unix)]
             return Ok(remove_files::run_remove_files(&models_dir, &files));

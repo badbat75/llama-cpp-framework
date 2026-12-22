@@ -1495,3 +1495,47 @@ fn p4_the_uninstall_keeps_the_bff_ini_content_rejects_the_old_check() {
         "P4: the old Listen-only check passes the uninstall pins"
     );
 }
+
+/// CM9w: the delete by handle runs on real NTFS only here: its tests and the
+/// Windows phase of CM3b 10, after the build (`xtask configure` writes what
+/// `cargo test` links with there).
+#[test]
+fn installers_windows_tests_the_delete_by_handle_after_the_build() {
+    let text = workflow();
+    let build = after(&text, 0, "xtask -- build", "xtask build");
+    after(
+        &text,
+        build,
+        "cargo test -p pai-manager --lib -- remove_by_handle cm3b_10",
+        "the delete-by-handle tests",
+    );
+}
+
+/// CM9w: on the installed products, after the web address move and before the
+/// second engine repair, a member of `pai` deletes a model profile with its
+/// files, and one behind a junction keeps the file outside.
+#[test]
+fn installers_windows_deletes_a_model_profile_with_its_files() {
+    let text = workflow();
+    let moved = after(&text, 0, "web-listen", "the web address move");
+    let delete = after(
+        &text,
+        moved,
+        "'--delete-files', 'all'",
+        "the delete with files",
+    );
+    let repair = after(
+        &text,
+        delete,
+        "ci-repair-llama.cpp-pair.log",
+        "the second engine repair",
+    );
+    let step = &text[moved..repair];
+    for needle in [
+        "mklink /J",
+        "the file outside the junction",
+        r"models\models",
+    ] {
+        assert!(step.contains(needle), "the delete step lacks `{needle}`");
+    }
+}

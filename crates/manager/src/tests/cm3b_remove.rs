@@ -5,7 +5,8 @@
 //! (the `#[test]`s of `mod.rs`).
 //!
 //! On Windows only CM3b 10 runs here (the rest are `cfg(not(windows))` in `mod.rs`), so
-//! the fixtures it does not use are dead there.
+//! the fixtures it does not use are dead there. The delete by handle that runs there in
+//! production has its own tests (`manager/windows/remove_by_handle_tests.rs`).
 #![cfg_attr(windows, allow(dead_code))]
 
 use crate::manager::download::MODEL_ORIGINS_FILE;
@@ -520,28 +521,30 @@ pub(crate) fn cm3b_12_the_listing_answers_deletable_by_the_subfolders() {
     );
 }
 
-/// E2E phase: CM3b 10 (Windows). Both verbs answer `not-on-this-os` (ARCHITECTURE.md
-/// CM3b, decision 13). Type-checked only on Linux.
+/// E2E phase: CM3b 10 (Windows, CM9w). Both verbs answer as on Linux: the listing with its
+/// deletable files, the delete through the wired child. Type-checked only on Linux.
 #[cfg(windows)]
-pub(crate) fn cm3b_10_on_windows_both_verbs_answer_not_on_this_os() {
+pub(crate) fn cm3b_10_on_windows_both_verbs_answer_as_on_linux() {
     let h = harness(None);
     seed(&h, false);
-    let listed = h.mgr.linked_files(&alice(), ALPHA);
+    let rows = h
+        .mgr
+        .linked_files(&alice(), ALPHA)
+        .expect("CM3b 10: the listing answers on Windows");
     assert!(
-        matches!(&listed, Err(ManagerError::Invalid(k)) if k.key == "not-on-this-os"),
-        "CM3b 10: the listing answers not-on-this-os on Windows: {listed:?}"
+        rows.len() == 2 && rows.iter().all(|r| r.deletable),
+        "CM3b 10: the model and the projector, both deletable: {rows:?}"
     );
     let deleted = h
         .mgr
-        .delete_model_profile_with_files(&alice(), ALPHA, &alpha_roles(), false);
+        .delete_model_profile_with_files(&alice(), ALPHA, &alpha_roles(), false)
+        .expect("CM3b 10: the delete answers on Windows");
+    assert_eq!(deleted.outcome.removed.len(), 2, "CM3b 10: {deleted:?}");
     assert!(
-        matches!(&deleted, Err(ManagerError::Invalid(k)) if k.key == "not-on-this-os"),
-        "CM3b 10: the delete answers not-on-this-os on Windows: {deleted:?}"
+        !h.models.join(MODEL_REL).exists() && !h.models.join(MMPROJ_REL).exists(),
+        "CM3b 10: the files are gone"
     );
-    assert!(
-        h.asked.lock().expect("asked").is_empty(),
-        "CM3b 10: the child is never asked on Windows"
-    );
+    assert_eq!(h.asked.lock().expect("asked").len(), 2);
 }
 
 /// A child whose whole job fails: it answers an error, not a report.
