@@ -849,14 +849,11 @@ estimate refuses a looped entry whose real split does not fit, pinned by a test.
 The ROCm, CUDA and Vulkan libraries are packaged once and shared by the engines (llama.cpp and Strata), instead of each package
 carrying its own.
 
-- What repeats today (`dpkg-deb -c`, unpacked sizes, `strata-hip` 0.2.36.1 and `llama.cpp-rocm` 10.2.0): `strata-hip` alone holds
-  846 MB of `libamd_comgr.so.3` (169 MB a copy) and 701 MB of `librocroller.so.1` (234 MB a copy), one per shape engine that
-  ships it, plus rocBLAS, rocSOLVER, hipBLASLt and RCCL; `llama.cpp-rocm` carries comgr, rocroller, rocSOLVER, rocBLAS and RCCL
-  again. A first slice may be only the copies inside `strata-hip`.
-- To settle in the design (architect first): whether the engines can run on one ROCm version (Strata's shape engines may be built
-  against their own; compare the copies' hashes and versions), the runtime packages' names and versions and who depends on whom,
-  upgrading one engine without moving the other's runtime, the kernel stores (`ROCM_KPACK_PATH`, hipBLASLt and rocBLAS
-  `library/`), the licences each package lists, `.deb`, `.rpm`, the MSIs and `.pkg`.
+- Designed 2026-12-23 (ARCHITECTURE.md "One copy of the GPU runtimes for every engine", with the measurements): GS1 hard links
+  inside `strata-hip` (+pai2); GS2, no code, both engines started on scratch folders of links, the gate for the rest; GS3 the
+  package `private-ai-rocm-<dist>`, `llama.cpp-rocm` its links, `llama.cpp` +pai5 without the stale libraries it ships today; GS4
+  `strata-hip` its links; GS5 the docs. CUDA waits for the first strata-cuda build, Windows and macOS repeat nothing. If GS2 fails
+  the step stops at GS1.
 - Done when: no GPU library file is installed twice on this node, both engines load a model from the shared copy, and the
   packages' sizes before and after are in `docs/build-packaging.md`.
 

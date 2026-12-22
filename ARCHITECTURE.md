@@ -7377,6 +7377,7 @@ The unit is in a package of its own because two backend packages cannot both shi
 packages, [Debian Policy 7.6](https://www.debian.org/doc/debian-policy/ch-relationships.html#overwriting-files-and-replacing-packages-replaces)), and both backends may be installed side by side, as today. Strata's
 ROCm and CUDA libraries stay inside its own `engine/` (Strata stages them with RUNPATH `$ORIGIN`), not shared with
 `llama.cpp-rocm`: the two engines may need different dist versions, and sharing would tie their upgrades (rejected).
+Revised 2026-12-23 by "One copy of the GPU runtimes for every engine": a runtime package named by its dist does not tie them.
 **Licences**: Strata's MIT text, Strata's own `notices/` for the Terminal's Python packages, and every ELF library under
 `engine/` through the framework's licence table (`xtask/src/common/licenses.rs`): a bundled library it does not name stops the
 package. That closes strata-framework's open point "the rest of `engine/` ships no licence texts" (its `docs/architecture.md`,
@@ -8859,6 +8860,190 @@ the new key; neutral names on macOS too.
 2. `applied` is re-stamped where the render parses the same (point 8).
 3. The record lives in `/etc/private-ai/model-profiles.ini` (point 1).
 4. A prepare onto a profile that already has a Strata form is refused, `strata-form-exists` (point 9).
+
+## One copy of the GPU runtimes for every engine (`PLAN.md` step 43, user 2026-12-22: smaller packages): designed 2026-12-23, not built
+
+**Decision** (architect, the user away). Two stages. (1) GS1, now: `strata-hip` stores each repeated file once, by hard links;
+same paths, same bytes, no change for any program. (2) GS2 to GS4, after GS1: the ROCm runtime becomes one package versioned by
+its dist, `private-ai-rocm-<dist>`, which `llama.cpp-rocm` and `strata-hip` link to; GS2 is a check on the GPUs that must pass
+before anything of it is built, and if it fails the step stops at GS1. CUDA, Vulkan, Windows and macOS stay as they are: nothing
+is installed twice there.
+
+### What is installed (measured on this node 2026-12-23)
+
+`strata-hip` 0.2.38+pai1, `llama.cpp` 1.2.0+pai4+b13550, `-rocm` 10.2.0, `-cuda` 13.5.0+nccl.2.32.6, `-vulkan` 1.4.363.1; size,
+sha256 and `readelf -dn` of every file `dpkg -L` lists. Both engines were built against TheRock 10.2.0.
+
+| Package | Installed, bytes | `.deb`, bytes |
+| --- | --- | --- |
+| `strata-hip` | 6,169,100,458, of which 2,738,307,367 are repeats of a file in the same package | 2,097,901,772 |
+| `llama.cpp` | 2,391,207,741 (`libggml-hip.so` alone 2,020,913,968: llama.cpp's own code, no runtime) | 302,952,446 |
+| `llama.cpp-rocm` | 1,781,295,188 | 891,585,824 |
+| `llama.cpp-cuda` | 808,518,970 | 606,579,634 |
+| `llama.cpp-vulkan` | 4,513,962 | 1,078,980 |
+
+The ROCm libraries. "Strata copies" are byte-identical to each other in every row; the sha256 is its first ten digits.
+
+| SONAME | Bytes | Strata copies | sha256 in Strata | sha256 in `llama.cpp-rocm` |
+| --- | --- | --- | --- | --- |
+| `librocroller.so.1` | 233,582,112 | 3 | 96af13e1ac | 361c70e286 |
+| `libamd_comgr.so.3` | 169,287,312 | 5 | 7dc4660462 | b19f2fca34 |
+| `librocsolver.so.0` | 34,145,152 | 3 | cae6078814 | 6a0f7acc74 |
+| `librocblas.so.5` | 27,751,296 | 3 | 91b67dd709 | af69df3c27 |
+| `librccl.so.1` | 7,541,632 | 1 | d6a3b1d3f2 | e298496cd3 |
+| `libamdhip64.so.7` | 6,576,952 | 5 | 52b2edc458 | 5f6db6a464 |
+| `libtensilelite-host.so.1` | 6,510,768 | 3 | d19826d2ff | fe0f2a2f19 |
+| `libamd_smi.so.27` | 5,540,728 | 1 | 49d82fdb61 | 01e1eafa81 |
+| `libhsa-runtime64.so.1` | 5,011,616 | 5 | a43e87c1ed | 28bb6fb691 |
+| `libhipblaslt.so.1` | 3,376,000 | 3 | 2be333291d | 2a10b4ff87 |
+| `libhipblas.so.3` | 948,584 | 3 | ca4743783d | add4ca5f0e |
+| `librocprofiler-register.so.0` | 977,160 | 5 | 80e03cc088 | the same |
+| `librocm_sysdeps_*`, `liborigami.so.1`, `librocm_kpack.so.0`, `librocm-core.so.1`, `libroctx64.so.4` | under 1.2 MB each | 1 to 5 | | six the same, the others differ |
+
+- **The differing hashes are only the RUNPATH.** Strata's build runs `patchelf --set-rpath $ORIGIN` over the dist's files,
+  `llama.cpp-rocm` ships them unmodified. `patchelf --set-rpath '$ORIGIN'` on a copy of each of llama.cpp's differing libraries
+  gives Strata's sha256, for all 20 of them and for `libomp.so`, and the build ids agree where there is one. No library is at two versions.
+- **The kernel stores are the same files**: all 2,586 files of `engine/rocblas/library` and `engine/hipblaslt/library` are
+  byte-identical to the file at the same path in `llama.cpp-rocm`, which holds 1,536 more (architectures Strata is not built for:
+  gfx1010 to 1012, 1032 to 1036, 1152, 1153). The `.kpack` archives match too.
+- **Only in Strata**: `libhiprtc.so.7`, `libhiprtc-builtins.so.7`. **Only in `llama.cpp-rocm`**: the two rocprofiler SDK
+  libraries and `librocm_sysdeps_dw.so.1`. `libomp.so` is in the `llama.cpp` package (the CPU backends link it) and in Strata.
+- **CUDA and Vulkan**: one copy of each library, in `llama.cpp-cuda` and `llama.cpp-vulkan`. `strata-cuda` has never been built, and
+  Strata has no Vulkan backend.
+- **Repeats inside `strata-hip`**, among `engine/` and the four shapes: comgr 677 MB, rocroller 467 MB, rocSOLVER 68 MB,
+  rocBLAS 56 MB, HIP 26 MB, HSA 20 MB, and two whole extra copies of the kernel stores (659 MB each) and one of `engine/kpack`
+  (49 MB). About 5,600 files. The engine programs differ per shape and are not repeats.
+
+What each stage gives (package sizes for the changed ones are estimates: `tar` of the files through `xz -6`, which gives 886 MB for
+the ROCm set against the real package's 892 MB; `.rpm` not measured, same compressor):
+
+| | Today | After GS1 | After GS4 |
+| --- | --- | --- | --- |
+| `strata-hip` download | 2,098 MB | about 946 MB | about 249 MB |
+| ROCm runtime download | 892 MB | 892 MB | about 886 MB, shared |
+| Both engines, download | 2,990 MB | about 1,838 MB | about 1,135 MB |
+| Both engines, installed | 7,950 MB | 5,212 MB | about 3,858 MB |
+| A node with Strata only, download | 2,098 MB | about 946 MB | about 1,135 MB |
+| A Strata upgrade on the same ROCm | 2,098 MB | about 946 MB | about 249 MB |
+
+GS1 also gives the release room: GitHub takes a file only under 2 GiB
+([About releases](https://docs.github.com/en/repositories/releasing-projects-on-github/about-releases)); 0.2.36.1 was over
+(2,151,234,572 bytes) and 0.2.38 is 50 MB under.
+
+### How each engine finds its libraries (read 2026-12-23)
+
+- llama.cpp: an absolute RUNPATH, `/usr/lib/private-ai:/usr/lib/private-ai/lib:/usr/lib/private-ai/lib/llvm/lib`
+  (`xtask/src/linux/package.rs` `RUNPATH`); the dist's tree is mirrored under `lib/`, and `.kpack/` sits beside `lib/`.
+- Strata: RUNPATH `$ORIGIN` on every program and library, each engine folder flat, the kernel stores in its `rocblas/library` and
+  `hipblaslt/library`; the manager starts the program by path with `ROCM_KPACK_PATH=/opt/strata/hip`
+  (`crates/manager/src/manager.rs`, `strata_instance_launch`) and sets no `LD_LIBRARY_PATH`.
+- A RUNPATH serves only the file that carries it, not its dependencies' own dependencies
+  ([ld.so(8)](https://man7.org/linux/man-pages/man8/ld.so.8.html)), so every shared library must find its neighbours itself.
+- Strata's own component check (`terminal/strata_control/engine_component.py` `verify`, v0.2.38) refuses a file that is a symlink or
+  resolves outside its folder, and checks size and sha256 against `engine-component.json` (the shapes have one). Our start does
+  not reach it: it runs for a `component:` reference, and the manager's render writes a path (`strata_cfg.rs`). Strata's updater
+  itself hard-links equal files between engine folders (`updater.py` `dedupe_engine_files`).
+
+### Stage 1: options inside `strata-hip`
+
+| Option | Cost and risk |
+| --- | --- |
+| **(a) Hard links to one inode, where size, mode and sha256 match (chosen)** | None for a program: every path is a regular file, `$ORIGIN` and `engine-component.json` stay true. Both formats store the bytes once: checked with a small `.deb` and `.rpm` (`dpkg-deb`, `rpmbuild` with this project's compressor) holding one 3 MB file twice, each 3.0 MB, two links after unpacking. A copy to another disk without `cp -a` grows back. |
+| (b) Symlinks to `engine/`'s copy | Same size; breaks Strata's check above. Rejected. |
+| (c) A bigger compression window (xz has 8 MiB at level 6, the repeats are hundreds of MB apart) | Smaller download only, slower to unpack, more memory on the target; the disk stays at 6 GB. Rejected. |
+
+The link pass runs last on the staged tree, after every file is written and its mode set: a later in-place write would change every
+copy at once. It covers `engine/` and `shapes/` only (the Terminal repeats 24 KB) and takes any regular, non-empty file, not a list of
+library names, so a new shape is covered without an edit. Nothing at run time can write the shared inode: the files are root's, the
+engine runs as `private-ai`.
+
+### Stage 2: options across the engines
+
+| Option | Cost and risk |
+| --- | --- |
+| (a) Stop after GS1 | 1,354 MB stay double on a node with both engines, and each Strata upgrade carries 697 MB of unchanged ROCm. No risk. The fallback. |
+| (b) `strata-hip` depends on `llama.cpp-rocm` and links into `/usr/lib/private-ai/lib` | No new package, but `llama.cpp` breaks every `llama.cpp-rocm` but the exact version it was built with, so a new ROCm for llama.cpp would hold back or remove Strata until a full Strata build. This is why "Strata as the second engine" (4) rejected sharing. Rejected again. |
+| **(c) A runtime package with the dist version in its name (chosen)** | `private-ai-rocm-10.2.0` and `private-ai-rocm-10.3.0` install side by side, so each engine moves alone: one copy while both are on the same dist, two while they differ. Costs one more package per format and a link layer in two packages. |
+| (d) No links: the shared folder in Strata's RUNPATH, or `LD_LIBRARY_PATH` in the unit | Strata's `package_engine.py` refuses a RUNPATH that is not `$ORIGIN`, and patching after it falsifies the manifests; the variable reaches every child, the Terminal's own Python included, and a start by hand lacks it. Rejected. |
+
+**One ROCm version for both engines** is true today and proved above by the bytes, not by the version number. It is not a rule:
+`xtask configure` gives both parts the newest dist, and when one engine is rebuilt first the two simply depend on different runtime
+packages. ROCm versions are never mixed in one process.
+
+**The runtime package** `private-ai-rocm-<dist>`, version a counter from 1 (raised when its file set changes for the same dist):
+
+- Files under `/usr/lib/private-ai/rocm/<dist>/`: `lib/` mirrors the dist's `lib/` as `llama.cpp-rocm` does today, `.kpack/` beside it.
+  The bytes are AMD's, unpatched. The set is the union of the two engines': today's `llama.cpp-rocm` files plus the two hiprtc
+  libraries. The set and architectures come from one function of the dist and the llama.cpp part's `gpu_targets`, which must
+  contain Strata's (they do; the package phase stops when they do not).
+- `libomp.so` stays out: it is the compiler's runtime, `llama.cpp` needs it with no ROCm installed. Its 1.2 MB in Strata is
+  the one accepted repeat.
+- No maintainer script, no service, no `Replaces` or `Breaks`: it owns only new paths.
+- It carries the licence text of each library it holds; `llama.cpp-rocm` and `strata-hip` list only what they still carry. A
+  library with no known licence stops the package, as now. Strata's own `engine/licenses/` stays, upstream's manifests list it.
+
+**`llama.cpp-rocm`** keeps its name, its place in `Recommends`, its version file and every path, and becomes one symlink per file into the
+runtime, `Depends: private-ai-rocm-<dist> (>= <n>)`. `llama.cpp`'s RUNPATH does not change. The package needs a revision now:
+`<dist>+pai<n>`, first `10.2.0+pai1` (the `.rpm` 10.2.0-pai1). The installed `llama.cpp` breaks any version above `10.2.0`, so it
+goes to `+pai5`, whose `Breaks` and `Recommends` name the new one; apt takes the three in one transaction.
+
+**`strata-hip`** keeps every path too: each library, kernel file and `.kpack` archive that the runtime holds becomes a symlink, the rest stays
+(hard-linked where repeated). `Depends: strata (= same), private-ai-rocm-<dist> (>= <n>)`.
+
+**A link per file, never a linked folder.** dpkg and rpm replace a file by a link, but not a folder by a link without a script
+([dpkg-maintscript-helper(1)](https://man7.org/linux/man-pages/man1/dpkg-maintscript-helper.1.html), `dir_to_symlink`). It also makes the
+way back plain: installing the previous packages puts the files back.
+
+**Why the loader accepts it.** `$ORIGIN` is the folder of the path the library was opened by, the link's, not the file's (checked with two
+small libraries on glibc 2.43; `dladdr` gives the link's path too). Checked with the real files: a flat folder of links to
+`/usr/lib/private-ai/lib` beside a copy of each of Strata's GPU programs, all four shapes included; `ldd` resolves every ROCm library
+inside that folder, none missing. What `ldd` cannot show is the kernel stores and `.kpack` archives, opened at run time: GS2.
+
+**What fails closed.** The package phase compares each file it turns into a link with the file it would have shipped: equal bytes, or
+equal once a copy of the runtime's has RUNPATH `$ORIGIN`; anything else stops the package and names the file. A missing runtime is
+refused by the package manager at install; forced past it, the engine fails at start with the loader's own message in the journal.
+
+**The known debt**: the shapes' manifests list files that are now links, so Strata's own `verify` calls them broken (`strata components`,
+not our start). If a later Strata checks a path start too, its start fails, loudly, on the first load after that upgrade; the way
+back is to package the shapes with their files again (one switch in the package phase, GS1's links still there).
+
+**Trust.** Nothing crosses a new boundary: root-owned files from our own packages, read by `private-ai`. One file now serves both
+engines, so a bad runtime package breaks both at their next start instead of one; running engines keep the files they opened.
+
+### Upgrades
+
+- Strata alone: a new `strata-hip` on the same dist, nothing of llama.cpp moves.
+- llama.cpp alone to a new ROCm: `private-ai-rocm-<new>` comes in, `strata-hip` keeps the old one.
+- When no package needs an old runtime it is left for `apt autoremove`; `xtask install` marks the runtime as automatically installed
+  (`apt-mark auto`), since a file named on apt's command line counts as asked for by hand.
+- A running engine is not touched by files replaced under it, as today; what restarts instances at a llama.cpp upgrade is unchanged.
+
+### Windows and macOS: not part of it
+
+Windows has one engine with runtimes, llama.cpp's MSI, everything flat in `bin\`, one copy (`installer/AGENTS.md`); Strata there is
+not built (`PLAN.md` step 38, S10), and its installer design decides for itself. macOS has only the Vulkan runtime and no Strata.
+
+### Slices
+
+| Slice | Files | Tests, no GPU | Outcome and saving | Needs a real load |
+| --- | --- | --- | --- | --- |
+| GS1: repeats inside `strata-hip` as hard links | `xtask/src/linux/package_strata.rs` (the last step of `stage_backend`), `REVISION` 2 in `xtask/src/common/strata_package.rs`, their test files | On a small scratch tree: equal files end on one inode; a different byte, a different mode, an empty file, a symlink and a file under `terminal/` are left alone. A small `.deb` and `.rpm` list a hard link. An install over the previous small package into a scratch root (`dpkg --root`) gives one inode | No repeated content under `/opt/strata/hip/{engine,shapes}` (count inodes against hashes); `du` about 3.4 GB; `dpkg --verify strata-hip` clean. Saves about 1,152 MB of download, 2,738 MB of disk | One start of a default-shape and of one shape instance after the install, one request each |
+| GS2: the check that decides stage 2, no code | none | none | Scratch copies of the engine folders, runtime files as links, one with `strace -e openat` or the maps read: each engine serves a prompt of a few thousand tokens, on one card and on two (RCCL), and opens its kernel files. llama.cpp the same through a scratch `lib/` | All of it, on the user's go-ahead. Run with `LD_LIBRARY_PATH` unset: this machine's login shell points it at TheRock, which hides a missing link |
+| GS3: `private-ai-rocm-<dist>`, `llama.cpp-rocm` as links, `llama.cpp` +pai5 | new `xtask/src/common/rocm_runtime.rs` (the file set, the link plan, the comparison), `package.rs`, `components.rs`, `install.rs`, `licenses.rs`, the release skill | A fake dist gives the file set and the links; a file that differs beyond its RUNPATH stops the package; control and spec texts (names, `Depends`, `Breaks`); the old small package replaced by the new in a scratch root, and back | `llama.cpp-rocm` holds no library; the versions page unchanged. No saving alone | A ROCm model on `llama.cpp@<id>`, one card and `split-mode tensor` |
+| GS4: `strata-hip` links to the runtime | `package_strata.rs`, `strata_package.rs` (`REVISION`, `Depends`), `install.rs` | The link plan on a scratch tree; Strata's targets outside the runtime's stop the package; a different dist gives a `Depends` on that dist's runtime | No ROCm library file with the same content at two inodes on the node, `libomp.so` aside. Saves about 697 MB more of download, 1,354 MB of disk | All shapes this node runs, long prompt included |
+| GS5: docs | `docs/build-packaging.md`, `docs/build-compiling.md` | `docs-site --check` | Real sizes before and after | none |
+
+GS3 also drops a stale payload found while measuring: the `llama.cpp` package ships the libraries of earlier releases left in the
+build's `bin/` (`libllama*.so.1.1.0`, `.1.1.1`, `libggml*.so.1.1.1`, `.1.2.0` and `libmtmd*`, 28 MB installed), used by no link. The stage
+takes a versioned library only when a link in `bin/` points at it.
+
+### Choices the user may reverse
+
+1. Stage 2 at all. Recommended: yes, if GS2 passes, since it is what was asked and Strata's frequent upgrades gain most. Against it: a
+   node with Strata alone downloads about 189 MB more than after GS1, and the debt above. Saying no closes step 43 at GS1, and its
+   "Done when" becomes "no file is stored twice inside a package".
+2. The runtime's architectures: llama.cpp's twenty (recommended, one package) rather than one runtime per engine's list.
+3. CUDA waits for the first `strata-cuda` build, then takes the same shape (`private-ai-cuda-<dist>`).
 
 ## Part 2: the director (`PLAN.md` step 14, R13)
 
