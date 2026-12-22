@@ -98,7 +98,8 @@ takes only the keys that say where the model's memory sits").
 - Every probe or benchmark request on this node sends `"temperature": 1.0` (user, 2026-12-22), never the
   preset's default and never 0: a drafter's acceptance, and so its speed, depends on the sampling, and
   temperature 0 inflates it. With temperature 1 each run writes a different text, so compare means over
-  several requests, not one.
+  several requests, not one. The temperature a request really ran at is in the slot's `sampler params`
+  journal line, printed when the request starts (`temp = ...`): read it instead of assuming from the body.
 
 ### Reporting
 
