@@ -124,6 +124,9 @@ pub fn run(backend: Backend, deb: bool, rpm: bool, keep_staging: bool) -> Result
             file.display(),
             util::du("-m", file)
         ));
+        if let Some(text) = size_warning(file, fs::metadata(file)?.len()) {
+            ui::warn(text);
+        }
     }
     ui::say("");
     Ok(())
@@ -276,6 +279,18 @@ fn stage_licences(
     lines.sort();
     fs::write(dir.join("README.txt"), lines.join("\n") + "\n")?;
     normalise(&dir)
+}
+
+/// The warning for a package file GitHub would refuse as a release asset (2 GiB or more).
+fn size_warning(file: &Path, bytes: u64) -> Option<String> {
+    const GIB: u64 = 1 << 30;
+    (bytes >= 2 * GIB).then(|| {
+        format!(
+            "{} is {:.2} GiB: GitHub takes release assets under 2 GiB only",
+            file.display(),
+            bytes as f64 / GIB as f64
+        )
+    })
 }
 
 #[cfg(test)]
@@ -486,7 +501,7 @@ fn build_rpm(b: &Build) -> Result<()> {
          %global __strip /bin/true\n\
          %global __os_install_post %{{nil}}\n\
          %global _build_id_links none\n\
-         %global _binary_payload w3T0.zstdio\n\
+         %global _binary_payload w6T0.xzdio\n\
          {excludes}\
          \n\
          %description\n\
@@ -621,9 +636,9 @@ fn build_deb(d: &Deb) -> Result<()> {
     let script = debian.join("postinst");
     fs::write(&script, postinst(d.pkg))?;
     set_mode(&script, 0o755)?;
-    // zstd: the engine is several GiB of GPU kernels and xz would take many minutes.
+    // xz, slower than zstd but smaller: GitHub limits the size of a release asset.
     let status = cmd("dpkg-deb")
-        .args(["--root-owner-group", "-Zzstd", "--build"])
+        .args(["--root-owner-group", "-Zxz", "-z6", "--build"])
         .arg(d.root)
         .arg(d.file)
         .stdout(std::process::Stdio::null())
