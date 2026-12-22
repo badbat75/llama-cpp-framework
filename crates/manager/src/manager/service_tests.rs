@@ -17635,7 +17635,7 @@ pub(crate) fn manager_ip2_write_refusals_e2e() {
     // The keys that stayed land.
     let stayed = real_model_files(
         dir.path(),
-        "[alpha]\nmodel = /models/alpha.gguf\ntemp = 0.7\n",
+        "[alpha]\nmodel = /models/alpha.gguf\nchat-template = chatml\n",
     );
     assert_eq!(
         m.write_file(&alice, "models.ini", &stayed, false),
@@ -31657,41 +31657,6 @@ pub(crate) fn nb4_e_a_start_after_a_crash_resumes_e2e() {
     assert_eq!(t.snapshot(), before, "a second run writes nothing");
 }
 
-/// NB4, the start gate: the manager's start runs the migration only when
-/// `NEUTRAL_MIGRATION_AT_START` is on (off until NB9); the migration itself is built either way.
-#[cfg(test)]
-pub(crate) fn nb4_f_the_start_runs_the_migration_only_when_the_gate_is_on_e2e() {
-    let pool = "[1a1a1a1a]\nmodel = /m/a.gguf\ndisplay-name = Alpha\ntemp = 0.3\n";
-    let t = Nb4::new(pool, None, "");
-
-    let _ = t.manager().start_up();
-    assert_eq!(
-        crate::paths::model_profiles_ini().exists(),
-        NEUTRAL_MIGRATION_AT_START,
-        "the start writes the record exactly when the gate is on"
-    );
-    assert_eq!(
-        t.llama.join("models.ini.pre-neutral").exists(),
-        NEUTRAL_MIGRATION_AT_START
-    );
-    if !NEUTRAL_MIGRATION_AT_START {
-        assert_eq!(
-            std::fs::read_to_string(t.llama.join("models.ini"))
-                .ok()
-                .as_deref(),
-            Some(pool),
-            "gate off: the pool is untouched"
-        );
-    }
-
-    // The migration is built: called directly it runs whatever the gate says.
-    assert!(t.manager().migrate_neutral(), "{}", t.log());
-    assert!(
-        crate::paths::model_profiles_ini().exists(),
-        "a direct call writes the record"
-    );
-}
-
 /// NB4 review D1: a resume after a rename. The first run wrote Strata's renamed name to the
 /// record and crashed before the forms; the form still holds the original name. The next run
 /// finishes: the form loses its `display-name`, no conflict line is kept or logged.
@@ -31788,6 +31753,264 @@ pub(crate) fn nb4_i_an_id_clash_in_another_case_stops_too_e2e() {
         t.log().to_lowercase().contains("abcd1234"),
         "logged: {}",
         t.log()
+    );
+}
+
+// ── NB9e: the start migrates ────────────────────────────────────────────
+
+/// NB9e: the start on a two-pool tree with a Swift-shaped pair writes the record and the node's
+/// tags file; the render is the preset it was and nothing is pending; a second start writes
+/// nothing.
+#[cfg(test)]
+pub(crate) fn nb9e_a_the_start_migrates_a_two_pool_tree_e2e() {
+    // `temp` first: the migrated render has the neutral lines after the form's, so its bytes
+    // move and only the re-stamp keeps the instance from showing as pending.
+    let llama_pool = "[1111111a]\ntemp = 0.6\nmodel = /models/swift.gguf\ndisplay-name = Swift\nrepeat-penalty = 1.1\n";
+    let strata_pool =
+        "[1111111b]\nnative = /models/swift-strata\ndisplay-name = Swift\ntemperature = 0.6\n";
+    let profiles = "[9a9a9a9a]\nServerProfile = 3c3c3c3c\n[9a9a9a9a/5a5a5a5a]\nsame-as = 1111111a\ndisplay-name = Swift\n";
+    let t = Nb4::new(llama_pool, Some(strata_pool), profiles);
+    let put = |dir: &std::path::Path, name: &str, text: &str| {
+        std::fs::write(dir.join(name), text).expect(name)
+    };
+    put(
+        &t.llama,
+        "instances.ini",
+        "[7c7c7c7c]\nInstanceProfile = 9a9a9a9a\nBind = localhost\nPort = 23640\n",
+    );
+    put(&t.llama, "server@3c3c3c3c.ini", "[Server]\n");
+    put(&t.llama, "model-tags.ini", "[1111111a]\nTags = chat\n");
+    put(&t.strata, "model-tags.ini", "[1111111b]\nTags = fast\n");
+    let failures = t.manager().render_all_locked();
+    assert!(failures.is_empty(), "{failures:?}");
+    let render = || std::fs::read_to_string(t.llama.join("models@7c7c7c7c.ini")).expect("render");
+    let old = render();
+    crate::manager::service::write_applied("7c7c7c7c").expect("applied");
+    assert!(
+        !t.manager().pending_restart("7c7c7c7c"),
+        "control: nothing pending"
+    );
+
+    let m = t.manager();
+    let failures = m.start_up();
+    assert!(failures.is_empty(), "{failures:?}");
+
+    let record = nb4_record();
+    assert_eq!(
+        nb4_key(&record, "1111111a", "display-name").as_deref(),
+        Some("Swift"),
+        "the start writes the record: {}",
+        t.log()
+    );
+    assert_eq!(
+        nb4_key(&record, "1111111b", "display-name").as_deref(),
+        Some("Swift_cp01")
+    );
+    assert_eq!(
+        nb4_key(&record, "1111111a", "temperature").as_deref(),
+        Some("0.6")
+    );
+    let node_tags = pai_core::ini::parse_sections(
+        &std::fs::read_to_string(crate::paths::system_config_dir().join("model-tags.ini"))
+            .expect("the node's tags file"),
+    );
+    assert_eq!(
+        nb4_key(&node_tags, "1111111a", "Tags").as_deref(),
+        Some("chat")
+    );
+    assert_eq!(
+        nb4_key(&node_tags, "1111111b", "Tags").as_deref(),
+        Some("fast")
+    );
+    assert!(!t.llama.join("model-tags.ini").exists());
+    assert!(!t.strata.join("model-tags.ini").exists());
+
+    let new = render();
+    assert!(
+        pai_core::assign::same_preset(&old, &new),
+        "same preset:\n{old}\n---\n{new}"
+    );
+    assert!(!m.pending_restart("7c7c7c7c"), "nothing pending");
+
+    let before = t.snapshot();
+    let lines = t.log.lock().unwrap().len();
+    assert!(t.manager().start_up().is_empty());
+    assert_eq!(t.snapshot(), before, "a second start writes nothing");
+    assert_eq!(t.log.lock().unwrap().len(), lines, "{}", t.log());
+    assert!(!t.manager().pending_restart("7c7c7c7c"));
+}
+
+/// NB9e: a start whose step 1 fails does not migrate; the next good one does.
+#[cfg(test)]
+pub(crate) fn nb9e_b_a_failed_step_1_is_not_followed_by_the_migration_e2e() {
+    let pool = "[1111111a]\nmodel = /m/a.gguf\ndisplay-name = Alpha\ntemp = 0.3\n";
+    let t = Nb4::new(pool, None, "");
+    // Step 1 reads this file and the neutral migration does not: a folder there fails the one
+    // and would leave the other free to run.
+    let blocker = t.llama.join("models.ini.disabled");
+    std::fs::create_dir(&blocker).expect("blocker");
+
+    let _ = t.manager().start_up();
+    assert!(
+        t.log().contains("models.ini.disabled"),
+        "control: step 1 failed: {}",
+        t.log()
+    );
+    assert!(!crate::paths::model_profiles_ini().exists(), "no record");
+    assert_eq!(
+        std::fs::read_to_string(t.llama.join("models.ini")).expect("pool"),
+        pool
+    );
+
+    std::fs::remove_dir(&blocker).expect("unblock");
+    let _ = t.manager().start_up();
+    assert_eq!(
+        nb4_key(&nb4_record(), "1111111a", "temperature").as_deref(),
+        Some("0.3"),
+        "the next start migrates: {}",
+        t.log()
+    );
+}
+
+/// NB9e: a start whose re-key fails does not migrate, or the record would be keyed by the old
+/// name; the next start re-keys and migrates under the new id.
+#[cfg(test)]
+pub(crate) fn nb9e_c_a_failed_rekey_is_not_followed_by_the_migration_e2e() {
+    let pool = "[alpha]\nmodel = /m/a.gguf\ntemp = 0.3\n";
+    let t = Nb4::new(pool, None, "");
+
+    let failed = t.manager().with_id_random(|| None);
+    let _ = failed.start_up();
+    assert!(
+        failed.rekey_failed(),
+        "control: the re-key failed: {}",
+        t.log()
+    );
+    assert!(!crate::paths::model_profiles_ini().exists(), "no record");
+    assert_eq!(
+        std::fs::read_to_string(t.llama.join("models.ini")).expect("pool"),
+        pool
+    );
+
+    let _ = t
+        .manager()
+        .with_id_random(|| Some([0x1a, 0x2b, 0x3c, 0x4d]))
+        .start_up();
+    let record = nb4_record();
+    assert_eq!(
+        nb4_key(&record, "1a2b3c4d", "temperature").as_deref(),
+        Some("0.3"),
+        "the next start re-keys and migrates: {}",
+        t.log()
+    );
+    assert_eq!(
+        nb4_key(&record, "1a2b3c4d", "display-name").as_deref(),
+        Some("alpha")
+    );
+}
+
+/// NB9e: a profile with a form on each engine (one id in both pools, the record there) stays
+/// whole over three starts. The second profile is a crash's leftover, which the first start
+/// finishes.
+#[cfg(test)]
+pub(crate) fn nb9e_d_a_two_form_profile_survives_later_starts_e2e() {
+    let t = Nb4::new(
+        "[1111111a]\nmodel = /m/l.gguf\n\n[2222222a]\nmodel = /m/o.gguf\ntemp = 0.5\n",
+        Some("[1111111a]\nnative = /m/s\n"),
+        "",
+    );
+    std::fs::write(
+        crate::paths::model_profiles_ini(),
+        "[1111111a]\ndisplay-name = Both\ntemperature = 0.4\n\n[2222222a]\ndisplay-name = Left\n",
+    )
+    .expect("the record");
+
+    let _ = t.manager().start_up();
+    let record = nb4_record();
+    assert_eq!(
+        nb4_key(&record, "2222222a", "temperature").as_deref(),
+        Some("0.5"),
+        "the first start finishes the split: {}",
+        t.log()
+    );
+    assert_eq!(
+        nb4_key(&record, "1111111a", "display-name").as_deref(),
+        Some("Both")
+    );
+    assert_eq!(
+        nb4_key(&record, "1111111a", "temperature").as_deref(),
+        Some("0.4")
+    );
+    let form =
+        |dir: &std::path::Path| std::fs::read_to_string(dir.join("models.ini")).expect("form");
+    assert!(form(&t.llama).contains("[1111111a]\nmodel = /m/l.gguf\n"));
+    assert_eq!(form(&t.strata), "[1111111a]\nnative = /m/s\n");
+
+    let before = t.snapshot();
+    for start in [2, 3] {
+        let _ = t.manager().start_up();
+        assert_eq!(t.snapshot(), before, "start {start} writes nothing");
+    }
+    assert!(!t.log().contains("both pools"), "{}", t.log());
+}
+
+/// NB9e review: on a migrated tree the form holds no name, the record does: an entry with no
+/// `same-as` (a hand edit) becomes a Shadow served under that name, not under the id.
+#[cfg(test)]
+pub(crate) fn nb9e_e_a_bare_entry_on_a_migrated_tree_is_served_by_the_records_name_e2e() {
+    let t = Nb4::new(
+        "[1111111a]\nmodel = /m/a.gguf\n",
+        None,
+        "[9a9a9a9a]\nServerProfile = 3c3c3c3c\n[9a9a9a9a/1111111a]\n",
+    );
+    std::fs::write(
+        crate::paths::model_profiles_ini(),
+        "[1111111a]\ndisplay-name = Named\n",
+    )
+    .expect("the record");
+
+    let _ = t
+        .manager()
+        .with_id_random(|| Some([0x1a, 0x2b, 0x3c, 0x4d]))
+        .start_up();
+
+    let shadows = pai_core::ini::parse_sections(
+        &std::fs::read_to_string(t.llama.join("instance-profiles.ini")).expect("profiles"),
+    );
+    assert_eq!(
+        nb4_key(&shadows, "9a9a9a9a/1a2b3c4d", "same-as").as_deref(),
+        Some("1111111a"),
+        "control: the entry became a Shadow: {}",
+        t.log()
+    );
+    assert_eq!(
+        nb4_key(&shadows, "9a9a9a9a/1a2b3c4d", "display-name").as_deref(),
+        Some("Named")
+    );
+}
+
+/// NB9e review: a start whose Shadow migration fails does not migrate the profiles.
+#[cfg(test)]
+pub(crate) fn nb9e_f_a_failed_shadow_migration_is_not_followed_by_the_migration_e2e() {
+    let pool = "[1111111a]\nmodel = /m/a.gguf\ndisplay-name = Alpha\ntemp = 0.3\n";
+    let t = Nb4::new(
+        pool,
+        None,
+        "[9a9a9a9a]\nServerProfile = 3c3c3c3c\n[9a9a9a9a/1111111a]\n",
+    );
+
+    // No id to draw: the Shadow migration fails, and nothing else before the profiles' does.
+    let failed = t.manager().with_id_random(|| None);
+    let _ = failed.start_up();
+    assert!(
+        !failed.rekey_failed() && t.log().contains("no-id-space"),
+        "control: the Shadow migration alone failed: {}",
+        t.log()
+    );
+    assert!(!crate::paths::model_profiles_ini().exists(), "no record");
+    assert_eq!(
+        std::fs::read_to_string(t.llama.join("models.ini")).expect("pool"),
+        pool
     );
 }
 

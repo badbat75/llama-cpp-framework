@@ -19,7 +19,10 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
 - `:8580` is the gateway, not an engine; the OpenCode agents of this repo run on it, so an engine you
   restart is the model other agents are using. The engine's own port is the instance's
   (`llama.cpp :23620` = `e3c2f44b`, `:23621` = the embedding instance, `strata :23622`).
-- Config, all root-owned, all the manager's: `/etc/llama.cpp/` holds `models.ini` (the model profiles),
+- Config, all root-owned, all the manager's: `/etc/private-ai/model-profiles.ini` is the record of
+  every model profile, one for both engines (name, sampling, `reasoning-effort`; the tags in `model-tags.ini`
+  beside it); `/etc/llama.cpp/` holds `models.ini` (llama.cpp's own keys of each profile, same id; Strata's
+  are in `/etc/strata/models.ini`),
   `instance-profiles.ini` (the pool: one `[<profile>]` section plus one `[<profile>/<model>]` entry per
   model), `instances.ini`, `server@<id>.ini`, `launch@<id>.ini`; `/etc/private-ai/` holds `bff.ini`,
   `manager.ini`, `gateway.ini`. `models@<id>.ini` is GENERATED at the instance's start from the enabled
@@ -37,17 +40,22 @@ takes only the keys that say where the model's memory sits").
   `fit`, `load-mode`, `no-host`, `op-offload`, `repack`): the entry of the instance profile, written with
   `pai instance-profile placement <profile> <model> key=value ...`. `key=` (empty) removes the key. It
   reads, changes and sends the entry WHOLE, so several keys of one change go in ONE call.
-- **The model's own keys** (`display-name`, `model`, `model-draft`, `mmproj`, `spec-type`,
-  `spec-ngram-*`, `spec-draft-n-*`, the sampling keys, `reasoning-effort`): the model profile. `pai
+- **The model's own keys**: the model profile. The neutral ones (`display-name`, `temperature`, `top-k`, `top-p`,
+  `min-p`, `presence-penalty`, `repetition-penalty`, `reasoning-effort`) are in the record, never in an engine's
+  `models.ini`; the rest (`model`, `model-draft`, `mmproj`, `spec-type`, `spec-ngram-*`, `spec-draft-n-*`) in
+  the engine's. `temp` and `repeat-penalty` are refused. `pai
   model-profile` only lists, shows, deletes, downloads and fits: it has NO write verb. Write them through
-  the manager's `UpdateModelProfile` (`ssa(ss)a(ss)s`: profile, engine `llama.cpp` or `strata`, the
-  record's neutral values, EVERY key of the section (one left out is dropped), and the revision, which is
-  the section's raw text in the manager's view). On this node there is no `model-profiles.ini` record yet,
-  so `values` is empty and the revision is the `models.ini` section's raw text from its header line up to
-  the next header (or the end of the file). As a member of `pai`, this works (2026-12-22):
+  the manager's `UpdateModelProfile` (`ssa(ss)a(ss)s`: profile, engine `llama.cpp` or `strata`, values, form,
+  revision). `values`: every neutral key the profile is to KEEP, in neutral names, without `display-name` (a
+  rename is `SetModelProfileName`); one left out is DELETED, so an empty list erases the sampling. `form`: every
+  key of the engine's own `models.ini` section, one left out is dropped too. The revision is built by the
+  caller, `ReadFile` gives each file raw: the engine's `[<id>]` section, header to next header, with the
+  record's lines of that id added after its last non-blank line, in the record's order, as `key = value`, in the
+  engine's names (llama.cpp: `temp`, `repeat-penalty`), `display-name` included. As a member of `pai`:
   `busctl --system call org.privateai.Manager1 /org/privateai/Manager1 org.privateai.Manager1
-  UpdateModelProfile 'ssa(ss)a(ss)s' <id> llama.cpp 0 <n> <k1> <v1> ... "<revision>"`. Back up
-  `models.ini` first and check the result with `cmp` against the backup when restoring.
+  UpdateModelProfile 'ssa(ss)a(ss)s' <id> llama.cpp <n> <k> <v> ... <n> <k> <v> ... "<revision>"` (run on
+  2026-12-22 before the record existed, not since: the web UI's page is the easier way). Back up `models.ini`
+  and `model-profiles.ini` first and check the result with `cmp` against the backups when restoring.
 - `pai instance-profile placement` refuses `enabled`: switching which model an instance serves is
   `SetInstanceProfileShadowEnabled ssb <profile> <entry> <true|false>` over D-Bus (one call per entry),
   then a restart.

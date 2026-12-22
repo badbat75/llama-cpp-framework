@@ -4172,7 +4172,8 @@ pub(crate) fn manager_dbus_client_ip4a_e2e() {
 
     // ── The pool's compare and swap: the rows of a write that re-renders both ─
     let base = pool();
-    let warm = base.replace("temp = 0.7", "temp = 0.9");
+    // A form key: the sampling is in the record after the start, not in the pool.
+    let warm = base.replacen("alpha.gguf\n", "alpha.gguf\nchat-template = chatml\n", 1);
     assert_ne!(warm, base, "IP4a: the pool write is a real change");
     let moved = on("the pool save", &client, move |c| {
         c.write_file_if("models.ini", &warm, &base)

@@ -715,7 +715,8 @@ pub(crate) fn ip3c_saves_answer_convergence_e2e() {
 
     // ── 7a. The model profile save: the pool write, re-rendering every render
     // whose instance profile has an entry for it ────────────────────────────
-    let warm = pool().replace("temp = 0.7", "temp = 0.9");
+    // A form key: the sampling is in the record after the start, not in the pool.
+    let warm = pool().replacen("alpha.gguf\n", "alpha.gguf\nchat-template = chatml\n", 1);
     assert_ne!(warm, pool(), "IP3c 7: the pool write is a real change");
     converging(
         &m,
@@ -946,7 +947,7 @@ pub(crate) fn ip3c_saves_answer_convergence_e2e() {
         "WriteFileIf",
         &(
             POOL.to_string(),
-            pool().replace("temp = 0.9", "temp = 0.8"),
+            pool().replace("chat-template = chatml", "chat-template = llama3"),
             pool(),
         ),
     );

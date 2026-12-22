@@ -215,6 +215,14 @@ jobs:
           foreach ($file in 'models.ini', 'instance-profiles.ini', 'instances.ini') {
             if (-not (Test-Path "$env:ProgramData\llama.cpp\config\$file")) { throw "no $file in ProgramData\llama.cpp\config" }
           }
+          # The manager's first start writes the model profile record (step 32, NB9e), empty
+          # on a fresh install: 15 tries, 2 s apart, as above.
+          $record = "$env:ProgramData\private-ai\config\model-profiles.ini"
+          foreach ($try in 1..15) {
+            if (Test-Path -LiteralPath $record) { break }
+            Start-Sleep -Seconds 2
+          }
+          if (-not (Test-Path -LiteralPath $record)) { Write-ReKeyDiagnostics; throw "no model-profiles.ini at $record after 30 s" }
           # The re-key completed (M8): one section in instances.ini, the instance
           # profile 8 hex (its server profile is checked by Get-DefaultServerFile),
           # no service llama.cpp_default and the service llama.cpp_<id> made by the

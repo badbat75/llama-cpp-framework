@@ -93,7 +93,7 @@ context, the budget of step 2. Say in the report that the numbers are hand-compu
 - No restart, model load, benchmark or engine install without the user's go-ahead.
 - Before the first write of the task, back up what the manager will write, timestamped:
   `sudo cp -p` of `instance-profiles.ini`, `models.ini` and `models@<I>.ini` in the
-  engine's config dir.
+  engine's config dir, and of `/etc/private-ai/model-profiles.ini` (names and sampling).
 - Touch only this task's entry: no other instance's profile, no server profile's
   `Devices`.
 - Tuning once measurements exist is `optimize-preset`, not this skill.

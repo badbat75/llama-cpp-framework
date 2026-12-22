@@ -428,9 +428,16 @@ pub(crate) fn cm5_8_an_unresolvable_tag_refuses_the_repository_before_the_child_
         !h.models.join(MODEL_DIR).join(SHARD1).exists(),
         "CM5 8: no file is placed"
     );
+    // The key, not the bytes: the start moves the profile's name to the record.
+    let pool = std::fs::read_to_string(h.sys.join("models.ini")).expect("the pool");
+    let mut keys = pai_core::ini::section_keys(&pool, "0f0a1b2c");
+    keys.retain(|(key, _)| key != "display-name");
     assert_eq!(
-        std::fs::read_to_string(h.sys.join("models.ini")).expect("the pool"),
-        POOL_Q4,
+        keys,
+        [(
+            "hf-repo".to_string(),
+            "ggml-org/Qwen4-35B-A3B-GGUF:Q4_K_M".to_string()
+        )],
         "CM5 8: the pool keeps its download key"
     );
 }

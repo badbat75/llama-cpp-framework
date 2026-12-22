@@ -385,6 +385,37 @@ fn installers_windows_checks_the_default_server_file_polls_thirty_seconds() {
     );
 }
 
+/// NB9e: the manager's first start on a fresh install writes the model profile record, and the
+/// job waits for it (the manager says Running before its start has written the files).
+#[test]
+fn installers_windows_checks_the_model_profile_record_after_the_install() {
+    let text = workflow();
+    let install = after(&text, 0, "xtask -- install", "xtask install");
+    let repair = after(
+        &text,
+        install,
+        "msiexec.exe",
+        "the first msiexec after the install",
+    );
+    let rest = &text[install..repair];
+    let throw = rest
+        .lines()
+        .find(|l| l.contains("throw") && l.contains("model-profiles.ini"))
+        .expect("no throw after the install when model-profiles.ini is missing");
+    let path = "$env:ProgramData\\private-ai\\config\\model-profiles.ini";
+    assert!(
+        rest.contains(path),
+        "the record is not looked for at {path}: {throw}"
+    );
+    let loop_at = rest[..rest.find(throw).expect("the line")]
+        .rfind("foreach ($try in 1..15)")
+        .expect("the record is read outside a bounded poll (15 tries)");
+    assert!(
+        rest[loop_at..].contains("Start-Sleep -Seconds 2"),
+        "the poll does not wait 2 s"
+    );
+}
+
 /// Test plan step 7, the MSI repair of ARCHITECTURE.md IP8 (IP8b, decided
 /// 2026-11-29): a component's condition is judged at its first install only, so
 /// a second repair of the engine with the record `instances.ini` standing and

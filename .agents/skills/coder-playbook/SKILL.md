@@ -150,3 +150,4 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills". The 
 - pai-app's build.rs needs `PRIVATE_AI_LLAMA_CPP_DIR` on every cargo command that builds it, the Linux `cargo test -p pai-app`/`-p pai-cli` runs included, not only the Windows checks: without it the build panics on the missing clone before any test runs (step 40, 2026-12-21).
 - A confirm opened from sibling buttons: every opener returns while any DELETE of the page is in flight, and its state is cleared when a re-read takes its host away.
 - A button with an icon beside words takes `icon-button-gap`; `RowConfirm`'s verb is always `#confirm-delete`.
+- On a migrated tree an engine's `models.ini` holds the form alone: in the manager, code that reads names or sampling uses `read_models_pool_of` (the view), never `read_models_pool` (raw).

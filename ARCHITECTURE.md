@@ -8461,7 +8461,7 @@ S8d7 not run; S10 and S11 moved to `PLAN.md` step 38. The shape engines' follow-
    design (recommended); (d) a save of Strata's pool cannot add or remove a profile (`strata-pool-sections`;
    recommended: create and delete own those rules).
 
-## Engine-neutral model profiles (`PLAN.md` step 32, user 2026-12-15): designed 2026-12-18 (option B, the user's choice the same day); NB1 to NB8 built, the migration switched off, NB9 open
+## Engine-neutral model profiles (`PLAN.md` step 32, user 2026-12-15): designed 2026-12-18 (option B, the user's choice the same day); NB1 to NB9e built, the migration on; NB9d (macOS) open
 
 The requirement (user, 2026-12-15): the model's own settings in a model profile are written with neutral names, and each
 engine's render translates them; the Shadow is the model's form for one engine, in that engine's terms. Done when today's
@@ -8756,8 +8756,8 @@ the new key; neutral names on macOS too.
       tags the web UI shows. No `strata@` instance ran on 2026-12-22, so there may be no `run@<id>.json` to compare.
     - **After.** Both instances still active with the same timestamp. Each `models@<id>.ini` holds the same sections, keys
       and values as its copy, and `launch@<id>.ini` the same bytes; `run@<id>.json`, where one exists, is compared after
-      that instance's next start. No new "restart pending". The action log has one line, the Strata record renamed
-      `<name>_cp01`, no "kept in the form" and no `migrate` failure. `model-profiles.ini` holds every profile, no form a
+      that instance's next start. No new "restart pending". The action log has one line per Strata record renamed
+      `<name>_cp01` (two on this node: `5e1a6831` and `2530fe0d`, which share a name with a llama.cpp profile), no "kept in the form" and no `migrate` failure. `model-profiles.ini` holds every profile, no form a
       neutral key, the engine tags files are gone, their `.pre-neutral` copies are there, and the tags still show in the
       web UI. `pai model-profile list` shows names, `show` the sampling. Restart the manager once: no file changes. A
       request to the running model still answers under its served name.

@@ -225,9 +225,14 @@ pub(crate) fn ip3b_create_model_profile_e2e() {
         Ok(()),
         "IP3b 1a: a copy of a pool profile lands"
     );
-    let pool = read(POOL);
+    // As the readers see the copy: its form joined with the record, which holds the sampling
+    // once the start has moved it there.
+    let record = std::fs::read_to_string(crate::paths::model_profiles_ini()).unwrap_or_default();
+    let pool = pai_core::model_pool::view(pai_core::engine::Engine::LlamaCpp, &record, &read(POOL));
+    let mut copy = keys_of(&pool, "copy");
+    copy.retain(|(key, _)| key != "display-name");
     assert_eq!(
-        keys_of(&pool, "copy"),
+        copy,
         vec![
             ("model".to_string(), path.clone()),
             ("temp".to_string(), "0.7".to_string())

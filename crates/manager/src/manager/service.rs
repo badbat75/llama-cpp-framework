@@ -7996,9 +7996,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         };
         // NB4: the model profile record, after the Shadows (they carry the served names) and
         // before the render pass; a stop is logged and the render reads the pools as they are.
-        if NEUTRAL_MIGRATION_AT_START
-            && neutral_migration_may_run(!migrated.is_empty(), self.rekey_failed(), shadows_ok)
-        {
+        if neutral_migration_may_run(!migrated.is_empty(), self.rekey_failed(), shadows_ok) {
             self.migrate_neutral();
         }
         // CM5: the one-time adoption of the Hugging Face cache folders, before
@@ -8024,7 +8022,8 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     fn migrate_shadows(&self) -> bool {
         let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
         let migrated = self.pool_text().and_then(|text| {
-            let models = read_models_pool(&self.dirs())?;
+            // The view: on a tree with the record the served names are there, not in the form.
+            let models = read_models_pool_of(&self.dirs(), Engine::LlamaCpp)?;
             // A missing models.ini has no section to convert to: nothing to do.
             if pai_core::ini::parse_sections(&models).is_empty() {
                 return Ok(());
@@ -12690,10 +12689,6 @@ fn open_applied(
     }
     Ok(file)
 }
-
-/// NB4: whether the manager's start runs [`Manager::migrate_neutral`]. Off until NB9 moves the
-/// bff and `pai` to the neutral record: the readers there still read the raw `models.ini`.
-pub(crate) const NEUTRAL_MIGRATION_AT_START: bool = false;
 
 /// The file a launched instance records the pair it started with in: `applied`
 /// in its own state folder, which the instance's account writes and the manager

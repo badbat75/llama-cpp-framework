@@ -174,3 +174,4 @@ the isolated e2e phases, `PAI_TEST_ISOLATED_BOUND_MS`) is in `crates/README.md` 
 - A new file read through `pai`'s seam needs an arm in `DiskClient::path` (`mod fake`, crates/app/src/server_control.rs), else the pai-cli e2e tests fail with `BadFileName`; `.migrated()` builds a node with the record.
 - A `models.ini` write that adds or changes `[*]` is refused whole: a comment after it counts as a change; seed `[*]` on disk.
 - A name-rule pin on a file whose held names are kept must use an id the file does not hold.
+- A dry run of the manager's start on copied node files needs the engines' version files too, or the renders lose ROCm's `load-mode`; and keep `TMPDIR` out of the session scratch folder for `pai-manager` (the ownership checks fail there).

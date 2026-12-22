@@ -40,7 +40,8 @@ pai bench query summary --db benchmarks/bench.db --model <name> \
 
 Config lives in the manager's tree: `/etc/llama.cpp/` on Linux, `%ProgramData%\llama.cpp\config\`
 on Windows (type-checked only there): `server@default.ini`, `models.ini` (the model profiles: the
-model's own keys) and the instance profile pool `instance-profiles.ini` (the placement and memory
+engine's own keys; the name and the sampling are in the record `model-profiles.ini` of the framework's
+config dir, `/etc/private-ai/` on Linux, as `temperature`, `repetition-penalty`...) and the instance profile pool `instance-profiles.ini` (the placement and memory
 keys, in the entry `[<profile>/<model>]`), root-owned, so a hand edit needs the administrator's
 rights; `settings.ini` is the per-user file, `instances.ini` is written only through the manager.
 **A model profile has no switch under the manager** (IP7f, 1724495d): it is on for an instance when
@@ -52,7 +53,7 @@ engine itself).
 `default` runs, not `models.ini`** (IP7b, `crates/app/src/bench/sweep.rs` `write_entry`): back up
 `instance-profiles.ini` too, and the model must be listed there (`no-instance-profile-model`
 refuses a sweep of a model the profile does not list).
-**Back up before any edit**: `sudo cp /etc/llama.cpp/models.ini /etc/llama.cpp/models.ini.bak-$(date +%Y%m%d-%H%M%S)` (the write lands in the root-owned tree, so it needs root too).
+**Back up before any edit**: `sudo cp /etc/llama.cpp/models.ini /etc/llama.cpp/models.ini.bak-$(date +%Y%m%d-%H%M%S)` (the write lands in the root-owned tree, so it needs root too), and `model-profiles.ini` the same way.
 
 Ask the user (once, only what is unknown):
 - the minimum acceptable context (`ctx-size`) and slot count (`parallel`);
@@ -253,8 +254,8 @@ pai bench run --model-profile <id> --key <key> --values '<a>,<b>,<c>' \
   `,` and sweeps `16` and `50`. `unset` removes the key for a leg. Ranges: `2..8`.
 - Not every preset key is sweepable (`mmproj-device` is refused, `mmproj-offload` is
   not; the refusal lists the sweepable keys): set the key where it lives (the entry
-  `[<profile>/<model>]` of `instance-profiles.ini` for a placement key, `models.ini` for the
-  rest), then run a
+  `[<profile>/<model>]` of `instance-profiles.ini` for a placement key, `model-profiles.ini` for
+  a name or sampling key, `models.ini` for the rest), then run a
   one-leg sweep of a sweepable key (its current value) into the same campaign; the run
   records every key, so `bench query runs --show <key>` tells the legs apart even though
   their labels look alike. Launch-line levers are not preset keys at all: `Threads` and
@@ -414,7 +415,7 @@ the repo's database; on this machine it does.)
 1. Present a table: candidate, prefill and decode (short and long prompt, mean +- sd),
    free VRAM per card after prefill, context reached. Recommend one; the user decides
    when the trade is speed vs margin or context.
-2. Apply the chosen values to models.ini and, for a placement or memory key, to the entry of the
+2. Apply the chosen values to models.ini (a sampling key: to the record `model-profiles.ini`) and, for a placement or memory key, to the entry of the
    instance profile that lists the model (back both up first), restart, run one confirming
    long-prompt measurement and the memory readout.
 3. `pai bench answer <campaign> "<conclusion with the numbers>"`, and

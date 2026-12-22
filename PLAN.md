@@ -219,7 +219,7 @@ today's `models.ini`.
   alone show that engine's default instead of "each engine's default", the no-engine notice links to the Model profiles
   list, `--space-3` between the Origin row and "On this page" at 320 px, Reasoning effort's default text inline as on the
   rows above it), NB8c the engine actions and the retired routes (MP121.12 to .17, done 2026-12-22); NB9 in five slices (ARCHITECTURE.md, the slices of "Engine-neutral model profiles", 2026-12-22):
-  NB9a the manager on a migrated tree (done 2026-12-22), NB9b the start around the migration (done 2026-12-22, gate still off), NB9c `pai` under the manager (done 2026-12-22), NB9e the gate on with a Windows CI run and the skills, NB9d macOS, which does not hold the gate;
+  NB9a the manager on a migrated tree (done 2026-12-22), NB9b the start around the migration (done 2026-12-22), NB9c `pai` under the manager (done 2026-12-22), NB9e the gate on, with the skills (built 2026-12-22; left: the Windows CI run and the deploy check), NB9d macOS, which does not hold the gate;
   before NB9e's deploy the installed debs are copied out of `dist/` and no sweep, bench or hand edit of the pools runs; then the deploy check (every `models@<id>.ini` `same_preset`
   before and after, `run@<id>.json` byte for byte, no "restart pending") and the hand merge.
   Then the docs pass: api-contract.md (rows ~94-95, sections ~591-772 and 924, the "proposed" header of NB7, ~1157,
@@ -620,7 +620,8 @@ pre-releases (Windows and macOS installers have run only in CI with a minimal en
   Watch: the `33 E2.9 ... no Connect button` pin was seen red once, focus on the h1 at HfConnect33 1120,
   not reproduced.
 - IP7b: the real-machine check, one short sweep on the GPUs, needs the user's go-ahead.
-- Test flakes (red under load, green alone): `HfConnect33.test.tsx` 33 E2.4, pai-bff's session
+- Test flakes (red under load, green alone): pai-bff's `lv4_download_is_cut_at_5_mib_...`,
+  `lv8a_download_with_frames_past_8_mib_...` and `m5b_history_of_over_8_mib_...` (load 39, 2026-12-22), `HfConnect33.test.tsx` 33 E2.4, pai-bff's session
   `ten_checks_in_flight_hold_the_address`, `ModelProfilePage.test.tsx` 2d.63 (title asserted before the
   effect writes it), `NodeNav.test.tsx` ~211 (a read count), `SignInOnly.test.tsx` S1a.10,
   `NamesPagesV2b.test.tsx` and `NamesPagesV2b2.test.tsx` 28 V2b.1, InstanceProfiles1 26.2, Instances17c

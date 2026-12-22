@@ -2015,15 +2015,6 @@ fn nb4_e_a_start_after_a_crash_resumes_e2e() {
 }
 
 #[test]
-fn nb4_f_the_start_runs_the_migration_only_when_the_gate_is_on_e2e() {
-    // ── NB4: the start-time migration to the neutral record ─────────────
-    isolated(
-        "tests::nb4_f_the_start_runs_the_migration_only_when_the_gate_is_on_e2e",
-        crate::manager::service::nb4_f_the_start_runs_the_migration_only_when_the_gate_is_on_e2e,
-    );
-}
-
-#[test]
 fn nb4_g_a_resume_after_a_rename_strips_the_original_name_e2e() {
     // ── NB4 review: the migration's resume, backups and id clash ────────
     isolated(
@@ -2047,6 +2038,60 @@ fn nb4_i_an_id_clash_in_another_case_stops_too_e2e() {
     isolated(
         "tests::nb4_i_an_id_clash_in_another_case_stops_too_e2e",
         crate::manager::service::nb4_i_an_id_clash_in_another_case_stops_too_e2e,
+    );
+}
+
+#[test]
+fn nb9e_a_the_start_migrates_a_two_pool_tree_e2e() {
+    // ── NB9e: the start migrates ────────────────────────────────────────
+    isolated(
+        "tests::nb9e_a_the_start_migrates_a_two_pool_tree_e2e",
+        crate::manager::service::nb9e_a_the_start_migrates_a_two_pool_tree_e2e,
+    );
+}
+
+#[test]
+fn nb9e_b_a_failed_step_1_is_not_followed_by_the_migration_e2e() {
+    // ── NB9e: the start migrates ────────────────────────────────────────
+    isolated(
+        "tests::nb9e_b_a_failed_step_1_is_not_followed_by_the_migration_e2e",
+        crate::manager::service::nb9e_b_a_failed_step_1_is_not_followed_by_the_migration_e2e,
+    );
+}
+
+#[test]
+fn nb9e_c_a_failed_rekey_is_not_followed_by_the_migration_e2e() {
+    // ── NB9e: the start migrates ────────────────────────────────────────
+    isolated(
+        "tests::nb9e_c_a_failed_rekey_is_not_followed_by_the_migration_e2e",
+        crate::manager::service::nb9e_c_a_failed_rekey_is_not_followed_by_the_migration_e2e,
+    );
+}
+
+#[test]
+fn nb9e_d_a_two_form_profile_survives_later_starts_e2e() {
+    // ── NB9e: the start migrates ────────────────────────────────────────
+    isolated(
+        "tests::nb9e_d_a_two_form_profile_survives_later_starts_e2e",
+        crate::manager::service::nb9e_d_a_two_form_profile_survives_later_starts_e2e,
+    );
+}
+
+#[test]
+fn nb9e_e_a_bare_entry_on_a_migrated_tree_is_served_by_the_records_name_e2e() {
+    // ── NB9e review: the Shadows around the profiles' migration ─────────
+    isolated(
+        "tests::nb9e_e_a_bare_entry_on_a_migrated_tree_is_served_by_the_records_name_e2e",
+        crate::manager::service::nb9e_e_a_bare_entry_on_a_migrated_tree_is_served_by_the_records_name_e2e,
+    );
+}
+
+#[test]
+fn nb9e_f_a_failed_shadow_migration_is_not_followed_by_the_migration_e2e() {
+    // ── NB9e review: the Shadows around the profiles' migration ─────────
+    isolated(
+        "tests::nb9e_f_a_failed_shadow_migration_is_not_followed_by_the_migration_e2e",
+        crate::manager::service::nb9e_f_a_failed_shadow_migration_is_not_followed_by_the_migration_e2e,
     );
 }
 
