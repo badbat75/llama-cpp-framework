@@ -6579,6 +6579,33 @@ fn nm_kpack_launch_exports_the_archive_path() {
 
 #[cfg(unix)]
 #[test]
+fn r9700_a_hip_launch_exports_the_exact_path() {
+    isolated(
+        "tests::r9700_a_hip_launch_exports_the_exact_path",
+        strata_launch_e2e::r9700_a_hip_launch_exports_the_exact_path_phase,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn r9700_the_managers_own_choice_is_left_alone() {
+    isolated(
+        "tests::r9700_the_managers_own_choice_is_left_alone",
+        strata_launch_e2e::r9700_the_managers_own_choice_is_left_alone_phase,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn r9700_a_cuda_launch_does_not_get_the_exact_path() {
+    isolated(
+        "tests::r9700_a_cuda_launch_does_not_get_the_exact_path",
+        strata_launch_e2e::r9700_a_cuda_launch_does_not_get_the_exact_path_phase,
+    );
+}
+
+#[cfg(unix)]
+#[test]
 fn sa1_1_the_launch_records_its_digest_and_the_address_it_passes() {
     isolated(
         "tests::sa1_1_the_launch_records_its_digest_and_the_address_it_passes",

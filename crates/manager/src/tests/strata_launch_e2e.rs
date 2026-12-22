@@ -803,3 +803,76 @@ pub(crate) fn nm_kpack_launch_exports_the_archive_path_phase() {
         hip.display()
     );
 }
+
+/// The two variables by which the manager's own environment chooses the R9700 path.
+const R9700_VARS: [&str; 2] = ["STRATA_R9700_Q4", "STRATA_R9700_Q4_EXACT"];
+
+/// What the launch of `default` puts on its `Command` for `STRATA_R9700_Q4_EXACT`: `None` when it
+/// does not touch the variable, else the value set (`None` inside for a removal).
+fn launched_r9700_exact() -> Option<Option<String>> {
+    let (_exe, cmd) = strata_instance_launch("default").expect("the Strata launch");
+    let entry = cmd
+        .get_envs()
+        .find(|(key, _)| key.to_str() == Some("STRATA_R9700_Q4_EXACT"))
+        .map(|(_, val)| val.map(|v| v.to_string_lossy().into_owned()));
+    entry
+}
+
+/// R9700: a `hip` launch exports `STRATA_R9700_Q4_EXACT=1`. Runs as an isolated phase, so the
+/// environment it changes is its own process's.
+pub(crate) fn r9700_a_hip_launch_exports_the_exact_path_phase() {
+    for var in R9700_VARS {
+        std::env::remove_var(var);
+    }
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    seed(dir.path(), &record("localhost", 23671), PROFILES);
+    assert_eq!(
+        launched_r9700_exact(),
+        Some(Some("1".to_string())),
+        "R9700: the hip launch exports STRATA_R9700_Q4_EXACT=1"
+    );
+}
+
+/// R9700: either variable in the manager's own environment (a unit drop-in), whatever its value,
+/// leaves the command's `STRATA_R9700_Q4_EXACT` untouched, so the inherited choice wins.
+pub(crate) fn r9700_the_managers_own_choice_is_left_alone_phase() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    seed(dir.path(), &record("localhost", 23672), PROFILES);
+    for chosen in R9700_VARS {
+        for var in R9700_VARS {
+            std::env::remove_var(var);
+        }
+        std::env::set_var(chosen, "0");
+        assert_eq!(
+            launched_r9700_exact(),
+            None,
+            "R9700: with {chosen} set the launch leaves STRATA_R9700_Q4_EXACT alone"
+        );
+    }
+}
+
+/// R9700: a `cuda` launch does not get the variable.
+pub(crate) fn r9700_a_cuda_launch_does_not_get_the_exact_path_phase() {
+    for var in R9700_VARS {
+        std::env::remove_var(var);
+    }
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    let root = dir.path();
+    seed(root, &record("localhost", 23673), PROFILES);
+    // The same installed backend and server profile, as `cuda`.
+    let install = root.join("opt-strata");
+    std::fs::rename(install.join("hip"), install.join("cuda")).expect("cuda backend");
+    std::fs::write(
+        root.join("strata-config").join("server@srv.ini"),
+        "[Server]\nName = Swift\nBackend = cuda\nParallel = 2\n",
+    )
+    .expect("server profile");
+    assert_eq!(
+        launched_r9700_exact(),
+        None,
+        "R9700: the cuda launch does not set STRATA_R9700_Q4_EXACT"
+    );
+}
