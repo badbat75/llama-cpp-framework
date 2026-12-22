@@ -233,6 +233,9 @@ today's `models.ini`.
 - Then a release (user, 2026-12-22: "at the end of step 32, let us make a release"), with the `release` skill, `xtask test` first.
   Only what works goes in it (user, 2026-12-22): Strata 0.2.36.1, never 0.2.38. Its `strata-hip` packages are over GitHub's
   2 GiB per asset (.deb 2,151,234,572 bytes, .rpm 2,441,341,029; the limit is 2,147,483,648).
+- After the release (user, 2026-12-22, for the night, in place of the stop after step 32): go on with steps 35, 26, 31, 33,
+  41, 13e, 13f, 19 and 1, in this order, the coordinator taking the decisions and listing them for the user in the morning.
+  Steps 38 and 39 stay on hold; every other step waits for the user.
 
 ### 39. The gateway page's synopsis (user, 2026-12-18; after step 32, the user's order; on hold: the user, 2026-12-18, "stop at steps 39 and 38, try to close everything else")
 
