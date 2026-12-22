@@ -610,8 +610,9 @@ method.
 ### Saving a preset from the web (step 10 items 11b, 11c, 11d, 2h): built 2026-11-17 (3eb24b2, follow-up 26f5413); the switch retired (IP4f 3a378163), the pool one `models.ini` (IP7f)
 
 This is the design of "Saving a model profile from the web", the name the code cites: the presets became model
-profiles, `presets.ini` became `models.ini`, the route is `PUT /api/profiles/model/{id}` (`crates/bff/src/model_profiles.rs`
-`save`, `parse_body`, `apply`), the error keys took the `model-profile` prefix (`model-profiles-malformed`,
+profiles, `presets.ini` became `models.ini`, the route was `PUT /api/profiles/model/{id}` and since NB8c (7fb95eb7) is
+`PUT /api/profiles/model/{id}/document` (`crates/bff/src/model_document.rs` `save`; `parse_body` and `apply` in
+`model_profiles.rs`), the error keys took the `model-profile` prefix (`model-profiles-malformed`,
 `model-profile-changed-elsewhere`, `no-model-profile-named`, `model-profile-name-taken`, `model-profile-no-model`) and
 the checks the `models_file` / `model_profile_section` names (`pai-core` `checks.rs`). The switch on and off
 (`PUT .../enabled`, item 11b) and the switched-off file `models.ini.disabled` are retired: a model profile is on when an
@@ -630,7 +631,7 @@ file byte for byte; body `{revision, values}` with only the changed keys (a stri
 **(a) The revision covers the section, not the file**, `<file name> LF <section text, trailing blank lines cut>`, so a
 save of another model profile in the same file gives this page no 409 (the file's text would: rejected). Built
 first keyed by the bff's per-start SipHash key; since 19d-B1 (88e4d387) an unkeyed SHA-256 of the same input
-(`model_profiles.rs` `section_revision`; "Revisions that do not go stale on their own"). The manager's compare-and-swap
+(today `model_document.rs` `Files::revision`, over the record's and each form's section; "Revisions that do not go stale on their own"). The manager's compare-and-swap
 still compares whole files: that guards the window between the bff's read and its write, the revision the window
 between the page's read and the save (19d adds one retry on `Changed` when the section is untouched).
 
@@ -6185,8 +6186,9 @@ entry that cites it from its instance profile (`RemoveInstanceProfileModel`, unc
 no second step, no orphan); once the last is gone the delete is allowed and removes the pool section only, one write. A running
 instance does not matter to the delete (the Shadows are gone by then; removing an entry while its instance runs is allowed today and
 answers the running list). The delete with files (`DeleteModelProfileWithFilesAs`) has the same refusal and deletes no file when it
-refuses. `GET /api/profiles/model/{id}` gains `shadows: [{profile, profileName, id, name}]` (additive; as built the field is
-absent when the model has no Shadow, `crates/bff/src/model_profiles.rs:1130`), so the page can say why delete is refused and
+refuses. `GET /api/profiles/model/{id}/document` (the profile's read since NB8c) carries
+`shadows: [{profile, profileName, id, name, enabled, engine}]`, `[]` when the model has no Shadow
+(`crates/bff/src/model_document.rs` `document`), so the page can say why delete is refused and
 link to each instance profile; no confirmation lists running instances.
 
 **The bff.** The routes stay keyed by a model id, which for an entry is the Shadow's: `GET|PUT|DELETE

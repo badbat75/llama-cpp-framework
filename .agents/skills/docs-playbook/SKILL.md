@@ -200,3 +200,4 @@ Grep the old word, path, count and signature in every `.md` (counts in words too
 - `grep` here is ugrep (a `.{0,120}` context regex fails, "exceeds complexity limits"): use Python; `pgrep -f cargo` matches your own argv, use `pgrep -xc cargo`.
 - `npx prettier --check fe/briefs/<file>` warns by design; `npm --prefix fe run format:check` decides.
 - Never search from `/`: it hangs on the busy data disk; cite the upstream repository at its commit.
+- A bff route added or retired also lives in the route table of `docs/architecture/system.html` and in the top table of `fe/briefs/api-contract.md`; no check reads either.

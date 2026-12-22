@@ -422,10 +422,11 @@ pub(crate) fn not_found(id: &str) -> Response {
 /// `write_timeout`, the write's own limit: the manager is the one that checks
 /// the name, the values and the pool, being the one that writes, and its
 /// refusals are answered by [`create_failure`]. It writes the section at the end
-/// of `models.ini`: the list's row for the new model profile is `enabled: true`
-/// with an empty `usedBy` (no instance profile lists it, so it renders in no
-/// launch), and a create never overwrites a name the pool holds, which is what
-/// makes a retried create answer 409.
+/// of `models.ini` (Strata's pool for `engine` `strata`): the list's row for the
+/// new model profile carries that engine in `engines` and an empty `usedBy` (no
+/// instance profile lists it, so it renders in no launch), and a create never
+/// overwrites a name the pool holds, which is what makes a retried create
+/// answer 409.
 ///
 /// The time limit's answer turns on one fact, the server file's save's rule:
 /// while the call was never handed over the manager it is 503

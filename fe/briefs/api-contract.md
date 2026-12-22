@@ -26,7 +26,7 @@ exist yet. Change this file first when a shape changes.
   9e every refusal of the user ends the session, below); the fe keeps handling it. On `GET /api/instances` and `GET .../boot`
   (no sign-in needed until the bff follows 2026-11-19's rule, above) the same key comes with **502**: there the manager refused
   the bff itself, not a user.
-- **403** `session-not-administrator` on any route but `POST /api/session` (served since bff slice 9e, 5f0d405, on `GET .../server`, the three verbs and `PUT .../boot`; on `PUT .../server` since eff112d; on `GET /api/profiles/model`, `PUT /api/profiles/model/{id}/enabled`, `GET /api/profiles/model/{id}` and `PUT /api/profiles/model/{id}` since they were served, 257147e, 3a63244, 36a892d, 3eb24b2; S1 of
+- **403** `session-not-administrator` on any route but `POST /api/session` (served since bff slice 9e, 5f0d405, on `GET .../server`, the three verbs and `PUT .../boot`; on `PUT .../server` since eff112d; on `GET /api/profiles/model`, `PUT /api/profiles/model/{id}/enabled`, `GET /api/profiles/model/{id}` and `PUT /api/profiles/model/{id}` since they were served, 257147e, 3a63244, 36a892d, 3eb24b2, and on the document routes that replace the last two; S1 of
   [01-server.md](01-server.md)): the manager refused the session's user, who is no longer a member
   of `pai`, and the bff has **ended that session** at once (user, 2026-11-16: removed from `pai`, the
   session ends). The next request with the cookie answers 401; no `Set-Cookie` clears it. The bff
@@ -89,10 +89,13 @@ exist yet. Change this file first when a shape changes.
 | `PUT /api/instances/{id}/tags` | administrator (`configure`) | T1, served (bff slice 12) | 204 |
 | `PUT /api/instances/{id}/label` | administrator (`configure`) | IL2, served (5ec6cf8) | 204 |
 | `GET /api/engines` | administrator | served (98.B1, 12b22b0e) | `[{"id", "name", "version", "backends": [{"name", "version"}]}]` |
-| `GET /api/profiles/model` | administrator | 2a, 2b, served (257147e); `assignments` 15, gone with IP4f; `usedBy` IP4e, served (IP8, c828957d); `tags` MT2 | `[{"id", "engine", "engineAvailable", "enabled", "model", "usedBy", "tags"}]`: llama.cpp's rows, then Strata's pool rows (`engine` `strata`, `engineAvailable` false when Strata is not installed) |
+| `GET /api/profiles/model` | administrator | 2a, 2b, served (257147e); `assignments` 15, gone with IP4f; `usedBy` IP4e, served (IP8, c828957d); `tags` MT2 | `[{"id", "name", "model", "usedBy", "tags", "engines"}]`, one row per profile ("`GET /api/profiles/model`", below) |
+| `GET /api/profiles/model/{id}/document` | signed in | NB7, served (91a76b8e) | the document: `{"id", "name", "values", "tags", "revision", "usedBy", "shadows", "forms"}` ("NB7", below) |
+| `PUT /api/profiles/model/{id}/document` | administrator (`tune`) | NB7, served (91a76b8e) | `{"revision", "running", "notConverged"}` |
+| `DELETE /api/profiles/model/{id}/forms/{engine}` | administrator (`tune`) | NB7, served (91a76b8e) | `{"running", "notConverged"}` |
 | `PUT /api/profiles/model/{id}/enabled` | administrator (`configure`) | 2c, served (3a63244); `restart` 15; **removed by IP4 (404)** | `{"enabled", "running", "restart"}` |
-| `GET /api/profiles/model/{id}` | administrator | 2d, served (36a892d); `usedBy` IP4e, served (IP8, c828957d); `tags` MT2; `shadows` STEP 31 (additive, absent when none) | `{"id", "engine", "engineAvailable", "enabled", "values", "projectUrl", "revision", "usedBy", "tags"}`, plus `shadows: [{profile, profileName, id, name, enabled}]` (`enabled` false for a switched-off Shadow, 35a) |
-| `PUT /api/profiles/model/{id}` | administrator (`tune`) | 2h, served (3eb24b2); `restart` 15, gone with IP4f; the affected answer IP4e, served | `{"revision", "running", "notConverged"}` |
+| `GET /api/profiles/model/{id}` | administrator | 2d, served (36a892d); **retired by NB8c (405)** | none |
+| `PUT /api/profiles/model/{id}` | administrator (`tune`) | 2h, served (3eb24b2); **retired by NB8c (405)** | none |
 | `POST /api/profiles/model` | administrator (`tune`) | MP2, served (76163d1), its `from` with the route; the form's copy source 22C2 (5d7c6dd9); `name` in place of `id` (V1c, 98081817) | 201 `{"id"}` |
 | `GET /api/profiles/names` | signed in | V1e, served (5c6eb0c4) | `{"server", "instance", "model"}`, each `{id: name}` |
 | `PUT /api/profiles/{server,instance}/{id}/name` | administrator (`configure`) | V1b, served (98081817) | 204 |
@@ -488,42 +491,32 @@ Checked against the fe's `ServerForm.tsx` (`toValues`, `sendSave`) on 2026-11-17
 
 Served (`crates/bff/README.md`, `GET /api/engines`): one row per installed engine, llama.cpp first,
 read from each engine's versions folder (12b22b0e). The fe sends no engine field on a model profile
-(its engine is read from the file that holds it). The refusal key IS served, on the writes that
+(a profile's engines are the pools that hold its forms), except on the create of a Strata profile. The refusal key IS served, on the writes that
 name an engine: 422 `unknown-engine` `[name]` (`field` `engine`, `crates/core/src/checks.rs`,
-`server_profiles.rs`, `instances.rs`). A model profile's engine is the engine whose model profile
-file holds it, never a key in the file (see `GET /api/profiles/model`).
+`server_profiles.rs`, `instances.rs`). No key in a model profile file names an engine (see `GET /api/profiles/model`).
 
 ### `GET /api/profiles/model`
 
 The one model profile list of the Models page ([02-models.md](02-models.md), slice 2a), for any signed-in
-user: `[{"id", "engine", "engineAvailable", "enabled", "model", "usedBy"}]`, llama.cpp's rows first, then Strata's pool rows (6664ce87). Served since 257147e
-(`crates/bff/src/model_profiles.rs` `list`, `rows`, `row`, the file `presets.rs` of the names below); checked against the fe's `Models.tsx` on
-2026-11-17 (02-models.md, "Checked against the bff").
+user: `[{"id", "name", "model", "usedBy", "tags", "engines"}]`, one row per profile (NB7, 91a76b8e; the per-engine
+`engine`, `engineAvailable` and `enabled` are gone with NB8c, 7fb95eb7). Served since 257147e
+(`crates/bff/src/model_profiles.rs` `list`, `rows`, `strata_rows`, `model_document.rs` `join_rows`).
 
 - **llama-server's global section `[*]` is not listed**: it holds the defaults every model profile
-  starts from, not a model profile (`presets.rs` `is_global`). The read answers 404 for it.
+  starts from, not a model profile (`model_profiles.rs` `is_global`). The document read answers 404 for it.
 - **A missing model profile file is an empty group**: no file at all is 200 `[]`, never an error.
-
-- `engine` is the id of the engine whose model profile file holds the section. No key in the file names
-  it: llama-server refuses a `--models-preset` file with a key it does not know (llama.cpp v1.0.0:
-  `common/preset.cpp`, "option not recognized in preset"), so each engine keeps its own model
-  profile files (llama.cpp's `models.ini`; the pair's `models.ini.disabled` only where the
-  configurator runs the engine itself, macOS).
-- `engineAvailable` is literal `true` on a llama.cpp row (`model_profiles.rs` `rows`). A Strata row
-  (`strata_rows`, 6664ce87) is `engine` `strata`, always enabled, and carries whether Strata is
-  installed, read from the node's version files (one folder per engine, 12b22b0e): false when it is not.
-- `enabled` is true for a section of `models.ini`, false for one of `models.ini.disabled`, the file the
-  model data model retired (IP7f, 1724495d): the manager merges it into `models.ini` at its start and
-  refuses a write of the name, so the rows below it are an install's leftovers.
-- The order is the GUI's (`presets::load_listed`): the switched-on model profiles, then the
-  switched-off ones, each in file order; an id in both files is listed once, as on; a missing file is an empty
-  group. Under the manager the switched-off group is empty (the file is retired), so the order is
-  `models.ini`'s. The fe does not sort.
-- `model` (slice 2b, for the list's filter) is the value of the section's `model` key as the INI
-  reader gives it (trimmed, cut at the first `;` or `#`, as for `GET /api/profiles/model/{id}`'s
-  `values`), a string the bff does not otherwise change (no path resolution, no check that the
-  file exists, the server machine's separators kept); `""` when the section has no `model` key or
-  it is empty. The fe treats a row without a string `model` as a malformed reply.
+- `engines` is `[{"id": "llama.cpp" | "strata", "available": bool}]`, one per form the profile has, llama.cpp
+  first; `[]` for a record with no form. `available` is `true` for llama.cpp and, for Strata, whether Strata is
+  installed (read from the node's version files, 12b22b0e). No key in a file names the engine: llama-server
+  refuses a `--models-preset` file with a key it does not know (llama.cpp v1.0.0: `common/preset.cpp`,
+  "option not recognized in preset"), so each engine keeps its own file.
+- The order: `models.ini`'s sections in file order (then those of the retired `models.ini.disabled`, IP7f, none
+  under the manager), then Strata's rows that joined none, then the record's sections with no form. The fe
+  does not sort.
+- `model` (slice 2b, for the list's filter) is the llama.cpp form's `model` key, else the Strata form's
+  `native`, as the INI reader gives it (trimmed, cut at the first `;` or `#`), a string the bff does not
+  otherwise change (no path resolution, no check that the file exists, the server machine's separators kept);
+  `""` when neither has one. The fe treats a row without a string `model` as a malformed reply.
 - **`assignments` is gone**: IP4f (3a378163) retired the record `assignments.ini` with the association
   routes, so no row carries it (its place is `usedBy`).
 - **`usedBy`** (IP4e, served since IP8, c828957d) is the instance profiles that list this model, in pool
@@ -590,7 +583,7 @@ since 594e15e (`crates/bff/src/presets.rs` `set_enabled`, `switch`, `switch_fail
 
 ### `GET /api/profiles/model/{id}`
 
-One model profile, for its page ([02-models.md](02-models.md), slice 2d, section 2d.12 there with the
+**NB8c (7fb95eb7) retired this route: a bare 405, the manager not asked. The model profile page uses the document route ("NB7: one model profile for every engine", below). What follows is what it answered until then; the value rules, the 404 `args`, the accepted llama.cpp keys and the source checks the NB7 section calls "today's" are these.** One model profile, for its page ([02-models.md](02-models.md), slice 2d, section 2d.12 there with the
 reasons). Served since 36a892d (`crates/bff/src/presets.rs` `read`, `document`,
 `section_revision`); checked against the fe's `ModelProfilePage.tsx` on 2026-11-17. `{id}` is one
 percent-decoded path segment, matched case-insensitively; `models.ini` is searched first, so an
@@ -646,7 +639,7 @@ with the 5 s limit of a read.
 
 ### `PUT /api/profiles/model/{id}`
 
-Saves the edits of one model profile's page ([02h-model-profile-save.md](02h-model-profile-save.md)). Served since
+**NB8c (7fb95eb7) retired this route: a bare 405, the manager not asked. The model profile page uses the document route ("NB7: one model profile for every engine", below). What follows is what it answered until then; the value rules, the 404 `args`, the accepted llama.cpp keys and the source checks the NB7 section calls "today's" are these.** Saves the edits of one model profile's page ([02h-model-profile-save.md](02h-model-profile-save.md)). Served since
 3eb24b2 (`crates/bff/src/presets.rs` `save`, `parse_body`, `apply`, `field_of`); checked against
 the fe's `ModelProfilePage.tsx` (2h.1) on 2026-11-17. Designed in `ARCHITECTURE.md`, "Saving a preset
 from the web". `{id}` as in the `GET`; the section is edited in the file that holds it
@@ -790,7 +783,7 @@ routes" in `ARCHITECTURE.md`, the detail in
 
 - **Create**: `{"id": string, "from": string}` (a copy of a pool profile) or `{"id": string,
   "values": {"model": string} | {"hf-repo": string, "hf-file"?: string}}`. 201 `{"id"}`; the section
-  lands at the end of `models.ini`, so the new list row is `enabled: true` with `usedBy: []` (no
+  lands at the end of `models.ini`, and the new list row carries `usedBy: []` (no
   instance profile lists it, so it renders nowhere). Texts are trimmed of spaces and tabs.
 - **Delete**: no body. 204.
 - Errors, each `{"key", "args"}` (422 adds `field`): 400 `model-profiles-malformed` for a body the bff
@@ -868,18 +861,17 @@ kept and `args` as the manager gave them (`strata-profile-no-model`, `strata-bac
 
 ### `POST /api/strata/prepare`
 
-Body: `{"profile": "<id>", "build": <n>, "name": string, "mtp": bool, "vision": bool, "instanceProfile"?: string}`,
-no other key; `profile` a generated id, `build` the index of a build of the scan of `profile`, `name` non-empty
-text without control characters, `instanceProfile` (optional) the Strata instance profile whose Shadow the
+Body: `{"profile": "<id>", "build": <n>, "mtp": bool, "vision": bool, "instanceProfile"?: string}`,
+no other key (a `name` included, NB8c); `profile` a generated id, `build` the index of a build of the scan of `profile`, `instanceProfile` (optional) the Strata instance profile whose Shadow the
 finished model gets. **202** `{"job": "<id>"}`: the prepare started as a download job, its row read through
 `GET /api/downloads` (`engine` `strata`). Errors, each `{"key", "args"}`: 400 `downloads-malformed` for a body
 that is not that shape (the manager not asked); 413 `payload-too-large`; 409 `download-busy`; 422 with the
 manager's keyed refusal kept; 403 `session-not-administrator` (the session ends); 503 `client-unavailable`;
 504 `client-timeout`; 502 `client-other`, without the manager's detail. The write's 15 s limit.
-The manager's refusals of the prepare: 409 `model-profile-name-taken` `[name]` with `"field": "name"`; 422
+The manager's refusals of the prepare: 409 `model-profile-name-taken` `[name]` with `"field": "name"` (a node not
+migrated) and 409 `strata-form-exists` `[name]`; a neutral value Strata refuses is 422, `field` the key; 422
 `strata-build-unknown` for a `build` the scan of `profile` does not hold; 422 `strata-instance-profile-unknown`
-for an `instanceProfile` the pool does not hold; 422 `invalid-model-profile-id` `[name]` with `"field": "name"`
-for a blank name.
+for an `instanceProfile` the pool does not hold.
 
 ### `DELETE /api/downloads/{job}`
 
@@ -921,9 +913,9 @@ Without `files` the route is the plain delete (204, `POST /api/profiles/model` a
 delete's, plus 409 `model-profile-file-shared` `[path, profile...]` (one value per other profile) (nothing removed) and 422 `not-on-this-os`. The
 write's 15 s limit.
 
-### `GET /api/profiles/model/{id}`: `origin` (CM6, additive)
+### The document's `origin` (CM6, additive)
 
-`"origin": {"repo": string, "tag": string, "commit": string} | null`: the `model-origins.ini` row of the
+On `forms["llama.cpp"]` of `GET /api/profiles/model/{id}/document`: `"origin": {"repo": string, "tag": string, "commit": string} | null`: the `model-origins.ini` row of the
 profile's `model` (its path relative to ModelsDir), `null` when there is none, and also when the origin
 cannot be read (`not-on-this-os`, `no-model-profile-named`, a manager without the verb). `tag` may be
 `""`. Not part of `values` nor of `revision`; the save never takes it.
@@ -1154,14 +1146,14 @@ instance's profile and address". Brief 26's pages call them. IP4a, IP4b and IP4c
 
 ### What IP4 changes on the routes that are served
 
-- `GET /api/profiles/model` rows and `GET /api/profiles/model/{id}` gain `usedBy`: the instance
+- `GET /api/profiles/model` rows and the profile's read (the document since NB8c) carry `usedBy`: the instance
   profiles that list the model, in pool order, computed by the bff from the instance profile pool.
 - `DELETE /api/profiles/model/{id}`: 409 `model-profile-assigned` `[profile, "<a>, <b>"]` names the
   **instance profiles** holding a Shadow of it, each as its label and the Shadow's name (STEP 31); the
   key stays the manager's (the `model-profile-in-use` name floated for this route is withdrawn).
   **409 `model-profile-enabled` is dropped**, mapping, string and check with it: a switched-on
   profile is deleted.
-- `PUT /api/profiles/model/{id}`: a body key that belongs to an entry now (a placement or memory
+- The model profile save (`.../document` since NB8c, its llama.cpp form): a body key that belongs to an entry now (a placement or memory
   key, brief 26) is 422 `model-profile-placement-key` `[key]`, with `field` that key.
 - The model profile save and the server profile save answer `running` as the affected list, the bool
   they answered until IP4e: `{"revision", "running": [<id>…], "notConverged": [...]}`. `GET`/`PUT /api/instances/{id}/server` keep the bool (`server.rs`).
@@ -1178,7 +1170,7 @@ instance's profile and address". Brief 26's pages call them. IP4a, IP4b and IP4c
   fields and the protocol number up with no fallback for an older row, `CreateInstance` by instance
   profile answering the port): "Transport changes the contract needs" in `ARCHITECTURE.md` IP4.
 
-## NB7: one model profile for every engine (proposed, brief 121; step 32)
+## NB7: one model profile for every engine (brief 121; step 32; built, 91a76b8e and 7fb95eb7)
 
 The bff side of [121-one-model-profile.md](121-one-model-profile.md), from `ARCHITECTURE.md` "Engine-neutral model
 profiles" point 13, on the manager verbs NB5 and NB6 built: `UpdateModelProfile(As)(profile, engine, values, form,
@@ -1186,10 +1178,10 @@ revision)`, `RemoveModelProfileForm(As)(profile, engine)`, `ModelInfoOf(As)(prof
 without a name (`crates/core/src/client.rs` 1463 to 1495, 1702). Every route below follows the rules of the model
 profile routes above: a session (401 `session-required`, the manager not asked), acting as the signed-in user, 403
 `session-not-administrator` ending the session, 503 `client-unavailable`, 504 `client-timeout` once a write was handed
-over, 502 `client-other`, the read's 5 s and the write's 15 s. **NB7 adds; it retires nothing**: the deployed web UI keeps
-today's routes until NB8 ships, which retires what the last subsection lists.
+over, 502 `client-other`, the read's 5 s and the write's 15 s. NB7 added the routes and NB8 (7fb95eb7) retired what the
+last subsection lists.
 
-**A node not yet migrated** (no `model-profiles.ini`, the migration switched off until NB9): every route answers the
+**A node not yet migrated** (no `model-profiles.ini`; the manager's start migrates since NB9e, 32e5b8b7): every route answers the
 same shapes, built from the engine pools. A profile is one pool section: `forms` holds that one engine's form, the
 other `null`; `values` are the section's neutral keys translated to the neutral spelling (`temp` read as `temperature`,
 `repeat-penalty` as `repetition-penalty`; a section holding both spellings of one key gives the later line, as the INI
@@ -1201,7 +1193,8 @@ save goes through the same verb, which on such a tree writes the neutral values 
 
 Each row gains `"engines": [{"id": "llama.cpp" | "strata", "available": bool}]`, one per form the profile has, llama.cpp
 first; `[]` for a profile whose record has no form. One row per profile (on a migrated node a profile on both engines
-is ONE row; on a node not migrated every row has one entry). `available` is today's `engineAvailable` of that engine.
+is ONE row; on a node not migrated every row has one entry). `available` is `true` for llama.cpp, and for Strata
+whether it is installed.
 `model` is the llama.cpp form's `model`, else the Strata form's `native`, else `""`. `usedBy` and `tags` as today.
 
 ### `GET /api/profiles/model/{id}/document`
@@ -1242,8 +1235,9 @@ Body `{"revision": string, "values"?: {<neutral key>: string | null}, "forms"?: 
 2. Checks the body with no manager call: 400 `model-profiles-malformed` for a key outside its list (`values`: the seven
    neutral keys; `forms["llama.cpp"]`: `checks::WEB_MODEL_PROFILE_KEYS` minus `temp`, `top-k`, `top-p`, `min-p`,
    `presence-penalty`, `repeat-penalty`, `reasoning-effort`; `forms.strata`: `strata_cfg::MODEL_KEYS` minus
-   `display-name` and the seven), a form named that the profile does not have, or a value today's rules refuse; 422
-   `comment-markers` and the llama.cpp source checks of today's save (M3b), unchanged, on the llama.cpp form.
+   `display-name` and the seven), or a value today's rules refuse; 422 `comment-markers` on the llama.cpp form. After the
+   read, in this order: 404, 409 for a stale revision, 404 for a profile with no form, 400 for a form named that the
+   profile does not have; then the llama.cpp source checks of today's save (M3b) on the llama.cpp form.
 3. Builds each WHOLE value list the verb takes (it replaces the record's neutral keys and the form's keys with what it is
    sent): the current record values with the body's changes, and each changed form's current keys with the body's
    changes, in the file's order, new keys appended.
@@ -1252,9 +1246,8 @@ Body `{"revision": string, "values"?: {<neutral key>: string | null}, "forms"?: 
    each with that engine's view section text from the bff's read (the manager's revision) or, for the second call, from
    a read after the first write.
 5. **The form is edited in place** (02h D-a, the user's ruling of 2026-11-16): comments (`; url =` among them), the
-   keys' order and spellings and the lines not changed stay byte for byte. NB5's verb rebuilds the section from the keys
-   it is sent and so drops them: **NB7 changes the manager** so that `UpdateModelProfile` keeps each kept key's line in
-   place, rewrites a changed one whole, drops a removed one and appends a new one, and keeps every comment line.
+   keys' order and spellings and the lines not changed stay byte for byte: `UpdateModelProfile` keeps each kept key's
+   line in place, rewrites a changed one whole, drops a removed one, appends a new one and keeps every comment line.
 
 Answers: **200** `{"revision", "running", "notConverged"}`, `revision` the new document revision, the two lists the union
 of the calls' affected answers. **422** `{"key", "args", "field", "part", "saved"}`: the manager's keyed refusal as today
@@ -1272,8 +1265,8 @@ bound, since a call in flight may still land.
 
 `{engine}` `llama.cpp` or `strata`, else 404 `unknown-route`. Calls `RemoveModelProfileFormAs`. **200** `{"running",
 "notConverged"}`. 409 `model-profile-assigned` `[name, "<a>, <b>"]` (the manager's: the profile's label and the instance
-profiles holding a Shadow on that engine); 404 `no-model-profile-named` for a profile with no form on `engine`; 422
-`unknown-engine`. The record, the tags and the other form stay; the form's files stay on disk.
+profiles holding a Shadow on that engine); 404 `no-model-profile-named` for a profile with no form on `engine`; another
+keyed refusal is 422. The record, the tags and the other form stay; the form's files stay on disk.
 
 ### `GET /api/profiles/model/{id}/model-info?engine=<e>` (additive)
 
@@ -1282,14 +1275,14 @@ that form's file, today's body. Without it: today's `ModelInfoAs`, unchanged.
 
 ### `POST /api/strata/prepare`
 
-`name` becomes optional and is not used (as NB6 left it). On a migrated node the job adds the Strata form to `profile`
+`name` is no longer in the body (400 `downloads-malformed`, NB8c). On a migrated node the job adds the Strata form to `profile`
 (the job row's `profile` equals its `source`); a profile with a Strata form is 409 `strata-form-exists` `[name]`; a
 neutral value Strata refuses is 422 with Strata's key, `field` the key. On a node not migrated the job makes a new
 Strata profile named after the source's served name, as today.
 
-### What NB8 retires
+### What NB8 retired
 
-In the same commit as the web UI that stops reading them: `GET` and `PUT /api/profiles/model/{id}` (the per-engine
+With the web UI that stopped reading them (NB8c, 7fb95eb7): `GET` and `PUT /api/profiles/model/{id}` (the per-engine
 document and save; 405 from then on, since the path still serves `DELETE`, the manager not asked), the list rows' `engine`, `engineAvailable`
 and `enabled`, and `name` in the prepare's body (400 `downloads-malformed`). The document answers `id` as the
 file's section spells it, whatever the path's case. Unchanged: the list, the create, the delete
@@ -1371,8 +1364,8 @@ Bodies, replies, revisions, statuses and time limits unchanged. Unchanged routes
 - **Model profile pool**, administrator, as designed here: `GET /api/profiles/model` rows with
   `assignments` = `[{"instance", "value", "viaAll", "effective"}]`, and `PUT .../enabled`. IP4f (3a378163)
   retired both: no row carries `assignments`, the switch route is the 404 `unknown-route`, and the row carries
-  `usedBy` ("`GET /api/profiles/model`", above). `GET`/`PUT /api/profiles/model/{id}` are served, their
-  200 answering the affected shape ("`PUT /api/profiles/model/{id}`", above).
+  `usedBy` ("`GET /api/profiles/model`", above). `GET`/`PUT /api/profiles/model/{id}` are retired (NB8c)
+  for the document routes ("NB7", below), whose save answers the affected shape.
 - **Server profile pool**, administrator:
   - `GET /api/profiles/server` (served, b535304): `[{"id", "engine", "port", "tags", "instance",
     "usedBy"}]` (a Strata row, `engine` `strata`, also carries `engineAvailable`, false when Strata is

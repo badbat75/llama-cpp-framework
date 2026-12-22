@@ -230,6 +230,7 @@ today's `models.ini`.
   `model_profiles.rs` names `enabled: true`. Designer's advice on the removal, not built: the verb "Remove from Strata"
   instead of "Remove", the prepare card's two last lines joined into one.
 - Done when: the design is accepted and built, today's profiles migrate with the same llama-server flags.
+- Then a release (user, 2026-12-22: "at the end of step 32, let us make a release"), with the `release` skill, `xtask test` first.
 
 ### 39. The gateway page's synopsis (user, 2026-12-18; after step 32, the user's order; on hold: the user, 2026-12-18, "stop at steps 39 and 38, try to close everything else")
 
