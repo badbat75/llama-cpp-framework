@@ -646,20 +646,13 @@ runtime: it carries its own licence texts in its tree (`terminal/current/python/
 **Nothing starts at install.** The core's maintainer script only reloads systemd, and the backend's does nothing. An
 instance is started by hand, through the manager, once its run exists (S6).
 
-**What has run.** `xtask package strata --backend hip` on this machine (2026-12-16, S3) wrote `strata-v0.2.33+pai1` (`.deb`
-1.8 KiB, `.rpm` 8.2 KiB) and `strata-hip-v0.2.33+pai1` (`.deb` 1564 MiB, `.rpm` 1805 MiB, sizes rounded up as `xtask package`
-prints them). The `.rpm` requires `strata = 0.2.33-pai1` and conflicts with an older framework core. The `.deb`'s
-links resolve (`dpkg-deb -c`). Both `.deb`s are installed on this machine (2026-12-16, `dpkg -l`: `strata` and
-`strata-hip` 0.2.33+pai1). Checked again 2026-12-21: `strata` and `strata-hip` v0.2.36.1+pai1, built and installed
-on this machine with `xtask install` and the two `.deb`s, the upgrade over 0.2.33+pai1; the `strata@0f902a3d`
-instance served Swift through the gateway during the 2026-12-21 check. Checked again 2026-12-22: v0.2.38+pai1, installed
-the same way over 0.2.36.1+pai1; `/etc/strata` and the running services were untouched. The same evening
-Swift-Qwen4-35B-A3B-Q8_K_XL on two R9700 (kernel 7.0.0-48) answered short prompts, but each of three prompts of about
-33,000 tokens stopped the engine ("no progress for 60 s during a request (reading the prompt (batched)"), with GPU page
-faults in the kernel log. With 0.2.36.1+pai1 put back and the same configuration and requests, both long prompts
-passed with no fault, so this machine stays on 0.2.36.1. 0.2.37 (engine 0.1.89), built and tried the same evening, stopped
-on both long prompts with the same faults: the defect came with 0.2.37. It resembles upstream's open issue #7242 (that it is the same
-is an assumption).
+**Payload.** Strata's packages are xz (`-Zxz -z6`, the `.rpm` `w6T0.xzdio`), for GitHub's release asset limit of
+2,147,483,648 bytes; a package at or over it is still built, with a warning (`xtask/src/linux/package_strata.rs`).
+
+**What has run.** `xtask package strata --backend hip` on this machine wrote v0.2.38+pai1 (engine 0.1.90):
+`strata-hip` is 2,097,901,772 bytes as `.deb` and 2,096,562,315 as `.rpm`. Both `.deb`s are installed (`dpkg -l`,
+2026-12-23), and on them the manager started `strata@0f902a3d`, which passed two full rounds of requests with no GPU
+page fault (2026-12-23, by hand, not in bench.db).
 
 **NemoChonk on this node** (2026-12-21, read by hand from the engine log, the journal and the live Strata configuration, not in bench.db). `pai strata import`
 created instance `609b1812` (`:23623`) from the local Ultra and Vision packs and the separate `tokenizer/` directory. The live model profile records
@@ -667,9 +660,15 @@ created instance `609b1812` (`:23623`) from the local Ultra and Vision packs and
 name none. The instance profile has `max-context = 131072`, `gpu = 0,1` and `vision = gpu`. The live server profile has `Parallel = 4`,
 `AnswerRoom = on` and `ReasoningCloseRetry = on`.
 
-The manager's Strata launch sets `ROCM_KPACK_PATH` with `install.join(&server.backend)` (`crates/manager/src/manager.rs`,
-`strata_instance_launch`), naming the backend install root on this node. The successful start used that managed launch. The engine log has no kpack
-line, so this verifies the launch path only; the loader's finer search semantics remain unverified.
+The manager's Strata launch (`strata_instance_launch`, `crates/manager/src/manager.rs`) sets two variables:
+
+- `ROCM_KPACK_PATH`, `install.join(&server.backend)`, the backend's install root. NemoChonk started through this launch;
+  its engine log has no kpack line, so the loader's finer search semantics remain unverified.
+- On `hip`, `STRATA_R9700_Q4_EXACT=1`, unless the manager's own environment already holds `STRATA_R9700_Q4` or
+  `STRATA_R9700_Q4_EXACT`, so a unit drop-in wins. From 0.2.37 Strata's R9700 path is "fast" by default, and on this
+  machine's two R9700 (kernel 7.0.0-48) 0.2.37 and 0.2.38 then stopped on prompts of about 33,000 tokens with GPU page
+  faults (2026-12-22, Swift-Qwen4-35B-A3B-Q8_K_XL). Upstream:
+  [issue #7242](https://github.com/Niko1221/Strata/issues/7242#issuecomment-7970888993).
 
 With Swift stopped, the engine was ready in 15.2 s and printed `PLAN: context 0.78 + trunk 4.33 + state 1.29 (kv_max 1.25) + scratch 0.57 + experts 19.32 (pool 6206) = 28.56 GiB of budget 28.93 GiB`.
 The printed total is quoted verbatim; the displayed components add to 26.29 GiB, not 28.56 GiB, so no recomputed sum is claimed. The vision

@@ -5,7 +5,7 @@ status: draft
 engine: strata
 gpus: [AMD Radeon AI PRO R9700]
 platforms: [linux, windows]
-updated: 2026-12-20
+updated: 2026-12-23
 ---
 
 # Strata: configuration reference (draft)
@@ -25,13 +25,20 @@ chipset uplink first, holding 22 layers (`GPUS=1,0`, `LAYER_SPLIT=22`), the MTP 
 on the second and third of them (2026-11-10), and a median of 93 tok/s over a day of traffic (2026-11-27). For two conversations at once,
 `PARALLEL=2` with `--batch-mtp` and `ENV_STRATA_PIPED_MTP=1` gave 52 to 69 tok/s each (late October 2026).
 
+**Long prompts on 0.2.37 and 0.2.38.** In their default "fast" R9700 mode both stop on long prompts: on this machine,
+prompts of about 33,000 tokens on Swift-Qwen4-35B-A3B-Q8_K_XL stopped the engine with GPU page faults (seen by hand,
+2026-12-22). The framework's manager starts a `hip` Strata in "exact" mode. A Strata started by hand needs
+`STRATA_R9700_Q4_EXACT=1` in its environment (in `strata.conf`, `ENV_STRATA_R9700_Q4_EXACT=1`). Upstream:
+[issue #7242](https://github.com/Niko1221/Strata/issues/7242#issuecomment-7970888993).
+
 ## 1. Engine facts
 
 - **Built and packaged per backend.** The newest release tag is built and packaged per backend: HIP for AMD, CUDA for
   NVIDIA. Its CMake refuses both in one build, and it has no Vulkan engine. On Linux, `xtask build strata --backend hip|cuda`
   and `xtask package strata --backend hip|cuda` do it ([build-compiling.md](build-compiling.md#strata-engine-build),
   [build-packaging.md](build-packaging.md#the-strata-packages-linux)); the hip build has run, the cuda one has not.
-- **Versions.** 0.2.7 (2026-10-29) to 0.2.33 (installed on the Linux machine 2026-12-16). Each row names its release.
+- **Versions.** The Linux machine has 0.2.38+pai1 (engine 0.1.90) installed (`dpkg -l`, 2026-12-23). The measurements
+  here were made on earlier releases, from 0.2.7 (2026-10-29); each row names its release or gives its date.
 - **Server.** OpenAI-compatible, on the `PORT` and `HOST` of the conf: `/v1/chat/completions`, `/v1/models`,
   `/v1/messages` (Anthropic), `/health`, `/props`, `/slots`, `/models`, `/metrics` (2026-10-29, 0.2.7). `MODEL_NAME` is
   the id clients see.

@@ -86,9 +86,11 @@ import refuses `nemochonk_dmtp5`.
 
 The NM1-NM3 tests cover validation, import and render, not a managed start. The first successful managed start ran on this node (2026-12-21):
 instance `609b1812`, imported from the local Ultra and Vision packs and tokenizer directory, loaded and answered requests
-through the manager's Strata launch. That launch sets `ROCM_KPACK_PATH` with `install.join(&server.backend)`
-(`crates/manager/src/manager.rs` `strata_instance_launch`). This verifies that managed launch path only; the engine log
-has no kpack line, so the loader's finer search semantics remain unverified. The hand-read record and remaining 13c NM
+through the manager's Strata launch. That launch sets `ROCM_KPACK_PATH` with `install.join(&server.backend)` and, on `hip`,
+`STRATA_R9700_Q4_EXACT=1` unless the manager's environment already holds `STRATA_R9700_Q4` or `STRATA_R9700_Q4_EXACT`, so a
+unit drop-in wins (`crates/manager/src/manager.rs` `strata_instance_launch`; why:
+[the Strata packages](../docs/build-packaging.md#the-strata-packages-linux)). The start verifies the managed launch path only;
+the engine log has no kpack line, so the loader's finer search semantics remain unverified. The hand-read record and remaining 13c NM
 work: [docs/build-packaging.md](../docs/build-packaging.md#the-strata-packages-linux), with the open items in
 [PLAN.md](../PLAN.md) step 13c.
 
