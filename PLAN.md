@@ -213,7 +213,9 @@ today's `models.ini`.
   architect renames it in ARCHITECTURE.md ~8223 and ~8313); NB6 the prepare adds a form, `ModelInfo` takes an engine (done: an additive `ModelInfoOf(As)`, `ModelInfo` kept; on a
   tree with no record the prepare names its new Strata profile after the source's served name; the web UI text of
   `api-strata-form-exists` comes with NB8); NB7 the bff document and routes (done: the document, its save split per form with a re-check between the calls and `saved` on every partial failure, the form removal, model info per engine; the in-place section edit in the manager); NB8 the
-  web UI (designer brief first); NB9 `pai` and macOS (and before the gate goes on: the readers of the engine tags files, service.rs ~2529, 3781, 3793,
+  web UI (brief 121): NB8a the list and the Add picker (done 2026-12-22; the designer's advice, not built: the engine
+  line under the name at 320 px in the tags line's small size, a narrower Engines column at 1280 px), NB8b the page and
+  its save (MP121.6 to .11), NB8c the engine actions and the retired routes (MP121.12 to .17); NB9 `pai` and macOS (and before the gate goes on: the readers of the engine tags files, service.rs ~2529, 3781, 3793,
   9662, move to the node's model-tags.ini, since the migration removes the engine ones); then the deploy check (every `models@<id>.ini` `same_preset`
   before and after, `run@<id>.json` byte for byte, no "restart pending") and the hand merge.
 - Done when: the design is accepted and built, today's profiles migrate with the same llama-server flags.

@@ -140,8 +140,8 @@ test('31 B.1: a row with tags has one span.profile-tags in its name cell, after 
   expect(tags!.textContent?.trim(), 'the hidden prefix, then the tags').toBe(
     `${en('model-profiles-tags')} coding`,
   )
-  // 121 MP121.3: the engine line is the chips' copy under the name.
-  const engine = cell.querySelector('ul.chips')
+  const engine = cell.querySelector('span.muted')
+  expect(engine, 'the muted engine line (121 MP121.3)').not.toBeNull()
   expect(before(cell.querySelector('a')!, tags!), 'after the name').toBe(true)
   expect(before(engine!, tags!), 'after the engine line').toBe(true)
   expect(

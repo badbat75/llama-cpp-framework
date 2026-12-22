@@ -799,10 +799,10 @@ const Table = memo(function Table({
         <tbody>
           {rows.map(({ p, i }) => {
             // The forms as fixed chips (MP121.2), named by the Engines header;
-            // a profile with none says so, muted. The name cell carries a copy
-            // under the name (22 D4.35, MP121.3): the sheet hides the Engines
-            // column below 480 px, where the copy is what says what runs the
-            // profile. It stands beside the span that names the row's
+            // a profile with none says so, muted. The name cell carries the same
+            // words as muted text under the name (22 D4.35, MP121.3): the sheet
+            // hides the Engines column below 480 px, where the line is what
+            // says what runs the profile. It stands beside the span that names the row's
             // link and delete (2d.60, the designer's ruling of 2026-11-27).
             const forms = profileEngines(p)
             const chips =
@@ -834,11 +834,11 @@ const Table = memo(function Table({
                         </a>
                       )}
                     </span>
-                    {chips ?? (
-                      <span className="muted">
-                        {t('model-profiles-no-engine')}
-                      </span>
-                    )}
+                    <span className="muted">
+                      {forms.length === 0
+                        ? t('model-profiles-no-engine')
+                        : forms.map(engineWords).join(', ')}
+                    </span>
                     {rowTags(p).length > 0 && (
                       <span className="profile-tags">
                         <span className="visually-hidden">

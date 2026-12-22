@@ -181,7 +181,7 @@ test('22 L2 D4.33: the filter describes itself with the one short hint, standing
 
 // ── Item 9: 22 D4.35, the Engine under the name ───────────────────────────
 
-test('22 L2 D4.35: each row carries its engine inside its first cell, under the name (121 MP121.3: as the chips, so muted only when not available)', async () => {
+test('22 L2 D4.35: each row carries its engine inside its first cell, under the name as a muted second line (121 MP121.3 as amended: text, not chips)', async () => {
   const table = await modelsList()
   const row = rowOf(table, 'gemma-3-12b-it')
   const [nameCell, engineCell] = cells(row)
@@ -192,6 +192,15 @@ test('22 L2 D4.35: each row carries its engine inside its first cell, under the 
   expect(
     before(nameCell, engineCell),
     'the name cell is the row first cell, the engine copy sits under the name',
+  ).toBe(true)
+  expect(
+    styled(
+      within(nameCell).getByText('llama.cpp'),
+      'color',
+      'var(--muted)',
+      nameCell,
+    ),
+    'the second line is muted (D4.35, MP121.3)',
   ).toBe(true)
 })
 

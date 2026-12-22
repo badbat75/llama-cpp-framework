@@ -2889,23 +2889,22 @@ const STATES = [
   {
     // Brief 121 (MP121.1, .2, .3): the Models list with the profile Swift-Qwen4 on
     // both engines (stub.py `twoforms=one`): one row, its Engines cell a list of
-    // two fixed chips. The probe reads the header, the chips' line and look, and
-    // the copy under the name at 320 px.
+    // two fixed chips. The markers hold at both widths (the Engines td is folded
+    // below 480 px, MP121.3 as amended); the probe reads the header, the chips at
+    // 1280 px, the muted line under the name and the delete buttons at 320 px,
+    // for the rows `engineRows` names.
     name: 'model-profiles-engines',
     set: 'session=admin&engines=two&twoforms=one',
     hash: '#/profiles/model',
     expect: [
       { selector: '#page-heading', text: S['model-profiles-title'] },
       {
-        selector: 'main table.model-profiles thead th:nth-child(2)',
-        text: 'Engines',
-      },
-      {
         selector:
-          'main table.model-profiles tbody tr:has(td:first-child :text-is("Swift-Qwen4")) td:nth-child(2) ul.chips[role="list"]:has(li:text-is("llama.cpp")):has(li:text-is("Strata"))',
-        message: 'the Engines list of Swift-Qwen4 (MP121.2)',
+          'main table.model-profiles tbody td:first-child a:text-is("Swift-Qwen4")',
+        message: 'the row of Swift-Qwen4 (MP121.1)',
       },
     ],
+    engineRows: { 'Swift-Qwen4': ['llama.cpp', 'Strata'] },
     probe: 'model-profiles-engines',
   },
   {
@@ -2920,19 +2919,21 @@ const STATES = [
       { selector: '#page-heading', text: S['model-profiles-title'] },
       {
         selector:
-          'main table.model-profiles tbody tr:has(td:first-child :text-is("Qwen3-27B")) td:nth-child(2) ul.chips li:text-is("llama.cpp")',
-        message: 'the llama.cpp chip of Qwen3-27B (MP121.2)',
+          'main table.model-profiles tbody td:first-child a:text-is("strata-a")',
+        message: 'the row of strata-a (MP121.2)',
       },
       {
+        // The chip's text is the span inside the li (Chip.tsx): never the id.
         selector:
-          'main table.model-profiles tbody tr:has(td:first-child :text-is("strata-a")) td:nth-child(2) ul.chips li:text-is("Strata")',
-        message: 'the Strata chip of strata-a, not the id (MP121.2)',
-      },
-      {
-        selector: 'main table.model-profiles td:nth-child(2) li:text-is("strata")',
+          'main table.model-profiles td:nth-child(2) li:has(> span:text-is("strata"))',
         absent: true,
       },
     ],
+    engineRows: {
+      'Qwen3-27B': ['llama.cpp'],
+      'strata-a': ['Strata'],
+      'Swift-Flash-Next-Draft': ['Strata (not available)'],
+    },
     probe: 'model-profiles-engines',
   },
   {
@@ -7249,12 +7250,11 @@ async function modelsListNarrow(page, width) {
       (tr) => !tr.classList.contains('confirm-row'),
     )
     const cells = (tr) => [...tr.children].filter((c) => c.tagName === 'TD')
-    // A3: the engine line of each row (brief 121 MP121.3: the chips' copy, when
-    // the name cell holds one).
+    // A3: the engine line of each row (brief 121 MP121.3 as amended: muted text,
+    // the Engines chips' words joined by ", ").
     for (const tr of rows) {
       const td = cells(tr)
-      const line =
-        td[0]?.querySelector('ul.chips') ?? td[0]?.querySelector('.muted')
+      const line = td[0]?.querySelector('.muted')
       if (line === null || line === undefined) {
         found.push(`engine line: the name cell of "${word(td[0])}" holds none`)
         continue
@@ -7264,9 +7264,15 @@ async function modelsListNarrow(page, width) {
         continue
       }
       const column = td[1]
-      if (column !== undefined && word(column) !== word(line)) {
+      const chips = column
+        ? [...column.querySelectorAll('ul.chips > li')].map((li) =>
+            word(li.querySelector(':scope > span') ?? li),
+          )
+        : []
+      const columnWords = chips.length > 0 ? chips.join(', ') : word(column)
+      if (column !== undefined && columnWords !== word(line)) {
         found.push(
-          `engine line: "${word(line)}" is not the Engine column "${word(column)}" of the row "${word(td[0])}"`,
+          `engine line: "${word(line)}" is not the Engines column "${columnWords}" of the row "${word(td[0])}"`,
         )
       }
     }
@@ -7328,10 +7334,14 @@ async function modelsListNarrow(page, width) {
  *    button, the `--surface` fill, a transparent border; a "(not available)"
  *    chip in `--muted`, the others not; at 1280 px a row's chips share one centre
  *    line within 1 px, `--space-2` (8 px) apart.
- *  - MP121.3: below the 480 px fold the Engines column is folded away and the
- *    name cell's copy of the chips is visible under the name link. */
-async function modelsListEngines(page, width) {
-  return page.evaluate((w) => {
+ *  - The rows the state's `engineRows` names: at 1280 px their Engines chips
+ *    read those words, in order (each chip's text is its first span).
+ *  - MP121.3 (amended): below the 480 px fold the Engines column is folded
+ *    away, the name cell holds no list, and its muted line, visible under the
+ *    name link, reads the words joined by ", " ("No engine" for none); every
+ *    row's delete button ends inside the table's scroll box. */
+async function modelsListEngines(page, width, state) {
+  return page.evaluate(([w, want]) => {
     const found = []
     const table = document.querySelector('table.model-profiles')
     if (table === null) return ['engines: no table.model-profiles']
@@ -7356,6 +7366,41 @@ async function modelsListEngines(page, width) {
       const tds = [...tr.children].filter((c) => c.tagName === 'TD')
       const name = word(tds[0]?.querySelector('a') ?? tds[0])
       const list = tds[1]?.querySelector('ul.chips')
+      const expected = want[name]
+      const chipWords = (ul) =>
+        ul === null || ul === undefined
+          ? []
+          : [...ul.querySelectorAll(':scope > li')].map((li) =>
+              word(li.querySelector(':scope > span') ?? li),
+            )
+      if (w === 1280 && expected !== undefined) {
+        const got = chipWords(list)
+        if (got.join('|') !== expected.join('|'))
+          found.push(`engines: the chips of "${name}" read [${got.join(', ')}], not [${expected.join(', ')}] (MP121.2)`)
+      }
+      if (w <= 480) {
+        const line = tds[0]?.querySelector('span.muted')
+        const link = tds[0]?.querySelector('a')
+        if (tds[0]?.querySelector('ul') !== null && tds[0] !== undefined)
+          found.push(`engines: the name cell of "${name}" holds a list at ${w} px, not text (MP121.3)`)
+        if (line === null || line === undefined || !shown(line)) {
+          found.push(`engines: no visible muted line under the name of "${name}" at ${w} px (MP121.3)`)
+        } else {
+          if (link && line.getBoundingClientRect().top < link.getBoundingClientRect().bottom - 1)
+            found.push(`engines: the line of "${name}" is not under the name at ${w} px (MP121.3)`)
+          const words = expected === undefined ? null : expected.length === 0 ? 'No engine' : expected.join(', ')
+          if (words !== null && word(line) !== words)
+            found.push(`engines: the line under "${name}" reads "${word(line)}", not "${words}" (MP121.3)`)
+          if (getComputedStyle(line).color !== mutedColour)
+            found.push(`engines: the line under "${name}" is not --muted at ${w} px (MP121.3)`)
+        }
+        if (list && shown(list) && list.getBoundingClientRect().width > 1)
+          found.push(`engines: the Engines column of "${name}" still shows at ${w} px (MP121.3)`)
+        const box = table.closest('.table-scroll') ?? table
+        const del = tds[tds.length - 1]?.querySelector('button')
+        if (del && shown(del) && del.getBoundingClientRect().right > box.getBoundingClientRect().right + 0.5)
+          found.push(`engines: the delete of "${name}" ends ${(del.getBoundingClientRect().right - box.getBoundingClientRect().right).toFixed(1)} px past the table's box at ${w} px (MP121.3)`)
+      }
       if (list === null || list === undefined) continue
       const chips = [...list.querySelectorAll(':scope > li')]
       for (const li of chips) {
@@ -7381,20 +7426,9 @@ async function modelsListEngines(page, width) {
             found.push(`engines: ${gap.toFixed(1)} px between the chips of "${name}", not --space-2 8 px (MP121.2)`)
         }
       }
-      if (w <= 480) {
-        const copy = tds[0]?.querySelector('ul.chips')
-        const link = tds[0]?.querySelector('a')
-        if (copy === null || copy === undefined || !shown(copy)) {
-          found.push(`engines: no visible chips under the name of "${name}" at ${w} px (MP121.3)`)
-        } else if (link && copy.getBoundingClientRect().top < link.getBoundingClientRect().bottom - 1) {
-          found.push(`engines: the chips of "${name}" are not under the name at ${w} px (MP121.3)`)
-        }
-        if (shown(list) && list.getBoundingClientRect().width > 1)
-          found.push(`engines: the Engines column of "${name}" still shows at ${w} px (MP121.3)`)
-      }
     }
     return found
-  }, width)
+  }, [width, state?.engineRows ?? {}])
 }
 
 /** The nav column at the wide widths (brief 26, the IP6a review R1): the

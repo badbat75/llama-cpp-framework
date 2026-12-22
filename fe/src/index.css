@@ -727,15 +727,6 @@ main > * {
     display: block;
   }
 
-  /* The forms' chips under the name (brief 121 MP121.3), shown the same way;
-     a muted chip is a chip, not the block the rule above makes of `.muted`. */
-  .model-profiles tbody td:first-child .chips {
-    display: flex;
-  }
-  .model-profiles tbody td:first-child .chip {
-    display: inline-flex;
-  }
-
   /* The count is the muted line's second line (brief 89.4): a block of its own,
      with `normal` overflow-wrap so "configurations" stays whole in the name
      cell's content box at 320 px (no `white-space: nowrap`: the table would
@@ -1065,7 +1056,6 @@ tr:last-child td {
    The Instance profiles list carries the server profile and the model count in
    its line the same way, and hides it at the wide widths (brief 26, 26.2). */
 .model-profiles td:first-child .muted,
-.model-profiles td:first-child .chips,
 .instance-profiles td:first-child .muted {
   display: none;
 }

@@ -1,10 +1,10 @@
 // Brief 121, slice NB8a (fe/briefs/121-one-model-profile.md, section 2): the Model
 // profiles list reads `engines` (api-contract.md "NB7: one model profile for every
 // engine"), one row per profile and one fixed chip per form in the Engines column.
-// MP121.1 the column and its sort, MP121.2 the chips, MP121.3 the narrow copy under
-// the name (its geometry is the UX check's `model-profiles-engines` probe: jsdom
-// draws no boxes), MP121.4 the row's minus and its question. MP121.5 (the pickers)
-// is in EnginePickers121.test.tsx.
+// MP121.1 the column and its sort, MP121.2 the chips, MP121.3 (amended) the muted
+// text line under the name for the narrow layout (its geometry is the UX check's
+// `model-profiles-engines` probe: jsdom draws no boxes), MP121.4 the row's minus
+// and its question. MP121.5 (the pickers) is in EnginePickers121.test.tsx.
 //
 // Each row below carries the old `engine` and `engineAvailable` too, as the deployed
 // bff sends them until NB8c: where the two disagree with `engines`, the test shows
@@ -280,30 +280,40 @@ test('121 MP121.2: a row with engines [] shows model-profiles-no-engine in --mut
 
 // ── MP121.3 The narrow copy under the name ────────────────────────────────────
 
-test('121 MP121.3: the name cell carries the same chips under the name, for the narrow rule to show below the fold (the geometry is the UX check’s)', async () => {
-  const { table } = await open()
-  const r = rowOf(table, BOTH)
-  const nameCell = r.querySelector('td') as HTMLElement
-  expect(
-    nameCell.querySelector('span ul'),
-    'no list inside a span: the copy is its own ul.chips beside the name',
-  ).toBeNull()
-  const lists = nameCell.querySelectorAll('ul.chips')
-  expect(lists.length, 'one chips list in the name cell').toBe(1)
-  expect(
-    [...lists[0]!.querySelectorAll('li')].map(words),
-    'the same chips as the Engines cell',
-  ).toEqual(within(enginesCell(r)).getAllByRole('listitem').map(words))
-  const link = within(nameCell).getByRole('link', { name: BOTH })
-  expect(
-    link.compareDocumentPosition(lists[0]!) & Node.DOCUMENT_POSITION_FOLLOWING,
-    'under the name',
-  ).not.toBe(0)
-  expect(
-    link.parentElement?.contains(lists[0]!),
-    'outside the element that names the row (22 D4.35 ruling)',
-  ).toBe(false)
-})
+/** The name cell's second line (MP121.3 as amended): the muted span after the name. */
+function nameLine(r: HTMLElement): HTMLElement | null {
+  return (r.querySelector('td') as HTMLElement).querySelector('span.muted')
+}
+
+test.each([
+  ['both engines', [LLAMA, STRATA], 'llama.cpp, Strata'],
+  [
+    'one engine not available',
+    [{ id: 'strata', available: false }],
+    'Strata (not available)',
+  ],
+  ['no engine', [], 'No engine'],
+])(
+  '121 MP121.3 (amended): with %s the name cell says the forms as a muted text line under the name, the engine words joined by ", ", and holds no chips',
+  async (_what, engines, line) => {
+    const { table } = await open({ modelProfiles: [row(BOTH, engines)] })
+    const r = rowOf(table, BOTH)
+    const nameCell = r.querySelector('td') as HTMLElement
+    expect(nameCell.querySelector('ul'), 'no list in the name cell').toBeNull()
+    const muted = nameLine(r)
+    expect(muted, 'a span.muted in the name cell').not.toBeNull()
+    expect(words(muted!)).toBe(line)
+    const link = within(nameCell).getByRole('link', { name: BOTH })
+    expect(
+      link.compareDocumentPosition(muted!) & Node.DOCUMENT_POSITION_FOLLOWING,
+      'under the name',
+    ).not.toBe(0)
+    expect(
+      link.parentElement?.contains(muted!),
+      'outside the element that names the row (22 D4.35 ruling)',
+    ).toBe(false)
+  },
+)
 
 // ── MP121.4 The minus ──────────────────────────────────────────────────────────
 
