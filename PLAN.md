@@ -167,12 +167,12 @@ name (muted or drop the folded line, only if users find it confusing); a fixed M
 names keep to two lines at 700-1024 px; keep the Placement line's last two parts together at 320 px.
 Done when: the three slices pass the Definition of Done and the designer's review against the brief.
 
-### 42. The nearly finished steps (user, 2026-12-22, after release 2.99.7)
+### 42. The order of work (user, 2026-12-22, after release 2.99.7; extended 2026-12-23)
 
-Steps 35, 26, 31, 33, 41, 13e, 13f, 19 and 1, in this order, the coordinator taking the decisions and listing them for the user.
-Steps 38 and 39 stay on hold; every other step waits for the user. Remove this section when the list is done.
+Steps 35, 26, 31, 33, 41, 13e, 13f, 19 and 1, then 39, 38, 43, 10 and 2 (user, 2026-12-23: 38 and 39 are no longer on hold), in this
+order, the coordinator taking the decisions and listing them for the user. Every other step waits for the user. Remove this section when the list is done.
 
-### 39. The gateway page's synopsis (user, 2026-12-18; after step 32, the user's order; on hold: the user, 2026-12-18, "stop at steps 39 and 38, try to close everything else")
+### 39. The gateway page's synopsis (user, 2026-12-18; after step 32, the user's order)
 
 Settings > Gateway shows a synopsis, near real-time (user, 2026-12-18): each path the gateway offers (its routes, e.g. `/v1`), the models available
 on that path, and which instance serves each model (engine, instance name or `<engine> :<port>`, state). Designer
@@ -860,7 +860,7 @@ carrying its own.
 - Done when: no GPU library file is installed twice on this node, both engines load a model from the shared copy, and the
   packages' sizes before and after are in `docs/build-packaging.md`.
 
-### 38. Strata on Windows (S10) and archiving strata-framework (S11) (user, 2026-12-17: at the end of the plan; on hold, user 2026-12-18)
+### 38. Strata on Windows (S10) and archiving strata-framework (S11) (user, 2026-12-17)
 
 S10: the Strata instance on Windows (ARCHITECTURE.md "Strata as the second engine"; today `not-on-this-os` there,
 `strata_install_dir` None, no Windows Strata record). S11: archive the strata-framework repo once nothing is read
