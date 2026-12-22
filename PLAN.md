@@ -173,14 +173,10 @@ name (muted or drop the folded line, only if users find it confusing); a fixed M
 names keep to two lines at 700-1024 px; keep the Placement line's last two parts together at 320 px.
 Done when: the three slices pass the Definition of Done and the designer's review against the brief.
 
-### 42. Release 2.99.7, then the nearly finished steps (user, 2026-12-22)
+### 42. The nearly finished steps (user, 2026-12-22, after release 2.99.7)
 
-- The release, with the `release` skill: a Linux pre-release (the macOS CI does not gate it: user, 2026-12-22, "ignore the macOS CI
-  if it keeps failing"; GitHub gave it no runner). Only what works goes in it (user, 2026-12-22): Strata 0.2.38, the user's
-  choice, which the manager starts in the R9700 path's exact mode (6d61e602). Its packages, made with xz (d648ad0d), are
-  under GitHub's 2 GiB per asset.
-- After it (user, 2026-12-22): steps 35, 26, 31, 33, 41, 13e, 13f, 19 and 1, in this order, the coordinator taking the
-  decisions and listing them for the user. Steps 38 and 39 stay on hold; every other step waits for the user.
+Steps 35, 26, 31, 33, 41, 13e, 13f, 19 and 1, in this order, the coordinator taking the decisions and listing them for the user.
+Steps 38 and 39 stay on hold; every other step waits for the user. Remove this section when the list is done.
 
 ### 39. The gateway page's synopsis (user, 2026-12-18; after step 32, the user's order; on hold: the user, 2026-12-18, "stop at steps 39 and 38, try to close everything else")
 
@@ -526,11 +522,11 @@ Covers: R11. Started once the steps the coordinator can do alone were done (user
 released work is in `git log` and the guides (`crates/bff/README.md`, `fe/DESIGN.md`, `fe/briefs/`); this
 step keeps only what is open and the rulings that still bind it.
 
-**Latest release: 2.99.5 on 2026-12-13** (tag `2.99.5` on 79b3bb00, Linux pre-release, sixteen packages;
-Windows CI 49039381128 and macOS CI 49036809132 green). 2.99.1 to 2.99.4 are earlier Linux-only
-pre-releases (Windows and macOS installers have run only in CI with a minimal engine).
+**Latest release: 2.99.7 on 2026-12-23** (tag `2.99.7`, Linux pre-release, twenty packages, Strata's four among them;
+Windows CI 51170694143 green on 32e5b8b7, the macOS CI not run). The earlier 2.99 releases are Linux-only pre-releases too
+(Windows and macOS installers have run only in CI with a minimal engine).
 
-**Left for 2.99.6:**
+**Left from the 2.99.6 list:**
 
 - CM7g's short Save-bar alert at 320 px when the refusal names a marked field.
 - LM6, the node page's live GPU memory rows: open as brief 79 (`fe/briefs/79-node-gpu-memory.md`, NM.1 to
