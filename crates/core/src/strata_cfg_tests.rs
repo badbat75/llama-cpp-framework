@@ -3496,3 +3496,235 @@ fn nm2_vision_without_mmproj_is_refused() {
     assert_eq!(refusal.key, "strata-model-key-missing");
     assert_eq!(refusal.values, strs(&["mmproj"]));
 }
+
+// NM6 (ARCHITECTURE.md, "The shape engines", nemochonk's RAM for parked conversations).
+
+/// NM6a: the Shadow save takes the conversation cache keys and the new RAM cap, including zero.
+#[test]
+fn nm6a_shadow_save_takes_the_memory_keys() {
+    let shadow = entry(&[
+        ("conversation-cache-slots", "7"),
+        ("conversation-cache-mib", "16384"),
+        ("ram-gib", "0"),
+    ]);
+    entry_values(&shadow).expect("NM6a: the Shadow save takes the memory keys");
+}
+
+/// NM6a: ram-gib is a whole, non-negative number of GiB, with the same range as INT_NON_NEGATIVE.
+#[test]
+fn nm6a_ram_gib_uses_the_nonnegative_whole_gib_rule() {
+    for value in ["-1", "x", "1.5"] {
+        let refusal = match check_shadow_value("ram-gib", value) {
+            Ok(()) => panic!("NM6a: ram-gib = {value} is accepted"),
+            Err(refusal) => refusal,
+        };
+        assert_eq!(refusal.key, "not-whole-number-in-range");
+        assert_eq!(
+            refusal.values,
+            strs(&["ram-gib", value, "0", "2147483647"]),
+            "NM6a: the value rule names the key and the non-negative range"
+        );
+    }
+}
+
+/// NM6a: ram-gib sizes the instance, so it is no key of a model profile.
+#[test]
+fn nm6a_ram_gib_is_never_a_model_profile_key() {
+    let refusal = check_model_key("ram-gib").expect_err("ram-gib is a Shadow key only");
+    assert_eq!(refusal.key, "model-profile-unknown-key");
+    assert_eq!(refusal.values, strs(&["ram-gib"]));
+}
+
+/// NM6b: both conversation cache flags follow --kv, mib before slots.
+#[test]
+fn nm6b_cache_flags_render_after_kv_in_order() {
+    let args = sh2_args(sh2_render(
+        "nemochonk",
+        "strata-nemochonk",
+        &[("pack", "/m/n.strata"), ("tokenizer", "/m/tok")],
+        &[
+            ("max-context", "65536"),
+            ("kv", "q8_0"),
+            ("conversation-cache-mib", "16384"),
+            ("conversation-cache-slots", "7"),
+        ],
+    ));
+    assert_eq!(
+        args,
+        strs(&[
+            "--model",
+            "/m/n.strata",
+            "--ctx",
+            "65536",
+            "--kv",
+            "q8_0",
+            "--conversation-cache-mib",
+            "16384",
+            "--conversation-cache-slots",
+            "7",
+        ])
+    );
+}
+
+/// NM6b: each conversation cache flag is written only when its own key is set.
+#[test]
+fn nm6b_each_cache_flag_is_written_only_when_set() {
+    let mib = sh2_args(sh2_render(
+        "nemochonk",
+        "strata-nemochonk",
+        &[("pack", "/m/n.strata"), ("tokenizer", "/m/tok")],
+        &[("conversation-cache-mib", "16384")],
+    ));
+    assert_eq!(
+        mib,
+        strs(&[
+            "--model",
+            "/m/n.strata",
+            "--conversation-cache-mib",
+            "16384",
+        ])
+    );
+    let slots = sh2_args(sh2_render(
+        "nemochonk",
+        "strata-nemochonk",
+        &[("pack", "/m/n.strata"), ("tokenizer", "/m/tok")],
+        &[("conversation-cache-slots", "7")],
+    ));
+    assert_eq!(
+        slots,
+        strs(&["--model", "/m/n.strata", "--conversation-cache-slots", "7",])
+    );
+}
+
+/// NM6b: user_args always carries the default zero on nemochonk and is absent on every other shape.
+#[test]
+fn nm6b_user_args_are_nemochonk_only_and_default_to_zero() {
+    let visions = vec![
+        (
+            "off",
+            vec![("pack", "/m/n.strata"), ("tokenizer", "/m/tok")],
+        ),
+        (
+            "cpu",
+            vec![
+                ("pack", "/m/n.strata"),
+                ("tokenizer", "/m/tok"),
+                ("mmproj", "/m/Vision.strata"),
+            ],
+        ),
+        (
+            "gpu",
+            vec![
+                ("pack", "/m/n.strata"),
+                ("tokenizer", "/m/tok"),
+                ("mmproj", "/m/Vision.strata"),
+            ],
+        ),
+    ];
+    for (vision, profile) in visions {
+        let nemochonk = json_of(
+            &sh2_render(
+                "nemochonk",
+                "strata-nemochonk",
+                &profile,
+                &[("vision", vision)],
+            )
+            .expect("the nemochonk render"),
+        );
+        assert_eq!(
+            nemochonk["user_args"],
+            serde_json::json!(["--ram-gib", "0"]),
+            "NM6b: vision {vision} with an unset cap renders --ram-gib 0"
+        );
+    }
+
+    let cases = vec![
+        (
+            "default",
+            "strata",
+            vec![("pack", "/m/pack"), ("native", "/m/n.gguf")],
+        ),
+        (
+            "q4_lite",
+            "strata",
+            vec![("pack", "/m/pack"), ("native", "/m/n.gguf")],
+        ),
+        (
+            "hy4",
+            "strata-hy4",
+            vec![("native", "/m/hy4.strata"), ("tokenizer", "/m/tok")],
+        ),
+        (
+            "inkling2",
+            "strata-inkling",
+            vec![("native", "/m/ink.strata"), ("tokenizer", "/m/tok")],
+        ),
+    ];
+    for (shape, engine_file, profile) in cases {
+        let json = json_of(
+            &sh2_render(shape, engine_file, &profile, &[]).expect("the other shape render"),
+        );
+        assert!(
+            json.get("user_args").is_none(),
+            "NM6b: {shape} must not gain user_args: {json}"
+        );
+    }
+}
+
+/// NM6b: a set cap goes only into user_args, never into the args serve recomputes.
+#[test]
+fn nm6b_set_ram_gib_renders_the_cap_in_user_args() {
+    let json = json_of(
+        &sh2_render(
+            "nemochonk",
+            "strata-nemochonk",
+            &[("pack", "/m/n.strata"), ("tokenizer", "/m/tok")],
+            &[("ram-gib", "12")],
+        )
+        .expect("the nemochonk render"),
+    );
+    assert_eq!(
+        json["args"],
+        serde_json::json!(["--model", "/m/n.strata"]),
+        "NM6b: --ram-gib does not go into args"
+    );
+    assert_eq!(
+        json["user_args"],
+        serde_json::json!(["--ram-gib", "12"]),
+        "NM6b: the cap reaches user_args"
+    );
+}
+
+/// NM6b: at the render helper, ram-gib zero is refused on every shape except nemochonk.
+#[test]
+fn nm6b_ram_gib_is_refused_on_other_shapes_at_the_render() {
+    let cases = vec![
+        (
+            "default",
+            "strata",
+            vec![("pack", "/m/pack"), ("native", "/m/n.gguf")],
+        ),
+        (
+            "q4_lite",
+            "strata",
+            vec![("pack", "/m/pack"), ("native", "/m/n.gguf")],
+        ),
+        (
+            "hy4",
+            "strata-hy4",
+            vec![("native", "/m/hy4.strata"), ("tokenizer", "/m/tok")],
+        ),
+        (
+            "inkling2",
+            "strata-inkling",
+            vec![("native", "/m/ink.strata"), ("tokenizer", "/m/tok")],
+        ),
+    ];
+    for (shape, engine_file, profile) in cases {
+        assert_shape_key(
+            sh2_render(shape, engine_file, &profile, &[("ram-gib", "0")]),
+            "ram-gib",
+            shape,
+        );
+    }
+}

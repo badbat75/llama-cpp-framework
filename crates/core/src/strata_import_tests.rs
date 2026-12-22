@@ -1004,3 +1004,205 @@ fn strata_import_41_an_empty_line_after_a_value_unsets_it() {
         imported.server
     );
 }
+
+// NM6 (ARCHITECTURE.md, "The shape engines", nemochonk's RAM for parked conversations).
+
+/// NM6c: the run config's user_args maps --ram-gib to the Shadow cap.
+#[test]
+fn nm6c_user_args_ram_gib_maps_to_the_shadow() {
+    let mut run = nemochonk_run(&["--model", "/m/n.strata"]);
+    run["user_args"] = json!(["--ram-gib", "12"]);
+    let imported = import_ok(&conf_text(), &run);
+    assert_eq!(
+        imported.shadow.get("ram-gib").map(String::as_str),
+        Some("12")
+    );
+}
+
+/// NM6c: any other flag in user_args is refused as an import flag.
+#[test]
+fn nm6c_user_args_refuse_any_other_flag() {
+    let mut run = nemochonk_run(&["--model", "/m/n.strata"]);
+    run["user_args"] = json!(["--ids", "3"]);
+    let refusal = refused(&conf_text(), &run);
+    assert_refusal(&refusal, "strata-import-flag", "--ids", &["3"]);
+}
+
+/// NM6c: a user_args that is not a list of `--flag value` pairs is refused, never skipped.
+#[test]
+fn nm6c_malformed_user_args_are_refused() {
+    for (user_args, key, named) in [
+        (json!("--ram-gib 8"), "strata-import-key", "user_args"),
+        (json!(["--ram-gib", 8]), "strata-import-key", "user_args"),
+        (json!(["--ram-gib"]), "strata-import-flag", "--ram-gib"),
+        (
+            json!(["--ram-gib", "--x"]),
+            "strata-import-flag",
+            "--ram-gib",
+        ),
+        (json!(["8"]), "strata-import-flag", "argument 0"),
+    ] {
+        let mut run = nemochonk_run(&["--model", "/m/n.strata"]);
+        run["user_args"] = user_args;
+        assert_refusal(&refused(&conf_text(), &run), key, named, &["8"]);
+    }
+}
+
+/// NM6c: args --ram-gib maps only on nemochonk; serve's vram flags stay refused.
+#[test]
+fn nm6c_args_ram_gib_is_shape_gated_and_vram_flags_stay_refused() {
+    let imported = import_ok(
+        &conf_text(),
+        &nemochonk_run(&["--model", "/m/n.strata", "--ram-gib", "8"]),
+    );
+    assert_eq!(
+        imported.shadow.get("ram-gib").map(String::as_str),
+        Some("8")
+    );
+
+    let mut runs = vec![run_config()];
+    for (shape, engine_file) in [
+        ("q4_lite", "strata"),
+        ("hy4", "strata-hy4"),
+        ("inkling2", "strata-inkling"),
+    ] {
+        let mut run = run_config();
+        run["exe"] = json!(shape_exe(shape, engine_file));
+        runs.push(run);
+    }
+    for mut run in runs {
+        run["args"] = json!(["--ram-gib", "0"]);
+        let refusal = refused(&conf_text(), &run);
+        assert_refusal(&refusal, "strata-import-flag", "--ram-gib", &["0"]);
+    }
+
+    for flag in ["--vram-gib", "--vram-gib1"] {
+        let refusal = refused(&conf_text(), &nemochonk_run(&[flag, "7"]));
+        assert_refusal(&refusal, "strata-import-flag", flag, &["7"]);
+    }
+}
+
+/// NM6c: user_args --ram-gib is refused on every non-nemochonk shape.
+#[test]
+fn nm6c_user_args_ram_gib_is_refused_on_other_shapes() {
+    let mut runs = vec![run_config()];
+    for (shape, engine_file) in [
+        ("q4_lite", "strata"),
+        ("hy4", "strata-hy4"),
+        ("inkling2", "strata-inkling"),
+    ] {
+        let mut run = run_config();
+        run["exe"] = json!(shape_exe(shape, engine_file));
+        runs.push(run);
+    }
+    for mut run in runs {
+        run["user_args"] = json!(["--ram-gib", "0"]);
+        let refusal = refused(&conf_text(), &run);
+        assert_refusal(&refusal, "strata-import-flag", "--ram-gib", &["0"]);
+    }
+}
+
+/// NM6c: Terminal's user override wins when args and user_args both carry --ram-gib.
+#[test]
+fn nm6c_user_args_ram_gib_overrides_the_args_value() {
+    let mut run = nemochonk_run(&["--model", "/m/n.strata", "--ram-gib", "8"]);
+    run["user_args"] = json!(["--ram-gib", "0"]);
+    let imported = import_ok(&conf_text(), &run);
+    assert_eq!(
+        imported.shadow.get("ram-gib").map(String::as_str),
+        Some("0"),
+        "NM6c: the user_args value overrides the args value"
+    );
+}
+
+/// NM6c: a repeated --ram-gib is refused within args and within user_args, but not across them.
+#[test]
+fn nm6c_ram_gib_duplicates_are_refused_within_each_list() {
+    let args_refusal = refused(
+        &conf_text(),
+        &nemochonk_run(&["--ram-gib", "8", "--ram-gib", "9"]),
+    );
+    assert_refusal(
+        &args_refusal,
+        "strata-import-twice",
+        "--ram-gib",
+        &["8", "9"],
+    );
+
+    let mut run = nemochonk_run(&[]);
+    run["user_args"] = json!(["--ram-gib", "0", "--ram-gib", "8"]);
+    let user_refusal = refused(&conf_text(), &run);
+    assert_refusal(
+        &user_refusal,
+        "strata-import-twice",
+        "--ram-gib",
+        &["0", "8"],
+    );
+}
+
+/// Render a nemochonk run config through the framework, then return its JSON for the import.
+fn rendered_nemochonk(extra_shadow: &[(&str, &str)]) -> Value {
+    let root = tempfile::tempdir().expect("tempdir");
+    let install = install_tree(root.path());
+    let folder = install.join("hip/shapes/nemochonk/engine").join(PKG);
+    std::fs::create_dir_all(&folder).expect("nemochonk engine folder");
+    std::fs::write(folder.join("strata-nemochonk"), "").expect("nemochonk engine");
+    let server = strata_cfg::server_from_ini(
+        "[Server]\nName = Nemo\nBackend = hip\nParallel = 2\n",
+        &["hip"],
+    )
+    .expect("the server profile");
+    let profile = map(&[
+        ("shape", "nemochonk"),
+        ("pack", "/m/n.strata"),
+        ("tokenizer", "/m/t"),
+    ]);
+    let mut shadow = map(&[("max-context", "65536"), ("kv", "bf16")]);
+    shadow.extend(map(extra_shadow));
+    let text = strata_cfg::render_run(&RunInputs {
+        id: "nemo",
+        server: &server,
+        host: "127.0.0.1",
+        port: 23620,
+        original_id: "nemo-profile",
+        profile: &profile,
+        shadow: &shadow,
+        models: &root.path().join("models"),
+        install: &install,
+        state: &root.path().join("state"),
+    })
+    .expect("the framework nemochonk render");
+    serde_json::from_str(&text).expect("the framework run config is JSON")
+}
+
+/// NM6c: a framework-rendered default config imports back to an explicit zero cap.
+#[test]
+fn nm6c_framework_render_round_trips_the_default_ram_cap() {
+    let run = rendered_nemochonk(&[]);
+    assert_eq!(run["user_args"], json!(["--ram-gib", "0"]));
+    let imported = import_ok(&conf_text(), &run);
+    assert_eq!(
+        imported.shadow.get("ram-gib").map(String::as_str),
+        Some("0")
+    );
+}
+
+/// NM6c: a framework-rendered config imports back to the same cap and conversation cache.
+#[test]
+fn nm6c_framework_render_round_trips_the_memory_keys() {
+    let keys = [
+        ("conversation-cache-mib", "16384"),
+        ("conversation-cache-slots", "7"),
+        ("ram-gib", "12"),
+    ];
+    let run = rendered_nemochonk(&keys);
+    assert_eq!(run["user_args"], json!(["--ram-gib", "12"]));
+    let imported = import_ok(&conf_text(), &run);
+    for (key, value) in keys {
+        assert_eq!(
+            imported.shadow.get(key).map(String::as_str),
+            Some(value),
+            "{key}"
+        );
+    }
+}

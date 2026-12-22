@@ -6812,7 +6812,7 @@ package ships no default instance: a Strata instance needs a model, which no pac
     needs `--engram` (`PLAN.md` 13c).
   - **nemochonk** (NM, `PLAN.md` 13c; designed 2026-12-21; the core lists, the render branch, the import branches and
     the manager's kpack export implemented and tested, NM1-NM3; NM5's first start run on this node 2026-12-21 and
-    verified; NM6, the RAM and conversation-cache keys, designed below the same day, not built; NM4, the web UI,
+    verified; NM6, the RAM and conversation-cache keys, designed below the same day, built in pai-core 2026-12-22 (NM6a-c), not started yet (NM6d); NM4, the web UI,
     remains pending).
     Its program is the ncx runtime, and the flags it
     takes were read from the installed binary's usage text (`strings -n 6` of the 0.1.88 hip package's `strata-nemochonk`,
@@ -6867,7 +6867,7 @@ package ships no default instance: a Strata instance needs a model, which no pac
     (`nemochonk_vision_device`); a `vision` object beside them is already refused (its `vision.model` must equal a
     `native` nemochonk has none of), one vocabulary per config. `nemochonk_dmtp5` is refused for now (DMTP5 is
     skipped, user 2026-12-21); mapping it to `mtp` is a later slice.
-  - **nemochonk's RAM for parked conversations (NM6, `PLAN.md` 13c; designed 2026-12-21, not built).** The user's ask
+  - **nemochonk's RAM for parked conversations (NM6, `PLAN.md` 13c; designed 2026-12-21, built in pai-core 2026-12-22 (NM6a-c), not started yet (NM6d)).** The user's ask
     (2026-12-21: "non possiamo usare la ram per gli esperti, ci serve per parcheggiare le conversazioni"): the engine
     must leave host RAM for the conversation cache, as Swift has it (`mmap-experts = true`, 7 slots, 16384 MiB), not
     pin tens of GiB of expert slabs. What NM5's start measured (the instance's `strata.log`, read 2026-12-21): serve
@@ -8054,7 +8054,7 @@ the import needs all exist (S6c, S7m): `CreateServerProfileNamed`, `ReadFile`/`W
 
 **The nemochonk shape's additions** (NM, "The shape engines" above; designed 2026-12-21; the core lists, the render
 branch, the import branches and the manager's kpack export implemented and tested, NM1-NM3; NM5's first start run and
-verified 2026-12-21; NM6, the RAM and conversation-cache keys, designed in "The shape engines", not built; NM4, the web
+verified 2026-12-21; NM6, the RAM and conversation-cache keys, designed in "The shape engines", built in pai-core 2026-12-22 (NM6a-c), not started yet (NM6d); NM4, the web
 UI, remains pending): the run config's `exe`
 under `shapes/nemochonk/engine/` gives the shape `nemochonk` (the existing `shape_of_exe`, once `engine_file` names
 `strata-nemochonk`). Two branches in the map: the args `--model`/`--ctx` map to `pack`/`max-context` when the shape is

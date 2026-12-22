@@ -196,6 +196,11 @@ today's `models.ini`.
   record `<name>_cp01`, and the Swift pair (llama.cpp `7453ad0c`, Strata `5e1a6831`) is merged ONCE BY HAND on this
   node by the coordinator after the migration is deployed, with Strata's sampling, following the design's point 11
   (backups first, manager stopped, rollback by putting the copies back).
+- Clarified (user, 2026-12-22): one profile serves both engines where both can run the model, a GGUF; some models only
+  one engine can serve, a `.strata` file for one, and their profile has the Strata form alone. The design holds this
+  already (a form per engine, either may be missing): such a profile is listed by the Strata pickers only, its page has
+  no llama.cpp part and offers no way to add one, and a `.strata` beside a GGUF of the same model stays its own
+  profile. NB8b and NB8c pin the Strata-only page.
 - Slices, in order (the design's): NB1 pai-core vocabulary, split and view (done, see the commit; untested: a `[*]` line's inline comment through the view); NB2 the render through the view
   (`same_preset`, done, see the commit: stricter than llama-server's reader, which keeps a repeated key's last value
   and resets a repeated section; untested through the golden pool: a comment line, a repeated key like `lora`); NB3 the readers through the view (done, see the commit; the bff and `pai` still read the raw models.ini, switched in NB7
@@ -656,7 +661,7 @@ manager runs and configures a Strata instance beside the llama.cpp ones.
   writes `--conversation-cache-mib` then `--conversation-cache-slots` (the two Shadow keys, shape-judged) after
   `--kv`; import maps `--ram-gib` back, with `user_args` overriding `args` and duplicates within either list
   refused. Slices: NM6a the core lists, NM6b the render goldens,
-  NM6c the import, NM4 the web UI after them, NM6d the start on the node (the user's go-ahead, Swift stopped
+  NM6c the import (all three done 2026-12-22), NM4 the web UI after them, NM6d the start on the node (the user's go-ahead, Swift stopped
   first; it must show the cache ON 7/16384, pinned RAM 0 or the cap, the pack tier, an answer, prefill and
   decode against the 6-7 GiB/s PCIe slab baseline; if the engine reads `--ram-gib 0` as unset and pins free RAM
   less 20 GiB anyway, the fallback cap is the user's to choose). The expert speed read from the pack (`PACK`

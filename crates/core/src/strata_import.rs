@@ -90,6 +90,7 @@ const RUN_KEYS: &[&str] = &[
     "sampling",
     "reasoning_effort",
     "args",
+    "user_args",
     "vision",
     "qwen4_mtp",
     "nemochonk_vision",
@@ -410,6 +411,18 @@ pub fn import(conf: &str, run_config: &str) -> Result<Imported, Refusal> {
             .collect::<Result<Vec<String>, Refusal>>()?,
         Some(_) => return Err(refusal("strata-import-key", &[&"args"])),
     };
+    let user_args: Vec<String> = match run.get("user_args") {
+        None => Vec::new(),
+        Some(Value::Array(items)) => items
+            .iter()
+            .map(|item| {
+                item.as_str()
+                    .map(str::to_string)
+                    .ok_or_else(|| refusal("strata-import-key", &[&"user_args"]))
+            })
+            .collect::<Result<Vec<String>, Refusal>>()?,
+        Some(_) => return Err(refusal("strata-import-key", &[&"user_args"])),
+    };
     let vision = run.get("vision");
     let mut seen: BTreeSet<&str> = BTreeSet::new();
     let mut learn = false;
@@ -457,6 +470,7 @@ pub fn import(conf: &str, run_config: &str) -> Result<Imported, Refusal> {
                             match name {
                                 "model" => Some("pack"),
                                 "ctx" => Some("max-context"),
+                                "ram-gib" => Some("ram-gib"),
                                 _ => None,
                             }
                         } else {
@@ -475,6 +489,35 @@ pub fn import(conf: &str, run_config: &str) -> Result<Imported, Refusal> {
             }
         }
     }
+
+    // Only nemochonk's user override is imported, and only its RAM flag. A separate seen set
+    // rejects repeats within this list without rejecting the same flag across the two lists.
+    let mut user_seen: BTreeSet<&str> = BTreeSet::new();
+    let mut user_index = 0;
+    while user_index < user_args.len() {
+        let Some(name) = user_args[user_index].strip_prefix("--") else {
+            return Err(refusal(
+                "strata-import-flag",
+                &[&format!("argument {user_index}")],
+            ));
+        };
+        if !user_seen.insert(name) {
+            return Err(refusal("strata-import-twice", &[&format!("--{name}")]));
+        }
+        user_index += 1;
+        let Some(value) = user_args
+            .get(user_index)
+            .filter(|value| !value.starts_with("--"))
+        else {
+            return Err(refusal("strata-import-flag", &[&format!("--{name}")]));
+        };
+        user_index += 1;
+        if !nemochonk || name != "ram-gib" {
+            return Err(refusal("strata-import-flag", &[&format!("--{name}")]));
+        }
+        shadow.insert("ram-gib".to_string(), value.clone());
+    }
+
     if let Some(value) = ple_env {
         shadow.insert("ple-io".to_string(), value.to_string());
     }

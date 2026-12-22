@@ -66,7 +66,7 @@ pub const MODEL_KEYS: [&str; 21] = [
 
 /// The keys a Strata Shadow (an entry of the instance profile) may name. `same-as` is the reserved
 /// name key of the original model profile; the render never writes it.
-const SHADOW_KEYS: [&str; 19] = [
+const SHADOW_KEYS: [&str; 20] = [
     "display-name",
     "same-as",
     "gpu",
@@ -78,6 +78,7 @@ const SHADOW_KEYS: [&str; 19] = [
     "vram-reserve-mib",
     "conversation-cache-mib",
     "conversation-cache-slots",
+    "ram-gib",
     "mmap-experts",
     "vision",
     "split-engine",
@@ -354,7 +355,14 @@ fn shape_flags(shape: &str) -> Option<&'static [&'static str]> {
     match shape {
         "hy4" => Some(&["native", "max-context", "kv"]),
         "inkling2" => Some(&["native", "max-context", "kv", "vram-reserve-mib"]),
-        "nemochonk" => Some(&["pack", "max-context", "kv"]),
+        "nemochonk" => Some(&[
+            "pack",
+            "max-context",
+            "kv",
+            "conversation-cache-mib",
+            "conversation-cache-slots",
+            "ram-gib",
+        ]),
         _ => None,
     }
 }
@@ -375,6 +383,7 @@ fn emits_flag(key: &str, value: &str) -> bool {
     match key {
         "mmap-experts" => value == "true",
         "expert-profile-learn" => value == "on",
+        "ram-gib" => true,
         _ => FLAGS
             .iter()
             .chain(&FLAGS_AFTER)
@@ -389,8 +398,12 @@ fn check_shape<'a>(
     pairs: impl Iterator<Item = (&'a String, &'a String)>,
     kv: impl IntoIterator<Item = &'a String>,
 ) -> Result<(), Refusal> {
-    if let Some(allowed) = shape_flags(shape) {
-        for (key, value) in pairs {
+    let allowed = shape_flags(shape);
+    for (key, value) in pairs {
+        if key == "ram-gib" && allowed.is_none() {
+            return Err(refusal("strata-shape-key", &[key, &shape]));
+        }
+        if let Some(allowed) = allowed {
             if emits_flag(key, value) && !allowed.contains(&key.as_str()) {
                 return Err(refusal("strata-shape-key", &[key, &shape]));
             }
@@ -434,6 +447,7 @@ pub fn check_shadow_value(key: &str, value: &str) -> Result<(), Refusal> {
         "mmap-experts" => checks::one_of(key, value, &["true", "false"]),
         "ple-io" => checks::one_of(key, value, &["direct", "mmap", "ram"]),
         "expert-profile-learn" => checks::one_of(key, value, &["on", "off"]),
+        "ram-gib" => checks::whole_number(key, value, &ini::INT_NON_NEGATIVE),
         "gpu" => gpu_indices(value)
             .map(|_| ())
             .ok_or_else(|| refusal("strata-gpu-list", &[&value])),
@@ -727,6 +741,16 @@ pub fn render_run(inputs: &RunInputs) -> Result<String, Refusal> {
         push_flag(&mut args, "--model", pack);
         push_flag(&mut args, "--ctx", get("max-context"));
         push_flag(&mut args, "--kv", get("kv"));
+        push_flag(
+            &mut args,
+            "--conversation-cache-mib",
+            get("conversation-cache-mib"),
+        );
+        push_flag(
+            &mut args,
+            "--conversation-cache-slots",
+            get("conversation-cache-slots"),
+        );
     } else {
         for (key, flag) in FLAGS.into_iter().chain(FLAGS_AFTER) {
             let value = if key == "expert-profile" {
@@ -803,6 +827,16 @@ pub fn render_run(inputs: &RunInputs) -> Result<String, Refusal> {
             }),
         ),
     ];
+    if nemochonk {
+        let ram_gib = shadow.get("ram-gib").map_or("0", String::as_str);
+        entries.insert(
+            2,
+            (
+                "user_args",
+                js(vec!["--ram-gib".to_string(), ram_gib.to_string()]),
+            ),
+        );
+    }
     if let Some(arch) = profile.get("arch") {
         entries.push(("arch", js(arch.as_str())));
     } else if shape == "q4_lite" {
