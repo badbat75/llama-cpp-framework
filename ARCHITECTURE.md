@@ -8461,7 +8461,7 @@ S8d7 not run; S10 and S11 moved to `PLAN.md` step 38. The shape engines' follow-
    design (recommended); (d) a save of Strata's pool cannot add or remove a profile (`strata-pool-sections`;
    recommended: create and delete own those rules).
 
-## Engine-neutral model profiles (`PLAN.md` step 32, user 2026-12-15): designed 2026-12-18 (option B, the user's choice the same day), not built
+## Engine-neutral model profiles (`PLAN.md` step 32, user 2026-12-15): designed 2026-12-18 (option B, the user's choice the same day); NB1 to NB8 built, the migration switched off, NB9 open
 
 The requirement (user, 2026-12-15): the model's own settings in a model profile are written with neutral names, and each
 engine's render translates them; the Shadow is the model's form for one engine, in that engine's terms. Done when today's
@@ -8558,10 +8558,10 @@ the new key; neutral names on macOS too.
    neutral keys, spelled the neutral way: it is llama.cpp's default for every profile, overridden by a profile's record;
    the migration renames its `temp` and `repeat-penalty` as in any section, and the render translates them back.
 7. **Verbs and PROTOCOL 27.** `WriteFile` and `WriteFileIf` of an engine's `models.ini` stay (`pai`'s whole-file edit),
-   judged with point 6, plus the record file by its name. New, each with its `As` form: `SetModelProfile(profile, engine,
-   values, form, revision)`, the page's save of the record and one form in one `writing` hold, `revision` the profile's
-   view text for that engine; `RemoveModelProfileForm(profile, engine)`, which refuses while an instance profile of that
-   engine holds a Shadow of it (`model-profile-in-use`, as the delete). Changed: `CreateModelProfile*` and the copy write
+   judged with point 6, plus the record file by its name. New, each with its `As` form: `UpdateModelProfile(profile, engine,
+   values, form, revision)` (not `SetModelProfile`, a retired verb), the page's save of the record and one form in one
+   `writing` hold, `revision` the profile's view text for that engine; `RemoveModelProfileForm(profile, engine)`, which refuses while an instance profile of that
+   engine holds a Shadow of it (`model-profile-assigned`, as the delete). Changed: `CreateModelProfile*` and the copy write
    a record and forms; `SetModelProfileName` and `SetModelProfileTags` write the node's files; `ModelInfo` takes an engine
    (the facts of that form's file); `StartStrataPrepare` loses its `name` (point 9). `ProfileNames` reads the record.
    The packages install bff, manager and `pai` at one version, so the bump needs no fallback.
@@ -8616,10 +8616,22 @@ the new key; neutral names on macOS too.
       `models@<id>.ini`, and `run-instance` writes `run@<id>.json` at the Strata instance's next start; a download or
       prepare job row that named `other` keeps that id as its `source`, a display only; the llama.cpp instances serving `keep` show "restart pending" (their values changed), restarted on the
       user's word. Rollback: stop the manager, put the copies back, start it.
-12. **macOS** (the user's answer 4): no manager, one engine, llama-server reading the per-user pool. `pai` runs the same
-    split at its start in `paths::config_dir()` (`~/.config/private-ai/` on macOS: a `model-profiles.ini` beside
-    `models.ini`, `paths::models_ini`), and before it starts llama-server it writes the view of the llama.cpp form into the per-user state
-    folder and passes that file to `--models-preset`. Type-checked and built in CI only: no Mac has run a model.
+12. **`pai`, and macOS** (the user's answer 4; revised 2026-12-22 on what the code does). `pai` has one seam for the pools,
+    `server_control::Backend` `read_config` and `write_config`, and it hides the split there, so every reader and writer
+    behind it keeps its logic: **a read of `models.ini` answers the view, a write of it splits the text again** and
+    writes the record (only when a value moved), then the form. Sections of the record that the written text does not
+    hold (another engine's) stay byte for byte. No verb is added and `pai` does not need `UpdateModelProfile`: it has no
+    command that sets a sampling key.
+    - **Under the manager** the two files go through `ReadFile` and `WriteFile`. No record (the migration stopped): the
+      text is read and written as it is, and `pai` never makes the first record (the manager refuses it too).
+    - **On macOS** the record is `paths::config_dir()/model-profiles.ini`, made by `pai`. The parked
+      `models.ini.disabled` is a second form over the same record. At its start `pai` runs the manager's own migration
+      plan on the per-user files (`neutral::plan`, moved to `pai-core`: one rule for a conflict on every OS), with the
+      `.pre-neutral` backups. Before it starts llama-server it writes the view to `<data root>/state/models.ini` and
+      passes that file to `--models-preset`; a failed write refuses the start. Tested on Linux through `Backend::Direct`,
+      built in CI; no Mac has run a model.
+    - **The names a user meets.** `model-profile show` prints `temperature` and `repetition-penalty`. A benchmark's own
+      `--temp`, a spec's `temp` and the parameters recorded in `bench.db` keep their spelling (point 15).
 13. **The web UI** (for the designer): one Model profiles list, not one per engine, each row with its name, an engine
     badge per form, the tags; the page in two parts: the model (name, sampling, tags: the record) and one part per
     engine form (llama.cpp: files, chat, speculation; Strata: shape, files, speculation), with "Add to Strata" (the
@@ -8627,7 +8639,9 @@ the new key; neutral names on macOS too.
     instance profile pages are unchanged (Shadows). The bff serves one document `{id, name, values, tags, forms:
     {"llama.cpp": {...} | null, "strata": {...} | null}, revision}`.
 14. **Security.** No new boundary or identity: the record file sits beside `bff.ini` and `manager.ini`, written by the
-    manager as root, read by the same accounts as the pools today; the rights are today's (`configure` for every write). The split moves lines between files as they are, renaming two exact keys; values are never
+    manager as root, read by the same accounts as the pools today; the rights are those before the split (`tune` for the
+    keys of the record and the forms, `configure` for the names and the tags; NB9a.5). The split moves lines between
+    files as they are, renaming two exact keys; values are never
     parsed into anything but the same text.
 15. **Kept**: the two engine pools as the forms, the Shadows, ids, the renders' logic, server and instance profile names
     per engine, bench specs and `bench.db` (their `temp` is the benchmark's own vocabulary). **Moved**: names, neutral
@@ -8648,18 +8662,107 @@ the new key; neutral names on macOS too.
    holding a Swift-shaped pair (one name on both engines) gives two records, Strata's renamed `<name>_cp01`, served
    names unchanged, every instance re-stamped where `same_preset`; two same-name sections in one pool are renamed the
    same way; an id in both pools writes nothing; a second start writes nothing; a start after a crash finishes the split.
-5. **NB5 the writers and PROTOCOL 27** (points 4 to 7): create, copy, delete, rename, tags, `SetModelProfile`,
+5. **NB5 the writers and PROTOCOL 27** (points 4 to 7): create, copy, delete, rename, tags, `UpdateModelProfile`,
    `RemoveModelProfileForm`, the checks of point 6, on the pipe and the bus. Done when: unit and e2e tests per verb, the
    write order pinned by a test that stops between the two files and reads a valid profile.
 6. **NB6 the prepare adds a form** (point 9) and `ModelInfo` by engine. Done when: a manager test prepares from a
    llama.cpp-only profile and reads one profile on two engines; `strata-form-exists`; a `top-k = 0` refused before the job.
 7. **NB7 bff** (the document of point 13, the new routes, the README). Done when: route tests with a stub client.
 8. **NB8 web UI** (designer brief first). Done when: the fe tests, the type check and the UX check pass.
-9. **NB9 `pai` and macOS** (point 12). Done when: unit tests of the per-user split and of the view written before the
-    start; the macOS CI build and install green.
-10. **Deploy check** (coordinator): each `models@<id>.ini` before and after the deploy compared with `same_preset`, and
-    `run@<id>.json` byte for byte, read only; no instance shows "restart pending". Then the hand merge of the Swift pair
-   (point 11), after which only its llama.cpp instances show it.
+9. **NB9 the switch-on** (cut 2026-12-22 from the code). Each slice is deployed with the gate off, except the last.
+   What the code has right already on a migrated tree: the renders and `run-instance` of both engines, the gateway map,
+   `ProfileNames`, model info, the scan, the downloads, the create, copy, delete, rename and tags verbs, the bff's
+   document and list. `pai-gateway` and the observer read no pool. `tags_file_in` already picks the node's tags file for
+   every manager read and write but one, `ReadFile` (NB9a.1).
+
+   **NB9a the manager on a migrated tree** (`manager/service.rs`, `remove_files.rs`, `core/src/model_pool.rs`,
+   `manager/neutral.rs`). Done when unit tests on a migrated fixture show:
+   1. `ReadFile` of `model-tags.ini` and of `strata/model-tags.ini` answers the node's file (`file_path` and the Strata
+      branch of `read_file` name the engine folder, whose file the migration removes: the web UI would show no tag).
+   2. A neutral value llama.cpp cannot read (`temperature = abc`, `top-k = 1.5`) is refused, naming the neutral key and
+      with nothing written, by `UpdateModelProfile`, the create and a `WriteFile` of the record, when the profile has a
+      llama.cpp form; and one Strata cannot read, when it has a Strata form (point 6; today the llama.cpp rules judge
+      the form alone, which no longer holds those keys).
+   3. `view` and the migration's plan match a section id in any letter case, as every other lookup.
+   4. The linked files' `used_by` and the `model-profile-file-shared` refusal show names, not ids.
+   5. A `WriteFile` of the record keeps the names the file holds (`keep_held_names`, as a save of `models.ini` did): it
+      asks `tune`, and a rename is `configure`'s.
+
+   **NB9b the start around the migration** (`service.rs` `start_up` and `neutral_step`, `rekey.rs`). The gate is still
+   off: the tests call `migrate_neutral`, and `start_up`'s condition is a function of its inputs. Done when:
+   1. The migration is skipped after a failed step 1 or a failed re-key (`shadows_ok` is true in both cases today). Else
+      the record is keyed by names the next start's re-key changes, and names and sampling are lost.
+   2. The profile re-key renames the record's section with the form's (`apply_map_models` over the record, first, with
+      its `.pre-uuid` backup): a profile imported or added by hand under a name keeps its sampling at the next start.
+   3. A successful run on a tree with no record writes one even when empty. Else a pool of nameless profiles has its tags
+      moved to a file nobody reads, and a fresh node keeps the old shape until some later start.
+   4. The `applied` re-stamp writes through an `O_NOFOLLOW` descriptor, as `read_applied` reads: the instance's account
+      owns that folder and the manager is root.
+
+   **NB9c `pai` under the manager** (point 12; `app/src/server_control.rs`, `model_profiles.rs`, `hf.rs`, `migration.rs`,
+   `cli/src/cli.rs`; the split-back function in `core/src/model_pool.rs`). `pai model-profile` has `list`, `show`,
+   `delete`, `enable`, `disable`, `download` and `fit`; there is no `set`, `new`, `copy` or `rename`. Done when tests over
+   the fake client with a record show:
+   1. `list`, `show`, `delete` and the bench commands find a profile by its name; a bench record's `preset` parameters
+      hold the sampling.
+   2. A sweep of a form key writes `models.ini` with no neutral key and leaves the record's bytes, the name included
+      (`edit_section` must spare the name key, as it spares `fit`; today only the manager's `keep_held_names` restores it).
+   3. `config import` of a pool with `temp` and `repeat-penalty` puts them in the record, a second run adds nothing (it
+      finds the held profiles by name), and a refused `models.ini` puts the record's old text back.
+   4. The local download path (Windows, where the manager has no download job) creates with the neutral names.
+   5. `show` prints the neutral names. With no record every answer and write is today's.
+
+   **NB9d macOS** (point 12; `server_control.rs` `Direct`, `runstate.rs`, `migration.rs`, `core/src/paths.rs`,
+   `neutral.rs` moved to `pai-core`). It does not hold the gate, which is the manager's: it may follow NB9e. Done when
+   tests over `Backend::Direct` show the start's split with its backups and a second one that writes nothing; a save, a
+   switch off and on and a rename keeping the sampling, no file of ours holding `temp`; the launch and `command_line`
+   naming the view file, written first; and the macOS CI is green.
+
+   **NB9e the gate on**: `NEUTRAL_MIGRATION_AT_START` and its condition removed, the migration a plain step of `start_up`;
+   the `node-ops`, `optimize-preset` and `fit-config` skills and `crates/README.md` say where the names, sampling and
+   tags live. Done when `start_up` on the two-pool fixture writes the record and the node's tags file, its renders are
+   `same_preset` and nothing is pending; a second start writes nothing; the manager suite is green; and the Windows CI
+   (fresh install, repair, uninstall) is green with a check that `model-profiles.ini` exists after the install.
+
+### The first migrating start (NB9e)
+
+- **Order**: the manager migrates before it owns its bus name, and both instance units are ordered after it
+  (`Type=dbus`, `After=private-ai-manager.service`), so at boot an instance starts on the migrated tree. If the manager
+  fails, the instances start all the same: a llama.cpp one reads only its last render `models@<id>.ini`, whole and
+  unchanged; a Strata one joins the record and its form itself, and every point below gives it the same values.
+- **Crash points** (each file replaced atomically, in this order: backups, the Shadows' names, the record, the node's
+  tags, the forms, the engine tags, `applied`). Before the record: nothing changed but an explicit served name. After the
+  record: a form still holds what the record holds, the view gives the same values, the next start finishes. After the
+  forms, before `applied`: the next start has nothing left to split and does not re-stamp, so a running instance shows
+  "restart pending", falsely, until its next start. Accepted: the window is short and nothing is lost.
+- **Running instances** are not touched: llama-server keeps its arguments, and the router sees the same options when it
+  re-reads its file. A running Strata instance whose profile was renamed `_cp01` does show "restart pending" (its input
+  digest counts the profile's name, and only llama.cpp's `applied` is re-stamped); its run config does not change.
+- **The way back.** The package before NB9e knows the record (NB3, NB5, NB9a to c), so going back one package needs no
+  file restored. `WriteFile`, the pages and `pai` go on working on the migrated tree. Only a package before NB3 needs
+  the old files: stop the manager; move each `.pre-neutral` file over its original in `/etc/llama.cpp`, `/etc/strata` and
+  `/etc/private-ai`; remove `model-profiles.ini` and, when it had no backup, the node's `model-tags.ini`; install; start.
+  Move, not copy: a backup already there is never rewritten, so a stale one would be kept by the next migration.
+  Edits made since the migration are lost.
+- **Windows** (type-checked, then CI with the minimal engine and a fresh install only): never run there: the split of a
+  pool with content, the re-stamp of a running instance, the replace of a file another process holds open, the local
+  download path. A real upgrade is on the test plan's machine.
+
+10. **Deploy check of NB9e** (coordinator; reading only, no value of a Strata file printed).
+    - **Before.** No bench, sweep, download or prepare running, no `sweep-pending-*.json`, no hand edit of the pools in
+      progress. Copy the installed version's four framework packages out of `dist/` (a package of the same version
+      overwrites them). Copy aside, readable by root only, `/etc/llama.cpp`, `/etc/strata` and `/etc/private-ai`. No id
+      in both pools. Note each unit's `ActiveEnterTimestamp`, the pending flag of each instance, `ProfileNames`, and the
+      tags the web UI shows. No `strata@` instance ran on 2026-12-22, so there may be no `run@<id>.json` to compare.
+    - **After.** Both instances still active with the same timestamp. Each `models@<id>.ini` holds the same sections, keys
+      and values as its copy, and `launch@<id>.ini` the same bytes; `run@<id>.json`, where one exists, is compared after
+      that instance's next start. No new "restart pending". The action log has one line, the Strata record renamed
+      `<name>_cp01`, no "kept in the form" and no `migrate` failure. `model-profiles.ini` holds every profile, no form a
+      neutral key, the engine tags files are gone, their `.pre-neutral` copies are there, and the tags still show in the
+      web UI. `pai model-profile list` shows names, `show` the sampling. Restart the manager once: no file changes. A
+      request to the running model still answers under its served name.
+    - **Then** the hand merge of the Swift pair (point 11), after which only its running llama.cpp instances show pending.
+      The merge of two values that differ is the first change of a served sampling; its own copies are its way back.
 
 ### The user's answers (2026-12-18)
 

@@ -218,8 +218,11 @@ today's `models.ini`.
   its save (MP121.6 to .11 and .18 to .23, done 2026-12-22; the designer's advice, not built: with a llama.cpp form
   alone show that engine's default instead of "each engine's default", the no-engine notice links to the Model profiles
   list, `--space-3` between the Origin row and "On this page" at 320 px, Reasoning effort's default text inline as on the
-  rows above it), NB8c the engine actions and the retired routes (MP121.12 to .17); NB9 `pai` and macOS (and before the gate goes on: the readers of the engine tags files, service.rs ~2529, 3781, 3793,
-  9662, move to the node's model-tags.ini, since the migration removes the engine ones); then the deploy check (every `models@<id>.ini` `same_preset`
+  rows above it), NB8c the engine actions and the retired routes (MP121.12 to .17); NB9 in five slices (ARCHITECTURE.md, the slices of "Engine-neutral model profiles", 2026-12-22):
+  NB9a the manager on a migrated tree (`ReadFile` of the tags, llama.cpp's value rules on the sampling, `view` ignoring
+  the id's case), NB9b the start around the migration (gate still off), NB9c `pai` under the manager (its reads joined,
+  its writes split), NB9e the gate on with a Windows CI run and the skills, NB9d macOS, which does not hold the gate;
+  before NB9e's deploy the installed debs are copied out of `dist/` and no sweep, bench or hand edit of the pools runs; then the deploy check (every `models@<id>.ini` `same_preset`
   before and after, `run@<id>.json` byte for byte, no "restart pending") and the hand merge.
 - Done when: the design is accepted and built, today's profiles migrate with the same llama-server flags.
 
