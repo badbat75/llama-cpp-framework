@@ -5279,7 +5279,7 @@ manager the one judge of a shared file ("Unattended clients" "Files on disk"). L
 `not-on-this-os` (rule 13), so the command refuses there and deletes nothing; Direct (macOS) deletes in the client as before. The review
 leftovers are in `PLAN.md` "Bugs first".
 
-### CM9w: the delete with files on Windows (`PLAN.md` step 26, open point 1): designed 2026-12-23, not built
+### CM9w: the delete with files on Windows built 2026-12-23 (25fd7051), run on NTFS by the Windows CI 51197272851
 
 `LinkedFiles` and `DeleteModelProfileWithFiles` (and their `As` forms) answer on Windows as on Linux: same rules, order, refusals and
 wire, so no `PROTOCOL` change. It replaces rule 13 for the deletion only; the download job and the adoption stay `not-on-this-os`.

@@ -130,18 +130,9 @@ GPU0, 7 GiB more resident RAM.
   of the second slot during a 7270-token prefill 8.4 t/s at batch 256 against ~4 at 2048. The campaign, the
   guide section and the skill pointers above absorb these numbers when they run.
 
-### 26. The model profile delete, what is left (user, 2026-12-15; CM9 built on Linux 2026-12-17)
-
-CM9 is built on Linux: under the manager `pai model-profile delete --delete-files` calls DeleteModelProfileWithFiles
-and the manager alone judges a shared file; its refusal names the file and the other profiles (`[path, profiles]`).
-Open: (1) Windows: the manager answers `not-on-this-os`, so the command refuses there (with the Windows file delete,
-planned with the download job). (2) and (3) done by brief 112 (SA112.13-16: the refusal carries one value per profile
-and the web lists them); decided to keep: two profiles of the same name show as one holder (`linked_files::users`
-dedups by name) and only the first shared asked file is named. Done when (1) is built and pinned.
-
 ### 42. The order of work (user, 2026-12-22, after release 2.99.7; extended 2026-12-23)
 
-Steps 35, 26, 41, 13f, 19 and 1, then 39, 38, 43, 10 and 2 (user, 2026-12-23: 38 and 39 are no longer on hold), in this
+Steps 35, 41, 13f, 19 and 1, then 39, 38, 43, 10 and 2 (user, 2026-12-23: 38 and 39 are no longer on hold), in this
 order, the coordinator taking the decisions and listing them for the user. Every other step waits for the user. Remove this section when the list is done.
 
 ### 39. The gateway page's synopsis (user, 2026-12-18; after step 32, the user's order)
