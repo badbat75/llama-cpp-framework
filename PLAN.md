@@ -231,8 +231,10 @@ today's `models.ini`.
   instead of "Remove", the prepare card's two last lines joined into one.
 - Done when: the design is accepted and built, today's profiles migrate with the same llama-server flags.
 - Then a release (user, 2026-12-22: "at the end of step 32, let us make a release"), with the `release` skill, `xtask test` first.
-  Only what works goes in it (user, 2026-12-22): Strata 0.2.36.1, never 0.2.38. Its `strata-hip` packages are over GitHub's
-  2 GiB per asset (.deb 2,151,234,572 bytes, .rpm 2,441,341,029; the limit is 2,147,483,648).
+  Only what works goes in it (user, 2026-12-22): Strata 0.2.37 if it passes the long-prompt test
+  of 2026-12-22, else 0.2.36.1, never 0.2.38. The user means Strata's packages to be in it: 0.2.36.1's `strata-hip` packages are over GitHub's
+  2 GiB per asset (.deb 2,151,234,572 bytes, .rpm 2,441,341,029; the limit is 2,147,483,648), so
+  a stronger compression is tried first (coordinator); a file still over the limit stays out and the notes say so.
 - After the release (user, 2026-12-22, for the night, in place of the stop after step 32): go on with steps 35, 26, 31, 33,
   41, 13e, 13f, 19 and 1, in this order, the coordinator taking the decisions and listing them for the user in the morning.
   Steps 38 and 39 stay on hold; every other step waits for the user.
