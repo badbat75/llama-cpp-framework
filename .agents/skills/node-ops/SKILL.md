@@ -1,0 +1,123 @@
+---
+name: node-ops
+description: Operate this node's running engines and their configuration: read what an instance serves, change a server, model or placement key through the manager, restart an instance safely, and verify the result (launched arguments, VRAM, journal timings). Use for any live work on llama.cpp@<id>, strata@<id>, the bff, the gateway or the files under /etc/llama.cpp and /etc/private-ai. Not for tuning campaigns (optimize-preset) or for building and packaging (xtask).
+---
+
+# Skill: node-ops
+
+Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
+
+## How to
+
+### What is on this node
+
+- Services: `private-ai-manager` (owns every config write and check), `private-ai-bff` (:23601),
+  `private-ai-gateway` (:8580, fronts every engine, `Bind = all`), `private-ai-observer`, and one unit per
+  instance: `llama.cpp@<id>.service`, `strata@<id>.service`.
+- The instances and what they serve: `pai instance list` (name, instance profile, port),
+  `pai instance-profile list` (each profile, its server profile, the model profile entries it lists).
+- `:8580` is the gateway, not an engine; the OpenCode agents of this repo run on it, so an engine you
+  restart is the model other agents are using. The engine's own port is the instance's
+  (`llama.cpp :23620` = `e3c2f44b`, `:23621` = the embedding instance, `strata :23622`).
+- Config, all root-owned, all the manager's: `/etc/llama.cpp/` holds `models.ini` (the model profiles),
+  `instance-profiles.ini` (the pool: one `[<profile>]` section plus one `[<profile>/<model>]` entry per
+  model), `instances.ini`, `server@<id>.ini`, `launch@<id>.ini`; `/etc/private-ai/` holds `bff.ini`,
+  `manager.ini`, `gateway.ini`. `models@<id>.ini` is GENERATED at the instance's start from the enabled
+  entries ("do not edit" in its header): read it to see what the manager rendered, never write it.
+
+### Which surface owns a key
+
+Pick the surface first: the manager refuses a key sent to the wrong one, and the refusal names the owner
+("`spec-draft-n-max` is the model's own: the model profile carries it, the entry of an instance profile
+takes only the keys that say where the model's memory sits").
+
+- **Placement and memory keys** (where the model's memory sits: `device`, `tensor-split`, `split-mode`,
+  `ctx-size`, `parallel`, `kv-unified`, `kv-unified-per-slot`, `cache-type-k/v`, `cache-ram`,
+  `ubatch-size`, `batch-size`, `device-draft`, `n-gpu-layers-draft`, `mmproj-device`, `mmproj-offload`,
+  `fit`, `load-mode`, `no-host`, `op-offload`, `repack`): the entry of the instance profile, written with
+  `pai instance-profile placement <profile> <model> key=value ...`. `key=` (empty) removes the key. It
+  reads, changes and sends the entry WHOLE, so several keys of one change go in ONE call.
+- **The model's own keys** (`display-name`, `model`, `model-draft`, `mmproj`, `spec-type`,
+  `spec-ngram-*`, `spec-draft-n-*`, the sampling keys, `reasoning-effort`): the model profile. `pai
+  model-profile` only lists, shows, deletes, downloads and fits: it has NO write verb. Write them through
+  the manager's `UpdateModelProfile` (`ssa(ss)a(ss)s`: profile, engine `llama.cpp` or `strata`, the
+  record's neutral values, EVERY key of the section (one left out is dropped), and the revision, which is
+  the section's raw text in the manager's view). Check the signature in
+  `crates/manager/src/manager/{dbus,service}.rs` before composing the call.
+- `pai instance-profile placement` refuses `enabled`: switching which model an instance serves is
+  `SetInstanceProfileShadowEnabled ssb <profile> <entry> <true|false>` over D-Bus (one call per entry),
+  then a restart.
+- Nothing in the framework passes environment variables to an instance: those (e.g. `KMP_BLOCKTIME=0`)
+  are a systemd drop-in, `/etc/systemd/system/llama.cpp@.service.d/<name>.conf` plus `daemon-reload`, and
+  they are machine config, not framework config, so say so when you report one.
+
+### Changing and restarting
+
+1. Read the live state first: `pai instance-profile show <profile>`, the generated `models@<id>.ini`, and
+   the launched arguments (below). Back up what you are about to change:
+   `sudo cp /etc/llama.cpp/<file> /etc/llama.cpp/<file>.bak-<what>-$(date -u +%Y%m%dT%H%M%SZ)`.
+2. One knob per change when the point is to tell its effect; one call per change set when the point is to
+   reach a known target.
+3. A save does NOT touch the running engine: `pai` answers "restart it to apply". Say plainly which values
+   are SAVED and which are ACTIVE; they differ until the restart.
+4. Restart: `pai control restart --instance "<name or id>"`, and ONLY with the user's go-ahead. Check
+   `/slots` immediately before (`curl -s http://127.0.0.1:<port>/slots`): a slot with
+   `"is_processing": true` is a live request, and the standing rule here is not to interrupt one.
+   Nothing blocks a NEW request from arriving during the restart; say so rather than claiming a safe window.
+5. The command returns before the unit settles (`systemctl is-active` can read `deactivating` for a few
+   seconds), and under the router the MODEL loads at the first request, not at the restart: a `/models`
+   answer with `"status": "unloaded"` means the preset is in place and nothing is proven about VRAM yet.
+
+### Verifying
+
+- **The arguments actually launched**: `curl -s http://127.0.0.1:<port>/v1/models` carries
+  `status.args`, the child's whole command line, and `status.value` (`loaded` / `unloaded`); the same list
+  is in the journal as `srv load:` lines, and in `/proc/<model pid>/cmdline` (the model process is the
+  CHILD of the unit's `MainPID`, `ps --ppid <MainPID>`).
+- **The model's served name is the entry's `display-name`**, what `/v1/models` lists, NOT the model profile
+  id and not its own `display-name` when they differ: a request with the wrong one gets
+  `400 model '<name>' not found`.
+- **VRAM**: `/sys/class/drm/card*/device/mem_info_vram_used` and `_total` (the only reading that is not
+  deprecated here; `rocm-smi` warns it is retired as of ROCm 10.1 and returns empty for several flags).
+  Per process: `/sys/class/kfd/kfd/proc/<pid>/vram_<gpu id>`. The ggml buffer lines of the load
+  (`model buffer size`, `KV buffer size`, `compute buffer size`, `mtmd_context`) do NOT add up to the
+  used memory: the ROCm runtime holds roughly 1 GiB more per card it opens. Read free memory AFTER a long
+  prefill, not after the load.
+- **Engine timings**, from the instance's journal (`sudo journalctl -u llama.cpp@<id>`; the manager prefixes
+  each line with the child's port): `prompt eval time =` and `eval time =`. The awk fields shift by one
+  between them: `eval time` has ms `$20`, tokens `$23`, t/s `$30`; `prompt eval time` has `$21`, `$24`,
+  `$31`. Dump the raw rows and eyeball them before aggregating, and never sum per-request latencies as if
+  they were wall clock: two slots overlap.
+- **Per-request facts**: `sudo journalctl -u private-ai-gateway` writes one JSON line per request (status,
+  outcome `done` / `refused` / `client-closed`, backend, model, `first_byte_ms`, prompt and completion
+  tokens). A fast first byte means a reused prefix, not a fast request: cache reuse is proven by the slot
+  lines (`cached n_tokens`, prompt tokens minus evaluated tokens), never by TTFB alone.
+
+### Reporting
+
+Report what you measured, what you only estimated, and what is still unverified, each labelled. Name the
+source (the exact command or journal line). If a change cannot be made safely, or the brief's assumption
+does not hold, stop and report rather than widening the scope or guessing a value.
+
+## Pitfalls
+
+- `pai bench run` sends the request under the MODEL PROFILE's name, which the router does not serve: every
+  leg fails with `400 model not found` (2026-12-21). On this node measure with plain `/v1/chat/completions`
+  probes against the served alias unless the user asks for a recorded campaign.
+- `/metrics` answers `501` here, so queue depth cannot be read from it; `/slots` shows the slots only, and
+  a slot that is idle does not mean the queue is empty.
+- `server@<id>.ini` and `launch@<id>.ini` are `0640 root:private-ai` and can hold `OpencodeApiKey`: read
+  them with `sudo` and a key-scoped `grep`, never whole, or the secret lands in the session output.
+- `perf` needs root here (`kernel.perf_event_paranoid = 4`; sudo is passwordless). In a sample of a
+  llama-server, OpenMP spin-wait (`kmp_flag_64::wait`, `__kmp_hardware_timestamp`) can be 85%+ of the
+  samples and is NOT the critical path: 12 threads at 60% CPU were all spinning while the GPU was the
+  bottleneck (2026-12-21). Read the `rocr` signal-wait samples instead.
+- `cache-ram` (the prompt cache parked in RAM) and the KV cache in VRAM (`ctx-size`) are two different
+  stores: reusing a second conversation on one slot comes from the RAM cache, not from reserving its
+  context in VRAM. Do not size one from the other.
+- Raising `ctx-size` can push the compute-buffer allocation over the edge: the engine then logs
+  `compute buffer allocation failed, retrying without pipeline parallelism` and runs the cards in series.
+  It is a WARNING, not an error, and easy to miss; check for it after every context change.
+- An mmproj or a draft (MTP) head holds a whole card's worth of VRAM on the device it is placed on
+  (`mmproj-device`, `device-draft`): budget weights + its KV + its compute buffer before the first load,
+  and `mmproj-offload = false` is what keeps the projector on the CPU (no `mmproj-device` needed then).

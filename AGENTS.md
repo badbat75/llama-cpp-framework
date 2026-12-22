@@ -134,7 +134,7 @@ The coordinator runs the full suite, once, on the main branch before a release (
 
 ## Skills
 
-Each role has a skill in `.agents\skills\` in the standard `SKILL.md` format; `.claude\skills` is a symlink to that directory. Beside the role playbooks (`coordinator-playbook`, `architect-playbook`, `designer-playbook`, `tester-playbook`, `coder-playbook`, `reviewer-playbook`, `docs-playbook`) are the task skills: `optimize-preset`, `fit-config`, `bench-spec`, `write-docs` and `release`.
+Each role has a skill in `.agents\skills\` in the standard `SKILL.md` format; `.claude\skills` is a symlink to that directory. Beside the role playbooks (`coordinator-playbook`, `architect-playbook`, `designer-playbook`, `tester-playbook`, `coder-playbook`, `reviewer-playbook`, `docs-playbook`) are the task skills: `optimize-preset`, `fit-config`, `bench-spec`, `write-docs`, `release` and `node-ops` (the live node: its instances, the surface that owns each configuration key, restarting and verifying, read by `sys-admin`).
 
 - A skill says how its role does the work in this project. Rules stay in this file. It has two sections:
   - "How to": commands that work, conventions, where things are, procedures. Written as instructions.
@@ -163,6 +163,7 @@ Role definitions live in `.opencode\agents\`; `.claude\agents` is a symlink to t
 - `reviewer`: reviews the coder's change after its tests pass, read-only (correctness, security, the rules in this file, simplicity, whether the tests pin the behaviour) and reports defects with file and line; edits nothing.
 - `docs`: keeps the documentation true; for a guide in `docs\` it loads the `write-docs` skill.
 - `spec-reviewer`: reviews a benchmark spec change before it is committed, read-only, with the `bench-spec` skill.
+- `sys-admin`: operates the live node (the running engines, the framework's services, their configuration and the hardware state) with the `node-ops` skill; the project's definition in `.opencode\agents\sys-admin.md` replaces the global one for this repository. It reads freely and changes only what its brief covers, with the user's go-ahead.
 
 Cycle: coordinator takes the next step from `PLAN.md` and picks one small slice, architect writes the design (only for a step or slice that changes the architecture), designer writes the brief (only for a slice that changes what users see in the web UI), tester writes tests and shows them red, coder turns them green and reports the linter and the format check, reviewer reviews the change, tester reruns the tests and reports them green, designer reviews the result against its brief (web UI slices only), architect reviews it against its design (architecture slices only), coordinator reads the reports and commits, docs updates what changed.
 
