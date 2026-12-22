@@ -2155,52 +2155,55 @@ export function GatewayBindSection({
       <p className="intro" id={`${id}-keepalive-time`}>
         {kaTimeText}
       </p>
-      {/* The GQ.4 restart note, right before the Save, in its description. */}
-      {running && (
-        <p className="intro" id={`${id}-restart-note`}>
-          {t('settings-gateway-restart-note')}
-        </p>
-      )}
-      <button
-        id={`${id}-save`}
-        type="button"
-        className="secondary section-save"
-        aria-disabled={busy || !dirty ? 'true' : undefined}
-        aria-describedby={running ? `${id}-restart-note` : undefined}
-        onClick={save}
-      >
-        {running
-          ? t('settings-gateway-settings-save-restart')
-          : t('settings-gateway-settings-save')}
-      </button>
-      {askOpen && pubs.length > 0 && (
-        <PublicConfirm
-          id={id}
-          pubs={pubs}
-          busy={busy}
-          verb={t('settings-gateway-confirm-save')}
-          onSave={() => void submit()}
-          onCancel={closeAsk}
-        />
-      )}
-      {/* The status speaks only while it has words (58 GS.11: the page's four
-          live regions at load), the alert when it has one. */}
-      {status !== '' && <p role="status">{status}</p>}
-      {alert !== null && (
-        <p role="alert" className={alert.error ? 'save-alert' : undefined}>
-          {alert.text}
-        </p>
-      )}
-      {alert?.signIn === true && (
+      {/* The section's end, in the control column from 45em (123 SL123.11). */}
+      <div className="section-end">
+        {/* The GQ.4 restart note, right before the Save, in its description. */}
+        {running && (
+          <p className="intro" id={`${id}-restart-note`}>
+            {t('settings-gateway-restart-note')}
+          </p>
+        )}
         <button
-          id={`${id}-sign-in`}
+          id={`${id}-save`}
           type="button"
-          className="secondary"
-          onClick={ask.open}
+          className="secondary section-save"
+          aria-disabled={busy || !dirty ? 'true' : undefined}
+          aria-describedby={running ? `${id}-restart-note` : undefined}
+          onClick={save}
         >
-          {t('session-sign-in')}
+          {running
+            ? t('settings-gateway-settings-save-restart')
+            : t('settings-gateway-settings-save')}
         </button>
-      )}
+        {askOpen && pubs.length > 0 && (
+          <PublicConfirm
+            id={id}
+            pubs={pubs}
+            busy={busy}
+            verb={t('settings-gateway-confirm-save')}
+            onSave={() => void submit()}
+            onCancel={closeAsk}
+          />
+        )}
+        {/* The status speaks only while it has words (58 GS.11: the page's four
+          live regions at load), the alert when it has one. */}
+        {status !== '' && <p role="status">{status}</p>}
+        {alert !== null && (
+          <p role="alert" className={alert.error ? 'save-alert' : undefined}>
+            {alert.text}
+          </p>
+        )}
+        {alert?.signIn === true && (
+          <button
+            id={`${id}-sign-in`}
+            type="button"
+            className="secondary"
+            onClick={ask.open}
+          >
+            {t('session-sign-in')}
+          </button>
+        )}
+      </div>
       {ask.asking && (
         <SignInDialog onSignedIn={signedIn} onClose={() => ask.close()} />
       )}

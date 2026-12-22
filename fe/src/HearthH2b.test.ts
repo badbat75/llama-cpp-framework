@@ -294,14 +294,27 @@ test('H2b.3: th is --muted at --fs-sm with the header line kept, td divides on -
     prop(topBy('th, td', 'the shared cell rule').body, 'padding'),
     'the cell paddings are unchanged (section 3: three columns at 320 px)',
   ).toBe('var(--space-2) var(--space-3)')
-  expect(
-    prop(
-      topBy(
-        '.model-profiles th, .model-profiles td, .gateway-keys td',
-        'the Model profiles cells, and the API keys table cells joined to their padding (amended by 61 GK.14)',
-      ).body,
-      'padding',
+  const shared = single(
+    TOP.filter(
+      (r) =>
+        r.compact.split(',').includes('.gateway-keystd') &&
+        prop(r.body, 'padding') !== '',
     ),
+    'the padding rule of the Model profiles cells, and the API keys table cells joined to it (61 GK.14)',
+  )
+  expect(
+    shared.compact.split(',').sort(),
+    'the API keys heads join their cells (brief 123 SL123.14)',
+  ).toEqual(
+    [
+      '.gateway-keystd',
+      '.gateway-keysth',
+      '.model-profilestd',
+      '.model-profilesth',
+    ].sort(),
+  )
+  expect(
+    prop(shared.body, 'padding'),
     'and the Model profiles table keeps its own, unchanged',
   ).toBe('var(--space-2)')
   // 2c.39's muted switched-off row left the sheet with the list's switch, when

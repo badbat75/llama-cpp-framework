@@ -3083,6 +3083,9 @@ const STATES = [
     hash: '#/profiles/model/5e1a6831',
     expect: [
       { selector: 'main .notice', text: "no engine's settings" },
+      // SL123.7, SL123.8: the Notice links to the list; Used by sends nowhere.
+      { selector: 'main .notice a[href="#/profiles/model"]', text: S['nav-model-profiles'] },
+      { selector: 'section[aria-labelledby="model-profile-used-by-title"] a', absent: true },
       { selector: 'main h3', text: S['model-profile-tags'] },
       { selector: 'main h3', text: 'Sampling and reasoning' },
       { selector: 'main h2:text-is("llama.cpp")', absent: true },
@@ -4123,6 +4126,8 @@ const STATES = [
     // Brief 48, CM7d (48 section 3, the state `model-profile-origin`): the
     // origin row of the head, after Used by (48.34).
     name: 'model-profile-origin',
+    probe: 'origin-button-room',
+    textProbe: 'origin-button-room',
     set: 'session=admin&origin=set',
     hash: `#/profiles/model/${MODEL_PROFILE_ID}`,
     expect: [
@@ -4213,6 +4218,21 @@ const STATES = [
     ],
     probe: ['common-order', 'default-box', 'default-words-fit'],
     textProbe: 'default-words-fit',
+  },
+  {
+    // Brief 122 (AR122.1, AR122.2): the configuration page of a llama.cpp model whose architecture the
+    // installed llama.cpp does not know (stub `arch=unknown`): one muted line under the summary.
+    name: 'instance-profile-entry-arch-unknown',
+    set: 'session=admin&arch=unknown',
+    hash: ENTRY,
+    expect: [
+      { selector: '#page-heading', text: MODEL_PROFILE_ID },
+      {
+        selector: `#instance-profile-entry-summary + p.muted:has-text("${S['model-profile-arch-unknown']?.split('{0}')[0]}")`,
+        message: 'the line is the next element after the summary (AR122.2)',
+      },
+    ],
+    probe: 'entry-arch-unknown-line',
   },
   {
     // Brief 86 (86.27, 86d): the entry's first model of the stub's `coder`
@@ -5552,6 +5572,7 @@ const STATES = [
     // on Cancel.
     set: 'session=admin&settings=ok',
     hash: '#/settings/gateway',
+    probe: 'gateway-section-end',
     expect: [{ selector: '#gateway-settings-port-control', count: 1 }],
     opens: [
       { click: '#gateway-settings-box-2', then: '#gateway-settings-box-2:checked' },
@@ -5740,6 +5761,7 @@ const STATES = [
       { selector: '#settings-models-dir-control:disabled' },
       { selector: '#settings-models-dir-save[aria-disabled="true"]' },
       { selector: '#settings-models-dir-note', count: 1 },
+      { selector: '#settings-models-dir-outside a', text: 'Qwen3-27B' },
     ],
   },
   {
@@ -5803,6 +5825,7 @@ const STATES = [
       { fill: '#settings-models-dir-control', value: '/srv/models', then: '#settings-models-dir-save:not([aria-disabled])' },
       { click: '#settings-models-dir-save', then: `fieldset:has(#settings-models-dir-save) [role="alert"]:has-text("${S['api-node-models-dir-busy'].slice(0, 20)}")` },
       { gone: '#settings-models-dir-error' },
+      { wait: 'fieldset [role="alert"] a[href="#/profiles/model"]' },
     ],
   },
   {
@@ -5870,7 +5893,7 @@ const STATES = [
     // table of two keys.
     set: 'session=admin&settings=ok',
     hash: '#/settings/gateway',
-    probe: 'gateway-switch-row',
+    probe: ['gateway-switch-row', 'gateway-url-port'],
     opens: [
       { wait: 'table.gateway-keys tbody tr >> nth=1' },
       { wait: '#gateway-keys-new' },
@@ -5901,7 +5924,7 @@ const STATES = [
     // its columns, the created line, the box (probe).
     set: 'session=admin&settings=ok',
     hash: '#/settings/gateway',
-    probe: 'gateway-keys-table',
+    probe: ['gateway-keys-table', 'gateway-section-end'],
     opens: [{ wait: 'table.gateway-keys tbody tr >> nth=1' }],
     expect: [{ selector: '#gateway-keys-title', count: 1 }],
   },
@@ -6318,6 +6341,7 @@ const STATES = [
     // restart verb.
     set: 'session=admin&settings=gwactive',
     hash: '#/settings/gateway',
+    probe: 'gateway-section-end',
     expect: [
       { selector: '#page-heading', text: S['settings-gateway-title'] },
       { selector: '#gateway-settings-restart-note', text: S['settings-gateway-restart-note'] },
@@ -6784,7 +6808,7 @@ const STATES = [
     // scrolling at 320 px, the button inside the viewport (probe).
     set: 'session=admin&settings=gwv6long',
     hash: '#/settings/gateway',
-    probe: 'gateway-client-url-row',
+    probe: ['gateway-client-url-row', 'gateway-url-port'],
     expect: [
       { selector: '#settings-gateway-client-url', text: 'http://[2001:db8:1234:5678:9abc:def0:1234:5678]:23600/v1' },
     ],
@@ -9484,6 +9508,57 @@ async function gatewayClientUrlRow(page, width) {
   }, width)
 }
 
+/** Brief 123 SL123.11, .12: the section's end starts at the port field's left
+ *  edge and ends no further right than the introduction; from 45em the lines
+ *  after a field end no further right either. */
+async function gatewaySectionEnd(page, width) {
+  return page.evaluate((w) => {
+    const found = []
+    const port = document.getElementById('gateway-settings-port-control')
+    const save = document.getElementById('gateway-settings-save')
+    const end = save?.parentElement
+    const intro = end?.parentElement.querySelector('h2 + p.intro:has(+ fieldset)')
+    if (!port || !save || !intro) return ['gateway-section-end: the section is missing (SL123.11)']
+    const box = (e) => e.getBoundingClientRect()
+    for (const id of ['save', 'restart-note', 'confirm']) {
+      const e = document.getElementById(`gateway-settings-${id}`)
+      if (e && Math.abs(box(e).left - box(port).left) > 1)
+        found.push(`gateway-section-end: ${id} starts at ${box(e).left} px, the port field at ${box(port).left} px at ${w} px (SL123.11)`)
+    }
+    if (box(end).right > box(intro).right + 1)
+      found.push(`gateway-section-end: the wrapper ends at ${box(end).right} px, the introduction at ${box(intro).right} px at ${w} px (SL123.11)`)
+    if (w >= 720)
+      for (const p of end.parentElement.querySelectorAll('fieldset.field + p.intro, fieldset.field + p.notice'))
+        if (box(p).right > box(intro).right + 1)
+          found.push(`gateway-section-end: "${p.textContent.slice(0, 30)}" ends at ${box(p).right} px, the introduction at ${box(intro).right} px (SL123.12)`)
+    return found
+  }, width)
+}
+
+/** Brief 123 SL123.13: at 320 px the client base URL's port is on one line. */
+async function gatewayUrlPort(page, width) {
+  if (width > 320) return []
+  return page.evaluate(() => {
+    const url = document.getElementById('settings-gateway-client-url')
+    if (!url) return ['gateway-url-port: no client base URL (SL123.13)']
+    const chars = []
+    const walk = document.createTreeWalker(url, NodeFilter.SHOW_TEXT)
+    for (let n = walk.nextNode(); n; n = walk.nextNode())
+      for (let i = 0; i < n.length; i++) {
+        const r = document.createRange()
+        r.setStart(n, i)
+        r.setEnd(n, i + 1)
+        chars.push({ c: n.data[i], top: Math.round(r.getBoundingClientRect().top) })
+      }
+    const text = chars.map((x) => x.c).join('')
+    const colon = text.lastIndexOf(':')
+    const port = chars.slice(colon + 1, text.indexOf('/', colon))
+    return new Set(port.map((x) => x.top)).size > 1
+      ? ['gateway-url-port: the port is cut over two lines (SL123.13)']
+      : []
+  })
+}
+
 /** Brief 61 GK.3, GK.14 (as the GK2a review amends them): the API keys table.
  *  At 320 px: the Created and Created by columns hidden, the created line
  *  shown, the table inside its scroll box, every trash can inside the box, and
@@ -9523,7 +9598,19 @@ async function gatewayRoutes(page) {
 }
 
 async function gatewayKeysTable(page, width) {
-  return page.evaluate((w) => {
+  const heads = await page.evaluate((w) => {
+    const left = (e) => {
+      if (e === null) return null
+      const r = document.createRange()
+      r.selectNodeContents(e)
+      return r.getClientRects()[0]?.left ?? null
+    }
+    const th = left(document.querySelector('table.gateway-keys thead th'))
+    const td = left(document.querySelector('table.gateway-keys tbody td'))
+    if (th === null || td === null || Math.abs(th - td) <= 1) return []
+    return [`gateway-keys: the Name head starts at ${th} px, its cell at ${td} px at ${w} px (SL123.14)`]
+  }, width)
+  const rest = await page.evaluate((w) => {
     const found = []
     const table = document.querySelector('table.gateway-keys')
     if (table === null) return ['gateway-keys: no table.gateway-keys']
@@ -9567,6 +9654,7 @@ async function gatewayKeysTable(page, width) {
     }
     return found
   }, width)
+  return [...heads, ...rest]
 }
 
 /** 61 GK.14: the one-time panel's key wraps inside the viewport, Copy beside
@@ -10425,6 +10513,20 @@ async function archUnknownNotice(page, width) {
   }, width)
 }
 
+/** AR122.2: the architecture name's line boxes end within the muted line, and no sideways scroll. */
+async function entryArchUnknownLine(page, width) {
+  return page.evaluate((w) => {
+    const found = []
+    const line = document.querySelector('#instance-profile-entry-summary + p.muted')
+    const mono = line?.querySelector('span.mono')
+    if (!mono) return [`entry arch: no span.mono in the line under the summary at ${w} px (AR122.2)`]
+    const edge = line.getBoundingClientRect().right + 1
+    if ([...mono.getClientRects()].some((q) => q.right > edge)) found.push(`entry arch: the architecture name overflows its paragraph at ${w} px (AR122.2)`)
+    if (document.documentElement.scrollWidth > window.innerWidth + 1) found.push(`entry arch: the page scrolls sideways at ${w} px (AR122.2)`)
+    return found
+  }, width)
+}
+
 /** MP121.18 (WCAG 2.4.11): the focused field, its clash line and error, ends above the Save bar. */
 async function focusedFieldAboveSaveBar(page, width) {
   return page.evaluate((w) => {
@@ -11023,7 +11125,21 @@ async function readAgainInField(page, width) {
   }, [width, S['api-client-unavailable'], S['read-again']])
 }
 
+/** SL123.9: below 45em, --space-3 from the origin list to the "On this page" button. */
+async function originButtonRoom(page, width) {
+  return page.evaluate((w) => {
+    if (window.matchMedia('(min-width: 45em)').matches) return []
+    const list = document.querySelector('dl.assets')
+    const button = document.getElementById('model-profile-jump-toggle')
+    if (!list || !button) return [`origin room: no origin list or On this page button at ${w} px (SL123.9)`]
+    const space = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--space-3'))
+    const gap = button.getBoundingClientRect().top - list.getBoundingClientRect().bottom
+    return Math.abs(gap - space) > 1 ? [`origin room: ${gap.toFixed(1)} px from the origin list to the button, wanted --space-3 at ${w} px (SL123.9)`] : []
+  }, width)
+}
+
 const PROBES = {
+  'origin-button-room': originButtonRoom,
   'default-box': defaultBox,
   'configurations-actions-stacked': configurationsActionsStacked,
   'strata-tile-mark': strataTileMark,
@@ -11040,6 +11156,7 @@ const PROBES = {
   'prepare-card-geometry': prepareCardGeometry,
   'add-form-cancel': addFormCancel,
   'arch-unknown-notice': archUnknownNotice,
+  'entry-arch-unknown-line': entryArchUnknownLine,
   'focused-field-above-save-bar': focusedFieldAboveSaveBar,
   'outside-catalog-items-3': outsideCatalogItems3,
   'outside-catalog-none': outsideCatalogNone,
@@ -11065,6 +11182,8 @@ const PROBES = {
   'field-control-room': fieldControlRoom,
   'gateway-key-panel': gatewayKeyPanel,
   'gateway-keys-table': gatewayKeysTable,
+  'gateway-section-end': gatewaySectionEnd,
+  'gateway-url-port': gatewayUrlPort,
   'gateway-routes': gatewayRoutes,
   'draft-rows': draftRows,
   'ngram': ngramCard,
@@ -11113,6 +11232,7 @@ const PROBES = {
 }
 
 const TEXT_PROBES = {
+  'origin-button-room': (page) => originButtonRoom(page, TEXT_WIDTH),
   // Brief 120 FU120.1, .2: the boxes stay centred on their first lines at 200 % text.
   'choice-centred': (page) => choiceCentred(page, TEXT_WIDTH),
   'dialog-text': dialogText,

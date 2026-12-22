@@ -28,7 +28,7 @@ function readBack(body: unknown, setting: string): Setting | null {
 /** The section's alert after a failure with no field (55 NS4c.8) or after a
  * 409 (NS4c.9): `signIn` adds the Sign in button, `error` the error colour
  * (the rebased words are no error). */
-type SectionAlert = { text: string; signIn: boolean; error: boolean }
+type SectionAlert = { text: ReactNode; signIn: boolean; error: boolean }
 
 /** The text of a 422 refusal under the section's field (55 NS4c.7), whatever
  * `field` the reply names; a key the page has no text for shows api-other with
@@ -86,6 +86,7 @@ export function SaveSection({
   saved,
   refusals,
   busy409,
+  below,
   onSignedOut,
   onRenewed,
   onDirtyChange,
@@ -115,7 +116,10 @@ export function SaveSection({
   /** The 409 that is not the clash (65 decision 5): the section's alert with
    * its text, the value kept and no read. Every other 409 key is the clash
    * (55 NS4c.9). */
-  busy409?: { key: string; text: string }
+  busy409?: { key: string; text: ReactNode }
+  /** What stands after the fieldset, given the effective value of the row
+   * last read. */
+  below?: (effective: string | null) => ReactNode
   /** Raised when the write answers 403, the manager refusing its user
    * (55 NS4c.8). */
   onSignedOut: (reason: SignedOut) => void
@@ -426,6 +430,7 @@ export function SaveSection({
           </>
         }
       />
+      {below?.(row.effective)}
       {ask.asking && (
         <SignInDialog onSignedIn={signedIn} onClose={() => ask.close()} />
       )}

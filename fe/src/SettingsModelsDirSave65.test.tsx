@@ -75,7 +75,13 @@ function withRow(
 
 /** The app signed in, then the System page as a visitor moves to it. */
 async function open(options: BffOptions = {}, row = {}) {
-  const bff = fakeBff({ settings: withRow(row), ...options })
+  // No model profile, so the line of brief 123a adds no link to the page
+  // (SettingsModelsDirOutside123a.test.tsx has it).
+  const bff = fakeBff({
+    settings: withRow(row),
+    modelProfiles: [],
+    ...options,
+  })
   const view = render(<App />)
   await screen.findByRole('button', { name: en('session-sign-out') })
   navigate(SYSTEM)
@@ -663,24 +669,35 @@ async function busy() {
   })
   type(input(), '/srv/models')
   save(r.main)
-  await within(fieldOf(r.main)).findByText(en('api-node-models-dir-busy'))
+  await busyShown(r.main)
   return r
+}
+
+const BUSY = () => en('api-node-models-dir-busy', en('nav-model-profiles'))
+
+/** The busy alert is up: its words span a link (brief 123a, SL123.5). */
+async function busyShown(main: HTMLElement) {
+  await waitFor(() =>
+    expect(within(fieldOf(main)).getByRole('alert').textContent?.trim()).toBe(
+      BUSY(),
+    ),
+  )
 }
 
 test('65 NS6c.6: a busy 409 says api-node-models-dir-busy in the section alert, with the status emptied and no read', async () => {
   const { bff, main } = await busy()
   const alert = within(fieldOf(main)).getByRole('alert')
-  expect(alert.textContent?.trim()).toBe(en('api-node-models-dir-busy'))
+  expect(alert.textContent?.trim()).toBe(BUSY())
   expect(statusOf(main).textContent).toBe('')
   expect(bff.to('GET', GET), 'no read').toHaveLength(1)
 })
 
-test('65 NS6c.6: the busy alert has the refusal style (save-alert) and holds text only', async () => {
+test('65 NS6c.6: the busy alert has the refusal style (save-alert) and holds its words and one link', async () => {
   const { main } = await busy()
   const alert = within(fieldOf(main)).getByRole('alert')
   expect(alert.classList.contains('save-alert'), 'the refusal style').toBe(true)
-  expect(alert.children.length, 'no element inside the text').toBe(0)
-  expect(alert.textContent?.trim()).toBe(en('api-node-models-dir-busy'))
+  expect(Array.from(alert.children, (el) => el.tagName)).toEqual(['A'])
+  expect(alert.textContent?.trim()).toBe(BUSY())
 })
 
 test('65 NS6c.6: a busy 409 marks no field: no error line, no aria-invalid, no clash line', async () => {
@@ -715,7 +732,7 @@ test('65 NS6c.6: saving again after the download ends sends one PUT as NS6c.3 do
   })
   type(input(), '/srv/models')
   save(main)
-  await within(fieldOf(main)).findByText(en('api-node-models-dir-busy'))
+  await busyShown(main)
   puts409 = false
   save(main)
   await waitFor(() => expect(puts(bff)).toHaveLength(2))
@@ -817,9 +834,7 @@ test('65 NS6c.7: a 409 with any key other than node-models-dir-busy takes the cl
   type(input(), '/srv/models')
   save(main)
   await waitFor(() => expect(clashLine()).not.toBeNull())
-  expect(
-    within(fieldOf(main)).queryByText(en('api-node-models-dir-busy')),
-  ).toBeNull()
+  expect(within(fieldOf(main)).queryByRole('link')).toBeNull()
 })
 
 // ── NS6c.8: other failures, in the section's alert ──────────────────────

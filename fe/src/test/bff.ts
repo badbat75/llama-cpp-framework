@@ -1027,7 +1027,7 @@ export const EN: Record<string, string> = {
   'nav-model-profiles': 'Model profiles',
   'model-profiles-title': 'Model profiles',
   'model-profiles-intro':
-    "Each model profile is one model with its settings. Every instance of the profile's engine can serve it.",
+    'Each model profile is one model with its settings, for one engine or more. Instances of those engines can serve it.',
   'model-profiles-column-name': 'Model profile',
   // Brief 121 (MP121.1, .2, .4): the list's Engines column, its chips' empty case
   // and the confirm question of a profile on both engines.
@@ -1070,7 +1070,8 @@ export const EN: Record<string, string> = {
   'model-sampling-effort-hint':
     "How hard the chat template asks the model to think: a level handed to the template, neither an on/off switch nor a token limit.\nDefault: the template's own behaviour.\nOnly some templates read it; the others ignore it silently.\nKey: reasoning-effort",
   'model-profile-no-engine-notice':
-    "This model profile has no engine's settings, so no instance can serve it. Delete it from the Model profiles list.",
+    "This model profile has no engine's settings, so no instance can serve it. Delete it from the {0} list.",
+  'model-profile-used-by-none': 'No instance profile serves this model.',
   // Slice IP5 (fe/briefs/22-model-sources.md, IP5.1, IP5.2, IP5.3): the plain
   // Models list. `model-profiles-column-status` and the row switch are gone with
   // the switch (IP5.1); `Used by` says who lists the model, and is the reason a
@@ -2035,7 +2036,12 @@ export const EN: Record<string, string> = {
   'api-node-models-dir-no-access':
     'The account {1} cannot list and write {0}, or the folder did not answer in time, so downloads could not land there. Give {1} read and write access to the folder on the server, or choose another folder.',
   'api-node-models-dir-busy':
-    'A download is running, and the folder cannot change until it ends. Wait for it, or cancel it in the Download panel of the Model profiles page, then save again.',
+    'A download is running, and the folder cannot change until it ends. Wait for it, or cancel it in the Download panel of the {0} page, then save again.',
+  // Brief 123a (SL123.1): the model files the folder leaves behind.
+  'settings-models-dir-outside-one':
+    '1 model profile names a model file outside {0}: {1}.',
+  'settings-models-dir-outside':
+    '{0} model profiles name a model file outside {1}: {2}.',
   'settings-models-dir-by-hand':
     'The models folder cannot be changed from the web UI on this operating system yet. Set ModelsDir in the [Node] section of manager.ini on the server by hand: the manager reads it at its next use, with no restart.',
   'settings-gateway-page-intro':

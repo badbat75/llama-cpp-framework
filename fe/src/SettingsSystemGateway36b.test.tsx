@@ -281,7 +281,7 @@ test.each(PAGES)(
 // ── NS3b.3: read, loading, failure ──────────────────────────────────────
 
 test.each(PAGES)(
-  '36 NS3b.3 (amended by 61 GK.2, 62 GE.1): the $name page sends exactly one GET /api/settings per arrival and nothing else of its own (the Gateway page also its keys read; the nav gateway read is the session one); staying sends no more',
+  '36 NS3b.3 (amended by 61 GK.2, 62 GE.1, 123a SL123.1): the $name page sends exactly one GET /api/settings per arrival and nothing else of its own (the System page also its model profiles read, the Gateway page its keys read; the nav gateway read is the session one); staying sends no more',
   async (page) => {
     const { bff } = await loaded({}, page.hash)
     await quiet(bff)
@@ -306,7 +306,12 @@ test.each(PAGES)(
             'GET /api/gateway/enabled',
             'GET /api/gateway/keys',
           ].sort()
-        : [`GET ${GET}`, 'GET /api/gateway/enabled'].sort(),
+        : [
+            `GET ${GET}`,
+            'GET /api/gateway/enabled',
+            // Brief 123a (SL123.1): the System page reads the model profiles.
+            'GET /api/profiles/model',
+          ].sort(),
     )
     navigate('#/about')
     await within(screen.getByRole('main')).findByRole('heading', {

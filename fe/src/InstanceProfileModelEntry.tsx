@@ -30,6 +30,7 @@ import {
   sessionRevoked,
   type ModelInfoRead,
 } from './api.ts'
+import ArchUnknownText from './ArchUnknownText.tsx'
 import { boxText, tickBox, type Boxed } from './boxed.ts'
 import { CardControls, useCardMemory } from './CardControls.tsx'
 import { DiscardDialog } from './Dialog.tsx'
@@ -2562,6 +2563,15 @@ function Content({
     setSwitching(false)
   }
 
+  // The architecture the installed llama.cpp does not know (122 AR122.1 to .4).
+  const archUnknown =
+    !strata &&
+    modelInfo !== null &&
+    'facts' in modelInfo &&
+    modelInfo.facts.architectureKnown === false
+      ? modelInfo.facts.architecture
+      : null
+
   // A configuration whose engine is not installed keeps its fields to read (98.10).
   const frozen = doc.engineAvailable === false
   return (
@@ -2580,6 +2590,11 @@ function Content({
           serverName={serverName === '' ? doc.server : serverName}
           originalName={modelName === '' ? originalId : modelName}
         />
+        {archUnknown !== null && (
+          <p className="muted">
+            <ArchUnknownText arch={archUnknown} />
+          </p>
+        )}
         {loaded.name !== '' && (
           // 91.1: the name clients select is a field of the form, under the summary.
           <div className="field">

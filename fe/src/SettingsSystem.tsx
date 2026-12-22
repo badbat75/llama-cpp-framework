@@ -7,8 +7,10 @@
 // session (65 NS6c.3). On Windows the read's row carries `readOnly: true`
 // (65 decision 6) and the page is the read-only value of NS3b plus the
 // by-hand sentence, with no control.
-import { Fragment, useState, type ReactNode } from 'react'
-import { isRecord } from './api.ts'
+import { Fragment, useEffect, useState, type ReactNode } from 'react'
+import { call, isRecord } from './api.ts'
+import { useNames } from './names.ts'
+import { modelProfileHref } from './route.ts'
 import { useDirtyReport, useWarnOnLeave } from './SaveBar.tsx'
 import { SaveSection } from './SaveSection.tsx'
 import {
@@ -46,7 +48,7 @@ function Filled({
   /** The key's text with its `{N}` placeholders, as the strings file holds it. */
   template: string
   /** The values, filled by position as `t` fills them. */
-  args: string[]
+  args: ReactNode[]
   /** The placeholder numbers that sit in a `span.mono`. */
   mono: number[]
 }) {
@@ -66,6 +68,76 @@ function Filled({
         )
       })}
     </>
+  )
+}
+
+type OutsideRow = { id: string; name: string | null; model: string }
+
+/** The rows of the model profile list with what the line needs. */
+function outsideRowsIn(body: unknown): OutsideRow[] {
+  if (!Array.isArray(body)) return []
+  return body.flatMap((row) =>
+    isRecord(row) && typeof row.id === 'string' && typeof row.model === 'string'
+      ? [
+          {
+            id: row.id,
+            name: typeof row.name === 'string' ? row.name || null : null,
+            model: row.model,
+          },
+        ]
+      : [],
+  )
+}
+
+/** The model profiles whose model file is outside the folder in use (brief
+ * 123a): the list is read once, and nothing shows while it is read, when it
+ * failed or when the folder is not known. */
+function OutsideLine({ folder }: { folder: string | null }) {
+  const [rows, setRows] = useState<OutsideRow[]>([])
+  const names = useNames()
+  useEffect(() => {
+    let live = true
+    call('/api/profiles/model').then(
+      (reply) => {
+        if (live && reply.ok) setRows(outsideRowsIn(reply.body))
+      },
+      () => {},
+    )
+    return () => {
+      live = false
+    }
+  }, [])
+  if (folder === null) return null
+  const inside = `${folder.replace(/\/+$/, '')}/`
+  const outside = rows.filter(
+    ({ model }) => model.startsWith('/') && !model.startsWith(inside),
+  )
+  if (outside.length === 0) return null
+  const path = <span className="mono">{folder}</span>
+  const links = outside.map((row, i) => (
+    <Fragment key={row.id}>
+      {i > 0 && ', '}
+      <a href={modelProfileHref(row.id)}>
+        {row.name ?? names.nameOf('model', row.id) ?? t('name-unread')}
+      </a>
+    </Fragment>
+  ))
+  return (
+    <p className="intro" id="settings-models-dir-outside">
+      {outside.length === 1 ? (
+        <Filled
+          template={t('settings-models-dir-outside-one', '{0}', '{1}')}
+          args={[path, links]}
+          mono={[]}
+        />
+      ) : (
+        <Filled
+          template={t('settings-models-dir-outside', '{0}', '{1}', '{2}')}
+          args={[String(outside.length), path, links]}
+          mono={[]}
+        />
+      )}
+    </p>
   )
 }
 
@@ -159,8 +231,25 @@ export default function SettingsSystem({
             refusals={modelsDirRefusal}
             busy409={{
               key: 'node-models-dir-busy',
-              text: t('api-node-models-dir-busy'),
+              // A new tab: the typed folder is unsaved and the page stays
+              // (brief 123a).
+              text: (
+                <Filled
+                  template={t('api-node-models-dir-busy', '{0}')}
+                  args={[
+                    <a
+                      href="#/profiles/model"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      {t('nav-model-profiles')}
+                    </a>,
+                  ]}
+                  mono={[]}
+                />
+              ),
             }}
+            below={(effective) => <OutsideLine folder={effective} />}
             onSignedOut={onSignedOut}
             onRenewed={renewed}
             onDirtyChange={setDirty}

@@ -1013,6 +1013,7 @@ tr:last-child td {
    review amends it). */
 .model-profiles th,
 .model-profiles td,
+.gateway-keys th,
 .gateway-keys td {
   padding: var(--space-2);
 }
@@ -2456,11 +2457,14 @@ fieldset.field > .notice + .section-save {
      control column's left edge, where the inputs it describes sit: the field
      grid's label column plus its column gap, the same two values the grid
      takes, so the line reads as part of the field's control column. The
-     restart note follows a paragraph, never a field, and stays at the
-     section's edge by the selector's shape. */
+     wrapper of the Gateway section's end starts there too (123 SL123.11).
+     The max-width takes the offset back from the one `main > *` gives, so
+     they end where the other blocks end (123 SL123.12). */
   fieldset.field + p.intro,
-  fieldset.field + p.notice {
+  fieldset.field + p.notice,
+  .section-end {
     margin-inline-start: calc(min(15.5rem, 45%) + var(--space-4));
+    max-width: calc(880px - min(15.5rem, 45%) - var(--space-4));
   }
 
   /* From 45em the legend sits beside the label's own column, so a picker's
@@ -2732,6 +2736,8 @@ input[type='radio'] {
    wraps (brief 76, 76 UB.3). Padding, not a size, so the sheet's frozen size
    list is unchanged. */
 .assets .field-control > .mono {
+  /* BindLine gives the break points (123 SL123.13). */
+  word-break: normal;
   padding-top: calc((2.5rem - 1lh) / 2);
 }
 
@@ -2794,6 +2800,14 @@ input[type='radio'] {
    list's last row. The gap is the one a note under a list gets. */
 .assets + .notice {
   margin-top: var(--space-3);
+}
+
+/* The model profile page's origin list above the "On this page" button (SL123.9):
+   below 45em the two touched. */
+@media (max-width: 44.99875em) {
+  .assets:has(+ section > .jump) {
+    margin-bottom: var(--space-3);
+  }
 }
 
 .muted {

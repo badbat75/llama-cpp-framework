@@ -8,14 +8,14 @@
 // names: the rule names both line classes after a field,
 // `fieldset.field + p.intro, fieldset.field + p.notice`, keeping the control
 // column offset in the same 45em media block; the restart note, which follows
-// a paragraph and never a field, stays at the edge by the selector's shape.
+// a paragraph and never a field, is left out by the selector's shape (brief 123
+// SL123.11 places it with Save).
 // The reader is the small local copy Reflow.test.ts keeps (those files export
 // no helper and importing a test file would register its tests here); the
 // rule parsing follows NodeHistoryAlign78.test.ts and the at-rule ranges
 // HearthH9b.test.ts. What jsdom cannot see is the alignment itself (the
 // designer's measurement, the shots in build/ux-review/ka2-gn1/): the three
-// lines starting at the control column from 45em up and the restart note at
-// the section's edge.
+// lines starting at the control column from 45em up.
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test } from 'vitest'
@@ -154,6 +154,6 @@ test('KA3 2: inside @media (min-width: 45em) a rule names p.intro and p.notice d
   }
   expect(
     [...covered].sort(),
-    "the queue-off line (p.intro, followed by the Queue wait field), the memory line (p.intro, or p.notice past the node's RAM) and the keepalive derived line (p.intro) all start at the control column from 45em up; the restart note follows a paragraph, never a field, and stays at the section's edge by the selector's shape (KA3)",
+    "the queue-off line (p.intro, followed by the Queue wait field), the memory line (p.intro, or p.notice past the node's RAM) and the keepalive derived line (p.intro) all start at the control column from 45em up; the restart note follows a paragraph, never a field, so this selector leaves it out: its place is the wrapper of the section's end (brief 123 SL123.11)",
   ).toEqual(['intro', 'notice'])
 })

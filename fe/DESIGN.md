@@ -996,6 +996,8 @@ Each is one React component, reused by every page.
   `break-all` cuts a short path that would fit on the next line ("/srv/m" + "odels" at 320 px), and
   an `inline-block` path pushes the comma after it to the start of a line (NS6d re-review, measured
   in three browsers).
+  A URL value (the Client base URL) breaks after a `.`, a `:` or a `]` (`BindLine`, a `<wbr>` after
+  each), not at the box's edge, so a port or an address group stays whole (brief 123).
   A value row that holds a button (the Client base URL's Copy, brief 60) puts the button on the
   value's FIRST line, not the middle of a wrapped value: the row aligns to the top and the value
   carries the half-difference padding `calc((2.5rem - 1lh) / 2)` the label already has, so the label,
@@ -1335,7 +1337,10 @@ since the edits are kept) names the clashing fields; the first one takes the foc
   means the default the API gives); after its control, inside the field so the field grid puts them in
   the control column, come its notes, then one `.secondary` button "Save `<thing>`" at its own width
   (`justify-self: start`) 12 px under the item above it, then an always-present `role="status"` line
-  (no height while empty) and, for a failure that names no field, a `role="alert"` paragraph. Save is
+  (no height while empty) and, for a failure that names no field, a `role="alert"` paragraph. A section
+  of several fields under one Save (the Gateway's Address and limits) keeps the same column: its notes,
+  Save, confirm, status and alert stand in the control column from 45em up (`.section-end`, brief 123).
+  Save is
   `aria-disabled` while the section is clean or saving. A refusal goes under the field and takes the
   focus; a 409 `node-setting-changed` reads again and shows the Clash line under the field, the
   section's alert saying the value was kept; a 409 with a key that names a passing state (the models

@@ -28,6 +28,7 @@ import {
   type Reply,
 } from './api.ts'
 import {
+  BindLine,
   bindFieldsOf,
   interfacesIn,
   type BindInterface,
@@ -1121,7 +1122,7 @@ function GatewayBody({
                   id="settings-gateway-client-url"
                   ref={urlSpan}
                 >
-                  {url}
+                  <BindLine text={url} />
                 </span>
                 <button
                   type="button"

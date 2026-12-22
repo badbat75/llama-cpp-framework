@@ -28,6 +28,7 @@
 // criteria 22 D.1 to 22 D.7), the way 16 17b has it on a server profile; the
 // bar's Delete is switched off while an instance profile lists the model
 // (brief 22, IP5.6).
+import ArchUnknownText from './ArchUnknownText.tsx'
 import {
   Fragment,
   useCallback,
@@ -1491,6 +1492,10 @@ function Content({
   const shadows = doc.shadows ?? []
   // 85.4: the sentence a model no instance profile lists shows, its {0} the link.
   const [noneBefore, noneAfter] = t('model-profile-placement-none').split('{0}')
+  // SL123.8: the no-engine notice, its {0} the link to the list.
+  const [engineBefore, engineAfter] = t('model-profile-no-engine-notice').split(
+    '{0}',
+  )
   // Brief 93, 93.6: the muted line under a configuration's link, its {0} the
   // instance profile's link.
   const [inlineBefore, inlineAfter] = t('model-profile-used-by-inline').split(
@@ -1895,9 +1900,6 @@ function Content({
     pickerDirty ||
     anyPickerDirty ||
     strata.dirty
-  const [archBefore, archAfter] = t('model-profile-arch-unknown', '{0}').split(
-    '{0}',
-  )
   useDirtyReport(dirty, formDirty)
   useWarnOnLeave(dirty)
   // The bar's alert, with the rule of 2h.4b (198b, 198c, 198g): it knows the
@@ -3128,9 +3130,7 @@ function Content({
         <div className="notice">
           <div>
             <p>
-              {archBefore}
-              <span className="mono">{archUnknown}</span>
-              {archAfter ?? ''}
+              <ArchUnknownText arch={archUnknown} />
             </p>
             <p>{t('model-profile-arch-unknown-next')}</p>
           </div>
@@ -3315,7 +3315,10 @@ function Content({
         <h2 id="model-profile-used-by-title">
           {t('model-profiles-column-used-by')}
         </h2>
-        {shadows.length === 0 ? (
+        {shadows.length === 0 && noForm ? (
+          // SL123.7: no instance can serve it, so nowhere to send the reader.
+          <p className="intro">{t('model-profile-used-by-none')}</p>
+        ) : shadows.length === 0 ? (
           <p className="intro">
             {noneBefore}
             <a href="#/profiles/instance">{t('nav-instance-profiles')}</a>
@@ -3483,7 +3486,11 @@ function Content({
         {noForm && (
           <p className="notice">
             <Icon name="triangle-alert" />
-            {t('model-profile-no-engine-notice')}
+            <span>
+              {engineBefore}
+              <a href="#/profiles/model">{t('nav-model-profiles')}</a>
+              {engineAfter}
+            </span>
           </p>
         )}
         <CardControls

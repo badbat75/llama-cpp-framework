@@ -769,7 +769,14 @@ const NO_FORM = () =>
 
 test('121 MP121.11: a profile with no form shows the Notice above the cards and no engine part', async () => {
   const { main } = await open(NO_FORM())
-  const notice = within(main).getByText(en('model-profile-no-engine-notice'))
+  // 123b SL123.8: "Model profiles" is a link inside the Notice, so it is read
+  // whole from the element.
+  const notice = [...main.querySelectorAll<HTMLElement>('.notice')].find(
+    (n) =>
+      n.textContent ===
+      en('model-profile-no-engine-notice', en('nav-model-profiles')),
+  )!
+  expect(notice, 'the Notice').toBeDefined()
   expect(
     before(notice, within(main).getByRole('heading', { name: SAMPLING })),
     'the Notice is above the cards',
