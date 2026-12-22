@@ -7,9 +7,9 @@ use crate::Backend;
 use std::fs;
 
 const TAG: &str = "v0.2.31";
-const VERSION: &str = "0.2.31+pai1";
+const VERSION: &str = "0.2.31+pai2";
 const FOUR_TAG: &str = "v0.2.36.1";
-const FOUR_VERSION: &str = "0.2.36.1+pai1";
+const FOUR_VERSION: &str = "0.2.36.1+pai2";
 const RELEASE: &str = "2.5.0";
 const STRATA_LICENCE: &str = "MIT License\n\nCopyright (c) 2026 Strata authors\n";
 
@@ -367,10 +367,10 @@ fn s3_backend_package_ships_its_version_file_and_copyright() {
 
 #[test]
 fn s3_backend_package_depends_on_the_core_at_its_own_version() {
-    assert_eq!(deb_depends(Backend::Hip, VERSION), "strata (= 0.2.31+pai1)");
+    assert_eq!(deb_depends(Backend::Hip, VERSION), "strata (= 0.2.31+pai2)");
     assert_eq!(
         deb_depends(Backend::Cuda, VERSION),
-        "strata (= 0.2.31+pai1)"
+        "strata (= 0.2.31+pai2)"
     );
 }
 
@@ -523,7 +523,7 @@ fn s3_the_backend_rpm_requires_the_core_at_its_rpm_version() {
     for backend in [Backend::Hip, Backend::Cuda] {
         let lines = norm(&rpm_relations(Some(backend), VERSION, RELEASE));
         assert!(
-            lines.contains(&"Requires: strata = 0.2.31-pai1".to_string()),
+            lines.contains(&"Requires: strata = 0.2.31-pai2".to_string()),
             "{backend:?}: no exact Requires on the core:\n{lines:?}"
         );
     }

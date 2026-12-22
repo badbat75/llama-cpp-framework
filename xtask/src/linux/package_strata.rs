@@ -18,7 +18,8 @@ use crate::common::util::{self, cmd, output, run as run_cmd, which};
 use crate::common::version;
 use crate::Backend;
 use anyhow::{bail, ensure, Context, Result};
-use std::collections::BTreeSet;
+use sha2::{Digest, Sha256};
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -197,7 +198,53 @@ fn stage_backend(
         set_mode(&path, 0o644)?;
     }
     stage_licences(root, backend, info, layout, section, &name)?;
-    normalise(root)
+    normalise(root)?;
+    // Last: a later write in place would change every copy at once.
+    let saved = link_repeats(&root.join("opt/strata").join(backend_name(backend)))?;
+    ui::ok(format!(
+        "Equal engine files stored once: {} MiB saved",
+        saved >> 20
+    ));
+    Ok(())
+}
+
+/// Makes hard links of the equal files (size, mode and content) under `engine/` and `shapes/` of `tree`,
+/// across both, the empty ones left alone. Returns the bytes saved.
+fn link_repeats(tree: &Path) -> Result<u64> {
+    let mut alike: BTreeMap<(u64, u32), Vec<PathBuf>> = BTreeMap::new();
+    for path in ["engine", "shapes"]
+        .iter()
+        .flat_map(|part| walk(&tree.join(part)))
+    {
+        let meta = fs::metadata(&path)?;
+        if meta.len() > 0 {
+            let key = (meta.len(), meta.permissions().mode());
+            alike.entry(key).or_default().push(path);
+        }
+    }
+    let mut saved = 0;
+    for ((len, _), paths) in alike {
+        // Only a size and mode that repeat are worth reading.
+        if paths.len() < 2 {
+            continue;
+        }
+        let mut firsts = BTreeMap::new();
+        for path in paths {
+            let mut hash = Sha256::new();
+            std::io::copy(&mut fs::File::open(&path)?, &mut hash)
+                .with_context(|| format!("reading {}", path.display()))?;
+            let first = firsts
+                .entry(hash.finalize().to_vec())
+                .or_insert_with(|| path.clone());
+            if *first != path {
+                fs::remove_file(&path)?;
+                fs::hard_link(first, &path)
+                    .with_context(|| format!("linking {}", path.display()))?;
+                saved += len;
+            }
+        }
+    }
+    Ok(saved)
 }
 
 /// `cp -a SRC DEST`: a folder copied whole, DEST not yet there.

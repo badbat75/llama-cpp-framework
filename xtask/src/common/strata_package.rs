@@ -8,7 +8,7 @@ use anyhow::{bail, ensure, Context, Result};
 use std::path::{Path, PathBuf};
 
 /// The release of the packages built from one Strata tag: `<tag>+pai<REVISION>`.
-pub const REVISION: u32 = 1;
+pub const REVISION: u32 = 2;
 
 /// What the last build of one backend is, read back from its build-info.sh (`build_info_text`).
 #[derive(Debug, Clone, PartialEq)]
