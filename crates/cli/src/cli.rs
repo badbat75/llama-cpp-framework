@@ -2496,8 +2496,9 @@ const DOWNLOAD_POLL: std::time::Duration = std::time::Duration::from_millis(500)
 /// candidate the spec resolved (its first file, the sidecars the flags name)
 /// and creates a model profile named as the local download would name it
 /// (`model_profiles::new_model_profile_id`, unused against `existing`); this
-/// follows the job's row until it ends, then places the new profile in the
-/// `--instance-profile` entry. Answers `false` when the manager has no
+/// follows the job's row until it ends, then adds the new profile to the
+/// `--instance-profile` entry and saves the fit's placement into it (without
+/// the flag the placement is printed as advice). Answers `false` when the manager has no
 /// download verb on this OS (a Windows manager answers `not-on-this-os`), so
 /// the local path runs.
 fn run_manager_download(
@@ -2544,20 +2545,86 @@ fn run_manager_download(
         println!("{}", strings::fill("download-job-created", &[&profile]));
         if let Some(entry) = a.instance_profile.as_deref() {
             match server_control::backend().add_instance_profile_model(entry, &profile) {
-                Ok(_) => println!(
-                    "{}",
-                    strings::fill("download-job-entry-added", &[&entry, &profile])
-                ),
+                Ok((shadow, _)) => {
+                    println!(
+                        "{}",
+                        strings::fill("download-job-entry-added", &[&entry, &profile])
+                    );
+                    save_created_placement(entry, &shadow, &profile, sidecar);
+                }
                 Err(e) => println!(
                     "{}",
                     strings::fill("download-entry-refused", &[&entry, &profile, &e.text()])
                 ),
             }
+        } else if let Some(line) =
+            placement_line(&created_fit(&profile, sidecar, machine_budget().as_ref()))
+        {
+            println!("{line}");
+            println!("{}", strings::t("placement-advice"));
         }
     } else if let Some(entry) = a.instance_profile.as_deref() {
         println!("{}", strings::fill("download-job-no-entry", &[&entry]));
     }
     Ok(true)
+}
+
+/// The fit of the model profile `id` the manager's job created, from the files
+/// its pool section names (`draft` is the kind `--draft` asked for). A file the
+/// fit cannot read leaves the placement out, as in the local download.
+fn created_fit(
+    id: &str,
+    draft: Option<crate::hf::Sidecar>,
+    budget: Option<&crate::hf_fit::Budget>,
+) -> model_profiles::ModelProfile {
+    let section = model_profiles::load_all()
+        .into_iter()
+        .find(|p| p.id == id)
+        .unwrap_or_default();
+    let path = |v: &str| (!v.is_empty()).then(|| std::path::PathBuf::from(v));
+    let d = crate::hf::Downloaded {
+        repo: String::new(),
+        project_url: String::new(),
+        model: section.model.clone().into(),
+        mmproj: path(&section.mmproj),
+        draft: draft.zip(path(&section.model_draft)),
+    };
+    crate::hf::model_profile_from_download(&d, &[], budget)
+}
+
+/// Save the fit's placement of the model profile `id` into the new entry
+/// `[<entry>/<shadow>]` and say what happened. The model is downloaded, so a
+/// refused save is only reported.
+fn save_created_placement(entry: &str, shadow: &str, id: &str, draft: Option<crate::hf::Sidecar>) {
+    let Some(budget) = machine_budget() else {
+        println!(
+            "{}",
+            strings::fill(
+                "placement-estimate-unavailable",
+                &[&crate::hf_fit::no_gpu()]
+            )
+        );
+        return;
+    };
+    let fit = created_fit(id, draft, Some(&budget));
+    let Some((keys, note)) = placement_parts(&fit) else {
+        println!("{}", strings::fill("placement-estimate-failed", &[&id]));
+        return;
+    };
+    let files = server_control::backend();
+    let saved = crate::hf::split_placement(files, &fit).and_then(|(_, placement)| {
+        crate::hf::save_entry_placement(files, entry, shadow, &placement)
+    });
+    match saved {
+        Ok(()) => println!(
+            "{}",
+            strings::fill("placement-in-entry", &[&entry, &keys, &note])
+        ),
+        Err(e) => println!(
+            "{}",
+            strings::fill("download-placement-refused", &[&entry, &e.text()])
+        ),
+    }
 }
 
 /// Follows the download job `job` until its row ends, one read per interval,
@@ -2823,7 +2890,7 @@ fn run_model_profile_download(a: ModelProfileDownload) -> Result<()> {
     let existing = taken_ids_and_names();
     // The placement the --list rows show, from the downloaded headers on this
     // machine (`hf_fit::placement`); left to the fit without a GPU estimate.
-    let budget = crate::hf_fit::budget(&crate::devices::list(), crate::hf_fit::system_ram_total());
+    let budget = machine_budget();
     let mut model_profile = hf::model_profile_from_download(&d, &existing, budget.as_ref());
     if let Some(id) = a.id {
         check_download_id(&id, &existing)?;
@@ -2874,6 +2941,15 @@ fn run_model_profile_download(a: ModelProfileDownload) -> Result<()> {
     Ok(())
 }
 
+/// This machine's budget for the fit's estimate; a test sets its own.
+fn machine_budget() -> Option<crate::hf_fit::Budget> {
+    #[cfg(test)]
+    if let Some(budget) = tests::p35_budget_override() {
+        return Some(budget);
+    }
+    crate::hf_fit::budget(&crate::devices::list(), crate::hf_fit::system_ram_total())
+}
+
 /// `model-profile fit <path>`: read a local file's GGUF headers and print the
 /// placement the download's estimate would give it on this machine. It makes
 /// no manager call and saves nothing: the profile is derived, printed and
@@ -2897,7 +2973,7 @@ fn run_model_profile_fit(path: &std::path::Path) -> Result<()> {
         mmproj: None,
         draft: None,
     };
-    let budget = crate::hf_fit::budget(&crate::devices::list(), crate::hf_fit::system_ram_total());
+    let budget = machine_budget();
     let model_profile = crate::hf::model_profile_from_download(&d, &[], budget.as_ref());
     for line in fit_lines(&model_profile) {
         println!("{line}");

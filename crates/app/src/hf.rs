@@ -421,8 +421,6 @@ pub fn save_downloaded_profile(
     models_dir: &Path,
     instance_profile: Option<&str>,
 ) -> Result<Option<pai_core::client::ClientError>, pai_core::client::ClientError> {
-    use pai_core::checks;
-    use pai_core::ini;
     let files = crate::server_control::backend();
     // `Direct` (macOS) has no manager, no instance profile pool and no
     // `models.ini` of the node: the download keeps the per-user write there,
@@ -432,22 +430,7 @@ pub fn save_downloaded_profile(
             .map(|()| None)
             .map_err(|e| pai_core::client::ClientError::Other(e.to_string()));
     }
-    // The section's keys, as a save renders them, split the way the migration
-    // split them: the moved keys go to the entry, the stay keys stay.
-    let mut rendered = model_profiles::render_section(p);
-    if files.record()?.is_some() {
-        rendered = crate::server_control::neutral_spelling(&rendered);
-    }
-    let keys = ini::section_keys(&rendered, &p.id);
-    let mut values: Vec<(String, String)> = Vec::new();
-    let mut placement: Vec<(String, String)> = Vec::new();
-    for (key, value) in keys {
-        if checks::placement_key(&key) {
-            placement.push((key, value));
-        } else {
-            values.push((key, value));
-        }
-    }
+    let (mut values, placement) = split_placement(files, p)?;
     // One source key: the repository the download names carries the file and
     // its provenance, so the file's own path rides in no create (the manager
     // refuses a source that names two).
@@ -465,16 +448,41 @@ pub fn save_downloaded_profile(
         Ok((shadow, _)) => shadow,
         Err(e) => return Ok(Some(e)),
     };
-    if placement.is_empty() {
-        return Ok(None);
+    Ok(save_entry_placement(files, entry, &shadow, &placement).err())
+}
+
+/// `(key, value)` lines of a model profile section.
+type Keys = Vec<(String, String)>;
+
+/// The keys of `p`, as a save renders them, split the way the migration split
+/// them: the stay keys first, the moved keys (an entry's placement) second.
+pub fn split_placement(
+    files: &crate::server_control::Backend,
+    p: &ModelProfile,
+) -> Result<(Keys, Keys), pai_core::client::ClientError> {
+    let mut rendered = model_profiles::render_section(p);
+    if files.record()?.is_some() {
+        rendered = crate::server_control::neutral_spelling(&rendered);
     }
-    let pool = match files.instance_profile_pool(entry) {
-        Ok(pool) => pool,
-        Err(e) => return Ok(Some(e)),
-    };
-    Ok(files
-        .set_instance_profile_model(entry, &shadow, &placement, &pool)
-        .err())
+    Ok(pai_core::ini::section_keys(&rendered, &p.id)
+        .into_iter()
+        .partition(|(key, _)| !pai_core::checks::placement_key(key)))
+}
+
+/// Save `placement` whole into the entry `[<entry>/<shadow>]`; nothing to do
+/// when the fit found none.
+pub fn save_entry_placement(
+    files: &crate::server_control::Backend,
+    entry: &str,
+    shadow: &str,
+    placement: &[(String, String)],
+) -> Result<(), pai_core::client::ClientError> {
+    if placement.is_empty() {
+        return Ok(());
+    }
+    let pool = files.instance_profile_pool(entry)?;
+    files.set_instance_profile_model(entry, shadow, placement, &pool)?;
+    Ok(())
 }
 
 /// `4.68 GiB` / `812.0 MiB`: a size for a candidate list or a progress line.

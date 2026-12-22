@@ -92,18 +92,12 @@ No run in bench.db is on v0.9.0 or later. What was checked among the out-of-tree
 
 ### 35. Download defects the user met on 2026-12-17
 
-- DL1 done: under the manager (Linux) `pai model-profile download` starts the manager's download job, so the files are
-  fetched as `private-ai` and the job writes the `model-origins.ini` row. Open from DL1: under the manager
-  `--instance-profile` adds the model to the entry with no fit placement (the fit needs the local download result; the
-  estimate is wrong on this node anyway, below); DL2 built 2026-12-18 (an unwritable staging folder now fails naming it), its two
-  optional pins added. Swift-Qwen4-35B-A3B-Q8_K_XL's origin row was added by hand (coordinator, 2026-12-17, commit taken
-  from the Hub's `main`).
 - The catalogs (user, 2026-12-18) are built: CA1 to CA3 and LA1 to LA5 (see the commits; brief 116), the llama.cpp
   +pai4 package installed on this node (user's go-ahead, 2026-12-18). Left: Strata's `catalog` field in `strata scan
   --output json`, asked of its agent (2026-12-18); until it ships the notice stays generic. The designer's advice
-  (brief 116 review), taken: the unknown-architecture warning also where the model is started, a muted line on the
-  configuration page's model row and on the Model profiles list (text, not colour alone), a later slice with its
-  brief. Dropped: the Found list behind a disclosure for a build outside the catalog (a preference that reopens
+  (brief 116 review), taken: the unknown-architecture line on the configuration page (brief 122, slice 122a, built,
+  waiting for its UX check); its Model profiles list half (122b) is not taken (2026-12-23: a new manager verb for one
+  muted line). Dropped: the Found list behind a disclosure for a build outside the catalog (a preference that reopens
   CL116.9).
 
 ### 41. NemoChonk text-only on the two R9700s: the placement in the R9700 guide (user, 2026-12-20)

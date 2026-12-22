@@ -9583,6 +9583,9 @@ fn step36a_download_phase() {
 /// A `StartDownload` the fake received: repo, file, sidecars, name.
 type Dl1Start = (String, String, Vec<String>, String);
 
+/// A `SetInstanceProfileModel` the fake received: instance profile, entry, keys.
+type Dl1Set = (String, String, Vec<(String, String)>);
+
 /// A manager that answers the download verbs with a scripted start and one
 /// row per poll (the last row repeats). Its files are the served
 /// `server@big.ini` and `models.ini`; the download verbs it is asked are counted.
@@ -9596,7 +9599,10 @@ struct Dl1Manager {
     shadows: std::sync::Arc<std::sync::Mutex<Vec<(String, String)>>>,
     /// When set, the add refuses with this error.
     shadow_refusal: Option<pai_core::client::ClientError>,
+    /// When set, the save into an entry refuses with this error.
+    set_refusal: Option<pai_core::client::ClientError>,
     starts: std::sync::Arc<std::sync::Mutex<Vec<Dl1Start>>>,
+    sets: std::sync::Arc<std::sync::Mutex<Vec<Dl1Set>>>,
     polls: std::sync::Arc<std::sync::atomic::AtomicUsize>,
     creates: std::sync::Arc<std::sync::atomic::AtomicUsize>,
 }
@@ -9711,6 +9717,33 @@ impl pai_core::client::ManagerClient for Dl1Manager {
         self.creates
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         Ok(())
+    }
+    fn instance_profile(
+        &self,
+        profile: &str,
+    ) -> Result<pai_core::client::InstanceProfileInfo, pai_core::client::ClientError> {
+        Ok(pai_core::client::InstanceProfileInfo {
+            id: profile.to_string(),
+            server_profile: "big".into(),
+            entries: vec!["shadow-1".into()],
+            revision: "rev-1".into(),
+        })
+    }
+    fn set_instance_profile_model(
+        &self,
+        profile: &str,
+        model: &str,
+        values: &[(String, String)],
+        _revision: &str,
+    ) -> Result<pai_core::client::Affected, pai_core::client::ClientError> {
+        self.sets
+            .lock()
+            .unwrap()
+            .push((profile.to_string(), model.to_string(), values.to_vec()));
+        match &self.set_refusal {
+            Some(e) => Err(e.clone()),
+            None => Ok(pai_core::client::Affected::default()),
+        }
     }
     fn add_instance_profile_shadow(
         &self,
@@ -9872,7 +9905,9 @@ fn dl1_fake(
         rows,
         shadows: Default::default(),
         shadow_refusal: None,
+        set_refusal: None,
         starts: Default::default(),
+        sets: Default::default(),
         polls: Default::default(),
         creates: Default::default(),
     }
@@ -10618,6 +10653,341 @@ fn dl1_r12_a_done_job_without_a_profile_names_the_entry_it_did_not_change() {
             assert!(probe.shadows.lock().unwrap().is_empty(), "no add call");
         },
     );
+}
+
+// ── PLAN 35: under the manager, `--instance-profile` also saves the fit's
+// placement into the entry, derived from the files the created profile's section
+// names. The machine's budget is injected (`p35_budget_override`): the test
+// process has no llama-server, so without it there is no GPU and no estimate.
+
+thread_local! {
+    static P35_BUDGET: std::cell::RefCell<Option<crate::hf_fit::Budget>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// The budget a test set on this thread, read by `machine_budget`.
+pub(super) fn p35_budget_override() -> Option<crate::hf_fit::Budget> {
+    P35_BUDGET.with(|b| b.borrow().clone())
+}
+
+/// One 8 GiB card and 64 GiB of RAM, set as this thread's budget.
+fn p35_set_budget() -> crate::hf_fit::Budget {
+    let devs = crate::devices::parse(
+        "Available devices:\n  CUDA0: NVIDIA GeForce RTX 4070 (8192 MiB, 8000 MiB free)\n",
+    );
+    let budget = crate::hf_fit::budget(&devs, Some(64 << 30)).expect("a budget");
+    P35_BUDGET.with(|b| *b.borrow_mut() = Some(budget.clone()));
+    budget
+}
+
+/// A sparse GGUF of a dense model: eight blocks of 1 GiB, more than the card.
+fn p35_write_model(path: &std::path::Path) {
+    use std::io::Write;
+    fn text(out: &mut Vec<u8>, s: &str) {
+        out.extend_from_slice(&(s.len() as u64).to_le_bytes());
+        out.extend_from_slice(s.as_bytes());
+    }
+    let numbers = [
+        ("qwen2.block_count", 8u32),
+        ("qwen2.context_length", 32768),
+        ("qwen2.embedding_length", 1024),
+        ("qwen2.attention.head_count", 16),
+        ("qwen2.attention.head_count_kv", 4),
+    ];
+    let mut tensors: Vec<(String, u64)> = vec![("token_embd.weight".into(), 100 << 20)];
+    for b in 0..8 {
+        tensors.push((format!("blk.{b}.ffn_up.weight"), 1 << 30));
+    }
+    let mut out = b"GGUF".to_vec();
+    out.extend_from_slice(&3u32.to_le_bytes());
+    out.extend_from_slice(&(tensors.len() as u64).to_le_bytes());
+    out.extend_from_slice(&(numbers.len() as u64 + 1).to_le_bytes());
+    text(&mut out, "general.architecture");
+    out.extend_from_slice(&8u32.to_le_bytes());
+    text(&mut out, "qwen2");
+    for (key, value) in numbers {
+        text(&mut out, key);
+        out.extend_from_slice(&4u32.to_le_bytes());
+        out.extend_from_slice(&value.to_le_bytes());
+    }
+    let mut offset = 0u64;
+    for (name, bytes) in &tensors {
+        text(&mut out, name);
+        out.extend_from_slice(&2u32.to_le_bytes());
+        out.extend_from_slice(&4096u64.to_le_bytes());
+        out.extend_from_slice(&(bytes / 4096).to_le_bytes());
+        out.extend_from_slice(&12u32.to_le_bytes());
+        out.extend_from_slice(&offset.to_le_bytes());
+        offset += bytes;
+    }
+    let size = (out.len() as u64).div_ceil(32) * 32 + offset;
+    let mut file = std::fs::File::create(path).expect("model file");
+    file.write_all(&out).expect("header");
+    file.set_len(size).expect("sparse size");
+}
+
+/// The files the manager wrote for `a1b2c3d4`: in a folder and under names the
+/// CLI could not guess from the repository or the job.
+fn p35_files(dir: &std::path::Path, files: &Ip7aFiles) -> crate::hf::Downloaded {
+    let folder = dir.join("written-by-the-manager");
+    std::fs::create_dir_all(&folder).expect("folder");
+    let model = folder.join("weights-a.gguf");
+    let mmproj = folder.join("eyes-b.gguf");
+    let draft = folder.join("helper-c.gguf");
+    p35_write_model(&model);
+    for (path, size) in [(&mmproj, 2u64 << 30), (&draft, 1u64 << 30)] {
+        std::fs::File::create(path)
+            .and_then(|f| f.set_len(size))
+            .expect("sidecar file");
+    }
+    files.lock().unwrap().insert(
+        "models.ini".to_string(),
+        format!(
+            "[a1b2c3d4]\nmodel = {}\nmmproj = {}\nmodel-draft = {}\nspec-type = draft-mtp\n",
+            model.display(),
+            mmproj.display(),
+            draft.display()
+        ),
+    );
+    crate::hf::Downloaded {
+        repo: String::new(),
+        project_url: String::new(),
+        model,
+        mmproj: Some(mmproj),
+        draft: Some((crate::hf::Sidecar::Mtp, draft)),
+    }
+}
+
+/// The placement keys a save of `p` sends to an entry, sorted.
+fn p35_keys(p: &model_profiles::ModelProfile) -> Vec<(String, String)> {
+    let mut keys: Vec<(String, String)> =
+        pai_core::ini::section_keys(&model_profiles::render_section(p), &p.id)
+            .into_iter()
+            .filter(|(key, _)| pai_core::checks::placement_key(key))
+            .collect();
+    keys.sort();
+    keys
+}
+
+/// The marker of an expected line the child hands its parent.
+const P35_EXPECT: &str = "P35-EXPECT:";
+
+/// Runs `name` in a child and asserts every line it announced as expected was
+/// also printed, whole, by the command.
+fn p35_assert_printed(name: &str, lines: usize) {
+    let out = dl1_child_output(name);
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success(),
+        "the child failed:\n{stdout}{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let expected: Vec<&str> = stdout
+        .lines()
+        .filter_map(|l| l.strip_prefix(P35_EXPECT))
+        .collect();
+    assert_eq!(
+        expected.len(),
+        lines,
+        "lines announced by the child:\n{stdout}"
+    );
+    for line in expected {
+        assert!(
+            stdout.lines().any(|l| l == line),
+            "the line {line:?} is not printed:\n{stdout}"
+        );
+    }
+}
+
+/// The download of the model, its mmproj and its mtp drafter into `pi1`.
+fn p35_args() -> Vec<&'static str> {
+    let mut args = DL1_ARGS.to_vec();
+    args.extend_from_slice(&["--draft", "mtp", "--instance-profile", "pi1"]);
+    args
+}
+
+/// 35 (1): after the entry is added, the fit's placement of the files the new
+/// profile names is saved into it, and the saved line says so.
+#[test]
+fn p35_1_the_fit_placement_is_saved_into_the_added_entry() {
+    let name = "p35_1_the_fit_placement_is_saved_into_the_added_entry";
+    if std::env::var_os(DL1_PRINT_CHILD).is_none() {
+        p35_assert_printed(name, 1);
+        return;
+    }
+    pai_core::isolated::isolated(&format!("cli::tests::{name}"), || {
+        let (dir, files, models, _log) = dl1_setup();
+        let budget = p35_set_budget();
+        let written = p35_files(dir.path(), &files);
+        let want = crate::hf::model_profile_from_download(&written, &[], Some(&budget));
+        // The fixture: the projector and the drafter each change the answer.
+        for less in [
+            crate::hf::Downloaded {
+                mmproj: None,
+                ..written.clone()
+            },
+            crate::hf::Downloaded {
+                draft: None,
+                ..written.clone()
+            },
+        ] {
+            let other = crate::hf::model_profile_from_download(&less, &[], Some(&budget));
+            assert_ne!(placement_parts(&other), placement_parts(&want), "fixture");
+        }
+        let (keys, note) = placement_parts(&want).expect("fixture: a placement");
+        println!(
+            "\n{P35_EXPECT}{}",
+            strings::fill("placement-in-entry", &[&"pi1", &keys, &note])
+        );
+        let fake = dl1_fake(files, models, Ok("dl1-job".into()), dl1_done());
+        let probe = fake.clone();
+        dl1_run(fake, &p35_args()).expect("a done job ends the download ok");
+        let mut sets = probe.sets.lock().unwrap().clone();
+        assert_eq!(sets.len(), 1, "one save into the entry: {sets:?}");
+        sets[0].2.sort();
+        assert_eq!(sets[0], ("pi1".into(), "shadow-1".into(), p35_keys(&want)));
+    });
+}
+
+/// 35 (2): the entry is added with no placement and the command succeeds. With
+/// no GPU budget the line says the estimate is unavailable; with one, a model
+/// file or a new profile that cannot be read is named instead, and no missing
+/// GPU is claimed.
+#[test]
+fn p35_2_without_an_estimate_the_entry_has_no_placement_and_says_so() {
+    let name = "p35_2_without_an_estimate_the_entry_has_no_placement_and_says_so";
+    if std::env::var_os(DL1_PRINT_CHILD).is_none() {
+        let out = dl1_child_output(name);
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert!(
+            out.status.success(),
+            "the child failed:\n{stdout}{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let unavailable = stdout
+            .lines()
+            .filter(|l| l.starts_with("Placement estimate unavailable: "))
+            .count();
+        assert_eq!(unavailable, 1, "only the run with no GPU:\n{stdout}");
+        let failed: Vec<&str> = stdout
+            .lines()
+            .filter_map(|l| {
+                l.strip_prefix("No placement estimate for ")?.strip_suffix(
+                    ": its file could not be read or the model does not fit this machine.",
+                )
+            })
+            .collect();
+        assert_eq!(failed.len(), 2, "the file, then the profile:\n{stdout}");
+        assert!(
+            failed[0].ends_with("weights-a.gguf") || failed[0] == "a1b2c3d4",
+            "the model is named: {failed:?}"
+        );
+        assert_eq!(failed[1], "a1b2c3d4", "the profile is named");
+        return;
+    }
+    pai_core::isolated::isolated(&format!("cli::tests::{name}"), || {
+        let (dir, files, models, _log) = dl1_setup();
+        let written = p35_files(dir.path(), &files);
+        let run = || {
+            let fake = dl1_fake(
+                files.clone(),
+                models.clone(),
+                Ok("dl1-job".into()),
+                dl1_done(),
+            );
+            let probe = fake.clone();
+            dl1_run(fake, &p35_args()).expect("the download succeeds without an estimate");
+            assert_eq!(probe.shadows.lock().unwrap().len(), 1, "the entry is added");
+            assert!(probe.sets.lock().unwrap().is_empty(), "no placement");
+        };
+        // No budget: no llama-server beside the test binary, so no GPU.
+        run();
+        p35_set_budget();
+        std::fs::remove_file(&written.model).expect("the model the fit cannot read");
+        run();
+        files.lock().unwrap().remove("models.ini");
+        run();
+    });
+}
+
+/// 35 (3): a refused add writes no placement.
+#[test]
+fn p35_3_a_refused_entry_gets_no_placement() {
+    pai_core::isolated::isolated(
+        "cli::tests::p35_3_a_refused_entry_gets_no_placement",
+        || {
+            let (dir, files, models, _log) = dl1_setup();
+            p35_set_budget();
+            p35_files(dir.path(), &files);
+            let mut fake = dl1_fake(files, models, Ok("dl1-job".into()), dl1_done());
+            fake.shadow_refusal = Some(pai_core::client::ClientError::NoInstanceProfile(
+                "pi1".into(),
+            ));
+            let probe = fake.clone();
+            dl1_run(fake, &p35_args()).expect("the download succeeds");
+            assert_eq!(probe.shadows.lock().unwrap().len(), 1, "the add is asked");
+            assert!(probe.sets.lock().unwrap().is_empty(), "no placement");
+        },
+    );
+}
+
+/// 35 (4): without `--instance-profile` the placement is printed as advice.
+#[test]
+fn p35_4_without_an_instance_profile_the_placement_is_advice() {
+    let name = "p35_4_without_an_instance_profile_the_placement_is_advice";
+    if std::env::var_os(DL1_PRINT_CHILD).is_none() {
+        p35_assert_printed(name, 2);
+        return;
+    }
+    pai_core::isolated::isolated(&format!("cli::tests::{name}"), || {
+        let (dir, files, models, _log) = dl1_setup();
+        let budget = p35_set_budget();
+        let written = p35_files(dir.path(), &files);
+        let want = crate::hf::model_profile_from_download(&written, &[], Some(&budget));
+        println!(
+            "\n{P35_EXPECT}{}",
+            placement_line(&want).expect("fixture: a placement")
+        );
+        println!("\n{P35_EXPECT}{}", strings::t("placement-advice"));
+        let fake = dl1_fake(files, models, Ok("dl1-job".into()), dl1_done());
+        let probe = fake.clone();
+        let mut args = DL1_ARGS.to_vec();
+        args.extend_from_slice(&["--draft", "mtp"]);
+        dl1_run(fake, &args).expect("a done job ends the download ok");
+        assert!(probe.sets.lock().unwrap().is_empty(), "nothing saved");
+    });
+}
+
+/// 35 (5): the entry is added but the save of its placement is refused: the
+/// command succeeds and says the model was added without it, never that the
+/// entry was refused.
+#[test]
+fn p35_5_a_refused_placement_says_the_model_was_added_without_it() {
+    let name = "p35_5_a_refused_placement_says_the_model_was_added_without_it";
+    if std::env::var_os(DL1_PRINT_CHILD).is_none() {
+        let out = dl1_child_output(name);
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert!(
+            out.status.success(),
+            "the child failed:\n{stdout}{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let text = pai_core::client::ClientError::NotAuthorized.text();
+        let want = format!("The model was added to pi1, but its placement was not saved: {text}");
+        let said: Vec<&str> = stdout.lines().filter(|l| l.contains(&text)).collect();
+        assert_eq!(said, [want.as_str()], "the refused save:\n{stdout}");
+        return;
+    }
+    pai_core::isolated::isolated(&format!("cli::tests::{name}"), || {
+        let (dir, files, models, _log) = dl1_setup();
+        p35_set_budget();
+        p35_files(dir.path(), &files);
+        let mut fake = dl1_fake(files, models, Ok("dl1-job".into()), dl1_done());
+        fake.set_refusal = Some(pai_core::client::ClientError::NotAuthorized);
+        let probe = fake.clone();
+        dl1_run(fake, &p35_args()).expect("the download succeeds");
+        assert_eq!(probe.sets.lock().unwrap().len(), 1, "the save is asked");
+    });
 }
 
 // ── pai strata import (S8c) ─────────────────────────────────────────
