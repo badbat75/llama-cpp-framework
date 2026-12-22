@@ -8463,7 +8463,7 @@ S8d7 not run; S10 and S11 moved to `PLAN.md` step 38. The shape engines' follow-
    design (recommended); (d) a save of Strata's pool cannot add or remove a profile (`strata-pool-sections`;
    recommended: create and delete own those rules).
 
-## Engine-neutral model profiles (`PLAN.md` step 32, user 2026-12-15): designed 2026-12-18 (option B, the user's choice the same day); built, the migration on
+## Engine-neutral model profiles (step 32, closed 2026-12-23; user 2026-12-15): designed 2026-12-18 (option B, the user's choice the same day); built, the migration on
 
 The requirement (user, 2026-12-15): the model's own settings in a model profile are written with neutral names, and each
 engine's render translates them; the Shadow is the model's form for one engine, in that engine's terms. Done when today's
@@ -8599,8 +8599,7 @@ the new key; neutral names on macOS too.
     5. Idempotent: a migrated tree answers the same bytes.
 11. **Two profiles of one model become one by hand, once, not by code** (user, 2026-12-18: "merge the profile outside the
     code, do not create procedure"). On this node the Swift pair (llama.cpp `7453ad0c`, Strata `5e1a6831`, renamed
-    `<name>_cp01` by the migration) is merged by the coordinator after the migration is deployed, keeping Strata's
-    sampling. A correct hand merge of two migrated profiles, `keep` (here the llama.cpp id) and `other`, each with a
+    `<name>_cp01` by the migration) was merged by hand on 2026-12-22, keeping Strata's sampling. A correct hand merge of two migrated profiles, `keep` (here the llama.cpp id) and `other`, each with a
     form on a different engine:
     - **Before:** stop the manager (`systemctl stop private-ai-manager`, the instances keep running) and copy every file
       below aside.

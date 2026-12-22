@@ -173,70 +173,14 @@ name (muted or drop the folded line, only if users find it confusing); a fixed M
 names keep to two lines at 700-1024 px; keep the Placement line's last two parts together at 320 px.
 Done when: the three slices pass the Definition of Done and the designer's review against the brief.
 
-### 32. Engine-neutral model profiles (user, 2026-12-15)
+### 42. Release 2.99.7, then the nearly finished steps (user, 2026-12-22)
 
-The model's own settings in a model profile (sampling, chat template, speculation; not the hardware keys, which
-live in the Shadows of step 31) are written with neutral names, not as one engine's flags, and each engine's render
-translates them into its own (llama-server's flags today). It pays off when a second engine is packaged (step 11
-decoupled the packages, `pai_core::versions::installed` already lists engines). The Shadow is the model's form for
-one engine (user, 2026-12-15): its instance profile lives in that engine's config directory, its hardware keys are
-in that engine's terms, and that engine's render joins it with the neutral profile. After step 31; the architect designs
-it first: the neutral vocabulary, the mapping per engine, what happens to a key one engine lacks, and the migration of
-today's `models.ini`.
-
-- The user's rulings (2026-12-18, on the architect's first design): ONE model profile serves both engines (a
-  neutral record plus a section per engine, the architect's option B, not two pools with shared names); the neutral
-  spelling `temperature`, `repetition-penalty`; a save naming `temp` or `repeat-penalty` is refused naming the new
-  key; neutral names on macOS too (a translation step before llama-server starts there). The architect redesigns
-  on B (ARCHITECTURE.md "Engine-neutral model profiles").
-- Further rulings (2026-12-18): the record lives in `/etc/private-ai/model-profiles.ini`
-  (`%ProgramData%\private-ai\config\` on Windows); the migration re-stamps `applied` where the render parses to
-  the same keys and values; a prepare onto a profile that already has a Strata form is refused; the migration never
-  merges two profiles ("merge the profile outside the code, do not create procedure"): a name clash renames the later
-  record `<name>_cp01`, and the Swift pair (llama.cpp `7453ad0c`, Strata `5e1a6831`) is merged ONCE BY HAND on this
-  node by the coordinator after the migration is deployed, with Strata's sampling, following the design's point 11
-  (backups first, manager stopped, rollback by putting the copies back).
-- Clarified (user, 2026-12-22): one profile serves both engines where both can run the model, a GGUF; some models only
-  one engine can serve, a `.strata` file for one, and their profile has the Strata form alone. The design holds this
-  already (a form per engine, either may be missing): such a profile is listed by the Strata pickers only, its page has
-  no llama.cpp part and offers no way to add one, and a `.strata` beside a GGUF of the same model stays its own
-  profile. NB8b and NB8c pin the Strata-only page.
-- Slices, in order (the design's): NB1 pai-core vocabulary, split and view (done, see the commit; untested: a `[*]` line's inline comment through the view); NB2 the render through the view
-  (`same_preset`, done, see the commit: stricter than llama-server's reader, which keeps a repeated key's last value
-  and resets a repeated section; untested through the golden pool: a comment line, a repeated key like `lora`); NB3 the readers through the view (done, see the commit; the bff and `pai` still read the raw models.ini, switched in NB7
-  and NB9); NB4 the start-time migration with the re-stamp (done, switched off; coordinator, 2026-12-18: built
-  behind one constant, off until NB9, since the bff and `pai` read the raw models.ini until then and a migrated node
-  would hide names and sampling in the web UI); NB5 the writers
-  and PROTOCOL 27 (done; crates/README.md does not list UpdateModelProfile(As) and RemoveModelProfileForm(As)
-  yet, nor the pipe's `[[key, value], ...]` pairs: the docs pass at the step's close; coordinator, 2026-12-18: the save verb is `UpdateModelProfile(As)`, since `SetModelProfile`
-  is a retired verb an old client may still send; the delete-form refusal is `model-profile-assigned`; the
-  architect renames it in ARCHITECTURE.md ~8223 and ~8313); NB6 the prepare adds a form, `ModelInfo` takes an engine (done: an additive `ModelInfoOf(As)`, `ModelInfo` kept; on a
-  tree with no record the prepare names its new Strata profile after the source's served name; the web UI text of
-  `api-strata-form-exists` comes with NB8); NB7 the bff document and routes (done: the document, its save split per form with a re-check between the calls and `saved` on every partial failure, the form removal, model info per engine; the in-place section edit in the manager); NB8 the
-  web UI (brief 121): NB8a the list and the Add picker (done 2026-12-22; the designer's advice, not built: the engine
-  line under the name at 320 px in the tags line's small size, a narrower Engines column at 1280 px), NB8b the page and
-  its save (MP121.6 to .11 and .18 to .23, done 2026-12-22; the designer's advice, not built: with a llama.cpp form
-  alone show that engine's default instead of "each engine's default", the no-engine notice links to the Model profiles
-  list, `--space-3` between the Origin row and "On this page" at 320 px, Reasoning effort's default text inline as on the
-  rows above it), NB8c the engine actions and the retired routes (MP121.12 to .17, done 2026-12-22); NB9 in five slices (ARCHITECTURE.md, the slices of "Engine-neutral model profiles", 2026-12-22):
-  NB9a the manager on a migrated tree (done 2026-12-22), NB9b the start around the migration (done 2026-12-22), NB9c `pai` under the manager (done 2026-12-22), NB9e the gate on, with the skills (built 2026-12-22; left: the Windows CI run and the deploy check), NB9d macOS (built 2026-12-22; left: the macOS CI run);
-  before NB9e's deploy the installed debs are copied out of `dist/` and no sweep, bench or hand edit of the pools runs; then the deploy check (every `models@<id>.ini` `same_preset`
-  before and after, `run@<id>.json` byte for byte, no "restart pending") and the hand merge.
-  Then the docs pass: api-contract.md (rows ~94-95, sections ~591-772 and 924, the "proposed" header of NB7, ~1157,
-  ~1374) and ARCHITECTURE.md (~613, ~6188) and `docs/architecture/system.html:258` still name the retired
-  `GET`/`PUT /api/profiles/model/{id}`; the contract says a form the profile lacks is refused before any manager call,
-  while the code answers a stale revision first (the code stays); the two `#/profiles/model` rows of the bff README's web
-  UI table describe the page before NB8; crates/README.md lacks the new manager verbs; the doc comment on `create` in
-  `model_profiles.rs` names `enabled: true`. Designer's advice on the removal, not built: the verb "Remove from Strata"
-  instead of "Remove", the prepare card's two last lines joined into one.
-- Done when: the design is accepted and built, today's profiles migrate with the same llama-server flags.
-- Then a release (user, 2026-12-22: "at the end of step 32, let us make a release"), with the `release` skill, `xtask test` first.
-  Only what works goes in it (user, 2026-12-22): Strata 0.2.38, the user's choice, once the manager starts it in the R9700
-  path's exact mode (`STRATA_R9700_Q4_EXACT=1`); without it 0.2.37 and 0.2.38 hang on long prompts. Its packages are made
-  with xz (d648ad0d), since GitHub's limit is 2,147,483,648 bytes per asset; a file still over it stays out and the notes say so.
-- After the release (user, 2026-12-22, for the night, in place of the stop after step 32): go on with steps 35, 26, 31, 33,
-  41, 13e, 13f, 19 and 1, in this order, the coordinator taking the decisions and listing them for the user in the morning.
-  Steps 38 and 39 stay on hold; every other step waits for the user.
+- The release, with the `release` skill: a Linux pre-release (the macOS CI does not gate it: user, 2026-12-22, "ignore the macOS CI
+  if it keeps failing"; GitHub gave it no runner). Only what works goes in it (user, 2026-12-22): Strata 0.2.38, the user's
+  choice, which the manager starts in the R9700 path's exact mode (6d61e602). Its packages, made with xz (d648ad0d), are
+  under GitHub's 2 GiB per asset.
+- After it (user, 2026-12-22): steps 35, 26, 31, 33, 41, 13e, 13f, 19 and 1, in this order, the coordinator taking the
+  decisions and listing them for the user. Steps 38 and 39 stay on hold; every other step waits for the user.
 
 ### 39. The gateway page's synopsis (user, 2026-12-18; after step 32, the user's order; on hold: the user, 2026-12-18, "stop at steps 39 and 38, try to close everything else")
 
@@ -270,6 +214,11 @@ Open work, by area (each small; take them as one slice per area, a designer brie
 
 - **NS6w** (user, 2026-12-11): save the models folder on Windows. The architect designs the access check per instance account (each instance its own `NT SERVICE\llama.cpp_<id>`, the manager LocalSystem, so no single account to probe as) and a write into a folder those accounts may modify without a planted junction redirecting a SYSTEM write or delete; then the manager, the bff's `readOnly` dropped, the field shown on Windows, checked in Windows CI. Then **NS8** (not designed in this file).
 - **Brief 65 section 7**: 7.1 the profiles a models-folder change strands, 7.2 a link from the busy alert to the Download panel.
+- **Model profiles, one per model** (the designer's advice on step 32, not built): the engine line under the name at 320 px in
+  the tags line's small size; a narrower Engines column at 1280 px; with a llama.cpp form alone, that engine's default
+  instead of "each engine's default"; the no-engine notice links to the Model profiles list; `--space-3` between the Origin row
+  and "On this page" at 320 px; Reasoning effort's default text inline as on the rows above it; the verb "Remove from
+  Strata" instead of "Remove"; the prepare card's last two lines joined into one.
 - **BL leftovers**: BL4d (one connection cap shared by every socket of a set, the bff's interface read and binds off its single-thread runtime with `spawn_blocking`, one log line per address that keeps failing to open, one derivation of the gateway's address list, the bff's and the gateway's twin serve-set code moved into pai-core, a test seam pinning that a gateway socket ending on its own fails the service, the gateway awaiting the sockets a follow closed, tests for the gateway's empty set and the empty-and-back lines and closing a gone address); BL3d is Windows only, type-checked, a Stop during the up-to-30 s wait is refused (worth a line in the docs), checked only on a real machine (`installer/TEST-PLAN.md`); BLs6 Windows with BL3d; BL7 `bindMoved` (optional, later); BL5's unpinned rows (the instance answer's read-back `bind` and `port`, a mixed settings body, `GET /api/node/interfaces` when the manager fails, `pai node interfaces`'s output, the pai-app passthroughs) and `pai node set --bind` printing the restart notice only on a change; 66b's advice (each address line at most `--space-1` under its name, rows `--space-2` apart, the save verb named by its section); fe/briefs/66-bind-choice.md ~331 and ~406 still describe the retired `instance-bind-saved-restarting` line (the designer's to update); BL6p: a Start or Restart refused right after a Dynamic move, before the list re-read, names the old port in its alert (`InstancePage.tsx` `run()`'s `shownName`); BL6n's designer review at the next UX check run.
 - **66d and 66g** (designer's reviews of 66b and 66c): the checkbox's centre within 1 px of its name's centre on a one-line row of `.check-list.devices-rows` (3.2 px high today, `align-items: flex-start`, a rule shared with the GPU list: measure both); the moved panel's command keeping each `--flag value` pair unbroken; the Gateway page's Address sentence in the body font with only the values monospace; optional, a shorter move question when a Notice follows. 66g: Save `aria-disabled` while the Address section is clean or saving; from 720 px Save, its status and the confirm group start at the control column's left edge (+-1 px); once the head's restart has answered, the section's "it restarts" line ends (56 RO.14); the UX check's 66c states (the stub's instance rows with `bind`, `dynamicPort`, `urls`, a `bind=` knob and an `addrput=` knob; states instance-bind, -pending, -restart-ask at 320 px and 200 % text, -legacy, -read-failed, -no-free-port, overview-bind); the flaky 66a BC.3 test awaiting its description; 66e's leftovers: a test of the gateway's network failure, the `index.css` comment saying higher specificity, `scroll-margin-block` on `.section-save` so Firefox at 320 px keeps the focus ring in view; 66a's: a `bind-interface-unknown` refusal marks the ticked box its `args[0]` names, with a test of two ticked boxes; Settings > Gateway's Address row reads "port N on <choice words>" (`bind-clash-value`), its network line following `bind`; the gateway's `settings-bind-legacy` Notice (brief 2.4, BW.7).
 - **Devices (DV)**: DV1's live check; DV2c's leftover (the note at 1280 px, measure first); one nuance: the write-time startup count in `pai server set` counts the pool on every backend, macOS-specific only in consequence; the test helper `render_bound` copied into three test modules could be one shared helper or `render_instance` made `pub(crate)`.
@@ -708,8 +657,8 @@ manager runs and configures a Strata instance beside the llama.cpp ones.
   page fault; exact is the faster reader); more free VRAM, `GPU_MAX_HW_QUEUES=2`, `STRATA_PF_FUSED=0` and
   `STRATA_KQP_R9700=0` do not. The manager sets the exact mode at the launch. Drop it when upstream fixes the fast mode: look at
   https://github.com/Niko1221/Strata/issues/7242#issuecomment-7970888993 (reported with the user's go-ahead) and rerun the test script
-  in `~/.cache/private-ai/strata-0.2.38-hang-20261222` without the variable. Seen, not explained: three short requests at once
-  wait about 4 s for their first token in exact mode, under 1 s with the path off.
+  in `~/.cache/private-ai/strata-0.2.38-hang-20261222` without the variable. Seen, not explained, in exact mode only: about 3.5 s
+  before the first token on some requests that switch between a long conversation and another.
 - About 40 pai-manager tests still resolve the real `/etc/llama.cpp` and `/etc/strata` with no redirect (found 2026-12-22
   while fixing the 13 that read `/etc/private-ai/`: the pipe `*_as_*` and `version_*`, dv1*, cm8*, bls4, sd1, sd3, au3 and
   the observer's lv2* tests). They pass here today; one slice, with a seam rather than 40 isolated phases, and a guard
