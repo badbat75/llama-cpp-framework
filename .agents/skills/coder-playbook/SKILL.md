@@ -96,6 +96,8 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills". The 
 - An optimistic control refused by the write goes back to the value it SHOWED in the same handler; a failed re-read does not replace the write's alert (functional updater).
 - Text that must outlive the node that had the focus: render it as `p[role="alert"][tabindex="-1"]` and focus it from an effect keyed on the read.
 - A `role="status"` line carries only its text; a retry or Sign in sits beside it.
+- A form with its own `focusField` goes through `focusControl` (`fe/src/formFocus.ts`), after its card is open: a plain `focus()` leaves the row behind the Save bar in Chromium, and jsdom does not show it.
+- Before deleting a CSS rule nothing uses, or adding a first child to a page section, grep `Reflow.test.ts` and `Hearth*.test.tsx`: they pin class lists, selectors and child order.
 
 ### The UX check
 

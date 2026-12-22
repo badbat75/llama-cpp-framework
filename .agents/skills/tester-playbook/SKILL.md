@@ -100,6 +100,8 @@ the isolated e2e phases, `PAI_TEST_ISOLATED_BOUND_MS`) is in `crates/README.md` 
 - CSS is read as text: `Reflow.test.ts` (`CLASSES`, `overflow-wrap`, `box-shadow`), `HearthTokens.test.ts` H1a.12 (`min-height`/`min-width`, ordered) and `HearthH2b.test.ts` are frozen lists: amend them in the same edit and name them. Reflow R1.8 counts every class token in every selector, so a markup-only class (one no rule defines, e.g. `stale-state`) fails it: select such an element by attribute or structure instead. A class the brief leaves unnamed goes into an allowance regex beside `ofRename`. A JSX class no sheet rule defines passes every suite and silently fails the geometry expectation (LM6's NM.10): grep the sheet for every class a slice adds.
 - Pin the cascade WINNER by specificity, then sheet order (a `@media` adds none), never last-in-file; read only top-level rules plus the at-rule's own range; split selector parts into compounds (`scopedBy`), and use the sibling-aware `rulesReaching` for `+`/`~`. Do not force one fix shape: pin the effect or a disjunction. NodeHistory70b MT.19 makes every forced-colours rule beat a base rule sharing its last compound and property, so a scoped colour change on a forced-colours-styled element overrides the custom property the base rule reads, never re-declares its `background`/`border-color`.
 - jsdom draws no boxes and applies no sheet: geometry, wrapping, real focus moves go to the UX check, or are stated unproven. Stub geometry (`getBoundingClientRect`, `innerWidth`) only for a script's own placement.
+- A page that moves to a new route: translate the route in `fakeBff` to the old fixtures and handlers (logged under the old path with a `via` marker), so the old suites keep pinning the same facts; a fake that fills in a missing field hides the page's own refusal, so pin malformed bodies on the new shape.
+- A brief that removes an element: grep the tests, `index.css` and `fe/ux/check.js` for its class and strings. An absence query on it passes forever, a sibling selector on it stops matching: assert `element.matches(selector)`, not that the rule exists.
 
 ### The UX check (fe/ux/)
 
@@ -108,6 +110,7 @@ the isolated e2e phases, `PAI_TEST_ISOLATED_BOUND_MS`) is in `crates/README.md` 
 - Where-it-lands rules go in a state's `probe` (`PROBES`), scoped by width; text breaks are browser-specific.
 - Probe one state in seconds with a temp `.cjs` INSIDE `fe/ux/` that spawns `python3 -I fe/ux/stub.py <abs fe/dist> 0` and reads the port from stdout; `rm` it. `/__set` is a GET.
 - Cheap proofs: `node --check fe/ux/check.js` (CommonJS: a TypeScript `!` is a load error); `python3 -m py_compile fe/ux/stub.py`, then `rm -rf fe/ux/__pycache__`. `stub.py` serves at import: never `import stub`. `fe/ux/` is Prettier-ignored: hand-edit `check.js`. Separate pre-existing failures with a HEAD worktree run.
+- A new route's stub handler still honours the old route's switches (`conflict=`, `specput=`, `draftput=`): the page's whole state family uses them.
 
 ### Behaviour that cannot run here
 
