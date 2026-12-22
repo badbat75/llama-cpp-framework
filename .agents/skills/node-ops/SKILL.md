@@ -42,8 +42,12 @@ takes only the keys that say where the model's memory sits").
   model-profile` only lists, shows, deletes, downloads and fits: it has NO write verb. Write them through
   the manager's `UpdateModelProfile` (`ssa(ss)a(ss)s`: profile, engine `llama.cpp` or `strata`, the
   record's neutral values, EVERY key of the section (one left out is dropped), and the revision, which is
-  the section's raw text in the manager's view). Check the signature in
-  `crates/manager/src/manager/{dbus,service}.rs` before composing the call.
+  the section's raw text in the manager's view). On this node there is no `model-profiles.ini` record yet,
+  so `values` is empty and the revision is the `models.ini` section's raw text from its header line up to
+  the next header (or the end of the file). As a member of `pai`, this works (2026-12-22):
+  `busctl --system call org.privateai.Manager1 /org/privateai/Manager1 org.privateai.Manager1
+  UpdateModelProfile 'ssa(ss)a(ss)s' <id> llama.cpp 0 <n> <k1> <v1> ... "<revision>"`. Back up
+  `models.ini` first and check the result with `cmp` against the backup when restoring.
 - `pai instance-profile placement` refuses `enabled`: switching which model an instance serves is
   `SetInstanceProfileShadowEnabled ssb <profile> <entry> <true|false>` over D-Bus (one call per entry),
   then a restart.
