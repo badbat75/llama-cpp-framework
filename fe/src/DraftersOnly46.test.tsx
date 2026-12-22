@@ -390,8 +390,8 @@ test('46.7 (guard): None with no held draft sends no spec-type, the page holding
   const { bff, main } = await page({ 'spec-type': 'ngram-mod' })
   openCards(main)
   // 108e.4b: a ticked Temperature shows words, no input: untick first.
-  fireEvent.click(document.getElementById('model-profile-temp-box')!)
-  fireEvent.change(controlOf('temp'), { target: { value: '0.5' } })
+  fireEvent.click(document.getElementById('model-profile-temperature-box')!)
+  fireEvent.change(controlOf('temperature'), { target: { value: '0.5' } })
   press(draftRadio(T.none))
   fireEvent.click(saveButton(main))
   await waitFor(() => expect(puts(bff)).toHaveLength(1))

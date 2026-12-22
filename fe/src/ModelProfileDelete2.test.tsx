@@ -51,6 +51,7 @@ import {
   serverProfileDoc,
   startAt,
   stubDialog,
+  profileSettings,
 } from './test/bff.ts'
 
 const ID = 'Qwen3-27B'
@@ -119,10 +120,7 @@ async function loaded(options: BffOptions = {}) {
 }
 
 function settingsTitle(main: HTMLElement): HTMLElement {
-  return within(main).getByRole('heading', {
-    level: 2,
-    name: en('model-profile-settings-title'),
-  })
+  return profileSettings(main)
 }
 
 /** The save bar's button group: 22 D4.10 puts the page's Delete first in it. */

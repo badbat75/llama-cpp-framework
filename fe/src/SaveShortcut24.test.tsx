@@ -67,11 +67,11 @@ const PAGES: Page[] = [
       })
       render(<App />)
       const main = screen.getByRole('main')
-      await within(main).findByRole('textbox', { name: 'Top-K' })
+      await within(main).findByRole('textbox', { name: 'Top-k' })
       return { bff, main }
     },
     edit: (main) => {
-      const field = within(main).getByRole('textbox', { name: 'Top-K' })
+      const field = within(main).getByRole('textbox', { name: 'Top-k' })
       fireEvent.change(field, { target: { value: '7' } })
       return field
     },

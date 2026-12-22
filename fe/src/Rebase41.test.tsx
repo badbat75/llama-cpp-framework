@@ -48,7 +48,7 @@ const BASE = { temp: '0.7', 'top-k': '40' }
 const doc = (values: Record<string, string>, revision: string) =>
   reply(200, modelProfileDoc(values, { revision }))
 /** The Temperature label, which the clash text names. */
-const TEMP_LABEL = en('model-profile-temperature')
+const TEMP_LABEL = en('model-sampling-temperature')
 
 /** The 409 of a save whose section changed elsewhere since the read. */
 const CONFLICT = () =>
@@ -87,9 +87,17 @@ async function openModel(options: BffOptions) {
 }
 
 /** The control of a field of the page, by its key (`ModelProfileCards.tsx`). */
+/** A fixture key's row id: the two llama.cpp spellings the shared card
+ * renames (brief 121, MP121.7). */
+function idOf(key: string): string {
+  if (key === 'temp') return fieldId('temperature')
+  if (key === 'repeat-penalty') return fieldId('repetition-penalty')
+  return fieldId(key)
+}
+
 function controlOf(key: string): HTMLInputElement {
-  const el = document.getElementById(`${fieldId(key)}-control`)
-  expect(el, `#${fieldId(key)}-control`).not.toBeNull()
+  const el = document.getElementById(`${idOf(key)}-control`)
+  expect(el, `#${idOf(key)}-control`).not.toBeNull()
   return el as HTMLInputElement
 }
 

@@ -118,16 +118,16 @@ function chips(p: Page): string[] {
     })
 }
 
-/** The Top-K input of the page's sampling card: a field that stays on the page
+/** The Top-k input of the page's sampling card: a field that stays on the page
  *  (ctx-size is a placement key, so the page does not draw it). */
 function topKBox(main: HTMLElement): HTMLInputElement {
-  // 108e.4b: a ticked Top-K draws its default words, no input: untick first.
+  // 108e.4b: a ticked Top-k draws its default words, no input: untick first.
   const tick = document.getElementById(
     'model-profile-top-k-box',
   ) as HTMLInputElement | null
   if (tick?.checked) fireEvent.click(tick!)
   return within(main).getByRole('textbox', {
-    name: 'Top-K',
+    name: 'Top-k',
   }) as HTMLInputElement
 }
 

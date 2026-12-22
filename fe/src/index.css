@@ -1441,6 +1441,12 @@ table.used-by {
   margin-top: calc((1lh - 1.25em) / 2);
 }
 
+/* The unknown-architecture notice (116) stands off the Assets card (MP121.20);
+   its status wrapper has no box of its own while empty. */
+[role='status']:has(~ .assets-card) > .notice {
+  margin-bottom: var(--space-3);
+}
+
 /* The notice a source picker opens with (brief 50, 50.9): the box's top
    touches the row above it, so the notice takes the room under that row. */
 .source-picker > p.notice:first-child {
@@ -1839,21 +1845,9 @@ table.used-by {
   gap: var(--space-2);
 }
 
-/* The line under the model profile's h1 (08-hearth-h10-h11.md H11a.9): the
-   engine of the read and the model file it points at, in the page's muted
-   text. overflow-wrap breaks a long file name in its column (1.4.10), so a
-   long name needs no sideways scroll at 320 px. The line is followed by
-   --space-5 before the first card (22 D4.32): the eye reads the state with the
-   title, and the cards as the form. */
-.model-profile-summary {
-  margin: 0 0 var(--space-5);
-  color: var(--muted);
-  overflow-wrap: anywhere;
-}
-
-/* 105.10: the Discard's status line under the summary stays rendered (its live
-   region keeps announcing) and takes no space while it is empty. */
-.model-profile-summary + p[role='status']:empty {
+/* 105.10: the Discard's status line of the model profile page stays rendered
+   (its live region keeps announcing) and takes no space while it is empty. */
+.model-profile-back ~ .save-status:empty {
   margin-block: 0;
 }
 
@@ -1922,6 +1916,12 @@ table.used-by {
   rotate: 180deg;
 }
 
+/* A part of the model profile page that draws no heading is no box: its cards
+   sit as the page's own (brief 121, D2). */
+section[data-bare] {
+  display: contents;
+}
+
 /* The rail (08-hearth-h9-jump.md H9b.1, H9b.2): from 1280 px the jump list
  * moves to a sticky column of its own, beside the cards. The section is the
  * grid, every child keeps the first column, and the list takes the second: its
@@ -1941,6 +1941,11 @@ table.used-by {
   }
 
   section:has(> .jump) > * {
+    grid-column: 1;
+  }
+
+  /* The cards of a part that draws no box are grid items of their own. */
+  section:has(> .jump) > section[data-bare] > * {
     grid-column: 1;
   }
 

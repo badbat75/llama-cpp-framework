@@ -104,7 +104,10 @@ What each part of the new page replaces:
 - **MP121.8** **llama.cpp** draws today's llama.cpp cards from `forms["llama.cpp"].values`, without the rows of
   `temp`, `top-k`, `top-p`, `min-p`, `presence-penalty`, `repeat-penalty`, `reasoning-effort` (the Sampling overrides card
   is gone; Backend sampling is the Advanced card's last row; Chat / reasoning loses its Reasoning effort row); the jump
-  rail lists the remaining cards. `projectUrl` and `origin` come from the form.
+  rail lists the remaining cards. `projectUrl` and `origin` come from the form. The Origin row stays in
+  the page head after Used by, always visible (briefs 48.34 and 93 stand; coordinator, 2026-12-22). The notice about an architecture the
+  installed llama.cpp does not know (brief 116, anchored on the summary line until now) is the part's first element,
+  above its first card; with one engine it stays above the page's first llama.cpp card (coordinator, 2026-12-22).
 - **MP121.9** **Strata** draws the Model files and Speculation cards from `forms.strata.values` (98c's tables, rows
   unchanged); the Sampling and reasoning card of 98c is gone. An engine with `available: false` keeps today's
   unavailable rule inside its part only (one Notice, its fields disabled); the other parts stay editable.
@@ -117,6 +120,33 @@ What each part of the new page replaces:
   changed), the error and focus staying.
 - **MP121.11** A profile with `forms` both null shows the Notice `model-profile-no-engine-notice` above the cards, the
   Sampling card read-only, the Tags card working, and no Save bar (the list's minus deletes it).
+
+- **MP121.10b** (coordinator, 2026-12-22, from the review) What the page does for the llama.cpp keys it does for the Strata
+  ones: after a 409 a Strata key both sides changed gets brief 41's clash line under its row and in the bar; Expand all
+  and Collapse all act on every card of every part; a re-read that adopts a new `revision` refreshes every form's base.
+  An unavailable engine's form is never checked by a save, so its stored values cannot block the other parts. A part does
+  not remount when the engines' list arrives: typed text and focus stay.
+
+### NB8b rework (designer, 2026-12-22, from the browser review; `build/ux-review/121b*.js`)
+
+- **MP121.18** A focus the page moves to a Strata row (the clash of a 409, a refusal, a client check, Use this value)
+  goes through `focusControl` (`fe/src/formFocus.ts`) as a llama.cpp row's does: the control, its clash line and its
+  error stand above the Save bar at 1280 and 320 px
+  ([2.4.11](https://www.w3.org/TR/WCAG22/#focus-not-obscured-minimum)).
+- **MP121.19** A folded Strata card with changed rows says "N changed" in its heading (`ChangedCount`), as every
+  llama.cpp card does.
+- **MP121.20** The unknown-architecture notice (brief 116) stands `--space-3` above the Assets card, as the
+  not-available notice does above its card; with no notice its empty status wrapper takes no space.
+- **MP121.21** Where no part heading is drawn, a visually hidden `h2` `model-profile-settings-title` ("Model profile
+  settings", in the file already) is the first element of the settings section, so the cards' `h3`s do not sit under Used
+  by in the outline ([1.3.1](https://www.w3.org/TR/WCAG22/#info-and-relationships)). It replaces the last sentence of MP121.6
+  for that case; with parts drawn there is none.
+- **MP121.22** When the page reads the document again by itself and a key the user has edited changed there, the Save bar
+  shows the note of a 409, `save-rebased-clash`, naming every row whose clash line stands, in every part. No focus moves and
+  no card opens; a refusal the bar or the delete's confirm shows stays. With no clash the read says nothing.
+- **MP121.23** On a page with both forms the jump list ends with the Strata part's cards, Model files and Speculation, in
+  page order; each entry opens its card and focuses its heading as the others do. A page with no llama.cpp form still
+  draws no jump list.
 
 ## 4. NB8c: the engine actions
 

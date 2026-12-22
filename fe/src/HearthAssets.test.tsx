@@ -1,6 +1,7 @@
-// Hearth H11a, the summary line under the model profile's h1 and the Assets
-// card collapsed behind a disclosure in its heading
-// (fe/briefs/08-hearth-h10-h11.md, section 2): the DOM half. H11a.1 to H11a.8,
+// Hearth H11a, the Assets card of the model profile page, collapsed behind a
+// disclosure in its heading (fe/briefs/08-hearth-h10-h11.md, section 2): the
+// DOM half. H11a.1 and H11a.2, the summary line, were retired by brief 121
+// (MP121.6). H11a.3 to H11a.8,
 // H11a.10 and H11a.11 are pinned here on the rendered page; H11a.9 is lists of
 // declarations, pinned at the bottom of this file as text of index.css the way
 // HearthH10.test.ts reads it (comments dropped, rules from the brace balance,
@@ -29,7 +30,6 @@ import {
 } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test } from 'vitest'
 import App from './App.tsx'
-import { t } from './strings.ts'
 import {
   before,
   en,
@@ -38,6 +38,7 @@ import {
   modelProfileDoc,
   reply,
   startAt,
+  profileSettings,
 } from './test/bff.ts'
 import { cardHeadings } from './test/modelProfileCards.ts'
 
@@ -65,7 +66,6 @@ const MMPROJ = '/var/lib/private-ai/.llama.cpp/models/mmproj-F16.gguf'
 const URL = 'https://huggingface.co/org/repo'
 const ENGINE = 'llama.cpp'
 /** H11a.9: the selectors of the two things the slice styles. */
-const SUMMARY_SEL = '.model-profile-summary'
 // 23 K.2 generalised the Assets toggle's rule to every card: the rule's own
 // selector is the coder's, so the toggle is read through the cascade and the
 // chevron's rule by the part of its selector that names the open state.
@@ -244,28 +244,6 @@ async function refused(
   return main
 }
 
-// ── H11a.1: the summary line ─────────────────────────────────────────────
-
-// ── H11a.2: the two strings ──────────────────────────────────────────────
-
-test('H11a.2: the two new keys are the brief English, in the test table and in the fe strings file the page reads', () => {
-  expect(en('model-profile-summary', ENGINE, 'Qwen.gguf'), 'the key').toBe(
-    'Engine llama.cpp, model Qwen.gguf',
-  )
-  expect(
-    en('model-profile-summary-no-model', ENGINE),
-    'the key with no file',
-  ).toBe('Engine llama.cpp, no model file')
-  expect(
-    t('model-profile-summary', ENGINE, 'Qwen.gguf'),
-    'H11a.2: in the strings file',
-  ).toBe('Engine llama.cpp, model Qwen.gguf')
-  expect(
-    t('model-profile-summary-no-model', ENGINE),
-    'H11a.2: in the strings file',
-  ).toBe('Engine llama.cpp, no model file')
-})
-
 // ── H11a.3: the card, the toggle, the body ───────────────────────────────
 
 test('H11a.3: the Assets card is a section.card.assets-card: its h3 holds the toggle and nothing else, then the intro, then a body div holding today dl, hidden', async () => {
@@ -411,7 +389,7 @@ test('H11a.6: the Assets jump opens the card and moves the focus and the scroll 
     scrollSaw.push(state())
     Element.prototype.scrollIntoView.call(h3)
   }
-  fireEvent.click(entries(main)[1]!)
+  fireEvent.click(entries(main)[2]!)
   // Both spies ran, so the records below are a jump and not an empty list.
   expect(focusSaw, 'the jump moved the focus to the h3').toHaveLength(1)
   expect(scrollSaw, 'the jump scrolled the h3 into view').toHaveLength(1)
@@ -437,8 +415,8 @@ test('H11a.6: a card already open stays open under the Assets jump, and the othe
   const assets = jumpTo(ASSETS)
   expect(
     entries(main).indexOf(assets),
-    'the list opens with Tags, then Assets (196, 31 A.3)',
-  ).toBe(1)
+    'the list opens with Tags, Sampling (brief 121), then Assets (196, 31 A.3)',
+  ).toBe(2)
 
   // Open, then a jump to Assets: nothing closes.
   fireEvent.click(toggleOf())
@@ -504,7 +482,7 @@ test('H11a.8: the h3, the toggle and the jump entry are all named Assets, and th
     'H11a.8: two controls carry the name (2.5.3, 4.1.2)',
   ).toEqual([
     // The jump list is above the cards in the DOM: the entry, then the toggle.
-    entries(main)[1]!,
+    entries(main)[2]!,
     toggleOf(),
   ])
   expect(within(card).getAllByRole('button'), 'the card: one button').toEqual([
@@ -550,13 +528,7 @@ test('H11a.11: the notice, the Engine row of Assets (H11b), the h2, the nine car
     textOf(notice as HTMLElement),
     'H11a.11: it names the engine of the read',
   ).toContain(ENGINE)
-  expect(
-    within(main).getByRole('heading', {
-      level: 2,
-      name: en('model-profile-settings-title'),
-    }),
-    'H11a.11: the h2',
-  ).toBeTruthy()
+  expect(profileSettings(main), 'H11a.11: the h2').toBeTruthy()
   expect(
     pairs(cardOf(main))[0],
     'H11a.11, H11b.1: the Engine row of Assets says the engine of the read',
@@ -713,14 +685,6 @@ const ASSETS_CARD: El = {
 }
 
 const CHAINS: Record<string, El[]> = {
-  summary: [
-    { tag: 'p', id: '', classes: ['model-profile-summary'] },
-    MAIN,
-    LAYOUT,
-    ROOT,
-    BODY_EL,
-    HTML,
-  ],
   toggle: [
     { tag: 'button', id: TOGGLE_ID, classes: [] },
     { tag: 'h3', id: HEADING_ID, classes: [] },
@@ -862,15 +826,6 @@ const claim = (els: El[], p: string): { rule: Rule; spec: Spec } | null => {
  * each one. */
 const LOOK: [string, string | null, [string, string][]][] = [
   [
-    'summary',
-    SUMMARY_SEL,
-    [
-      ['margin', '0 0 var(--space-5)'],
-      ['color', 'var(--muted)'],
-      ['overflow-wrap', 'anywhere'],
-    ],
-  ],
-  [
     'toggle',
     // No selector is pinned: 23 K.2 makes the rule every card's.
     null,
@@ -888,12 +843,6 @@ const LOOK: [string, string | null, [string, string][]][] = [
     ],
   ],
 ]
-
-test('H11a.9: .model-profile-summary carries the margin, the muted colour and the wrapping of a long file name', () => {
-  const rule = bySel(SUMMARY_SEL, 'the summary line')
-  for (const [p, val] of LOOK[0][2])
-    expect(prop(rule.body, p), `${SUMMARY_SEL}: ${p}`).toBe(val)
-})
 
 test('H11a.9 (as 23 K.2 generalises it): the toggle of a card is as wide as its title and chevron: no rule claims width: 100% for it, and its content starts at the left', () => {
   const width = claim(CHAINS.toggle!, 'width')
@@ -924,7 +873,7 @@ test('H11a.9: the chevron turns with the state and nothing eases it', () => {
   ).toBe('')
 })
 
-test('H11a.9: the cascade: the summary keeps its three declarations over the p rule, and the toggle keeps every one of its look over the global button rule', () => {
+test('H11a.9: the cascade: the toggle keeps every one of its look over the global button rule', () => {
   for (const [name, sel, look] of LOOK) {
     for (const [p, val] of look) {
       const won = claim(CHAINS[name]!, p)

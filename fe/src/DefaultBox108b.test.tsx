@@ -286,7 +286,7 @@ const MODEL_ROWS: Row[] = [
   },
   {
     key: 'reasoning-effort',
-    label: en('model-profile-reasoning-effort'),
+    label: en('model-sampling-effort'),
     file: 'high',
     shownAs: en('option-high'),
     first: en('option-minimal'),
@@ -888,7 +888,7 @@ test('DB108b.6: on the configuration page an unchanged boxed select sends what t
 
 test('DB108b.6: on the model profile page an unchanged boxed select, ticked or unticked, is not sent when only another row changed', async () => {
   const { bff, main } = await model(false, { pooling: 'last' })
-  expect(boxIn(main, en('model-profile-reasoning-effort')).checked).toBe(true)
+  expect(boxIn(main, en('model-sampling-effort')).checked).toBe(true)
   fireEvent.click(boxIn(main, en('model-profile-backend-sampling')))
   fireEvent.click(saveButton(main))
   const values = await sent(bff, MODEL_PUT)

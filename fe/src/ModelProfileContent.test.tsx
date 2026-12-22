@@ -34,7 +34,7 @@ import {
 
 const ID = 'Qwen3-27B'
 const HASH = `#/profiles/model/${ID}`
-const STRATA = 'Strata'
+const LLAMA_NAME = 'llama.cpp'
 const MODEL =
   '/var/lib/private-ai/.llama.cpp/models/unsloth/Qwen3.6-35B-A3B-GGUF/Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf'
 const DRAFT = '/var/lib/private-ai/.llama.cpp/models/Qwen3-27B-Q8_0-draft.gguf'
@@ -115,7 +115,7 @@ async function loaded(options: BffOptions = {}, name = ID) {
 /** The engine Notice of 72, found by its text: 2h.10's 194 took the read-only
  * Notice away, so it is the page's only one. */
 function engineNotice(main: HTMLElement): HTMLElement {
-  const want = en('model-profile-engine-unavailable', STRATA)
+  const want = en('model-profile-engine-unavailable', LLAMA_NAME)
   const found = [...main.querySelectorAll('.notice')].filter(
     (n) => text(n) === want,
   )
@@ -256,24 +256,23 @@ test('2d.70 (H11b.1): the Engine field is a row of the Assets card: its dt is na
   expect(rest.length, 'the six of 73 follow').toBe(LABELS.length)
 })
 
-test('2d.70, 2d.72 (H11b.1, H11b.2): an engine not available: the Engine row reads Strata (not available), the Notice model-profile-engine-unavailable filled with the engine sits above the Assets card as a bordered paragraph and not a live region, and the card is shown as for any model profile', async () => {
+test('2d.70, 2d.72 (H11b.1, H11b.2): an engine not available: the Engine row reads llama.cpp (not available), the Notice model-profile-engine-unavailable filled with the engine sits above the Assets card as a bordered paragraph and not a live region, and the card is shown as for any model profile', async () => {
   const { main, card } = await loaded({
-    modelProfile: () =>
-      reply(200, fullDoc({ engine: STRATA, engineAvailable: false })),
+    modelProfile: () => reply(200, fullDoc({ engineAvailable: false })),
   })
   openCard(card)
   const [engine] = definitionsWithLabels(card)
   expect(
     text(engine![1]),
     'H11b.1: the row carries model-profiles-engine-not-available',
-  ).toBe(en('model-profiles-engine-not-available', STRATA))
+  ).toBe(en('model-profiles-engine-not-available', LLAMA_NAME))
   const n = engineNotice(main)
   expect(n.tagName).toBe('P')
   expect(
     n.getAttribute('role'),
     'part of the page as read, not a live region',
   ).toBeNull()
-  expect(text(n)).toBe(en('model-profile-engine-unavailable', STRATA))
+  expect(text(n)).toBe(en('model-profile-engine-unavailable', LLAMA_NAME))
   expect(
     before(n, card),
     'H11b.2: the Notice is above the Assets card, seen with the card closed',

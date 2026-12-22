@@ -412,7 +412,7 @@ test('38 F.6: a held hf-repo-draft is sent empty by a save with another edit', a
     'hf-repo-draft': DRAFT_REPO,
     'top-k': '20',
   })
-  fireEvent.change(within(main).getByRole('textbox', { name: 'Top-K' }), {
+  fireEvent.change(within(main).getByRole('textbox', { name: 'Top-k' }), {
     target: { value: '7' },
   })
   fireEvent.click(saveButton(main))
@@ -436,7 +436,7 @@ test('38 F.7: a projector outside the folder is kept: its path in the box, model
   expect(mmBox().value).toBe(OUTSIDE)
   expect(body().textContent).toContain(en('model-file-kept'))
   expect(isClean(main)).toBe(true)
-  fireEvent.change(within(main).getByRole('textbox', { name: 'Top-K' }), {
+  fireEvent.change(within(main).getByRole('textbox', { name: 'Top-k' }), {
     target: { value: '7' },
   })
   fireEvent.click(saveButton(main))
@@ -456,7 +456,7 @@ test('38 F.7: a draft file outside the folder is kept the same way, saved unchan
   // AMENDED by 46.9 (19e-A): the draft's kept file reads draft-plain-kept with
   // its base name, in place of model-file-kept. Was: en('model-file-kept').
   expect(body().textContent).toContain(en('draft-plain-kept', 'odd-model.gguf'))
-  fireEvent.change(within(main).getByRole('textbox', { name: 'Top-K' }), {
+  fireEvent.change(within(main).getByRole('textbox', { name: 'Top-k' }), {
     target: { value: '7' },
   })
   fireEvent.click(saveButton(main))

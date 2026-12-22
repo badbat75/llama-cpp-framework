@@ -240,7 +240,6 @@ test('10 R1.1: the body rule declares overflow-wrap: break-word, and every rule 
       // Brief 106 (106.4): a found file's name and role lines in the prepare card break anywhere.
       '.strata-prepare > ul[aria-labelledby] li > span = anywhere',
       '.tile-facts dd = anywhere',
-      '.model-profile-summary = anywhere',
       // Brief 58 designer review, NS7c: the keys command wraps inside its box at
       // 320 px and 200 % text (1.4.10, 1.4.4); its box is inline-block.
       '.intro code = anywhere',
@@ -667,7 +666,7 @@ test('64 LO.8: .command-word is one top-level rule that is white-space nowrap an
 // name-input: the name field of a configuration's entry (brief 91, 91.1 width).
 // 98.7 designer review: engine-line, the engine line of the server and instance profiles lists.
 const CLASSES =
-  `about after-radios alert app-name art-bar art-bar-on art-cable art-door art-ground art-knob art-leaf art-line art-panel art-stem art-sun assets assets-card badge banner banner-tools blocks-slider boot-alert boot-status browse-list caption card card-changed cards-controls changed check check-list check-list-actions chip chip-full chips chips-profile chips-row collapsed confirm-group confirm-row danger default-words delete-files devices-control devices-rows dialog dialog-actions dialog-wide download-panel engine engine-line entry-copy-panel field field-control field-error field-hint field-label form-error form-in-place full-value gateway-key-made gateway-key-text gateway-keys gateway-keys-created gateway-routes gateway-routes-by gateway-routes-endpoints gateway-routes-head gateway-routes-live gateway-routes-reason gateway-switch gpu-id gpu-label gpu-rows gpu-summary gpu-weight group-head hint-box hint-tip icon icon-button-gap inactive instance-failure instance-header instance-profile-count instance-profile-models instance-profiles instance-show-log instance-state instance-state-row intro jump jump-label jump-toggle layout log-day log-line logs-alert logs-box logs-download-note logs-filter logs-filter-hint logs-filter-row logs-message logs-note logs-pick logs-picker logs-skeleton logs-status logs-tools mark memory-row memory-value menu-button model-inline model-profile-back model-profile-summary model-profiles model-profiles-filter model-profiles-filter-hint model-profiles-filter-row model-profiles-filter-status model-profiles-switch mono muted name-input names-again nav nav-instance nav-label node-history-avg node-history-axis-top node-history-axis-zero node-history-band node-history-chart node-history-edge node-history-figures node-history-grid node-history-plot node-history-rule node-history-table node-history-times note not-converged-rows notice number open page-actions placement-inline placement-part plain port primary profile-tags radio-list range-block range-track range-value run-actions run-alert run-remove save-actions save-alert save-bar save-bar-files save-messages save-status saved saved-restart saved-restart-ids saved-unfit secondary section-save server-profiles session shadow-another-title shape shape-changing shape-failed shape-running shape-stopped signin signin-actions signin-art signin-page signin-panel skeleton skeleton-box skip-link source-picker stacked status-cell strata-prepare subgroup tag-add tag-new tag-options tags-alert tags-profile tags-sign-in tags-status text-link theme-switch theme-switch-label tile tile-engine tile-facts tile-failure tile-head tile-id tiles unit usage-updated used-by used-by-inline visually-hidden weight-group`.split(
+  `about after-radios alert app-name art-bar art-bar-on art-cable art-door art-ground art-knob art-leaf art-line art-panel art-stem art-sun assets assets-card badge banner banner-tools blocks-slider boot-alert boot-status browse-list caption card card-changed cards-controls changed check check-list check-list-actions chip chip-full chips chips-profile chips-row collapsed confirm-group confirm-row danger default-words delete-files devices-control devices-rows dialog dialog-actions dialog-wide download-panel engine engine-line entry-copy-panel field field-control field-error field-hint field-label form-error form-in-place full-value gateway-key-made gateway-key-text gateway-keys gateway-keys-created gateway-routes gateway-routes-by gateway-routes-endpoints gateway-routes-head gateway-routes-live gateway-routes-reason gateway-switch gpu-id gpu-label gpu-rows gpu-summary gpu-weight group-head hint-box hint-tip icon icon-button-gap inactive instance-failure instance-header instance-profile-count instance-profile-models instance-profiles instance-show-log instance-state instance-state-row intro jump jump-label jump-toggle layout log-day log-line logs-alert logs-box logs-download-note logs-filter logs-filter-hint logs-filter-row logs-message logs-note logs-pick logs-picker logs-skeleton logs-status logs-tools mark memory-row memory-value menu-button model-inline model-profile-back model-profiles model-profiles-filter model-profiles-filter-hint model-profiles-filter-row model-profiles-filter-status model-profiles-switch mono muted name-input names-again nav nav-instance nav-label node-history-avg node-history-axis-top node-history-axis-zero node-history-band node-history-chart node-history-edge node-history-figures node-history-grid node-history-plot node-history-rule node-history-table node-history-times note not-converged-rows notice number open page-actions placement-inline placement-part plain port primary profile-tags radio-list range-block range-track range-value run-actions run-alert run-remove save-actions save-alert save-bar save-bar-files save-messages save-status saved saved-restart saved-restart-ids saved-unfit secondary section-save server-profiles session shadow-another-title shape shape-changing shape-failed shape-running shape-stopped signin signin-actions signin-art signin-page signin-panel skeleton skeleton-box skip-link source-picker stacked status-cell strata-prepare subgroup tag-add tag-new tag-options tags-alert tags-profile tags-sign-in tags-status text-link theme-switch theme-switch-label tile tile-engine tile-facts tile-failure tile-head tile-id tiles unit usage-updated used-by used-by-inline visually-hidden weight-group`.split(
     /\s+/,
   )
 
@@ -1723,8 +1722,8 @@ test('22 D4.35: below 480 px the Models list hides the words of the Engine colum
       ).toBeGreaterThan(0)
 })
 
-test('22 L2 D4.32 and D4.33 (the sheet): the page switch and its word are --space-2 apart, the state line leaves --space-5 before the first card, and the filter sits --space-4 above the table', () => {
-  // The three gaps the brief gives in tokens, each pinned as "some top-level
+test('22 L2 D4.32 and D4.33 (the sheet): the page switch and its word are --space-2 apart, and the filter sits --space-4 above the table', () => {
+  // The two gaps the brief still gives in tokens, each pinned as "some top-level
   // rule of this subject declares this token in one of the spacing
   // properties": the property (gap, a margin, the shorthand) is the coder's
   // choice, the token and the subject are the brief's.
@@ -1750,11 +1749,6 @@ test('22 L2 D4.32 and D4.33 (the sheet): the page switch and its word are --spac
       "22 D4.32: the word sits --space-2 beside the page switch, so it reads as the switch's, not as the next line's",
     ],
     [
-      '.model-profile-summary',
-      '--space-5',
-      '22 D4.32: the state line is followed by --space-5 before the first card, so the eye reads the state with the title and the cards as the form',
-    ],
-    [
       '.model-profiles-filter',
       '--space-4',
       '22 D4.33: the filter sits --space-4 above the table, so the filter is not read as a row of it',
@@ -1764,6 +1758,12 @@ test('22 L2 D4.32 and D4.33 (the sheet): the page switch and its word are --spac
       spaced(subject, token),
       `22 L2: a top-level rule of ${subject} spaces it by var(${token}) (${what})`,
     ).not.toEqual([])
+})
+
+test('121 MP121.6 (the sheet): no rule or comment of index.css names the retired summary line', () => {
+  expect(
+    readFileSync(join(import.meta.dirname, 'index.css'), 'utf8'),
+  ).not.toContain('model-profile-summary')
 })
 
 // ── 17 U17e (the designer's brief, E1): the changed marks and the label column ──

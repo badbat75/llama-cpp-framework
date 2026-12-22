@@ -57,6 +57,7 @@ import {
   startAt,
   type BffOptions,
   type Instance,
+  profileSettings,
 } from './test/bff.ts'
 
 // ── The sheet, read as text (Reflow.test.ts's reader, a small local copy:
@@ -337,7 +338,7 @@ afterEach(() => {
 test('22 L2.B1 a: on the model profile page the Save bar is the settings section’s last child, after the jump list and every card, and its status line and alert place stand before its buttons', async () => {
   const main = await modelPage(false)
   const bar = barOf(main)
-  const section = formSection(main, 'model-profile-settings-title')
+  const section = profileSettings(main)
   expect(
     bar.parentElement,
     'the bar is a child of the section that holds the fields',

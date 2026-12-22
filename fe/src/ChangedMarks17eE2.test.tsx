@@ -48,7 +48,7 @@ import {
 const MODEL = 'Qwen3-27B'
 const MODEL_HASH = `#/profiles/model/${MODEL}`
 const MODEL_PUT = ['PUT', `/api/profiles/model/${MODEL}`] as const
-const TEMP = en('model-profile-temperature')
+const TEMP = en('model-sampling-temperature')
 const ASSETS = en('model-profile-assets')
 
 // ── The entry page (17 U17e.14, .15) ─────────────────────────────────────

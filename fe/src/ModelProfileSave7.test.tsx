@@ -97,7 +97,14 @@ function box(main: HTMLElement, label: string): HTMLInputElement {
 /** A number field's input by the key it reads: the field id is `model-profile-<key>`,
  * so its control is `model-profile-<key>-control` (a row of a group, as the
  * Speculative card's, shares its label with a sibling). */
-function boxOfKey(key: string): HTMLInputElement {
+function boxOfKey(fileKey: string): HTMLInputElement {
+  // Brief 121: the shared card spells two of the file's keys the neutral way.
+  const key =
+    fileKey === 'temp'
+      ? 'temperature'
+      : fileKey === 'repeat-penalty'
+        ? 'repetition-penalty'
+        : fileKey
   // 108e.4b: a ticked words default draws a span, no input: untick it first.
   const tick = document.getElementById(
     `model-profile-${key}-box`,

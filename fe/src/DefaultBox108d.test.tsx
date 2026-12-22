@@ -190,17 +190,17 @@ const MODEL_ROWS: Row[] = [
   },
   ...(
     [
-      ['strata-model-temperature', 'temperature', '0.7'],
-      ['strata-model-top-p', 'top-p', '0.9'],
-      ['strata-model-top-k', 'top-k', '20'],
-      ['strata-model-min-p', 'min-p', '0.1'],
-      ['strata-model-presence', 'presence-penalty', '0.5'],
-      ['strata-model-repetition', 'repetition-penalty', '1.1'],
+      ['model-sampling-temperature', 'temperature', '0.7'],
+      ['model-sampling-top-p', 'top-p', '0.9'],
+      ['model-sampling-top-k', 'top-k', '20'],
+      ['model-sampling-min-p', 'min-p', '0.1'],
+      ['model-sampling-presence', 'presence-penalty', '0.5'],
+      ['model-sampling-repetition', 'repetition-penalty', '1.1'],
     ] as const
   ).map(([label, key, loaded]) => ({
     label,
     key,
-    words: 'field-default-words-card',
+    words: 'model-sampling-default',
     loaded,
   })),
 ]
@@ -399,7 +399,7 @@ async function modelPage(values: Record<string, string>): Promise<Open> {
     { name: en('strata-model-files') },
     { timeout: 1500 },
   )
-  openCards(main, ['strata-model-speculation', 'strata-model-sampling'])
+  openCards(main, ['strata-model-speculation', 'model-sampling-card'])
   return { bff, main, put: MODEL_PUT }
 }
 

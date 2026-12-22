@@ -167,11 +167,11 @@ const KINDS: Kind[] = [
     hash: `#/profiles/model/${MODEL}`,
     ids: [
       'tags',
+      'sampling',
       'assets',
       'embeddings',
       'kv-cache',
       'chat-reasoning',
-      'sampling-overrides',
       'advanced',
       'vision',
       'speculative-decoding',
@@ -270,6 +270,12 @@ function jumpEntries(main: HTMLElement, listId: string): HTMLElement[] {
 }
 
 const CHEVRON = 'm6 9 6 6 6-6'
+
+/** The third card that is open on a first arrival (Assets is closed, and with
+ * brief 121 it is the model page's third card). */
+function openCard(k: Kind): string {
+  return k.ids.filter((id) => !k.closedByDefault.includes(id))[2]!
+}
 
 for (const k of KINDS) {
   // ── 23 K.1: the card ─────────────────────────────────────────────────────
@@ -379,8 +385,8 @@ for (const k of KINDS) {
       k.ids.filter((id) => !isOpen(id)),
       'blocked storage: the defaults',
     ).toEqual(k.closedByDefault)
-    press(cardOf(k.ids[2]!).toggle)
-    expect(isOpen(k.ids[2]!), 'a toggle still works without storage').toBe(
+    press(cardOf(openCard(k)).toggle)
+    expect(isOpen(openCard(k)), 'a toggle still works without storage').toBe(
       false,
     )
   })
@@ -441,7 +447,7 @@ for (const k of KINDS) {
     expect(status.textContent).toBe('Every card is closed.')
     press(expand)
     expect(status.textContent).toBe('Every card is open.')
-    press(cardOf(k.ids[2]!).toggle)
+    press(cardOf(openCard(k)).toggle)
     expect(status.textContent, 'a card’s own toggle empties it').toBe('')
   })
 
@@ -458,7 +464,7 @@ for (const k of KINDS) {
       'every one is a tab stop',
     ).toBe(true)
     expect(at, 'in that order').toEqual([...at].sort((a, b) => a - b))
-    const target = cardOf(k.ids[2]!)
+    const target = cardOf(openCard(k))
     press(target.toggle)
     expect(document.activeElement, 'closing leaves the focus').toBe(
       target.toggle,
@@ -471,7 +477,7 @@ for (const k of KINDS) {
 
   test(`23 K.9, ${k.label}: a toggle reads as a button, expanded or collapsed, in a level 3 heading, and the two buttons are named by their visible text`, async () => {
     const main = await k.open()
-    const id = k.ids[2]!
+    const id = openCard(k)
     const { h3, toggle } = cardOf(id)
     expect(
       within(main).getAllByRole('heading', { level: 3 }).includes(h3),
@@ -514,9 +520,9 @@ for (const k of KINDS) {
 
 test('23 K.6, model profile page: a client check that fails on Save opens the card holding the field in the same commit, then focuses it', async () => {
   const main = await openModelPage()
-  const topK = within(main).getByRole('textbox', { name: 'Top-K' })
+  const topK = within(main).getByRole('textbox', { name: 'Top-k' })
   fireEvent.change(topK, { target: { value: 'abc' } })
-  const id = 'sampling-overrides'
+  const id = 'sampling'
   press(cardOf(id).toggle)
   expect(isOpen(id), 'closed with the error in it').toBe(false)
   const { body } = cardOf(id)
@@ -596,7 +602,7 @@ test('23 K.6, entry page: a GPU weight that fails the check opens the Common car
 
 test('23 K.5, model profile page: Discard leaves every card as it is', async () => {
   const main = await openModelPage()
-  fireEvent.change(within(main).getByRole('textbox', { name: 'Top-K' }), {
+  fireEvent.change(within(main).getByRole('textbox', { name: 'Top-k' }), {
     target: { value: '7' },
   })
   press(cardOf('vision').toggle)
@@ -695,7 +701,7 @@ test('23 K.12: en_US.json holds the five keys of K1 with the English of the brie
 
 test('23 K.11, model profile page: a Save with every card closed sends the edits made in two cards now closed (the model profile save sends the keys it changed)', async () => {
   const main = await openModelPage()
-  fireEvent.change(within(main).getByRole('textbox', { name: 'Top-K' }), {
+  fireEvent.change(within(main).getByRole('textbox', { name: 'Top-k' }), {
     target: { value: '7' },
   })
   fireEvent.change(
@@ -706,7 +712,7 @@ test('23 K.11, model profile page: a Save with every card closed sends the edits
   )
   press(controls(main).collapse)
   expect(
-    ['sampling-overrides', 'kv-cache'].map((id) => isOpen(id)),
+    ['sampling', 'kv-cache'].map((id) => isOpen(id)),
     'both cards are closed',
   ).toEqual([false, false])
   fireEvent.click(within(main).getByRole('button', { name: en('save-button') }))
@@ -756,7 +762,7 @@ test('23 K.11, entry page: a Save with every card closed sends the edited weight
 test('23 K.10 (R1): a card toggle holds its title in a span that may shrink and break anywhere, so a one-word title breaks at 320 px and the chevron stays in the card', async () => {
   await openModelPage()
   installSheet()
-  for (const id of ['assets', 'kv-cache', 'sampling-overrides']) {
+  for (const id of ['assets', 'kv-cache', 'sampling']) {
     const { toggle } = cardOf(id)
     const title = toggle.querySelector('span')
     expect(title, `${id}: the title is in a span`).not.toBeNull()
@@ -794,7 +800,7 @@ test('23 K.10 (R4): the Cards group keeps a --space-3 margin above and below, an
     `the group's block margin is --space-3 (${g.marginBlock})`,
   ).toBe(true)
   press(controls(main).collapse)
-  for (const id of ['kv-cache', 'sampling-overrides']) {
+  for (const id of ['kv-cache', 'sampling']) {
     expect(
       window.getComputedStyle(cardOf(id).h3).marginBottom,
       `${id}: a closed card's heading has a 0 bottom margin`,

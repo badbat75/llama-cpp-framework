@@ -30,6 +30,8 @@ import {
   startAt,
   stubDialog,
   type BffOptions,
+  profileSettings,
+  queryProfileSettings,
 } from './test/bff.ts'
 
 const ID = 'Qwen3-27B'
@@ -161,10 +163,7 @@ function sentBody(
  * 6 of fe/briefs/14-gpu-distribution.md, ruling of 2026-11-21).
  */
 function status(main: HTMLElement): HTMLElement {
-  within(main).getByRole('heading', {
-    level: 2,
-    name: en('model-profile-settings-title'),
-  })
+  profileSettings(main)
   const all = within(main)
     .queryAllByRole('status')
     .filter((s) => s.closest('.save-bar') !== null)
@@ -337,13 +336,7 @@ test('2h.145 (brief 41 F1.12): a confirmed Reload, offered after the read again 
     within(main).queryByText(en('model-profile-loading')),
     'the settings are replaced by the loading status',
   ).not.toBeNull()
-  expect(
-    within(main).queryByRole('heading', {
-      level: 2,
-      name: en('model-profile-settings-title'),
-    }),
-    'no settings while it reads',
-  ).toBeNull()
+  expect(queryProfileSettings(main), 'no settings while it reads').toBeNull()
   await waitFor(() => expect(bff.to('GET', GET)).toHaveLength(3))
   await waitFor(() =>
     expect(selectOf(main, POOLING).value).toBe(ELSEWHERE.pooling),
@@ -455,10 +448,7 @@ test('2h.145: a Reload whose read fails shows the message a first visit shows fo
     await waitFor(() => expect(bff.to('GET', GET)).toHaveLength(3))
     expectNoAlert(main, `${what}: the 409 alert is gone`)
     expect(
-      within(main).queryByRole('heading', {
-        level: 2,
-        name: en('model-profile-settings-title'),
-      }),
+      queryProfileSettings(main),
       `${what}: the failed read replaces the settings`,
     ).toBeNull()
     // 28 V2b.2: the failed read names nothing, so the h1 is the kind's heading.
@@ -617,13 +607,7 @@ test('2h.146: a 404 no-model-profile-named shows api-no-model-profile-named (28 
     within(main).queryByRole('button', { name: en('save-reload') }),
     'no Reload: the page is not replaced',
   ).toBeNull()
-  expect(
-    within(main).getByRole('heading', {
-      level: 2,
-      name: en('model-profile-settings-title'),
-    }),
-    'the settings are still here',
-  ).toBeTruthy()
+  expect(profileSettings(main), 'the settings are still here').toBeTruthy()
   expect(heading1(main), 'the page stays').toBeTruthy()
   expect(bff.to('GET', GET), 'no read of the model profile').toHaveLength(1)
 })

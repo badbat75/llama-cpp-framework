@@ -23,6 +23,7 @@ import {
   serverProfileDoc,
   startAt,
   type BffOptions,
+  profileSettings,
 } from './bff.ts'
 
 export const ID = 'Qwen3-27B'
@@ -39,9 +40,9 @@ export type Bff = ReturnType<typeof fakeBff>
 export const MODE = en('model-profile-embedding-mode')
 export const POOLING = en('model-profile-pooling')
 // 22 IP5.5: Context size left the model profile page with the placement keys,
-// so the rows' text field is Top-K, a number box of the Sampling card. Its
+// so the rows' text field is Top-k, a number box of the Sampling card. Its
 // label is the literal: an acronym is no strings key (table 97).
-export const TOP_K = 'Top-K'
+export const TOP_K = 'Top-k'
 // 26.16 took the Port and Bind to out of the Server page: the rows' number box
 // is Batch threads now (a literal: the label is a strings key's text, and the
 // name `PORT` stays so the suites keep reading as before).
@@ -58,7 +59,7 @@ export const SAVING = en('save-saving')
 /** The Server page's loaded number (198h's example). */
 export const PORT_LOADED = '8'
 
-/** What the model profile page reads: Top-K present (22 IP5.5's text field of
+/** What the model profile page reads: Top-k present (22 IP5.5's text field of
  * these rows), Fit to VRAM off and valid (185: only an invalid `fit` blocks a
  * Save, and these rows must reach the PUT), the Embeddings selects set, and the
  * loaded Pooling value not one of the options, so Pooling shows the extra
@@ -246,10 +247,7 @@ export async function waitForPut(bff: ReturnType<typeof fakeBff>, url: string) {
 /** The model profile page's status line: the save bar's (the settings section
  * is loaded, the bar is below it). */
 export function profileStatus(main: HTMLElement): HTMLElement {
-  within(main).getByRole('heading', {
-    level: 2,
-    name: en('model-profile-settings-title'),
-  })
+  profileSettings(main)
   return oneStatus(main)
 }
 

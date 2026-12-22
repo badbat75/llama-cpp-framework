@@ -29,6 +29,7 @@ import {
   PLACEMENT_KEYS,
   reply,
   startAt,
+  profileSettings,
 } from './test/bff.ts'
 import {
   cardHeadingKeys,
@@ -42,7 +43,7 @@ import {
 
 const ID = 'Qwen3-27B'
 const HASH = `#/profiles/model/${ID}`
-const STRATA = 'Strata'
+const LLAMA_NAME = 'llama.cpp'
 /** 2h.10's 194: the text of the Notice that left the page and the strings
  * file, kept as a literal so its absence can be pinned. */
 const NOTICE =
@@ -231,10 +232,7 @@ function exactOf(values: Record<string, string>) {
 }
 
 function settingsTitle(main: HTMLElement): HTMLElement {
-  return within(main).getByRole('heading', {
-    level: 2,
-    name: en('model-profile-settings-title'),
-  })
+  return profileSettings(main)
 }
 
 /** The bordered Notice paragraphs of the page (D5.2: `p.notice`), in DOM
@@ -407,13 +405,12 @@ test('2e.83 (as 24 A2.1 amends it, as 22 IP5.4 amends it again): the section of 
   // between the h2 and the engine Notice, and H11b.2 keeps the Notice above
   // the Assets card, the row's card.
   const { main } = await loaded({
-    modelProfile: () =>
-      reply(200, docOf(SET, { engine: STRATA, engineAvailable: false })),
+    modelProfile: () => reply(200, docOf(SET, { engineAvailable: false })),
   })
   const engine = notices(main)
   expect(engine.length, '194: the engine Notice is the only Notice').toBe(1)
   expect(text(engine[0]!), 'the engine Notice of 72').toBe(
-    en('model-profile-engine-unavailable', STRATA),
+    en('model-profile-engine-unavailable', LLAMA_NAME),
   )
   const assets = within(main).getByRole('heading', {
     level: 3,

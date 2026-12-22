@@ -37,6 +37,9 @@ import {
   reply,
   rowName,
   startAt,
+  llamaForm,
+  profileDocument,
+  strataForm,
 } from './test/bff.ts'
 import {
   cardButtons,
@@ -305,47 +308,60 @@ heavyTest(
       ['403 other key', () => reply(403, { key: 'secret-detail', args: [] })],
       ['503 other key', () => reply(503, { key: 'secret-detail', args: [] })],
       ['403 not the error shape', () => reply(403, { error: 'secret-detail' })],
-      ['200 not json', () => reply(200, 'secret-detail')],
-      ['200 null', () => reply(200, 'null')],
-      ['200 []', () => reply(200, [])],
-      ['200 {}', () => reply(200, {})],
-      ['200 no id', () => reply(200, modelProfileDoc({}, { id: undefined }))],
-      [
-        '200 no engine',
-        () => reply(200, modelProfileDoc({}, { engine: undefined })),
-      ],
-      [
-        '200 no engineAvailable',
-        () => reply(200, modelProfileDoc({}, { engineAvailable: undefined })),
-      ],
-      [
-        '200 no projectUrl',
-        () => reply(200, modelProfileDoc({}, { projectUrl: undefined })),
-      ],
-      ['200 id a number', () => reply(200, modelProfileDoc({}, { id: 7 }))],
-      [
-        '200 engineAvailable a number',
-        () => reply(200, modelProfileDoc({}, { engineAvailable: 1 })),
-      ],
-      [
-        '200 projectUrl null',
-        () => reply(200, modelProfileDoc({}, { projectUrl: null })),
-      ],
-      [
-        '200 values a string',
-        () => reply(200, modelProfileDoc({}, { values: 'secret-detail' })),
-      ],
-      [
-        '200 values null',
-        () => reply(200, modelProfileDoc({}, { values: null })),
-      ],
-      [
-        '200 values holds a number',
-        () => reply(200, modelProfileDoc({}, { values: { model: 7 } })),
-      ],
     ]
-    for (const [what, modelProfile] of answers) {
-      const { main } = open({ modelProfile })
+    // The 200 answers, on the document's own shape (brief 121, the NB7
+    // contract): each one is refused.
+    const doc = (extra: Record<string, unknown>) =>
+      profileDocument({ id: ID, name: ID, ...extra })
+    const llama = (extra: Record<string, unknown>) =>
+      doc({ forms: { 'llama.cpp': llamaForm({}, extra), strata: null } })
+    const strata = (extra: Record<string, unknown>) =>
+      doc({ forms: { 'llama.cpp': null, strata: strataForm({}, extra) } })
+    const bodies: [string, unknown][] = [
+      ['not json', 'secret-detail'],
+      ['null', 'null'],
+      ['[]', []],
+      ['{}', {}],
+      ['no id', doc({ id: undefined })],
+      ['id a number', doc({ id: 7 })],
+      ['no revision', doc({ revision: undefined })],
+      ['revision a number', doc({ revision: 7 })],
+      ['no values', doc({ values: undefined })],
+      ['values null', doc({ values: null })],
+      ['values a string', doc({ values: 'secret-detail' })],
+      ['values holds a number', doc({ values: { temperature: 7 } })],
+      ['no forms', doc({ forms: undefined })],
+      ['forms null', doc({ forms: null })],
+      ['forms a string', doc({ forms: 'secret-detail' })],
+      ['forms without llama.cpp', doc({ forms: { strata: null } })],
+      ['forms without strata', doc({ forms: { 'llama.cpp': null } })],
+      ['a form a string', doc({ forms: { 'llama.cpp': 'x', strata: null } })],
+      ['llama no available', llama({ available: undefined })],
+      ['llama available a number', llama({ available: 1 })],
+      ['llama no projectUrl', llama({ projectUrl: undefined })],
+      ['llama projectUrl null', llama({ projectUrl: null })],
+      ['llama no values', llama({ values: undefined })],
+      ['llama values holds a number', llama({ values: { model: 7 } })],
+      ['strata no available', strata({ available: undefined })],
+      ['strata available a number', strata({ available: 1 })],
+      ['strata no values', strata({ values: undefined })],
+      ['usedBy a string', doc({ usedBy: 'secret-detail' })],
+      ['shadows a string', doc({ shadows: 'secret-detail' })],
+    ]
+    const cases: [string, Parameters<typeof open>[0]][] = [
+      ...answers.map(
+        ([what, modelProfile]): [string, Parameters<typeof open>[0]] => [
+          what,
+          { modelProfile },
+        ],
+      ),
+      ...bodies.map(([what, body]): [string, Parameters<typeof open>[0]] => [
+        `200 ${what}`,
+        { modelDocument: () => reply(200, body) },
+      ]),
+    ]
+    for (const [what, options] of cases) {
+      const { main } = open(options)
       const shown = await message(main, en('model-profile-load-failed'))
       expect(shown.tagName, what).toBe('P')
       expect(shown.getAttribute('role'), what).toBeNull()
@@ -360,14 +376,11 @@ heavyTest(
       cleanup()
       vi.unstubAllGlobals()
     }
-    // Criterion 81: the shape is id, engine, engineAvailable, enabled, values,
-    // projectUrl; every other field is ignored. 2h.1's 131 took `revision` out
-    // of that set (a read without one is model-profile-load-failed, pinned by 131 in
-    // ModelProfileSave1.test.tsx), so the field ignored here is one the fe never
-    // reads. The content is awaited: the h1 of the id stands while the read is
-    // in flight, so checking the text next to it alone is a race.
+    // Criterion 81, on the document: a member the fe does not read is ignored.
+    // The content is awaited: the h1 of the id stands while the read is in
+    // flight, so checking the text next to it alone is a race.
     const { main } = open({
-      modelProfile: () => reply(200, modelProfileDoc({}, { note: 'zzz' })),
+      modelDocument: () => reply(200, doc({ note: 'zzz' })),
     })
     await within(main).findByRole('heading', {
       level: 3,
@@ -1053,7 +1066,6 @@ test('2d.67: the model profile is read once on open and once on each route chang
     en('model-profile-tags'),
     `${en('field-about')} ${en('model-profile-tags-own')}`,
     en('instance-tag-add'),
-    en('model-profile-assets'),
     // 43 1.4: the read of open() leaves ngram-mod and draft-mtp listed, so the
     // fields of the other n-gram groups are hidden and take no About toggle.
     ...cardButtons(modelProfileDoc().values),

@@ -31,6 +31,7 @@ import {
   startAt,
   stubDialog,
   type BffOptions,
+  profileSettings,
 } from './test/bff.ts'
 
 const ID = 'Qwen3-27B'
@@ -140,10 +141,7 @@ function sentValues(
  * 6 of fe/briefs/14-gpu-distribution.md, ruling of 2026-11-21).
  */
 function status(main: HTMLElement): HTMLElement {
-  within(main).getByRole('heading', {
-    level: 2,
-    name: en('model-profile-settings-title'),
-  })
+  profileSettings(main)
   const all = within(main)
     .queryAllByRole('status')
     .filter((s) => s.closest('.save-bar') !== null)

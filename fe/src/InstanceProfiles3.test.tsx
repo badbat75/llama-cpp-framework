@@ -480,7 +480,7 @@ const CARDS = [
 const NO_PLACEMENT = [
   'model-profile-embeddings',
   'model-profile-chat-reasoning',
-  'model-profile-sampling-overrides',
+  'model-sampling-card',
 ]
 
 /** The keys of the rows and notes the model profile page draws that are NOT in

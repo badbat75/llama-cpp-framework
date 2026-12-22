@@ -1,6 +1,7 @@
 // Brief 105 (fe/briefs/105-strata-follow-ups.md) criteria 105.1 to 105.14: the
 // Strata follow-ups. 105.15 is out of this file by the coordinator's decision
-// (no web side, no stub row, no UX state). The texts are the brief's English,
+// (no web side, no stub row, no UX state). 105.4 to 105.6, the summary line,
+// were retired by brief 121 (MP121.6). The texts are the brief's English,
 // written as literals (not en()), so a red names the text that is missing.
 // Names: `105 105.n:`. Green guards are marked `(guard)`.
 import {
@@ -263,126 +264,6 @@ test('105 105.3: device is not a Strata placed key, so a Strata entry with only 
   expect(visibleText(placementOf(main, 'Qwen-fast'))).toBe('1 setting')
 })
 
-// ── 105.4 to 105.6: the Strata model profile's summary line ─────────────
-
-/** A Strata model profile's document (98c section 1): `values` holds its keys. */
-function strataModelDoc(values: Record<string, string>) {
-  return {
-    id: STRATA_A,
-    name: STRATA_A,
-    engine: 'strata',
-    engineAvailable: true,
-    values,
-    projectUrl: null,
-    revision: 'r-strata-m1',
-    usedBy: [],
-    tags: [],
-    shadows: [],
-  }
-}
-
-/** The Strata model profile page, its first card drawn. */
-async function strataModel(values: Record<string, string>) {
-  startAt(modelProfileHref(STRATA_A))
-  const bff = fakeBff({
-    profileNames: { server: {}, instance: {}, model: { [STRATA_A]: STRATA_A } },
-    modelProfile: () => reply(200, strataModelDoc(values)),
-  })
-  render(<App />)
-  const main = screen.getByRole('main')
-  await within(main).findByRole(
-    'heading',
-    { name: en('strata-model-files') },
-    { timeout: 1500 },
-  )
-  return { bff, main }
-}
-
-/** The page's summary line: the plain paragraph under the h1. */
-function summaryOf(main: HTMLElement): HTMLElement {
-  const summary = main.querySelector<HTMLElement>('.model-profile-summary')
-  expect(summary, 'the summary line').not.toBeNull()
-  return summary!
-}
-
-// 105.4: the first line, by the first that applies
-
-test('105 105.4: with a pack folder the summary reads "Engine Strata, pack qwen", the last segment of the path', async () => {
-  const { main } = await strataModel({
-    pack: '/var/lib/private-ai/strata/packs/qwen',
-    native: '/var/lib/private-ai/strata/models/qwen.gguf',
-  })
-  expect(summaryOf(main).textContent).toBe('Engine Strata, pack qwen')
-})
-
-test('105 105.4: a pack folder written with backslashes names its last segment', async () => {
-  const { main } = await strataModel({ pack: 'C:\\strata\\packs\\qwen-pack' })
-  expect(summaryOf(main).textContent).toBe('Engine Strata, pack qwen-pack')
-})
-
-test('105 105.4: a pack wins over a native file: the summary names the pack', async () => {
-  const { main } = await strataModel({
-    pack: '/var/lib/private-ai/strata/packs/qwen',
-    native: '/var/lib/private-ai/strata/models/other.gguf',
-  })
-  expect(summaryOf(main).textContent).toBe('Engine Strata, pack qwen')
-})
-
-test('105 105.4: with no pack and a native model file the summary reads "Engine Strata, model file qwen.gguf"', async () => {
-  const { main } = await strataModel({
-    native: '/var/lib/private-ai/strata/models/qwen.gguf',
-  })
-  expect(summaryOf(main).textContent).toBe(
-    'Engine Strata, model file qwen.gguf',
-  )
-})
-
-test('105 105.4: with neither a pack nor a native file the summary says what to set', async () => {
-  const { main } = await strataModel({})
-  expect(summaryOf(main).textContent).toBe(
-    'Engine Strata: set a pack folder or a native model file to serve it',
-  )
-})
-
-// 105.5: a plain paragraph that follows the saved values
-
-test('105 105.5: the Strata summary is a plain paragraph in none of the live regions', async () => {
-  const { main } = await strataModel({ pack: '/var/lib/packs/qwen' })
-  const summary = summaryOf(main)
-  expect(summary.tagName).toBe('P')
-  expect(summary.getAttribute('role'), 'no role').toBeNull()
-  expect(summary.getAttribute('aria-live'), 'no aria-live').toBeNull()
-  expect(
-    summary.closest('[role="status"], [aria-live]'),
-    'no live ancestor',
-  ).toBeNull()
-})
-
-test('105 105.5: typing in the pack field does not change the summary, which follows the saved values', async () => {
-  const { main } = await strataModel({ pack: '/var/lib/packs/qwen' })
-  expect(summaryOf(main).textContent).toBe('Engine Strata, pack qwen')
-  const pack = within(
-    within(main).getByRole('group', { name: en('strata-model-pack') }),
-  ).getByRole('textbox', { name: en('strata-model-pack') }) as HTMLInputElement
-  fireEvent.change(pack, { target: { value: '/var/lib/packs/typed-now' } })
-  expect(summaryOf(main).textContent).toBe('Engine Strata, pack qwen')
-})
-
-// 105.6: the llama.cpp line is unchanged
-
-test('105 105.6 (guard): the llama.cpp summary line keeps its words', async () => {
-  startAt(modelProfileHref('Qwen3-27B'))
-  fakeBff({
-    modelProfile: () => reply(200, modelProfileDoc({ model: '/m/Qwen.gguf' })),
-  })
-  render(<App />)
-  const main = screen.getByRole('main')
-  await waitFor(() =>
-    expect(main.querySelector('.model-profile-summary')).not.toBeNull(),
-  )
-  expect(summaryOf(main).textContent).toBe('Engine llama.cpp, model Qwen.gguf')
-})
-
 // ── 105.7 and 105.8: the prepare's done row names the configuration ─────
 
 const PREP_PROFILE = 'strata-ip'
@@ -543,24 +424,37 @@ function emptyCollapseRules(): string[] {
     .map(([, sel]) => sel.trim())
 }
 
+/** The prepare's status paragraph: the page's own status above Used by, in no
+ * section (brief 121 retired the summary line it sat under). */
+function prepareStatus(main: HTMLElement): HTMLElement {
+  const used = within(main).getByRole('heading', {
+    name: en('model-profiles-column-used-by'),
+  })
+  const found = [
+    ...main.querySelectorAll<HTMLElement>('p[role="status"].save-status'),
+  ].filter(
+    (el) =>
+      el.closest('section') === null &&
+      (el.compareDocumentPosition(used) & Node.DOCUMENT_POSITION_FOLLOWING) !==
+        0,
+  )
+  expect(found[0], 'the prepare status').toBeDefined()
+  return found[0]!
+}
+
 test('105 105.10: the status paragraph is in the page from load, empty, and takes no visible space', async () => {
   jobs = [cancelledRow()]
   const { main } = await discardPage({ downloadDiscard: () => reply(204) })
-  // 116 CL116.4: an always-mounted status wrapper sits right after the summary, so the discard status is the one after it.
-  const next = summaryOf(main).nextElementSibling
-    ?.nextElementSibling as HTMLElement | null
+  const next = prepareStatus(main)
+  expect(next.textContent).toBe('')
   expect(
-    next?.getAttribute('role'),
-    'a status paragraph under the summary',
-  ).toBe('status')
-  expect(next?.textContent).toBe('')
-  expect(
-    next?.hasAttribute('hidden') || emptyCollapseRules().length > 0,
+    next.hasAttribute('hidden') ||
+      emptyCollapseRules().some((selector) => next.matches(selector)),
     'hidden while empty: the hidden attribute or a page-level :empty rule',
   ).toBe(true)
 })
 
-test('105 105.9: a 204 on Discard says the discard in the status paragraph under the summary line', async () => {
+test('105 105.9: a 204 on Discard says the discard in the page’s status paragraph', async () => {
   jobs = [cancelledRow()]
   const { main, panel } = await discardPage({
     downloadDiscard: () => reply(204),
@@ -569,16 +463,8 @@ test('105 105.9: a 204 on Discard says the discard in the status paragraph under
     within(panel).getByRole('button', { name: en('prepare-discard') }),
   )
   jobs = []
-  await waitFor(() =>
-    expect(
-      summaryOf(main).nextElementSibling?.nextElementSibling?.textContent,
-    ).toBe(DISCARDED),
-  )
-  expect(
-    summaryOf(main).nextElementSibling?.nextElementSibling?.getAttribute(
-      'role',
-    ),
-  ).toBe('status')
+  await waitFor(() => expect(prepareStatus(main).textContent).toBe(DISCARDED))
+  expect(prepareStatus(main).getAttribute('role')).toBe('status')
 })
 
 /** The status elements that carry the discard sentence. */
@@ -608,14 +494,8 @@ test('105 105.10: a new prepare after the discard takes the discard line away', 
   )
   await waitFor(() => expect(discardLines(main)).toHaveLength(0))
   // emptied, not unmounted
-  expect(
-    summaryOf(main).nextElementSibling?.nextElementSibling?.getAttribute(
-      'role',
-    ),
-  ).toBe('status')
-  expect(
-    summaryOf(main).nextElementSibling?.nextElementSibling?.textContent,
-  ).toBe('')
+  expect(prepareStatus(main).getAttribute('role')).toBe('status')
+  expect(prepareStatus(main).textContent).toBe('')
 })
 
 test('105 105.10: after the discard the sentence lives in exactly one element', async () => {

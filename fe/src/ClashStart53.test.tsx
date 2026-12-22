@@ -136,9 +136,17 @@ async function openEntry(options: BffOptions) {
 }
 
 /** The control of a field of the model page, by its key. */
+/** A fixture key's row id: the two llama.cpp spellings the shared card
+ * renames (brief 121, MP121.7). */
+function idOf(key: string): string {
+  if (key === 'temp') return fieldId('temperature')
+  if (key === 'repeat-penalty') return fieldId('repetition-penalty')
+  return fieldId(key)
+}
+
 function controlOf(key: string): HTMLInputElement {
-  const el = document.getElementById(`${fieldId(key)}-control`)
-  expect(el, `#${fieldId(key)}-control`).not.toBeNull()
+  const el = document.getElementById(`${idOf(key)}-control`)
+  expect(el, `#${idOf(key)}-control`).not.toBeNull()
   return el as HTMLInputElement
 }
 

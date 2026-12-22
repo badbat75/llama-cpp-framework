@@ -218,7 +218,11 @@ const isTagInput = (f: HTMLInputElement) =>
   /tag/i.test(f.getAttribute('aria-label') ?? '') ||
   /tag/i.test(f.labels?.[0]?.textContent ?? '')
 
-test('98 98.10: a model profile of an engine not installed draws every field disabled but its Tags, and no Save button', async () => {
+const inSharedCard = (f: HTMLElement) =>
+  f.closest('section.card')?.querySelector('#model-profile-card-sampling') !=
+  null
+
+test('98 98.10: a model profile of an engine not installed draws every field of its part disabled; the Tags and the shared settings stay, with their Save button', async () => {
   const main = await page('#/profiles/model/strata-a', {
     modelProfile: () =>
       reply(
@@ -235,14 +239,18 @@ test('98 98.10: a model profile of an engine not installed draws every field dis
   expect(fields.length, 'the page has fields').toBeGreaterThan(0)
   expect(
     fields
-      .filter((f) => !isTagInput(f) && !f.disabled)
+      // Brief 121 (MP121.9): the shared card is no engine's part.
+      .filter((f) => !isTagInput(f) && !f.disabled && !inSharedCard(f))
       .map((f) => f.getAttribute('name') ?? f.id),
-    'no field but the Tags is left enabled',
+    'no field but the Tags and the shared settings is left enabled',
   ).toEqual([])
   expect(
-    within(main).queryByRole('button', { name: en('save-button') }),
-    'no Save button',
-  ).toBeNull()
+    fields.filter((f) => inSharedCard(f) && !f.disabled).length,
+    'the shared settings stay editable',
+  ).toBeGreaterThan(0)
+  expect(
+    within(main).getByRole('button', { name: en('save-button') }),
+  ).toBeTruthy()
 })
 
 test('98 98.10: a configuration of an engine not installed disables its name and draws no Save button', async () => {

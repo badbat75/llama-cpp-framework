@@ -190,8 +190,8 @@ const ALWAYS = [
   M.native,
   'strata-model-tokenizer',
   'strata-model-mmproj',
-  'strata-model-temperature',
-  'strata-model-effort',
+  'model-sampling-temperature',
+  'model-sampling-effort',
 ]
 
 test.each(['hy4', 'inkling2'])(

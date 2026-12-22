@@ -214,7 +214,7 @@ test('22 E.4: a picked file is sent as model with hf-repo and hf-file null for t
 
 test('22 E.4: a profile with a kept value saves its other edits with no picker key sent', async () => {
   const { bff, main } = await page({ model: OUTSIDE, 'top-k': '20' })
-  fireEvent.change(within(main).getByRole('textbox', { name: 'Top-K' }), {
+  fireEvent.change(within(main).getByRole('textbox', { name: 'Top-k' }), {
     target: { value: '7' },
   })
   fireEvent.click(saveButton(main))
@@ -249,7 +249,7 @@ test('22 E.6: a folder listing that fails shows its line under the field, keeps 
   )
   await within(body()).findByText(en('model-files-failed'))
   expect(fileBox().value).toBe(OUTSIDE)
-  fireEvent.change(within(main).getByRole('textbox', { name: 'Top-K' }), {
+  fireEvent.change(within(main).getByRole('textbox', { name: 'Top-k' }), {
     target: { value: '7' },
   })
   fireEvent.click(saveButton(main))
@@ -328,26 +328,6 @@ test('22 E.6: a 422 model-profile-model-not-listed reads the folder again', asyn
   const before0 = folderReads(bff).length
   fireEvent.click(saveButton(main))
   await waitFor(() => expect(folderReads(bff).length).toBe(before0 + 1))
-})
-
-// ── 22 E.7: the summary line ────────────────────────────────────────────────
-
-test('22 E.7: the summary names the model’s file name, or the hf-repo when model is empty, and the no-model line only when both are empty', async () => {
-  for (const [values, want] of [
-    [{ model: LISTED }, 'Engine llama.cpp, model Qwen3-27B-Q8_0.gguf'],
-    [
-      { model: '', 'hf-repo': `${HF_REPO}:Q8_0` },
-      `Engine llama.cpp, model ${HF_REPO}:Q8_0`,
-    ],
-    [{ model: '', 'hf-repo': '' }, 'Engine llama.cpp, no model file'],
-  ] as const) {
-    await page({ ...values })
-    expect(
-      document.querySelector('p.model-profile-summary')?.textContent,
-      JSON.stringify(values),
-    ).toBe(want)
-    cleanup()
-  }
 })
 
 // ── 22E round 2: a read that goes stale, and two nits ───────────────────────

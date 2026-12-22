@@ -47,10 +47,6 @@ export const HINTS_108D: Record<string, string> = {
     'How many tokens the speculative draft proposes at once. Larger windows are slower when the drafts miss.\ndefault = the engine decides; Strata states no value (its setup writes 4).\nKey: spec (flag --spec)',
   'strata-model-spec-min-p-hint':
     'The least confidence, from 0 to 1, a drafted token needs to be proposed.\ndefault = the engine decides; Strata states no value (its setup writes 0.5).\nKey: spec-min-p (flag --spec-min-p)',
-  'strata-model-sampling-hint':
-    "The defaults for a request that sends none. A client that sends its own value overrides them.\ndefault = the model card's value for the model family (Arch; Qwen3.8-Flash-Next's card when Arch is empty), per Strata's Terminal; min-p 0, repetition penalty 1 and presence penalty 0 where the card names none.\nRanges: temperature and presence penalty 0 or more; top-p above 0 to 1; top-k 1 to 64; min-p 0 to 1; repetition penalty above 0.",
-  'strata-model-effort-hint':
-    "The reasoning level for a request that names none, in the engine's own words, such as low.\ndefault = none: the chat template's own behaviour, per Strata's Terminal.\nKey: reasoning-effort",
   'strata-model-arch-hint':
     "The model family, such as qwen35moe, which selects the model card's sampling defaults. Leave empty unless the model's setup names it.\ndefault = Qwen3.8-Flash-Next's card (qwen4exp), per Strata's Terminal.\nKey: arch",
   'strata-model-tokenizer-hint':
@@ -66,5 +62,4 @@ export const WORDS_108D: Record<string, string> = {
   'field-default-words-off': 'off',
   'field-default-words-engine': 'the engine decides',
   'field-default-words-conv-mib': 'from free RAM, up to 8192',
-  'field-default-words-card': "the model card's",
 }

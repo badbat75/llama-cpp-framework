@@ -532,6 +532,37 @@ test('1a strings: en_US.json holds the English the brief gives (section 5.5)', (
   // RowDelete.tsx for every list (the Server page's model list, which showed
   // the On/Off word, left with brief 26.13).
   const removed = [
+    // Brief 121 (MP121.17): the summary line and the per-engine sampling rows.
+    'model-profile-summary-strata-pack',
+    'model-profile-summary-strata-native',
+    'model-profile-summary-strata-none',
+    'model-profile-summary',
+    'model-profile-summary-no-model',
+    'model-profile-sampling-overrides',
+    'model-profile-temperature',
+    'model-profile-temperature-hint',
+    'model-profile-top-k-hint',
+    'model-profile-top-p-hint',
+    'model-profile-min-p-hint',
+    'model-profile-repeat-penalty',
+    'model-profile-repeat-penalty-hint',
+    'model-profile-presence-penalty',
+    'model-profile-presence-penalty-hint',
+    'model-profile-reasoning-effort',
+    'model-profile-reasoning-effort-hint',
+    'strata-model-sampling',
+    'strata-model-temperature',
+    'strata-model-top-p',
+    'strata-model-top-k',
+    'strata-model-min-p',
+    'strata-model-presence',
+    'strata-model-repetition',
+    'strata-model-sampling-hint',
+    'strata-model-effort',
+    'strata-model-effort-placeholder',
+    'strata-model-effort-hint',
+    'field-default-words-card',
+    'field-default-words-model-else',
     // 121 MP121.1: the list's Engine column is now Engines.
     'model-profiles-column-engine',
     // 29 F3c: the Models folder field leaves the server form (the folder is the node's).

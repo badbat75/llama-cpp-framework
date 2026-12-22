@@ -36,22 +36,21 @@ import {
 } from './test/bff.ts'
 
 const HINTS_108E: Record<string, string> = {
-  'model-profile-temperature-hint':
-    "How adventurous the output is. Lower = more predictable, higher = more creative.\nDefault: the model file's own value when it states one, else 0.80 (llama.cpp's own).\nFlag: --temp",
-  'model-profile-top-k-hint':
-    "Considers only the K likeliest next tokens. 0 = off.\nDefault: the model file's own value when it states one, else 40 (llama.cpp's own).\nFlag: --top-k",
-  'model-profile-top-p-hint':
-    "Considers only the smallest set of likely tokens whose probabilities add up to P (such as 0.95).\nDefault: the model file's own value when it states one, else 0.95 (llama.cpp's own).\nFlag: --top-p",
-  'model-profile-min-p-hint':
-    "Drops tokens less likely than this fraction of the likeliest one.\nDefault: the model file's own value when it states one, else 0.05 (llama.cpp's own).\nFlag: --min-p",
-  'model-profile-repeat-penalty-hint':
-    "Above 1 discourages repeating recent tokens (such as 1.1).\nDefault: the model file's own value when it states one, else 1.0, off (llama.cpp's own).\nFlag: --repeat-penalty",
+  'model-sampling-temperature-hint':
+    "How adventurous the output is. Lower = more predictable, higher = more creative.\nDefault: llama.cpp takes the model file's own value, else 0.80; Strata the model card's value for the model family.\nStrata takes 0 or more.\nKey: temperature (llama.cpp's flag --temp)",
+  'model-sampling-top-k-hint':
+    "Considers only the K likeliest next tokens.\nDefault: llama.cpp takes the model file's own value, else 40; Strata the model card's value.\nStrata takes 1 to 64; on llama.cpp 0 = off.\nKey: top-k",
+  'model-sampling-top-p-hint':
+    "Considers only the smallest set of likely tokens whose probabilities add up to P (such as 0.95).\nDefault: llama.cpp takes the model file's own value, else 0.95; Strata the model card's value.\nStrata takes above 0 to 1.\nKey: top-p",
+  'model-sampling-min-p-hint':
+    "Drops tokens less likely than this fraction of the likeliest one.\nDefault: llama.cpp takes the model file's own value, else 0.05; Strata the model card's value, else 0.\nStrata takes 0 to 1.\nKey: min-p",
+  'model-sampling-repetition-hint':
+    "Above 1 discourages repeating recent tokens (such as 1.1).\nDefault: llama.cpp takes the model file's own value, else 1.0, off; Strata the model card's value, else 1.\nStrata takes above 0.\nKey: repetition-penalty (llama.cpp's flag --repeat-penalty)",
   'model-profile-draft-gpu-layers-hint':
     "How many layers of a separate draft model file run on the GPU.\nFor an MTP head file, which has no layers, 99 puts the draft on the GPU and 0 on the CPU.\nPin a device above: MTP heads crash on an automatic multi-GPU split.\nDisabled with built-in MTP heads.\nDefault: auto, llama.cpp chooses (llama.cpp's own).\nFlag: --n-gpu-layers-draft",
   'field-default-words-parallel': 'auto: 4 slots, one shared cache',
   'field-default-words-no-limit': 'no limit',
   'field-default-words-model': 'read from the model',
-  'field-default-words-model-else': "the model's, else {0}",
 }
 
 const FILE: Record<string, string> = JSON.parse(
@@ -181,43 +180,38 @@ const ROWS: Row[] = [
   },
   {
     keys: ['temp'],
-    label: 'model-profile-temperature',
-    words: 'field-default-words-model-else',
-    fill: '0.80',
+    label: 'model-sampling-temperature',
+    words: 'model-sampling-default',
     model: true,
   },
   {
     keys: ['top-k'],
-    label: 'Top-K',
-    words: 'field-default-words-model-else',
-    fill: '40',
+    label: 'model-sampling-top-k',
+    words: 'model-sampling-default',
     model: true,
   },
   {
     keys: ['top-p'],
-    label: 'Top-P',
-    words: 'field-default-words-model-else',
-    fill: '0.95',
+    label: 'model-sampling-top-p',
+    words: 'model-sampling-default',
     model: true,
   },
   {
     keys: ['min-p'],
-    label: 'Min-P',
-    words: 'field-default-words-model-else',
-    fill: '0.05',
+    label: 'model-sampling-min-p',
+    words: 'model-sampling-default',
     model: true,
   },
   {
     keys: ['repeat-penalty'],
-    label: 'model-profile-repeat-penalty',
-    words: 'field-default-words-model-else',
-    fill: '1.0',
+    label: 'model-sampling-repetition',
+    words: 'model-sampling-default',
     model: true,
   },
   {
     keys: ['presence-penalty'],
-    label: 'model-profile-presence-penalty',
-    value: '0.0',
+    label: 'model-sampling-presence',
+    words: 'model-sampling-default',
     model: true,
   },
   {
@@ -616,7 +610,7 @@ test('DB108e.4b: a refusal on a ticked words row marks and focuses the box, neve
       field: 'n-predict',
     }),
   )
-  // Dirty the page with another row: Top-K unticked and typed (an unticked
+  // Dirty the page with another row: Top-k unticked and typed (an unticked
   // blank row is refused by the number check before Save, so it takes a value).
   const topK = groupsOf(
     main,

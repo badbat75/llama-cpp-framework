@@ -25,6 +25,7 @@ import {
   startAt,
   stubDialog,
   type BffOptions,
+  profileSettings,
 } from './test/bff.ts'
 
 const ID = 'Qwen3-27B'
@@ -142,10 +143,7 @@ function status(main: HTMLElement): HTMLElement {
 }
 
 function settingsH2(main: HTMLElement): HTMLElement {
-  return within(main).getByRole('heading', {
-    level: 2,
-    name: en('model-profile-settings-title'),
-  })
+  return profileSettings(main)
 }
 
 function assetsCard(main: HTMLElement): HTMLElement {

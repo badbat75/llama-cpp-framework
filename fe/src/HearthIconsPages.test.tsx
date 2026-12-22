@@ -148,18 +148,18 @@ const PROFILE = `#/profiles/model/${ID}`
 // 22 IP5.5 moved the Fit to VRAM card off this page, and the Fit row is the
 // only one whose value is refused as it is read (128). The field error this
 // file draws on is therefore made the way 163 makes one on a stay key of that
-// slice: Top-K typed a value that is not a whole number, then Save changes.
+// slice: Top-k typed a value that is not a whole number, then Save changes.
 const WHOLE = en('field-error-whole-number')
-const TOP_K = 'Top-K'
+const TOP_K = 'Top-k'
 
 /** The page's Save changes button. */
 const saveButton = (main: HTMLElement): HTMLButtonElement =>
   within(main).getByRole('button', { name: en('save-button') })
 
-/** Marks Top-K: the field carries the error of 163, and the bff is asked
+/** Marks Top-k: the field carries the error of 163, and the bff is asked
  *  nothing (the client check refuses before the write). */
 async function markTopK(main: HTMLElement) {
-  // 108e.4b: a ticked Top-K draws its default words, no input: untick first.
+  // 108e.4b: a ticked Top-k draws its default words, no input: untick first.
   const tick = (await waitFor(() => {
     const el = document.getElementById('model-profile-top-k-box')
     expect(el).not.toBeNull()

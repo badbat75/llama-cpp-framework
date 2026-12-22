@@ -7,7 +7,7 @@
 import { en } from './bff.ts'
 
 /** A field's label: its strings key, or `shown(...)` where the brief gives
- * the label as literal text and not a string (Top-K, Top-P, Min-P of 97). */
+ * the label as literal text and not a string. */
 export type Label = string | { shown: string }
 
 /** A label that is literal text, not a string. */
@@ -84,6 +84,19 @@ export type Card = {
 }
 
 export const MODEL_PROFILE_CARDS: Card[] = [
+  // Brief 121 (MP121.7): the shared card, second on the page, after Tags.
+  {
+    heading: 'model-sampling-card',
+    fields: [
+      'model-sampling-temperature',
+      'model-sampling-top-k',
+      'model-sampling-top-p',
+      'model-sampling-min-p',
+      'model-sampling-presence',
+      'model-sampling-repetition',
+      'model-sampling-effort',
+    ],
+  },
   {
     heading: 'model-profile-assets',
     fields: [],
@@ -103,7 +116,6 @@ export const MODEL_PROFILE_CARDS: Card[] = [
       'model-profile-prefill-assistant',
       'model-profile-reasoning',
       'model-profile-reasoning-format',
-      'model-profile-reasoning-effort',
       'model-profile-keep-past-thinking',
       'model-profile-thinking-budget',
       'model-profile-budget-message',
@@ -111,20 +123,8 @@ export const MODEL_PROFILE_CARDS: Card[] = [
     ],
   },
   {
-    heading: 'model-profile-sampling-overrides',
-    fields: [
-      'model-profile-temperature',
-      shown('Top-K'),
-      shown('Top-P'),
-      shown('Min-P'),
-      'model-profile-repeat-penalty',
-      'model-profile-presence-penalty',
-      'model-profile-backend-sampling',
-    ],
-  },
-  {
     heading: 'model-profile-advanced',
-    fields: ['model-profile-chat-kwargs'],
+    fields: ['model-profile-chat-kwargs', 'model-profile-backend-sampling'],
   },
   {
     heading: 'model-profile-vision',
@@ -305,9 +305,8 @@ export function cardButtons(values: Record<string, string>): string[] {
   return MODEL_PROFILE_CARDS.flatMap((card) => {
     const about = cardAboutToggle(card)
     return [
-      // 23 K.1: each card's own toggle, the first button of its h3 (Assets'
-      // is the page's, listed by the caller).
-      ...(card.heading === 'model-profile-assets' ? [] : [en(card.heading)]),
+      // 23 K.1: each card's own toggle, the first button of its h3.
+      en(card.heading),
       ...(about === null ? [] : [about]),
       ...cardFieldButtons(card, values),
       ...(card.extraStops ?? [])
@@ -344,19 +343,19 @@ const EDITABLE_FIELDS: Label[] = [
   'model-profile-embedding-mode',
   'model-profile-pooling',
   'model-profile-cache-reuse',
-  'model-profile-temperature',
-  shown('Top-K'),
-  shown('Top-P'),
-  shown('Min-P'),
-  'model-profile-repeat-penalty',
-  'model-profile-presence-penalty',
+  'model-sampling-temperature',
+  'model-sampling-top-k',
+  'model-sampling-top-p',
+  'model-sampling-min-p',
+  'model-sampling-presence',
+  'model-sampling-repetition',
+  'model-sampling-effort',
   'model-profile-backend-sampling',
   'model-profile-chat-kwargs',
   'model-profile-chat-template',
   'model-profile-prefill-assistant',
   'model-profile-reasoning',
   'model-profile-reasoning-format',
-  'model-profile-reasoning-effort',
   'model-profile-keep-past-thinking',
   'model-profile-thinking-budget',
   'model-profile-budget-message',
@@ -387,12 +386,14 @@ const BOXED_FIELDS: Record<string, string> = {
   'model-profile-cache-reuse': 'cache-reuse',
   'model-profile-context-checkpoints': 'ctx-checkpoints',
   'model-profile-checkpoint-step': 'checkpoint-min-step',
-  'model-profile-temperature': 'temp',
-  'Top-K': 'top-k',
-  'Top-P': 'top-p',
-  'Min-P': 'min-p',
-  'model-profile-repeat-penalty': 'repeat-penalty',
-  'model-profile-presence-penalty': 'presence-penalty',
+  // The fixtures' per-engine spellings, which `documentOf` renames.
+  'model-sampling-temperature': 'temp',
+  'model-sampling-top-k': 'top-k',
+  'model-sampling-top-p': 'top-p',
+  'model-sampling-min-p': 'min-p',
+  'model-sampling-presence': 'presence-penalty',
+  'model-sampling-repetition': 'repeat-penalty',
+  'model-sampling-effort': 'reasoning-effort',
   'model-profile-thinking-budget': 'reasoning-budget',
   'model-profile-max-output': 'n-predict',
   'model-profile-min-image-tokens': 'image-min-tokens',
@@ -405,7 +406,6 @@ const BOXED_FIELDS: Record<string, string> = {
   // Brief 108b: the four selects of the model profile page that had a `default`
   // option take the box.
   'model-profile-pooling': 'pooling',
-  'model-profile-reasoning-effort': 'reasoning-effort',
   'model-profile-keep-past-thinking': 'reasoning-preserve',
   'model-profile-backend-sampling': 'backend-sampling',
 }
@@ -536,9 +536,8 @@ export function controlEnabled(
 export function fieldTabStops(values: Record<string, string>): string[] {
   const stops: string[] = []
   for (const card of MODEL_PROFILE_CARDS) {
-    // 23 K.1, K.8: every card's toggle is a stop before its About and fields;
-    // Assets' is the one `pageTopTabStops` ends with.
-    if (card.heading !== 'model-profile-assets') stops.push(en(card.heading))
+    // 23 K.1, K.8: every card's toggle is a stop before its About and fields.
+    stops.push(en(card.heading))
     const about = cardAboutToggle(card)
     if (about !== null) stops.push(about)
     // 74 NP.1: each n-gram group opens with its box in the h4, the checkbox
@@ -617,7 +616,6 @@ export function pageTopTabStops(): string[] {
     en(TAGS_CARD),
     `${en('field-about')} ${en('model-profile-tags-own')}`,
     en('instance-tag-add'),
-    en('model-profile-assets'),
   ]
 }
 

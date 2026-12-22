@@ -336,6 +336,12 @@ STATE = {
     # /api/profiles/model, `used` the same with a Strata instance profile using it,
     # `none` the same profile with no form (`engines: []`); `off` adds nothing.
     "twoforms": "off",
+    # Brief 121 NB8b (MP121.10, the state `model-profile-sampling-refused` of check.js):
+    # `dput=422` answers a save of the document route with the refusal of Temperature
+    # (`part` model); `409` (MP121.18, the state `model-profile-pack-clash`) answers the
+    # changed-elsewhere refusal and sets `moved=1`, the Strata pack changed there; `off`
+    # answers 200.
+    "dput": "off",
     # Brief 120 FU120.4: `strbuilds=two` makes the Strata server document list two installed builds.
     "strbuilds": "one",
     # Brief 16 slice 17c (17c.6a, the state `instance-remove` of check.js):
@@ -884,6 +890,74 @@ def two_forms_row():
         "model": "/m/swift/Swift-Qwen4-Q8_0.gguf",
         "engines": forms,
     }
+
+
+# Brief 121 NB8b: GET /api/profiles/model/<id>/document (api-contract.md "NB7") of the
+# profile on both engines: the record's neutral keys and one form per engine (`twoforms=none`
+# has none, `used` a Strata Shadow).
+def two_forms_document():
+    none = STATE["twoforms"] == "none"
+    used = STATE["twoforms"] == "used"
+    # MP121.18: after the 409 of `dput=409` the document is the one saved elsewhere.
+    moved = STATE["dput"] == "409" and STATE["moved"] == "1"
+    return {
+        "id": TWO_FORMS_ID,
+        "name": TWO_FORMS_NAME,
+        "values": {"temperature": "0.6", "top-k": "20", "reasoning-effort": "low"},
+        "tags": [],
+        "revision": "doc-r2" if moved else "doc-r1",
+        "usedBy": ["strata-ip"] if used else [],
+        "shadows": [
+            {"profile": "strata-ip", "profileName": "strata-ip", "id": "a1b2c3d4", "name": "Qwen-fast", "enabled": True, "engine": "strata"}
+        ] if used else [],
+        "forms": {
+            "llama.cpp": None if none else {
+                "available": True,
+                "values": {"model": "/m/swift/Swift-Qwen4-Q8_0.gguf", "n-predict": "2048"},
+                "projectUrl": "https://huggingface.co/org/swift",
+                "origin": None,
+            },
+            "strata": None if none else {
+                "available": strata_on() and engine_available(),
+                "values": {
+                    "native": "/var/lib/private-ai/strata/models/swift.gguf",
+                    "pack": "/var/lib/private-ai/strata/packs/swift" + ("-elsewhere" if moved else ""),
+                },
+            },
+        },
+    }
+
+
+NEUTRAL_KEYS = ["temperature", "top-k", "top-p", "min-p", "presence-penalty", "repetition-penalty", "reasoning-effort"]
+NEUTRAL_OF_LLAMA = {"temp": "temperature", "repeat-penalty": "repetition-penalty"}
+
+
+def document_of(old):
+    # A per-engine document (what GET /api/profiles/model/<id> answers) as the document
+    # route answers it: the neutral keys in `values`, the rest the one form's.
+    strata = old.get("engine") == "strata"
+    values, form = {}, {}
+    for key, value in old.get("values", {}).items():
+        neutral = NEUTRAL_OF_LLAMA.get(key, key)
+        if neutral in NEUTRAL_KEYS:
+            values[neutral] = value
+        elif key != "display-name":
+            form[key] = value
+    available = old.get("engineAvailable", True)
+    out = {k: old[k] for k in ("id", "name", "tags", "revision", "usedBy") if k in old}
+    out["values"] = values
+    if "shadows" in old:
+        out["shadows"] = [dict(x, engine="strata" if strata else "llama.cpp") for x in old["shadows"]]
+    out["forms"] = {
+        "llama.cpp": None if strata else {
+            "available": available,
+            "values": form,
+            "projectUrl": old.get("projectUrl") or "",
+            "origin": old.get("origin"),
+        },
+        "strata": {"available": available, "values": form} if strata else None,
+    }
+    return out
 
 
 # Brief 98 (the Strata states of check.js): with `engines=two` or `gone` a Strata
@@ -2683,6 +2757,27 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.json(200, dict(HF_FILES, drafters=[]))
             return self.json(200, HF_FILES)
         # The linked files of a model profile (brief 48, CM7c): one list for any id.
+        # Brief 121 NB8b (MP121.6): the document of one model profile for every engine. The
+        # profile of `twoforms=` is built above; any other is the per-engine document the
+        # route below answers, translated (the neutral keys move out of its values).
+        if p.startswith("/api/profiles/model/") and p.endswith("/document") and p.count("/") == 5:
+            pid = unquote(p.split("/")[4])
+            if pid == TWO_FORMS_ID and STATE["twoforms"] != "off":
+                return self.json(200, two_forms_document())
+            grabbed = []
+            real = self.json
+            self.json = lambda code, body: grabbed.append((code, body))
+            self.path = self.path.replace("/document", "", 1)
+            try:
+                self.do_GET()
+            finally:
+                del self.json
+            if not grabbed:
+                return self.send_error(404, "no document of " + pid)
+            code, body = grabbed[0]
+            if code == 200 and isinstance(body, dict) and isinstance(body.get("values"), dict):
+                body = document_of(body)
+            return real(code, body)
         if p.startswith("/api/profiles/model/") and p.endswith("/files") and p.count("/") == 5:
             if unquote(p.split("/")[4]) == COPY_SOURCE and STATE["copy"] != "none":
                 return self.json(200, {"files": copy_files()})
@@ -2836,6 +2931,19 @@ class Handler(SimpleHTTPRequestHandler):
         # never sits in a socket nobody reads.
         length = int(self.headers.get("Content-Length") or 0)
         body = self.rfile.read(length) if length else b""
+        # Brief 121 NB8b (MP121.10): a save of the document route. `dput=422` refuses
+        # Temperature (`part` model, nothing written); otherwise the new revision.
+        if p.startswith("/api/profiles/model/") and p.endswith("/document") and p.count("/") == 5:
+            if STATE["dput"] == "409":
+                STATE["moved"] = "1"
+                return self.json(409, {"key": "model-profile-changed-elsewhere", "args": []})
+            if STATE["dput"] == "422":
+                return self.json(422, {"key": "strata-sampling-out-of-range", "args": ["temperature", "-1"], "field": "temperature", "part": "model", "saved": []})
+            if STATE["conflict"] != "1" and STATE["draftput"] == "none" and STATE["specput"] != "1":
+                return self.json(200, {"revision": "doc-r2", "running": [], "notConverged": []})
+            # `conflict=`, `draftput=` and `specput=` answer below, as they do for the
+            # per-engine document.
+            p = p.removesuffix("/document")
         # Brief 58 GS.12: the Gateway page's Switch, shaped by `gatewayput=`.
         if p == "/api/gateway/enabled" and STATE["gatewayput"] != "none":
             try:
@@ -3005,7 +3113,7 @@ class Handler(SimpleHTTPRequestHandler):
                 "model-profile-draft-spec-type": ["", "draft-simple"],
                 "model-profile-draft-needs-file": [HF_REPO],
             }.get(key, [])
-            return self.json(422, {"key": key, "args": args, "field": field})
+            return self.json(422, {"key": key, "args": args, "field": field, "part": "llama.cpp", "saved": []})
         # Brief 43 section 5: `specput=1` refuses an unknown n-gram entry on spec-type.
         if (
             STATE["specput"] == "1"
@@ -3022,6 +3130,8 @@ class Handler(SimpleHTTPRequestHandler):
                         "none, draft-mtp, draft-dflash, draft-dspark, draft-simple, ngram-mod, ngram-simple, ngram-map-k, ngram-map-k4v, ngram-cache",
                     ],
                     "field": "spec-type",
+                    "part": "llama.cpp",
+                    "saved": [],
                 },
             )
         # Brief 28 V2f.7 (the state `server-profile-rename-taken` of check.js):

@@ -29,7 +29,7 @@ import {
 } from './test/bff.ts'
 import {
   cardHeadings,
-  fieldAboutToggles,
+  fieldTabStops,
   saveBarTabStops,
 } from './test/modelProfileCards.ts'
 
@@ -38,7 +38,7 @@ const HASH = `#/profiles/model/${ID}`
 const ASSETS = en('model-profile-assets')
 const ENGINE = en('model-profile-engine')
 const ENGINE_VALUE = 'llama.cpp'
-const STRATA = 'Strata'
+const LLAMA_NAME = 'llama.cpp'
 const MODEL = '/var/lib/private-ai/.llama.cpp/models/Qwen3-27B-Q8_0.gguf'
 const DRAFT = '/var/lib/private-ai/.llama.cpp/models/Qwen3-27B-Q8_0-draft.gguf'
 const MMPROJ = '/var/lib/private-ai/.llama.cpp/models/mmproj-F16.gguf'
@@ -216,14 +216,12 @@ describe('H11b.1: the Engine row of Assets', () => {
     ).toBe(false)
   })
 
-  test('H11b.1, H11b.2: an engine not available: the Engine row reads Strata (not available) and the Notice model-profile-engine-unavailable sits above the closed card, a paragraph and not a live region, while the card stays as for any model profile', async () => {
-    const { main } = await form(
-      assetsDoc({ engine: STRATA, engineAvailable: false }),
-    )
+  test('H11b.1, H11b.2: an engine not available: the Engine row reads llama.cpp (not available) and the Notice model-profile-engine-unavailable sits above the closed card, a paragraph and not a live region, while the card stays as for any model profile', async () => {
+    const { main } = await form(assetsDoc({ engineAvailable: false }))
     expect(
       pairs()[0],
       'closed: the row says the engine is not available',
-    ).toEqual([ENGINE, en('model-profiles-engine-not-available', STRATA)])
+    ).toEqual([ENGINE, en('model-profiles-engine-not-available', LLAMA_NAME)])
     const notices = [...main.querySelectorAll('p.notice')]
     expect(
       notices.length,
@@ -231,7 +229,7 @@ describe('H11b.1: the Engine row of Assets', () => {
     ).toBe(1)
     const notice = notices[0] as HTMLElement
     expect(textOf(notice), 'H11b.2: the text of 72').toBe(
-      en('model-profile-engine-unavailable', STRATA),
+      en('model-profile-engine-unavailable', LLAMA_NAME),
     )
     expect(
       notice.getAttribute('role'),
@@ -292,6 +290,7 @@ describe('H11b.4: the tab order', () => {
   test("H11b.4 (22 D2.5 as 22 L2.B1 amends it, 22 D4.10, 22 IP5.1 and 22 IP5.5): Tab in main goes the back link, the jump toggle, the card jumps, the Assets toggle, the first field's About toggle of 91, and the save bar with its Delete last: the Engine About toggle and select are out", async () => {
     const { main } = await form()
     const names = tabbableElements(main).map(nameOf)
+    const stops = fieldTabStops(assetsDoc().values)
     const head = [
       en('model-profile-back'),
       // 28 V2d: the h1's Edit name pencil stands right after the back link.
@@ -311,14 +310,14 @@ describe('H11b.4: the tab order', () => {
       en('model-profile-tags'),
       `${en('field-about')} ${en('model-profile-tags-own')}`,
       en('instance-tag-add'),
-      ASSETS,
-      // 23 K.1: the next card's toggle follows (the jump titles are the cards'
-      // in page order: Tags, then Assets, then the 2e cards).
-      TITLES[2],
-      // 22 IP5.5: no card left on this page carries a card-level About
-      // (22 D4.31's cards are the GPU and device cards, which moved), so the
-      // stop right after that toggle is the first field’s About of 91.
-      fieldAboutToggles()[0],
+      // Brief 121: the Sampling and reasoning card with its rows, the Assets
+      // toggle, then the next card's toggle (the jump titles are the cards' in
+      // page order: Tags, Sampling, Assets, then the 2e cards) and, since no
+      // card here carries a card-level About (22 IP5.5), the first field's
+      // About of 91.
+      ...stops.slice(0, stops.indexOf(ASSETS) + 1),
+      TITLES[3],
+      stops[stops.indexOf(ASSETS) + 2],
     ]
     expect(names.slice(0, head.length), 'the page start, H11b.4').toEqual(head)
     expect(

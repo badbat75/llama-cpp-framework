@@ -30,6 +30,7 @@ import {
   PLACEMENT_KEYS,
   reply,
   startAt,
+  profileSettings,
 } from './test/bff.ts'
 import { TICKED_108E, tickedShown } from './test/ticked108e.ts'
 import {
@@ -169,18 +170,6 @@ const FIELDS_IP5_ALL: Row[] = [
   },
   {
     card: 'model-profile-chat-reasoning',
-    key: 'reasoning-effort',
-    label: en('model-profile-reasoning-effort'),
-    hint: 'model-profile-reasoning-effort-hint',
-    kind: 'select',
-    options: EFFORT,
-    optionValues: EFFORT_VALUES,
-    absentOption: '',
-    set: 'xhigh',
-    shown: en('option-extra-high'),
-  },
-  {
-    card: 'model-profile-chat-reasoning',
     key: 'reasoning-preserve',
     label: en('model-profile-keep-past-thinking'),
     hint: 'model-profile-keep-past-thinking-hint',
@@ -299,7 +288,7 @@ const NOTES = [
   ],
 ] as const
 
-/** The 41 new strings of 105. */
+/** The new strings of 105 the page still shows (brief 121 retired two). */
 const NEW_STRINGS = [
   'model-profile-chat-reasoning',
   'model-profile-chat-template',
@@ -312,8 +301,6 @@ const NEW_STRINGS = [
   'model-profile-reasoning-hint',
   'model-profile-reasoning-format',
   'model-profile-reasoning-format-hint',
-  'model-profile-reasoning-effort',
-  'model-profile-reasoning-effort-hint',
   'model-profile-keep-past-thinking',
   'model-profile-keep-past-thinking-hint',
   'model-profile-thinking-budget',
@@ -347,7 +334,7 @@ const NEW_STRINGS = [
 /** The controls 101 and 102 put in the two cards: a box and an input per
  * number, one control per checkbox, select and text. */
 // Brief 108b: a select that had a `default` option has a Default box before it.
-const BOXED_SELECTS = ['reasoning-effort', 'reasoning-preserve']
+const BOXED_SELECTS = ['reasoning-preserve']
 const CONTROLS = FIELDS.reduce(
   (n, f) => n + (f.kind === 'number' || BOXED_SELECTS.includes(f.key) ? 2 : 1),
   0,
@@ -395,10 +382,7 @@ function exactOf(values: Record<string, string>) {
 }
 
 function settingsTitle(main: HTMLElement): HTMLElement {
-  return within(main).getByRole('heading', {
-    level: 2,
-    name: en('model-profile-settings-title'),
-  })
+  return profileSettings(main)
 }
 
 /** The Card whose h3 is `titleKey` (D5.2 Card: a `section.card`). */
@@ -990,7 +974,7 @@ test('2e.101, 2e.87: a value the mapping of Reasoning format does not list is on
 })
 
 test('2e.101: Reasoning effort lists the six reasoning-effort options of MP 917-918 (brief 108b: no default), in order and with the file values, and xhigh selects its own option', async () => {
-  const label = en('model-profile-reasoning-effort')
+  const label = en('model-sampling-effort')
   const { main } = await loaded({
     modelProfile: () => reply(200, exactOf({ 'reasoning-effort': 'xhigh' })),
   })
@@ -1008,7 +992,7 @@ test('2e.101: Reasoning effort lists the six reasoning-effort options of MP 917-
 test.each(EFFORT_VALUES)(
   '2e.101: each listed Reasoning effort value selects its own option: %s',
   async (value) => {
-    const label = en('model-profile-reasoning-effort')
+    const label = en('model-sampling-effort')
     const { main } = await loaded({
       modelProfile: () => reply(200, exactOf({ 'reasoning-effort': value })),
     })
@@ -1160,7 +1144,7 @@ test('2e.87, 2e.104: a value of 2e.3 shows exactly as the reply holds it, with n
       ),
   })
   expect(
-    selectedTextExact(selectOf(main, en('model-profile-reasoning-effort'))),
+    selectedTextExact(selectOf(main, en('model-sampling-effort'))),
     'an effort no option lists keeps its case',
   ).toBe('XHigh')
 })
@@ -1326,9 +1310,10 @@ test("2e.91, 2h.170: Tab in main reaches the back link, the save bar of 22 D2.5,
 
 // ── The strings (105) and what is out of 2e.3 (106) ────────────────────
 
-test('2e.105: the two cards, every label, hint, toggle, option and note IP5 leaves of 2e.3 show the English of the 41 new strings of 105', async () => {
-  expect(NEW_STRINGS.length, 'the strings of 105').toBe(41)
-  expect(new Set(NEW_STRINGS).size, 'each of them named once').toBe(41)
+test('2e.105: the two cards, every label, hint, toggle, option and note IP5 leaves of 2e.3 show the English of the new strings of 105 that the page still shows', async () => {
+  // Brief 121: Reasoning effort and its hint moved to the shared card's strings.
+  expect(NEW_STRINGS.length, 'the strings of 105').toBe(39)
+  expect(new Set(NEW_STRINGS).size, 'each of them named once').toBe(39)
   for (const key of NEW_STRINGS)
     expect(
       en(key).length,

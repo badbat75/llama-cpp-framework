@@ -31,6 +31,7 @@ import {
   reply,
   startAt,
   stubDialog,
+  profileSettings,
 } from './test/bff.ts'
 
 const ID = 'Qwen3-27B'
@@ -135,10 +136,7 @@ function inactive(el: HTMLElement): boolean {
  * 6 of fe/briefs/14-gpu-distribution.md, ruling of 2026-11-21).
  */
 function status(main: HTMLElement): HTMLElement {
-  within(main).getByRole('heading', {
-    level: 2,
-    name: en('model-profile-settings-title'),
-  })
+  profileSettings(main)
   const all = within(main)
     .queryAllByRole('status')
     .filter((s) => s.closest('.save-bar') !== null)
@@ -311,11 +309,7 @@ async function modelProfileAfterNavigation() {
 
 test("2h.135 (as 22 L2.B1 amends it): the save bar is the settings section's last element, after the jump list and the cards: status, no alert, Discard, Save changes, both aria-disabled while clean and inert to a click", async () => {
   const { bff, main } = await page({ embeddings: 'true', pooling: 'mean' })
-  const h2 = within(main).getByRole('heading', {
-    level: 2,
-    name: en('model-profile-settings-title'),
-  })
-  const section = h2.parentElement!
+  const section = profileSettings(main)
   const b = bar(main)
   expect(section.contains(b), 'the bar is inside the settings section').toBe(
     true,

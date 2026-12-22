@@ -31,6 +31,7 @@ import {
   startAt,
   stubDialog,
   type BffOptions,
+  profileSettings,
 } from './test/bff.ts'
 import { TICKED_108E, WORDS_108E, tickedShown } from './test/ticked108e.ts'
 
@@ -38,12 +39,12 @@ const ID = 'Qwen3-27B'
 const HASH = `#/profiles/model/${ID}`
 const PUT = `/api/profiles/model/${ID}`
 const MODE = en('model-profile-embedding-mode')
-const TEMP = en('model-profile-temperature')
-const TOPK = 'Top-K'
-const TOPP = 'Top-P'
-const MINP = 'Min-P'
-const REPEAT = en('model-profile-repeat-penalty')
-const PRESENCE = en('model-profile-presence-penalty')
+const TEMP = en('model-sampling-temperature')
+const TOPK = en('model-sampling-top-k')
+const TOPP = en('model-sampling-top-p')
+const MINP = en('model-sampling-min-p')
+const REPEAT = en('model-sampling-repetition')
+const PRESENCE = en('model-sampling-presence')
 const BACKEND = en('model-profile-backend-sampling')
 const DEFAULT = en('field-default')
 const DECIMAL = en('field-error-decimal')
@@ -194,10 +195,7 @@ function sentValues(
  * 6 of fe/briefs/14-gpu-distribution.md, ruling of 2026-11-21).
  */
 function status(main: HTMLElement): HTMLElement {
-  within(main).getByRole('heading', {
-    level: 2,
-    name: en('model-profile-settings-title'),
-  })
+  profileSettings(main)
   const all = within(main)
     .queryAllByRole('status')
     .filter((s) => s.closest('.save-bar') !== null)
@@ -430,7 +428,14 @@ test('2h.158: the card is editable, and none of its inputs carries an input mode
   for (const { key, label, integer } of BOXED) {
     const el = box(main, label)
     expect(el.disabled, `${key}: the input enabled (164)`).toBe(false)
-    expect(el.id, `${key}: the field id`).toBe(`model-profile-${key}-control`)
+    // Brief 121: the shared rows carry the neutral spelling.
+    const row =
+      key === 'temp'
+        ? 'temperature'
+        : key === 'repeat-penalty'
+          ? 'repetition-penalty'
+          : key
+    expect(el.id, `${key}: the field id`).toBe(`model-profile-${row}-control`)
     expect(
       el.getAttribute('inputmode'),
       `${key}: ${integer ? 'the any-whole-number row' : 'a float key'} has no input mode`,

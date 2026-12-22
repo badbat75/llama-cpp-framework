@@ -1,5 +1,5 @@
 // The three cards of 2e.2 on the model profile page (fe/briefs/02e-model-profile-cards.md,
-// criteria 96 to 100): KV cache, Sampling overrides and Advanced, tables of
+// criteria 96 to 100): KV cache, Sampling and reasoning and Advanced, tables of
 // fields only. The shared rules of section 1 are pinned for the first two
 // cards in ModelProfileCards1.test.tsx (83 to 95); here they are pinned for what
 // 2e.2 adds: the cache-type options, the unit MiB, the float inputs, the text
@@ -27,6 +27,7 @@ import {
   PLACEMENT_KEYS,
   reply,
   startAt,
+  profileSettings,
 } from './test/bff.ts'
 import { TICKED_108E, tickedShown } from './test/ticked108e.ts'
 import {
@@ -57,6 +58,7 @@ const SET: Record<string, string> = {
   'min-p': '0',
   'repeat-penalty': '1.05',
   'presence-penalty': '1,5',
+  'reasoning-effort': 'xhigh',
   'backend-sampling': 'false',
   'load-on-startup': 'true',
   'chat-template-kwargs': '{"enable_thinking":false}',
@@ -64,6 +66,15 @@ const SET: Record<string, string> = {
 
 /** The shared option texts of section 1.3. */
 // Brief 108b: no `default` option; a key the file lacks ticks the Default box.
+/** The reasoning effort levels of 101, on the shared card (brief 121). */
+const EFFORT = [
+  en('option-minimal'),
+  en('option-low'),
+  en('option-medium'),
+  en('option-high'),
+  en('option-extra-high'),
+  en('option-maximum'),
+]
 const TRISTATE = [en('option-on'), en('option-off')]
 const OFF_ON = [en('option-off'), en('option-on')]
 
@@ -193,75 +204,76 @@ const FIELDS_IP5_ALL: Row[] = [
     shown: '8192',
   },
   {
-    card: 'model-profile-sampling-overrides',
+    card: 'model-sampling-card',
     key: 'temp',
-    label: en('model-profile-temperature'),
-    hint: 'model-profile-temperature-hint',
+    label: en('model-sampling-temperature'),
+    hint: 'model-sampling-temperature-hint',
     kind: 'number',
     integer: false,
     set: '0.6',
     shown: '0.6',
   },
   {
-    card: 'model-profile-sampling-overrides',
+    card: 'model-sampling-card',
     key: 'top-k',
-    label: 'Top-K',
-    hint: 'model-profile-top-k-hint',
+    label: en('model-sampling-top-k'),
+    hint: 'model-sampling-top-k-hint',
     kind: 'number',
     integer: true,
     set: '20',
     shown: '20',
   },
   {
-    card: 'model-profile-sampling-overrides',
+    card: 'model-sampling-card',
     key: 'top-p',
-    label: 'Top-P',
-    hint: 'model-profile-top-p-hint',
+    label: en('model-sampling-top-p'),
+    hint: 'model-sampling-top-p-hint',
     kind: 'number',
     integer: false,
     set: '0.95',
     shown: '0.95',
   },
   {
-    card: 'model-profile-sampling-overrides',
+    card: 'model-sampling-card',
     key: 'min-p',
-    label: 'Min-P',
-    hint: 'model-profile-min-p-hint',
+    label: en('model-sampling-min-p'),
+    hint: 'model-sampling-min-p-hint',
     kind: 'number',
     integer: false,
     set: '0',
     shown: '0',
   },
   {
-    card: 'model-profile-sampling-overrides',
-    key: 'repeat-penalty',
-    label: en('model-profile-repeat-penalty'),
-    hint: 'model-profile-repeat-penalty-hint',
-    kind: 'number',
-    integer: false,
-    set: '1.05',
-    shown: '1.05',
-  },
-  {
-    card: 'model-profile-sampling-overrides',
+    card: 'model-sampling-card',
     key: 'presence-penalty',
-    label: en('model-profile-presence-penalty'),
-    hint: 'model-profile-presence-penalty-hint',
+    label: en('model-sampling-presence'),
+    hint: 'model-sampling-presence-hint',
     kind: 'number',
     integer: false,
     set: '1,5',
     shown: '1,5',
   },
   {
-    card: 'model-profile-sampling-overrides',
-    key: 'backend-sampling',
-    label: en('model-profile-backend-sampling'),
-    hint: 'model-profile-backend-sampling-hint',
+    card: 'model-sampling-card',
+    key: 'repeat-penalty',
+    label: en('model-sampling-repetition'),
+    hint: 'model-sampling-repetition-hint',
+    kind: 'number',
+    integer: false,
+    set: '1.05',
+    shown: '1.05',
+  },
+  {
+    card: 'model-sampling-card',
+    key: 'reasoning-effort',
+    label: en('model-sampling-effort'),
+    hint: 'model-sampling-effort-hint',
     kind: 'select',
-    options: TRISTATE,
+    options: EFFORT,
+    optionValues: ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'],
     absentOption: '',
-    set: 'false',
-    shown: en('option-off'),
+    set: 'xhigh',
+    shown: en('option-extra-high'),
   },
   {
     card: 'model-profile-advanced',
@@ -283,6 +295,17 @@ const FIELDS_IP5_ALL: Row[] = [
     set: '{"enable_thinking":false}',
     shown: '{"enable_thinking":false}',
   },
+  {
+    card: 'model-profile-advanced',
+    key: 'backend-sampling',
+    label: en('model-profile-backend-sampling'),
+    hint: 'model-profile-backend-sampling-hint',
+    kind: 'select',
+    options: TRISTATE,
+    absentOption: '',
+    set: 'false',
+    shown: en('option-off'),
+  },
 ]
 /** Slice IP5 (fe/briefs/22-model-sources.md, IP5.5: "Each card keeps only the
  *  fields and notes whose key is in MODEL_PROFILE_STAY_KEYS"): the rows of the
@@ -294,8 +317,8 @@ const FIELDS: Row[] = FIELDS_IP5_ALL.filter(
 
 /** The cards of 2e.2, in the order of criterion 83. */
 const CARDS = [
+  'model-sampling-card',
   'model-profile-cache-reuse-card',
-  'model-profile-sampling-overrides',
   'model-profile-advanced',
 ]
 
@@ -303,14 +326,14 @@ const CARDS = [
  * enabled, every control of a card not listed stays natively disabled (2e.85). */
 const EDITABLE_CARDS = [
   'model-profile-cache-reuse-card',
-  'model-profile-sampling-overrides',
+  'model-sampling-card',
   'model-profile-advanced',
 ]
 
 /** The controls 96, 97 and 98 put in the three cards: a box and an input per
  * number, one control per select and per text. */
 // Brief 108b: a select that had a `default` option has a Default box before it.
-const BOXED_SELECTS = ['backend-sampling']
+const BOXED_SELECTS = ['backend-sampling', 'reasoning-effort']
 const CONTROLS = FIELDS.reduce(
   (n, f) => n + (f.kind === 'number' || BOXED_SELECTS.includes(f.key) ? 2 : 1),
   0,
@@ -358,10 +381,7 @@ function exactOf(values: Record<string, string>) {
 }
 
 function settingsTitle(main: HTMLElement): HTMLElement {
-  return within(main).getByRole('heading', {
-    level: 2,
-    name: en('model-profile-settings-title'),
-  })
+  return profileSettings(main)
 }
 
 /** The Card whose h3 is `titleKey` (D5.2 Card: a `section.card`). */
@@ -679,7 +699,10 @@ test.each(FIELDS)(
 
 test.each(
   FIELDS.filter(
-    (f) => f.key !== 'backend-sampling' && f.key !== 'load-on-startup',
+    (f) =>
+      f.key !== 'backend-sampling' &&
+      f.key !== 'load-on-startup' &&
+      f.key !== 'reasoning-effort',
   ),
 )(
   '2e.86, 2e.99: $key is the empty string so it reads as absent, and its field shows the absent form (2e.3b: a flag reads "" as on, criterion 123)',
@@ -909,7 +932,7 @@ test('2e.85, 2h.164: every control of the three cards of 2e.2 is enabled, the de
   ])
   expect(controls.length, 'the controls of 96, 97 and 98').toBe(CONTROLS)
   for (const title of CARDS) {
-    // 2h.164: the KV cache, Sampling overrides and Advanced cards are
+    // 2h.164: the KV cache, Sampling and reasoning and Advanced cards are
     // editable, every field always enabled.
     const disabled = !EDITABLE_CARDS.includes(title)
     for (const el of cardOf(main, title).querySelectorAll<HTMLElement>(
@@ -936,7 +959,7 @@ test('2e.85, 2h.164: every control of the three cards of 2e.2 is enabled, the de
     ).toBe(false)
 })
 
-test('2e.83, 2e.96, 2e.97, 2e.98: the three cards of 2e.2 are D5.2 Cards inside the section of the h2, after the Embeddings card, in the order KV cache, Sampling overrides, Advanced', async () => {
+test('2e.83, 2e.96, 2e.97, 2e.98: the three cards of 2e.2 are D5.2 Cards inside the section of the h2, in the order Sampling and reasoning, KV cache, Advanced', async () => {
   const { main, h1 } = await loaded({
     modelProfile: () => reply(200, docOf(SET)),
   })
@@ -981,16 +1004,16 @@ test('2e.91: Tab in main reaches the back link, the save bar of 22 D2.5, the ten
 
 // ── The strings (100) ───────────────────────────────────────────────────
 
-test('2e.100: the three cards, every label, every hint and every option of 2e.2 that IP5 leaves show the English of the strings of 100, and Top-K, Top-P and Min-P are literals', async () => {
+test('2e.100: the three cards, every label, every hint and every option of 2e.2 that IP5 leaves show the English of the strings of 100, and Top-k, Top-p and Min-p are the shared card’s strings', async () => {
   const { main } = await loaded({ modelProfile: () => reply(200, docOf(SET)) })
   expect(
     text(cardOf(main, 'model-profile-cache-reuse-card').querySelector('h3')!),
     'the KV cache card',
   ).toBe(en('model-profile-cache-reuse-card'))
   expect(
-    text(cardOf(main, 'model-profile-sampling-overrides').querySelector('h3')!),
-    'the Sampling overrides card',
-  ).toBe(en('model-profile-sampling-overrides'))
+    text(cardOf(main, 'model-sampling-card').querySelector('h3')!),
+    'the Sampling and reasoning card',
+  ).toBe(en('model-sampling-card'))
   expect(
     text(cardOf(main, 'model-profile-advanced').querySelector('h3')!),
     'the Advanced card',
@@ -1013,11 +1036,12 @@ test('2e.100: the three cards, every label, every hint and every option of 2e.2 
   }
   // The ten cache-type literals of 96 left the page with `cache-type-k` and
   // `cache-type-v` (brief 22 IP5.5), so the page shows no list of them.
-  // Top-K, Top-P and Min-P carry the literal of MP 987 as their label: each is
-  // the group of its number field, named by that literal.
-  for (const literal of ['Top-K', 'Top-P', 'Min-P'])
+  // Each of the three is the group of its number field, named by its label.
+  for (const key of ['top-k', 'top-p', 'min-p'])
     expect(
-      groupBox(main, literal).getAttribute('aria-labelledby'),
-      `${literal}: the literal labels its number field`,
+      groupBox(main, en(`model-sampling-${key}`)).getAttribute(
+        'aria-labelledby',
+      ),
+      `${key}: the label names its number field`,
     ).toBeTruthy()
 })

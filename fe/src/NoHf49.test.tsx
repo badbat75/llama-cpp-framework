@@ -166,12 +166,12 @@ async function pickIn(box: HTMLInputElement, text: string) {
 }
 
 function typeTopK(main: HTMLElement, value: string) {
-  // 108e.4b: a ticked Top-K draws its default words, no input: untick first.
+  // 108e.4b: a ticked Top-k draws its default words, no input: untick first.
   const topKBox = document.getElementById(
     'model-profile-top-k-box',
   ) as HTMLInputElement | null
   if (topKBox?.checked) fireEvent.click(topKBox)
-  fireEvent.change(within(main).getByRole('textbox', { name: 'Top-K' }), {
+  fireEvent.change(within(main).getByRole('textbox', { name: 'Top-k' }), {
     target: { value },
   })
 }

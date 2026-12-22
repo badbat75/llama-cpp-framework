@@ -1,9 +1,9 @@
 // A model profile's page (#/profiles/model/<id>, signed in): the way back to
 // the list, the id as the heading, and the model profile read once each time
-// the page opens from GET /api/profiles/model/<id>, or the message saying why
+// the page opens from GET /api/profiles/model/<id>/document (one document for every
+// engine, brief 121), or the message saying why
 // it is not there (fe/briefs/02-models.md, sections 2d.1 to 2d.4). Below the
-// heading, the summary line naming the engine and the model file (H11a.1) and
-// the head's Used by row, the instance profiles that list the model (brief 22,
+// heading, the head's Used by row, the instance profiles that list the model (brief 22,
 // IP5.4), then the Assets card as text behind a disclosure in its own heading
 // (H11a.3), its first row the Engine (H11b.1), and the cards of the settings
 // (fe/briefs/02e-model-profile-cards.md, section 1). The page is hardware-free
@@ -65,8 +65,11 @@ import {
 } from './Field.tsx'
 import type { InstancesStore, TagsRefusal } from './Instances.tsx'
 import { TagsField, type TagsWrite } from './TagsField.tsx'
-import StrataModelForm from './StrataModelForm.tsx'
-import type { PageDelete } from './ServerForm.tsx'
+import StrataModelForm, {
+  strataRows,
+  STRATA_REFUSALS,
+  useStrataForm,
+} from './StrataModelForm.tsx'
 import {
   fileBaseName,
   fileSize,
@@ -108,6 +111,7 @@ import { profileNameFailure, sameFileValues, useNameEdit } from './NameEdit.tsx'
 import { ReadAgain } from './ReadAgain.tsx'
 import PageHeading from './PageHeading.tsx'
 import ModelProfileCards, {
+  SHARED_KEYS,
   cardHeadingId,
   cardJumps,
   checkRows,
@@ -125,6 +129,7 @@ import ModelProfileCards, {
   boxedSend,
   numberStates,
   pageCards,
+  SHARED_CARD,
   pageCheckboxRows,
   pageDeviceRows,
   pageEditableRows,
@@ -174,12 +179,14 @@ import type { Session, SignedOut } from './session.ts'
 import { CardBox, Loading, LoadingText } from './Skeleton.tsx'
 import { t } from './strings.ts'
 
-/** One model profile as the read gives it, the shape of criterion 81 with the
- * `revision` 2h.1's 131 adds: an opaque string the save sends back. */
+/** One model profile as the document read gives it (brief 121, NB7): the
+ * record's shared keys, and a form for each engine the profile is on, null for
+ * the one it is not. `values` holds the shared keys and the llama.cpp form's
+ * keys in ONE record: the shared keys belong to no form, so the two never name
+ * the same key, and the page's draft, its rows and its rebase read both alike.
+ * The Strata form's keys are its own. */
 type ModelProfileDoc = {
   id: string
-  engine: string
-  engineAvailable: boolean
   /** The instance profiles that list this model, in the order the read listed
    *  them (brief 22, IP5.0): who uses the profile, and the reason its Delete
    *  cannot act. A read that names none, a file of an earlier release, is a
@@ -193,12 +200,13 @@ type ModelProfileDoc = {
   /** The profile's tags (31 MT2): a list of strings, or absent. */
   tags?: unknown
   values: Record<string, string>
-  projectUrl: string | null
   revision: string
-  /** Where the profile was downloaded from (brief 48, CM7d): the repo, its
-   *  tag and the commit, absent for a profile made from a local file. Read
-   *  loosely: `originOf` treats a malformed shape as absent (48.35). */
-  origin?: unknown
+  /** The llama.cpp form, null when the profile has none. `origin` is where the
+   *  profile was downloaded from (brief 48, CM7d), read loosely: `originOf`
+   *  treats a malformed shape as absent (48.35). */
+  llama: { available: boolean; projectUrl: string; origin: unknown } | null
+  /** The Strata form, null when the profile has none. */
+  strata: { available: boolean; values: Record<string, string> } | null
 }
 
 /** One Shadow of the model, as the read lists it (brief 88.22). */
@@ -230,20 +238,64 @@ function trimmedPle(doc: ModelProfileDoc): ModelProfileDoc {
     : { ...doc, values: { ...doc.values, ple: ple.trim() } }
 }
 
-function isModelProfileDoc(value: unknown): value is ModelProfileDoc {
+function isStrings(value: unknown): value is Record<string, string> {
   return (
-    isRecord(value) &&
-    typeof value.id === 'string' &&
-    typeof value.engine === 'string' &&
-    typeof value.engineAvailable === 'boolean' &&
-    (value.usedBy === undefined || Array.isArray(value.usedBy)) &&
-    (value.shadows === undefined || Array.isArray(value.shadows)) &&
-    (typeof value.projectUrl === 'string' ||
-      (value.engine === 'strata' && value.projectUrl === null)) &&
-    typeof value.revision === 'string' &&
-    isRecord(value.values) &&
-    Object.values(value.values).every((v) => typeof v === 'string')
+    isRecord(value) && Object.values(value).every((v) => typeof v === 'string')
   )
+}
+
+/** The document the read answered, in the page's shape; null for a body that
+ * is none (a form is null or an object with its `available` and `values`). */
+function documentOf(body: unknown): ModelProfileDoc | null {
+  if (
+    !isRecord(body) ||
+    typeof body.id !== 'string' ||
+    typeof body.revision !== 'string' ||
+    !isStrings(body.values) ||
+    !isRecord(body.forms) ||
+    (body.usedBy !== undefined && !Array.isArray(body.usedBy)) ||
+    (body.shadows !== undefined && !Array.isArray(body.shadows))
+  )
+    return null
+  const llama = body.forms['llama.cpp']
+  const strata = body.forms.strata
+  const llamaOk =
+    llama === null ||
+    (isRecord(llama) &&
+      typeof llama.available === 'boolean' &&
+      typeof llama.projectUrl === 'string' &&
+      isStrings(llama.values))
+  const strataOk =
+    strata === null ||
+    (isRecord(strata) &&
+      typeof strata.available === 'boolean' &&
+      isStrings(strata.values))
+  if (!llamaOk || !strataOk) return null
+  return {
+    id: body.id,
+    usedBy: body.usedBy as string[] | undefined,
+    name: body.name as string | null | undefined,
+    shadows: body.shadows as ShadowOf[] | undefined,
+    tags: body.tags,
+    values: {
+      ...body.values,
+      ...(isRecord(llama) ? (llama.values as Record<string, string>) : {}),
+    },
+    revision: body.revision,
+    llama: isRecord(llama)
+      ? {
+          available: llama.available as boolean,
+          projectUrl: llama.projectUrl as string,
+          origin: llama.origin,
+        }
+      : null,
+    strata: isRecord(strata)
+      ? {
+          available: strata.available as boolean,
+          values: strata.values as Record<string, string>,
+        }
+      : null,
+  }
 }
 
 /** The read's `origin` (brief 48, CM7d): the repo, the tag and the commit the
@@ -282,27 +334,14 @@ function specTypeNgrams(specType: string): string {
 }
 
 /** The label the option carries: the engine, marked when it is not installed. */
-function engineOption(doc: ModelProfileDoc): string {
-  return doc.engineAvailable
-    ? engineName(doc.engine)
-    : t('model-profiles-engine-not-available', engineName(doc.engine))
+function engineOption(available: boolean): string {
+  return available
+    ? engineName(LLAMA)
+    : t('model-profiles-engine-not-available', engineName(LLAMA))
 }
 
 /** Not a strings key: an acronym, as the GUI labels it. */
 const MMPROJ = 'MMProj'
-
-/** The model file for the summary line (H11a.1): the last non-empty segment of
- * the path, split on `/` and `\`, so a Windows path and a POSIX one read the
- * same. Empty when the key is absent, empty, or every segment is: the line
- * then says there is no model file. */
-function modelFileName(values: Record<string, string>): string {
-  return (
-    (values['model'] ?? '')
-      .split(/[/\\]/)
-      .filter((part) => part !== '')
-      .pop() ?? ''
-  )
-}
 
 /** One Assets row. `path` is false for the engine id, which is not a path and
  * so sits in the body font, with no mono (H11b.1). */
@@ -337,8 +376,12 @@ function assetRows(doc: ModelProfileDoc): AssetRow[] {
   const values = doc.values
   const specType = values['spec-type'] ?? ''
   return [
-    { label: t('model-profile-engine'), value: engineOption(doc), path: false },
-    pathRow(t('model-profile-project-url'), doc.projectUrl ?? ''),
+    {
+      label: t('model-profile-engine'),
+      value: engineOption(doc.llama?.available ?? true),
+      path: false,
+    },
+    pathRow(t('model-profile-project-url'), doc.llama?.projectUrl ?? ''),
     pathRow(t('model-profile-drafter'), specTypeDrafter(specType)),
     pathRow(t('model-profile-ngram-drafters'), specTypeNgrams(specType)),
   ]
@@ -494,7 +537,9 @@ function modelTagRefusalText(refusal: TagsRefusal): string {
 
 async function readModelProfile(id: string): Promise<Answer> {
   try {
-    const reply = await call(`/api/profiles/model/${encodeURIComponent(id)}`)
+    const reply = await call(
+      `/api/profiles/model/${encodeURIComponent(id)}/document`,
+    )
     if (reply.status === 401) return 'signed-out'
     if (sessionRevoked(reply)) return 'revoked'
     if (!reply.ok) {
@@ -509,9 +554,8 @@ async function readModelProfile(id: string): Promise<Answer> {
           return { error: 'failed' }
       }
     }
-    return isModelProfileDoc(reply.body)
-      ? { doc: trimmedPle(reply.body) }
-      : { error: 'failed' }
+    const doc = documentOf(reply.body)
+    return doc === null ? { error: 'failed' } : { doc: trimmedPle(doc) }
   } catch {
     return { error: 'failed' }
   }
@@ -1092,8 +1136,19 @@ function withoutKeys(
 }
 
 /** The refusals of a model profile save (28 V2b.5): the instance id of the
- * three render refusals is said by the instance's name. */
+ * three render refusals is said by the instance's name. The Strata form's keys
+ * (and the shared rows' Strata range) follow the llama.cpp ones (brief 121). */
 function refusalsFor(instance: (id: string) => string): RefusalTable {
+  const llama = llamaRefusals(instance)
+  return {
+    text: (key, args, field) =>
+      llama.text(key, args, field) ?? STRATA_REFUSALS.text(key, args, field),
+    field: (key, args) =>
+      llama.field(key, args) ?? STRATA_REFUSALS.field(key, args),
+  }
+}
+
+function llamaRefusals(instance: (id: string) => string): RefusalTable {
   return {
     text: (key, args, field) => {
       switch (key) {
@@ -1189,6 +1244,13 @@ function refusalsFor(instance: (id: string) => string): RefusalTable {
         // files, not downloads. No field of this page to mark: the bar tells it.
         case 'model-profile-download-key':
           return t('api-model-profile-download-key')
+        // Brief 121: a key sent to the wrong part of the document.
+        case 'model-profile-neutral-in-form':
+          return t('api-model-profile-neutral-in-form', ...args)
+        case 'model-profile-neutral-name':
+          return t('api-model-profile-neutral-name', ...args)
+        case 'model-profile-engine-key':
+          return t('api-model-profile-engine-key', ...args)
         default:
           return undefined
       }
@@ -1264,29 +1326,53 @@ function modelProfileKey(key: string, args: string[]): SaveAnswer | undefined {
   }
 }
 
-/** Writes the changed keys (133) and reads the answer by key. */
-async function sendModelProfileSave(
+/** What a document save sent back beside the answer (brief 121, MP121.10): the
+ * part a refusal is about (`model` for a shared key, else the engine whose call
+ * was refused) and the engines whose call had already written. */
+type DocumentSave = {
+  answer: SaveAnswer
+  part: string | undefined
+  saved: string[]
+}
+
+/** Writes the changed keys of the document (133, MP121.10): the shared keys
+ * and, per engine, the keys of its form, and reads the answer by key. */
+async function sendDocumentSave(
   id: string,
   revision: string,
-  values: Record<string, string | null>,
+  body: { values?: Edits; forms?: Record<string, Edits> },
   instance: (id: string) => string,
-): Promise<SaveAnswer> {
+): Promise<DocumentSave> {
   let reply
   try {
-    reply = await call(`/api/profiles/model/${encodeURIComponent(id)}`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ revision, values }),
-    })
+    reply = await call(
+      `/api/profiles/model/${encodeURIComponent(id)}/document`,
+      {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ revision, ...body }),
+      },
+    )
   } catch (e) {
     // The fe's own 120 s limit of a PUT (148, D7).
-    return { kind: 'failed', text: sendFailure(e) }
+    return {
+      answer: { kind: 'failed', text: sendFailure(e) },
+      part: undefined,
+      saved: [],
+    }
   }
-  return saveAnswer(
-    reply,
-    (key, args) => modelProfileKey(key, args),
-    refusalsFor(instance),
-  )
+  const named = isRecord(reply.body) ? reply.body : {}
+  return {
+    answer: saveAnswer(
+      reply,
+      (key, args) => modelProfileKey(key, args),
+      refusalsFor(instance),
+    ),
+    part: typeof named.part === 'string' ? named.part : undefined,
+    saved: Array.isArray(named.saved)
+      ? named.saved.filter((one): one is string => typeof one === 'string')
+      : [],
+  }
 }
 
 /** The loaded model profile as a form: the settings of 2e, the two Embeddings
@@ -1357,7 +1443,8 @@ function Content({
   const [prepStatus, setPrepStatus] = useState({ text: '', count: 0 })
   const prepareButtonId = `${fid}-prepare`
   const prepareRegionId = `${fid}-prepare-region`
-  const prepareOffered = twoEngines && doc.engine === LLAMA
+  // The prepare adds Strata to a profile that is on llama.cpp alone (brief 121).
+  const prepareOffered = twoEngines && doc.llama !== null && doc.strata === null
   /** Closes the card and puts the focus back on its button (99.2). */
   function closePrepare() {
     setPrepareOpen(false)
@@ -1376,29 +1463,11 @@ function Content({
     '{0}',
   )
   // Brief 48, CM7d: where the profile was downloaded from, the head's last row.
-  const origin = originOf(doc.origin)
+  const origin = originOf(doc.llama?.origin)
   const [loaded, setLoaded] = useState<Loaded>({
     revision: doc.revision,
     values: doc.values,
   })
-  // The document read again beside the form (22 D.4, and 23 A2.3 after a
-  // switch): the revision the next save sends is the one that read gave, so a
-  // page the switch brought saves with the revision the switch's write left
-  // behind, and is never refused as stale. The values stay as the page holds
-  // them: a read again answers a refusal, not an edit.
-  const [read, setRead] = useState({ id: doc.id, revision: doc.revision })
-  if (read.id !== doc.id || read.revision !== doc.revision) {
-    setRead({ id: doc.id, revision: doc.revision })
-    setLoaded((l) => ({ ...l, revision: doc.revision }))
-  }
-  // A rename's fresh read (28 V2d.6): its revision is adopted only when its
-  // values are the ones the form loaded, else the next save keeps today's 409.
-  const [seenRenames, setSeenRenames] = useState(renames)
-  if (seenRenames !== renames) {
-    setSeenRenames(renames)
-    if (renamedDoc !== null && sameFileValues(renamedDoc.values, loaded.values))
-      setLoaded({ ...loaded, revision: renamedDoc.revision })
-  }
   const [draft, setDraft] = useState<Record<string, string>>(doc.values)
   // The box state of the number fields the form edits (156): the text a field
   // holds is kept while its box is ticked, so unticking gives it back.
@@ -1425,6 +1494,31 @@ function Content({
   // of the Save bar names them, and the next edit or save takes it away; 56
   // RO.1 keeps the ones its buttons sent out of it.
   const offer = useRestartOffer()
+  // The Strata form's rows (brief 121): its edits answer the status line and
+  // the restart offer as the llama.cpp form's do.
+  const strata = useStrataForm(doc.strata?.values ?? {}, () => {
+    setPhase((p) => (p === 'saving' ? p : 'idle'))
+    offer.edited()
+  })
+  // A Strata form that arrives with a read (a prepare added it): its keys are
+  // the form's base.
+  const [hadStrata, setHadStrata] = useState(doc.strata !== null)
+  if (hadStrata !== (doc.strata !== null)) {
+    setHadStrata(doc.strata !== null)
+    strata.adopt(doc.strata?.values ?? {})
+  }
+  // A rename's fresh read (28 V2d.6): its revision is adopted only when its
+  // values are the ones the form loaded, else the next save keeps today's 409.
+  const [seenRenames, setSeenRenames] = useState(renames)
+  if (seenRenames !== renames) {
+    setSeenRenames(renames)
+    if (
+      renamedDoc !== null &&
+      sameFileValues(renamedDoc.values, loaded.values) &&
+      sameFileValues(renamedDoc.strata?.values ?? {}, strata.loaded)
+    )
+      setLoaded({ ...loaded, revision: renamedDoc.revision })
+  }
   // The rows the last save left unapplied (30 N2.1): shown while the phase is
   // saved-unfit, so the next edit or save takes them away (N2.4).
   const [unfit, setUnfit] = useState<NotConvergedRow[]>([])
@@ -1472,7 +1566,14 @@ function Content({
   }
   const memory = useCardMemory(
     'model-profile',
-    ['tags', 'assets', ...pageCards().map((card) => card.id)],
+    [
+      'tags',
+      SHARED_CARD,
+      'assets',
+      ...pageCards()
+        .map((card) => card.id)
+        .filter((id) => id !== SHARED_CARD),
+    ],
     ['assets'],
   )
   /** Opens the card holding a field before the focus goes to it (23 K.6). */
@@ -1716,6 +1817,21 @@ function Content({
   // value became, is no change. The number fields count the same way, so the
   // dirtiness and the body of the save come from one function (157).
   const changes = changed()
+  // The document read again beside the form (22 D.4): the revision the next
+  // save sends is the one that read gave, so it is never refused as stale, and
+  // its values are every form's base, the edits staying on top (MP121.10b).
+  const [read, setRead] = useState({ id: doc.id, revision: doc.revision })
+  // Set by such a read that clashed, for the bar to say so below (MP121.22).
+  const [readClashed, setReadClashed] = useState(false)
+  if (read.id !== doc.id || read.revision !== doc.revision) {
+    setRead({ id: doc.id, revision: doc.revision })
+    const clash = layOver(doc, loaded, changes)
+    // The lines of an earlier read stay.
+    setClashes((c) => ({ ...c, ...clash }))
+    const strataClash = strata.follow(doc.strata?.values ?? {})
+    if (Object.keys({ ...clash, ...strataClash }).length > 0)
+      setReadClashed(true)
+  }
   // 42 NG.3: a box changed and not saved marks its row, as long as it differs
   // from the file; the key is the box's own (42 NG.9: no line for a box).
   const boxChanges: Record<string, string> = Object.fromEntries(
@@ -1739,25 +1855,11 @@ function Content({
         ),
     ),
   )
-  const dirty = Object.keys(edits).length > 0 || pickerDirty || anyPickerDirty
-  // 22 E.7: the summary follows the saved values: the model's file name, or the
-  // Hugging Face repo when there is no model.
-  const summaryName = modelFileName(loaded.values) || savedRepo
-  // 105.4: a Strata profile has no model key: its model is a pack folder or a
-  // native file.
-  const engine = engineName(doc.engine)
-  const strataPack = modelFileName({ model: loaded.values['pack'] ?? '' })
-  const strataNative = modelFileName({ model: loaded.values['native'] ?? '' })
-  const summaryLine =
-    doc.engine === STRATA
-      ? strataPack !== ''
-        ? t('model-profile-summary-strata-pack', engine, strataPack)
-        : strataNative !== ''
-          ? t('model-profile-summary-strata-native', engine, strataNative)
-          : t('model-profile-summary-strata-none', engine)
-      : summaryName === ''
-        ? t('model-profile-summary-no-model', engine)
-        : t('model-profile-summary', engine, summaryName)
+  const dirty =
+    Object.keys(edits).length > 0 ||
+    pickerDirty ||
+    anyPickerDirty ||
+    strata.dirty
   const [archBefore, archAfter] = t('model-profile-arch-unknown', '{0}').split(
     '{0}',
   )
@@ -1772,11 +1874,33 @@ function Content({
   // one, `{ model: undefined }` leaves the key behind).
   const marked =
     Object.values(fields.errors).some((text) => text !== undefined) ||
+    Object.values(strata.errors).some((text) => text !== undefined) ||
     pickErrors.model !== undefined ||
     pickers.some((p) =>
       Object.values(p.errors).some((text) => text !== undefined),
     )
   const alerts = useSaveAlert(renewals, dirty, phase === 'saving', marked)
+  // The note of a 409 names every row whose line stands; a refusal the bar
+  // already shows stays.
+  if (readClashed) {
+    setReadClashed(false)
+    if (alerts.alert === null || alerts.alert.tone === 'note') {
+      const lines = Object.fromEntries(
+        strataRows()
+          .filter((row) => strata.elsewhere(row.key) !== undefined)
+          .map((row) => [row.key, strata.loaded[row.key] ?? null]),
+      )
+      // A picker's line stands from the clash alone, a card row's while its
+      // edit does too.
+      const pickerKeys = ['model', ...HF_KEYS, ...MM_KEYS, ...DRAFT_KEYS]
+      const standing = Object.fromEntries(
+        Object.entries(clashes).filter(
+          ([key]) => pickerKeys.includes(key) || key in changes,
+        ),
+      )
+      alerts.setAlert(clashNote(standing, lines))
+    }
+  }
 
   // The bar's Reload asks before dropping the edits, and the focus goes back
   // to the button when the answer is kept (145).
@@ -1866,7 +1990,9 @@ function Content({
     if (h3 === null) return
     flushSync(() => {
       setJumpOpen(false)
-      memory.show(id.slice(cardHeadingId('').length))
+      const card = id.slice(cardHeadingId('').length)
+      memory.show(card)
+      strata.cards.show(card)
     })
     h3.focus()
     h3.scrollIntoView()
@@ -2011,34 +2137,19 @@ function Content({
     view.current = { changed, loaded }
   })
 
-  /** Brief 41 (F1.1 to F1.12): a save met a change elsewhere. The model profile
-   * is read again, the form keeps its edits on top of the fresh values, and the
-   * bar says what happened. Nothing is saved here. */
-  async function rebase() {
-    saving.current = true
-    setRebasing(true)
-    const a = await readModelProfile(doc.id)
-    saving.current = false
-    setRebasing(false)
-    if (a === 'signed-out' || a === 'revoked') {
-      alerts.sessionEnded(a === 'revoked')
-      return
-    }
-    if (!('doc' in a)) {
-      alerts.setAlert(
-        a.error === 'not-found'
-          ? { text: t('api-no-model-profile-named') }
-          : { text: t('save-rebase-failed'), action: 'reload' },
-      )
-      return
-    }
-    const { changed: edits, loaded: base } = view.current
-    const mine: Edits = edits()
+  /** Brief 41: a fresh document becomes the base and the edits `mine` stay on
+   * top, for a save that met a change elsewhere and for a read again beside the
+   * form. Answers the keys that clashed with those edits. */
+  function layOver(
+    fresh: ModelProfileDoc,
+    base: Loaded,
+    mine: Edits,
+  ): Record<string, string | null> {
     const mineSpec = mine['spec-type']
     // The generic clash is the keys but spec-type, which the two below split.
     const others: Edits = { ...mine }
     delete others['spec-type']
-    const clash = clashesOf(base.values, a.doc.values, others)
+    const clash = clashesOf(base.values, fresh.values, others)
     // 42 NG.9: the picker clashes on its draft entries only; each box that the
     // user changed keeps its state, and clashes when the file changed its type.
     const draftOnly = (v: string | null | undefined) =>
@@ -2050,24 +2161,32 @@ function Content({
     const pickEdited = draftPick.specEdited() !== undefined
     const draftClash = clashesOf(
       { 'spec-type': draftOnly(base.values['spec-type']) },
-      { 'spec-type': draftOnly(a.doc.values['spec-type']) },
+      { 'spec-type': draftOnly(fresh.values['spec-type']) },
       pickEdited && mineSpec !== undefined
         ? { 'spec-type': draftOnly(mineSpec) }
         : {},
     )
     if ('spec-type' in draftClash)
-      clash['spec-type'] = a.doc.values['spec-type'] ?? null
+      clash['spec-type'] = fresh.values['spec-type'] ?? null
     // 42 NG.9: a box the user changed keeps its state; a box not changed
     // follows the fresh file. No box shows a line, so none is named in the bar.
     const baseEntries = specTypeEntries(base.values['spec-type'] ?? '')
     const userTypes = [...NGRAM_TYPES, ...unknownHeld].filter(
       (type) => ngramOn(type) !== baseEntries.includes(type),
     )
-    // Clean: edits were there and every one now equals the fresh value (F1.9).
-    const clean =
-      Object.keys(mine).length > 0 && !stillEdited(a.doc.values, mine)
-    // The pickers' keys follow the model file's, in page order (41 F1.5, 40 F.13).
-    const rows = [
+    setLoaded({ revision: fresh.revision, values: fresh.values })
+    setDraft(applyEdits(fresh.values, mine))
+    setBoxed(numberStates(applyEdits(fresh.values, mine)))
+    setNgramBox(
+      Object.fromEntries(userTypes.map((type) => [type, ngramOn(type)])),
+    )
+    return clash
+  }
+
+  /** The rows a clash may name, in page order: the pickers' keys follow the
+   * model file's (41 F1.5, 40 F.13). */
+  function clashRows() {
+    return [
       { key: 'model', label: t('model-profile-model-file') },
       ...HF_KEYS.map((key) => ({ key, label: t('model-profile-hf-repo') })),
       ...MM_KEYS.map((key) => ({ key, label: MMPROJ })),
@@ -2077,53 +2196,109 @@ function Content({
       })),
       ...rowsOf(pageCards()),
     ]
-    const first = rows.find((row) => row.key in clash)
-    // The first clash of a picker takes the focus on its control: the Model file
-    // combobox for the model and the download pair (brief 49: their line sits
-    // under that field), else the checked radio of the projector or the draft
-    // (40 F.13).
-    const pickerFocus =
-      first === undefined
-        ? null
-        : first.key === 'model' || HF_KEYS.includes(first.key)
-          ? pickIds.file
-          : MM_KEYS.includes(first.key)
-            ? radioId(mm.ids, mm.source)
-            : DRAFT_KEYS.includes(first.key)
-              ? radioId(draftPick.ids, draftPick.source)
-              : null
+  }
+
+  /** The bar's note naming the clashed rows of every part. */
+  function clashNote(
+    clash: Record<string, string | null>,
+    strataClash: Record<string, string | null>,
+  ) {
+    return {
+      text: t(
+        'save-rebased-clash',
+        [
+          clashLabels(clashRows(), clash),
+          clashLabels(strataRows(), strataClash),
+        ]
+          .filter((one) => one !== '')
+          .join(', '),
+      ),
+      tone: 'note' as const,
+    }
+  }
+
+  /** Brief 41 (F1.1 to F1.12): a save met a change elsewhere. The model profile
+   * is read again, the form keeps its edits on top of the fresh values, and the
+   * bar says what happened. Nothing is saved here. Brief 121 (MP121.10): a
+   * refusal after a form was written reads it again `quiet`ly: the fresh
+   * document is the base and the edits stay on top, and the marks, the bar and
+   * the focus are the refusal's. */
+  async function rebase(quiet = false) {
+    saving.current = true
+    setRebasing(true)
+    const a = await readModelProfile(doc.id)
+    saving.current = false
+    setRebasing(false)
+    if (a === 'signed-out' || a === 'revoked') {
+      alerts.sessionEnded(a === 'revoked')
+      return
+    }
+    if (!('doc' in a)) {
+      if (!quiet)
+        alerts.setAlert(
+          a.error === 'not-found'
+            ? { text: t('api-no-model-profile-named') }
+            : { text: t('save-rebase-failed'), action: 'reload' },
+        )
+      return
+    }
+    const { changed: edits, loaded: base } = view.current
+    const mine: Edits = edits()
+    // Clean: edits were there and every one now equals the fresh value (F1.9).
+    const clean =
+      (Object.keys(mine).length > 0 || strata.dirty) &&
+      !stillEdited(a.doc.values, mine) &&
+      !stillEdited(a.doc.strata?.values ?? {}, strata.changes)
+    const rows = clashRows()
+    let strataFirst: ReturnType<typeof strataRows>[number] | undefined
+    let first: (typeof rows)[number] | undefined
+    let pickerFocus: string | null = null
     flushSync(() => {
-      setLoaded({ revision: a.doc.revision, values: a.doc.values })
-      setDraft(applyEdits(a.doc.values, mine))
-      setBoxed(numberStates(applyEdits(a.doc.values, mine)))
-      setClashes(clash)
+      const clash = layOver(a.doc, base, mine)
+      const strataClash = strata.rebase(a.doc.strata?.values ?? {}, quiet)
+      strataFirst = strataRows().find((row) => row.key in strataClash)
+      first = rows.find((row) => row.key in clash)
+      // The first clash of a picker takes the focus on its control: the Model file
+      // combobox for the model and the download pair (brief 49: their line sits
+      // under that field), else the checked radio of the projector or the draft
+      // (40 F.13).
       // A pending removal (brief 51, 51.3) does not survive the rebase: the
       // fresh read decides whether the box stays marked.
       setOtherRemoved(false)
-      setNgramBox(
-        Object.fromEntries(userTypes.map((type) => [type, ngramOn(type)])),
-      )
+      pickerFocus =
+        first === undefined
+          ? null
+          : first.key === 'model' || HF_KEYS.includes(first.key)
+            ? pickIds.file
+            : MM_KEYS.includes(first.key)
+              ? radioId(mm.ids, mm.source)
+              : DRAFT_KEYS.includes(first.key)
+                ? radioId(draftPick.ids, draftPick.source)
+                : null
+      setClashes(quiet ? {} : clash)
+      if (quiet) return
       fields.set({})
+      strata.setErrors({})
       setPhase(clean ? 'rebased-clean' : 'idle')
       alerts.setAlert(
         clean
           ? null
-          : first === undefined
+          : first === undefined && strataFirst === undefined
             ? { text: t('save-rebased'), tone: 'note' }
-            : {
-                text: t('save-rebased-clash', clashLabels(rows, clash)),
-                tone: 'note',
-              },
+            : clashNote(clash, strataClash),
       )
       // The picker is the Assets card's: opened before the focus lands, so the
       // control is on screen when focusControl measures it.
       if (pickerFocus !== null) memory.open('assets')
     })
+    if (quiet) return
     if (pickerFocus !== null) {
       focusControl(document.getElementById(pickerFocus))
     } else if (first !== undefined) {
       reveal(first.key)
       focusField(first.key)
+    } else if (strataFirst !== undefined) {
+      strata.focusField(strataFirst.key)
     }
   }
 
@@ -2262,7 +2437,12 @@ function Content({
         (m) =>
           m.model !== undefined || m.hf !== undefined || m.list !== undefined,
       )
-    if (failures.length > 0 || pickFails) {
+    // The Strata form's checks (98c.6), made with the llama.cpp form's: the
+    // first failure in page order takes the focus, the Strata part last.
+    // An unavailable engine's form is read only, so it is not checked
+    // (MP121.10b).
+    const strataFailures = strataFrozen ? [] : strata.failures()
+    if (failures.length > 0 || pickFails || strataFailures.length > 0) {
       const first = failures[0]
       // Rendered first, so the focused control is announced with its error.
       flushSync(() => {
@@ -2270,11 +2450,16 @@ function Content({
         fields.set(
           Object.fromEntries(failures.map(([row, error]) => [row.key, error])),
         )
+        strata.setErrors(Object.fromEntries(strataFailures))
         setPickErrors(pickMark === undefined ? {} : { model: pickMark })
         pickers.forEach((p, at) => p.setErrors(optionalMarks[at]!))
         // The picker is the Assets card's: opened before the focus lands.
-        if (first === undefined) memory.open('assets')
+        if (first === undefined && pickFails) memory.open('assets')
       })
+      if (first === undefined && !pickFails) {
+        strata.focusField(strataFailures[0]![0])
+        return
+      }
       if (first === undefined) {
         const at = optionalMarks.findIndex(
           (m) =>
@@ -2313,18 +2498,35 @@ function Content({
     if (!dirty) return
     const sent = draft
     const sentBoxed = boxed
+    const sentStrata = strata.draft
     const values = changes
+    const strataValues = strata.changes
+    // MP121.10: the shared keys go as the profile's own, and each form the
+    // profile has gets its changed keys; a form with none is not sent.
+    const shared: Edits = {}
+    const own: Edits = {}
+    for (const [key, value] of Object.entries(values))
+      (SHARED_KEYS.includes(key) ? shared : own)[key] = value
+    const forms: Record<string, Edits> = {}
+    if (doc.llama !== null && Object.keys(own).length > 0)
+      forms['llama.cpp'] = own
+    if (doc.strata !== null && Object.keys(strataValues).length > 0)
+      forms['strata'] = strataValues
     saving.current = true
     setPhase('saving')
     alerts.setAlert(null)
     fields.set({})
+    strata.setErrors({})
     // 56 RO.5: a new save clears the restart offer's context, as the phase
     // move does today; the answer sets a fresh one.
     offer.answer([])
-    const answer = await sendModelProfileSave(
+    const { answer, part, saved } = await sendDocumentSave(
       doc.id,
       loaded.revision,
-      values,
+      {
+        ...(Object.keys(shared).length > 0 ? { values: shared } : {}),
+        ...(Object.keys(forms).length > 0 ? { forms } : {}),
+      },
       nameOf,
     )
     saving.current = false
@@ -2346,6 +2548,7 @@ function Content({
       setBoxed((b) => (b === sentBoxed ? numberStates(next.values) : b))
       setClashes({})
       setNgramBox({})
+      strata.saved(sentStrata, strataValues)
       offer.answer(answer.restart)
       setUnfit(answer.unfit)
       setPhase(
@@ -2367,6 +2570,17 @@ function Content({
       return
     }
     setPhase('idle')
+    // MP121.10: a call that wrote before the answer came leaves the document
+    // changed under the page: it is read again and is the base, the edits stay
+    // on top, so what was written stops counting as changed. The refusal, its
+    // mark and its focus stay.
+    if (
+      saved.length > 0 &&
+      answer.kind !== 'changed-elsewhere' &&
+      answer.kind !== 'signed-out' &&
+      answer.kind !== 'revoked'
+    )
+      await rebase(true)
     switch (answer.kind) {
       // The session's answers: the bar's alert with Sign in after it, the
       // edits kept (151, 153).
@@ -2380,6 +2594,17 @@ function Content({
         await rebase()
         return
       case 'refused': {
+        // MP121.10: the Strata form's refusal marks its own row, `part` telling
+        // it from the llama.cpp form's key of the same name.
+        if (part === 'strata') {
+          const row = strata.refused(answer.key, answer.field)
+          flushSync(() => {
+            alerts.setAlert({ text: t('save-refused', answer.text) })
+            if (row !== undefined) strata.setErrors({ [row]: answer.text })
+          })
+          if (row !== undefined) strata.focusField(row)
+          return
+        }
         // 42 NG.8: a refusal of spec-type is the box's: the first unknown entry
         // ticked, else the first ticked box, else ngram-mod's.
         if (answer.field === 'spec-type') {
@@ -2625,6 +2850,7 @@ function Content({
     if (saving.current || !dirty) return
     setDraft(loaded.values)
     setBoxed(numberStates(loaded.values))
+    strata.discard()
     fields.set({})
     setClashes({})
     // 22 E.3, brief 49: the picker goes back to what is saved: the kept
@@ -2647,9 +2873,13 @@ function Content({
     offer.discarded()
   }
 
-  // A profile whose engine is not installed keeps its fields to read, with no
-  // Save bar (98.10); its Delete and the confirm stay.
-  const frozen = doc.engineAvailable === false && doc.engine !== LLAMA
+  // A profile with no form has nothing to save: no Save bar, its Sampling card
+  // read-only (MP121.11). An engine that is not installed keeps its own part's
+  // fields to read (98.10, MP121.9); the other parts stay editable.
+  const noForm = doc.llama === null && doc.strata === null
+  const strataFrozen = doc.strata?.available === false
+  // D2: the parts are told by their headings where they tell something apart.
+  const partsOn = twoEngines || doc.strata !== null
   const barBody = (
     <>
       {/* 16 17d.4a: the restart the save left to make, a row of the bar
@@ -2736,51 +2966,57 @@ function Content({
       />
     </Card>
   )
-  // The page's Delete for the Strata form (98c.7): the Save bar's Delete, its
-  // reason and its confirm, as the llama.cpp form's bar holds them.
-  const strataDelete: PageDelete = {
-    id: 'model-profile-delete',
-    label: t('model-profile-delete'),
-    disabled: !canDelete,
-    expanded: confirming,
-    reason:
-      doc.name === null
-        ? t('names-failed')
-        : shadows.length > 0
-          ? t('model-profile-delete-blocked')
-          : (modelProfileInUseReason(doc.usedBy) ?? ''),
-    reasonId:
-      doc.name === null
-        ? 'model-profile-names-status'
-        : shadows.length > 0
-          ? 'model-profile-delete-blocked'
-          : undefined,
-    onOpen: openDelete,
-    children: barBody,
+  // What both card lists take (the Every engine part's and the llama.cpp part's).
+  const cardsPage = {
+    values: draft,
+    loaded: gateValues,
+    onEdit: edit,
+    boxed,
+    onTick: tickBoxed,
+    onBoxText: textBoxed,
+    errors: fields.errors,
+    cards: memory,
+    changes: { ...changes, ...boxChanges },
+    elsewhere: { fresh: clashes, onUse: useElsewhere },
+    ngram: { on: ngramOn, tick: tickNgram, unknown: unknownHeld },
   }
+  const archNotice = (
+    // Brief 116 (CL116.3, CL116.4): always mounted, so the notice is announced
+    // once when a read turns it on.
+    <div role="status">
+      {archUnknown !== null && (
+        <div className="notice">
+          <div>
+            <p>
+              {archBefore}
+              <span className="mono">{archUnknown}</span>
+              {archAfter ?? ''}
+            </p>
+            <p>{t('model-profile-arch-unknown-next')}</p>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+  const part = (
+    id: string,
+    title: string,
+    intro: ReactNode,
+    body: ReactNode,
+  ) => (
+    // The same elements whether or not the parts are drawn, so a late answer of
+    // the engines' list remounts nothing (MP121.10b).
+    <section
+      aria-labelledby={partsOn ? `${fid}-part-${id}` : undefined}
+      data-bare={partsOn ? undefined : ''}
+    >
+      {partsOn && <h2 id={`${fid}-part-${id}`}>{title}</h2>}
+      {partsOn && intro}
+      {body}
+    </section>
+  )
   return (
     <>
-      {/* H11a.1: the summary line is the first thing under the h1: the engine
-          of the read and the model file it points at, as plain text (a long
-          file name wraps in the column). It says nothing on its own: it is
-          none of the page's live regions. */}
-      <p className="model-profile-summary">{summaryLine}</p>
-      {/* Brief 116 (CL116.3, CL116.4): always mounted, so the notice is
-          announced once when a read turns it on. */}
-      <div role="status">
-        {doc.engine !== STRATA && archUnknown !== null && (
-          <div className="notice">
-            <div>
-              <p>
-                {archBefore}
-                <span className="mono">{archUnknown}</span>
-                {archAfter ?? ''}
-              </p>
-              <p>{t('model-profile-arch-unknown-next')}</p>
-            </div>
-          </div>
-        )}
-      </div>
       {/* 105.9, 105.10: always in the page, so the Discard's words land in a
           node that was already there; emptied, not unmounted, by a new prepare. */}
       <p role="status" className="save-status">
@@ -2833,41 +3069,8 @@ function Content({
         </>
       )}
       {/* Brief 22 IP5.4: the profile has no on/off state, so the state line of
-          24 A2.1 is gone with its switch. The origin is the head's one row
-          left (brief 93): the instance profiles that list the model are in the
-          Used by section under it. */}
-      {origin && (
-        <dl className="assets">
-          {/* Brief 48, CM7d (48.34 to 48.37): the download's origin, read only:
-            the repo links its Hugging Face page in a new tab, and the muted
-            span names the tag and the first 12 characters of the commit. A
-            profile with no origin, or a malformed one, has no row. */}
-          <Fragment>
-            <dt>{t('model-profile-origin')}</dt>
-            <dd>
-              <a
-                href={hfRepoHref(origin.repo)}
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                {origin.repo}
-              </a>{' '}
-              <span className="muted">
-                {origin.tag === ''
-                  ? t(
-                      'model-profile-origin-at-commit',
-                      origin.commit.slice(0, 12),
-                    )
-                  : t(
-                      'model-profile-origin-at',
-                      origin.tag,
-                      origin.commit.slice(0, 12),
-                    )}
-              </span>
-            </dd>
-          </Fragment>
-        </dl>
-      )}
+          24 A2.1 is gone with its switch. The Used by section holds the instance
+          profiles that list the model (brief 93). */}
       {/* Brief 93 (93.1 to 93.5): the section says where each configuration of
           the model is set. Each configuration links to its entry of the
           instance profile that holds it, and the profile to its page. A model
@@ -2938,51 +3141,51 @@ function Content({
           </>
         )}
       </section>
-      {doc.engine === 'strata' ? (
-        <FieldsOff.Provider value={frozen}>
-          <section>
-            <h2 className="visually-hidden">
-              {t('model-profile-settings-title')}
-            </h2>
-            {dropped && (
-              <p role="alert" className="alert">
-                {t('server-edits-dropped')}
-              </p>
-            )}
-            {tagsCard}
-            {!doc.engineAvailable && (
-              <p className="notice">
-                <Icon name="triangle-alert" />
-                {t('model-profile-engine-unavailable', engineName(doc.engine))}
-              </p>
-            )}
-            <StrataModelForm
-              id={doc.id}
-              doc={doc}
-              renewals={renewals}
-              renames={renames}
-              pageDelete={strataDelete}
-              onDirty={formDirty}
-              onReload={onReload}
-              onRenewed={onRenewed}
-              nameOf={nameOf}
-              onInstances={onInstances}
-            />
-          </section>
-        </FieldsOff.Provider>
-      ) : (
-        <FieldsOff.Provider value={frozen}>
-          <section>
-            {/* 22 D4.32: the heading is for the outline, so the page keeps one
-            title above the form; the eye sees the cards' own headings. */}
-            <h2 className="visually-hidden">
-              {t('model-profile-settings-title')}
-            </h2>
-            {dropped && (
-              <p role="alert" className="alert">
-                {t('server-edits-dropped')}
-              </p>
-            )}
+      {origin && (
+        <dl className="assets">
+          {/* Brief 48, CM7d (48.34 to 48.37): the download's origin, read only:
+            the repo links its Hugging Face page in a new tab, and the muted
+            span names the tag and the first 12 characters of the commit. A
+            profile with no origin, or a malformed one, has no row. */}
+          <Fragment>
+            <dt>{t('model-profile-origin')}</dt>
+            <dd>
+              <a
+                href={hfRepoHref(origin.repo)}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                {origin.repo}
+              </a>{' '}
+              <span className="muted">
+                {origin.tag === ''
+                  ? t(
+                      'model-profile-origin-at-commit',
+                      origin.commit.slice(0, 12),
+                    )
+                  : t(
+                      'model-profile-origin-at',
+                      origin.tag,
+                      origin.commit.slice(0, 12),
+                    )}
+              </span>
+            </dd>
+          </Fragment>
+        </dl>
+      )}
+      <section>
+        {!partsOn && (
+          <h2 className="visually-hidden">
+            {t('model-profile-settings-title')}
+          </h2>
+        )}
+        {dropped && (
+          <p role="alert" className="alert">
+            {t('server-edits-dropped')}
+          </p>
+        )}
+        {doc.llama !== null && (
+          <>
             {/* 196: the jump list is the page's TOC, between the heading and the
             engine Notice (or the Engine field when there is none), a list of
             buttons that move the focus. H10.1: the list is labelled by its own
@@ -3021,13 +3224,15 @@ function Content({
               >
                 {[
                   { id: cardHeadingId('tags'), title: t('model-profile-tags') },
+                  ...cardJumps().slice(0, 1),
                   {
                     id: cardHeadingId('assets'),
                     title: t('model-profile-assets'),
                   },
-                  ...cardJumps(),
+                  ...cardJumps().slice(1),
+                  ...(doc.strata === null ? [] : strata.jumps()),
                 ].map(({ id, title }) => (
-                  <li key={title}>
+                  <li key={id}>
                     {/* H9a.1: no class, so .jump ul button owns the look of the
                     index entry and no .secondary declaration is overridden. */}
                     <button type="button" onClick={() => jump(id)}>
@@ -3037,258 +3242,262 @@ function Content({
                 ))}
               </ul>
             </nav>
-            {/* 194: the Notice of 2h.1 is gone: the read-only fields say so where
-            they sit; only the engine Notice of 72 stays. */}
-            {!doc.engineAvailable && (
-              <p className="notice">
-                <Icon name="triangle-alert" />
-                {t('model-profile-engine-unavailable', engineName(doc.engine))}
-              </p>
-            )}
-            {/* H11a.3: the Assets card is the page's one disclosure: its heading
-            holds the button that opens and closes the body, so the h3 stays a
-            heading (a details summary would lose the role, section 0) and the
-            jump target of 196 keeps its id. The body carries hidden, not a
-            class: it has no rail of the 1280 px kind (section 0). */}
-            <CardControls memory={memory} />
+          </>
+        )}
+        {noForm && (
+          <p className="notice">
+            <Icon name="triangle-alert" />
+            {t('model-profile-no-engine-notice')}
+          </p>
+        )}
+        <CardControls
+          memory={{
+            ...memory,
+            expandAll: () => {
+              memory.expandAll()
+              strata.cards.expandAll()
+            },
+            collapseAll: () => {
+              memory.collapseAll()
+              strata.cards.collapseAll()
+            },
+          }}
+        />
+        {part(
+          'shared',
+          t('model-profile-part-shared'),
+          <p className="intro">{t('model-profile-part-shared-intro')}</p>,
+          <>
             {tagsCard}
-            <section className="card assets-card">
-              {/* H11a.5: a native button, so Enter and Space come with it, and the
+            <FieldsOff.Provider value={noForm}>
+              <ModelProfileCards shared {...cardsPage} />
+            </FieldsOff.Provider>
+          </>,
+        )}
+        {doc.llama !== null &&
+          part(
+            'llama',
+            engineName(LLAMA),
+            null,
+            <>
+              {archNotice}
+              {!doc.llama.available && (
+                <p className="notice">
+                  <Icon name="triangle-alert" />
+                  {t('model-profile-engine-unavailable', engineName(LLAMA))}
+                </p>
+              )}
+              <section className="card assets-card">
+                {/* H11a.5: a native button, so Enter and Space come with it, and the
               focus it is pressed with stays on it: the body holds nothing
               focusable, so closing strands nothing. */}
-              <h3 id={cardHeadingId('assets')} tabIndex={-1}>
-                <button
-                  type="button"
-                  id="model-profile-assets-toggle"
-                  aria-controls="model-profile-assets-body"
-                  aria-expanded={memory.isOpen('assets')}
-                  onClick={(e) => {
-                    e.currentTarget.focus()
-                    memory.toggle('assets')
-                  }}
-                >
-                  <span>{t('model-profile-assets')}</span>
-                  <ChangedCount
-                    count={
-                      (pickerDirty ||
-                        anyPickerDirty ||
-                        otherPending ||
-                        'ple' in changes) &&
-                      !memory.isOpen('assets')
-                        ? 1
-                        : 0
-                    }
-                  />
-                  {/* Section 0 of the brief: the chevron follows the text, and the
+                <h3 id={cardHeadingId('assets')} tabIndex={-1}>
+                  <button
+                    type="button"
+                    id="model-profile-assets-toggle"
+                    aria-controls="model-profile-assets-body"
+                    aria-expanded={memory.isOpen('assets')}
+                    onClick={(e) => {
+                      e.currentTarget.focus()
+                      memory.toggle('assets')
+                    }}
+                  >
+                    <span>{t('model-profile-assets')}</span>
+                    <ChangedCount
+                      count={
+                        (pickerDirty ||
+                          anyPickerDirty ||
+                          otherPending ||
+                          'ple' in changes) &&
+                        !memory.isOpen('assets')
+                          ? 1
+                          : 0
+                      }
+                    />
+                    {/* Section 0 of the brief: the chevron follows the text, and the
                   stylesheet turns it with the state. */}
-                  <Icon name="chevron-down" />
-                </button>
-              </h3>
-              {/* The read-only note of 195 stays outside the body: a closed card
+                    <Icon name="chevron-down" />
+                  </button>
+                </h3>
+                {/* The read-only note of 195 stays outside the body: a closed card
               hides the rows, not the words that say why. */}
-              <p className="intro">{t('model-profile-assets-read-only')}</p>
-              <div
-                id="model-profile-assets-body"
-                hidden={!memory.isOpen('assets')}
-              >
-                <dl className="assets">
-                  {assetRows(doc).slice(0, 1).map(AssetItem)}
-                </dl>
-                {/* 22 E.1, brief 49 (49.1): the Model file row is the source
+                <p className="intro">{t('model-profile-assets-read-only')}</p>
+                <div
+                  id="model-profile-assets-body"
+                  hidden={!memory.isOpen('assets')}
+                >
+                  <dl className="assets">
+                    {assetRows(doc).slice(0, 1).map(AssetItem)}
+                  </dl>
+                  {/* 22 E.1, brief 49 (49.1): the Model file row is the source
                 picker, right after the Engine row; the other rows stay
                 read-only. */}
-                {/* 39 DL1.2: the picker's box, marked when changed, holds its
+                  {/* 39 DL1.2: the picker's box, marked when changed, holds its
                 field, its status line and its alert, and first the notice of
                 a held download key or source (49.4, 49.9). */}
-                <div
-                  className={
-                    pickerChanged ? 'source-picker changed' : 'source-picker'
-                  }
-                >
-                  {heldNotice !== null && (
-                    <p className="notice" id={heldNotice.id}>
-                      {heldNotice.text}
-                    </p>
-                  )}
-                  {/* Brief 51 (51.1, 51.2, design choice 1): the Remove of the
+                  <div
+                    className={
+                      pickerChanged ? 'source-picker changed' : 'source-picker'
+                    }
+                  >
+                    {heldNotice !== null && (
+                      <p className="notice" id={heldNotice.id}>
+                        {heldNotice.text}
+                      </p>
+                    )}
+                    {/* Brief 51 (51.1, 51.2, design choice 1): the Remove of the
                   held source, right after the notice and outside it, on its
                   own line; a pending removal leaves no button (51.3, 51.4). */}
-                  {otherSource !== null && !otherPending && (
-                    <button
-                      type="button"
-                      className="secondary"
-                      onClick={removeOther}
-                    >
-                      {t('model-source-other-remove', otherSource[0])}
-                    </button>
-                  )}
-                  {pickerChanged && <ChangedText id={pickId} />}
-                  <ModelSourceFields
-                    elsewhere={pickElsewhere}
-                    ctl={ctl}
-                    source="file"
-                    noHf
-                    errors={pickErrors}
-                    fileNote={fileKept ? t('model-file-kept') : undefined}
-                    hideCount={fileKept && ctl.folder.state === 'ready'}
-                    fileDescribed={
-                      [
-                        heldNotice?.id,
-                        pickerChanged ? `${pickId}-changed` : undefined,
-                      ]
-                        .filter((one) => one !== undefined)
-                        .join(' ') || undefined
-                    }
+                    {otherSource !== null && !otherPending && (
+                      <button
+                        type="button"
+                        className="secondary"
+                        onClick={removeOther}
+                      >
+                        {t('model-source-other-remove', otherSource[0])}
+                      </button>
+                    )}
+                    {pickerChanged && <ChangedText id={pickId} />}
+                    <ModelSourceFields
+                      elsewhere={pickElsewhere}
+                      ctl={ctl}
+                      source="file"
+                      noHf
+                      errors={pickErrors}
+                      fileNote={fileKept ? t('model-file-kept') : undefined}
+                      hideCount={fileKept && ctl.folder.state === 'ready'}
+                      fileDescribed={
+                        [
+                          heldNotice?.id,
+                          pickerChanged ? `${pickId}-changed` : undefined,
+                        ]
+                          .filter((one) => one !== undefined)
+                          .join(' ') || undefined
+                      }
+                      onSignIn={() => {
+                        signInTo.current = 'folder'
+                        askSignIn.open()
+                      }}
+                    />
+                    <p role="status" className="save-status" aria-live="polite">
+                      {pickStatus}
+                    </p>
+                    {pickAlert !== null && (
+                      <p role="alert" className="save-alert">
+                        {pickAlert.text}
+                      </p>
+                    )}
+                    {pickAlert?.signIn && (
+                      <button
+                        type="button"
+                        id={`${pickIds.hf}-sign-in`}
+                        className="secondary"
+                        onClick={() => askSignIn.open()}
+                      >
+                        {t('session-sign-in')}
+                      </button>
+                    )}
+                  </div>
+                  {/* 38 F: the projector, then the draft model. */}
+                  <OptionalPickerView
+                    picker={mm}
+                    label={MMPROJ}
+                    fileLabel={t('model-profile-mmproj-file')}
+                    elsewhere={mmElsewhere}
                     onSignIn={() => {
                       signInTo.current = 'folder'
+                      signInFor.current = 'mmproj'
                       askSignIn.open()
                     }}
+                    openSignIn={() => askSignIn.open()}
                   />
-                  <p role="status" className="save-status" aria-live="polite">
-                    {pickStatus}
-                  </p>
-                  {pickAlert !== null && (
-                    <p role="alert" className="save-alert">
-                      {pickAlert.text}
-                    </p>
-                  )}
-                  {pickAlert?.signIn && (
-                    <button
-                      type="button"
-                      id={`${pickIds.hf}-sign-in`}
-                      className="secondary"
-                      onClick={() => askSignIn.open()}
-                    >
-                      {t('session-sign-in')}
-                    </button>
-                  )}
+                  <OptionalPickerView
+                    picker={draftPick}
+                    label={t('model-profile-draft-model')}
+                    fileLabel={t('model-profile-draft-model-file')}
+                    fileWords={t('model-profile-model-file')}
+                    elsewhere={draftElsewhere}
+                    onSignIn={() => {
+                      signInTo.current = 'folder'
+                      signInFor.current = 'draft'
+                      askSignIn.open()
+                    }}
+                    openSignIn={() => askSignIn.open()}
+                  />
+                  <PleField
+                    off={phase === 'saving'}
+                    value={draft['ple'] ?? ''}
+                    changed={'ple' in changes}
+                    error={fields.errors['ple']}
+                    read={ctl}
+                    onEdit={(text) => edit('ple', text)}
+                  />
+                  <dl className="assets">
+                    {assetRows(assetDoc).slice(1).map(AssetItem)}
+                  </dl>
                 </div>
-                {/* 38 F: the projector, then the draft model. */}
-                <OptionalPickerView
-                  picker={mm}
-                  label={MMPROJ}
-                  fileLabel={t('model-profile-mmproj-file')}
-                  elsewhere={mmElsewhere}
-                  onSignIn={() => {
-                    signInTo.current = 'folder'
-                    signInFor.current = 'mmproj'
-                    askSignIn.open()
-                  }}
-                  openSignIn={() => askSignIn.open()}
-                />
-                <OptionalPickerView
-                  picker={draftPick}
-                  label={t('model-profile-draft-model')}
-                  fileLabel={t('model-profile-draft-model-file')}
-                  fileWords={t('model-profile-model-file')}
-                  elsewhere={draftElsewhere}
-                  onSignIn={() => {
-                    signInTo.current = 'folder'
-                    signInFor.current = 'draft'
-                    askSignIn.open()
-                  }}
-                  openSignIn={() => askSignIn.open()}
-                />
-                <PleField
-                  off={phase === 'saving'}
-                  value={draft['ple'] ?? ''}
-                  changed={'ple' in changes}
-                  error={fields.errors['ple']}
-                  read={ctl}
-                  onEdit={(text) => edit('ple', text)}
-                />
-                <dl className="assets">
-                  {assetRows(assetDoc).slice(1).map(AssetItem)}
-                </dl>
-              </div>
-            </section>
-            {/* 196: the jump targets are the card headings: every card of the page
-            gives its heading the id a jump button reaches it by, and the
-            tabindex -1 that keeps it out of the Tab path. */}
-            <ModelProfileCards
-              values={draft}
-              loaded={gateValues}
-              onEdit={edit}
-              boxed={boxed}
-              onTick={tickBoxed}
-              onBoxText={textBoxed}
-              errors={fields.errors}
-              cards={memory}
-              changes={{ ...changes, ...boxChanges }}
-              elsewhere={{ fresh: clashes, onUse: useElsewhere }}
-              ngram={{ on: ngramOn, tick: tickNgram, unknown: unknownHeld }}
-            />
-            {/* 22 L2.B1 (the user's ruling of 2026-11-26, reversing 22 D2.5 and
-            D2.6): the Save bar is the settings section's last child, after
-            every card, and the sheet sticks it to the viewport's bottom edge,
-            so Tab walks the fields before the bar and the bar floats over the
-            end of the form. 22 D4.30 with L2.A2 orders its group Discard, Save
-            changes, Delete; 22 D4.11 keeps the confirm and a refusal in the
-            bar, so both outlive the cards and the bar grows for them. */}
-            {frozen ? null : (
-              <SaveBar
-                bar={bar}
-                status={status}
-                alert={alerts.alert}
-                dirty={dirty && !rebasing}
-                saving={phase === 'saving'}
-                reloadId={reloadId}
-                onReload={
-                  alerts.alert?.action === 'reload'
-                    ? askReload.press
-                    : undefined
-                }
-                signInId={signInId}
-                onSignIn={
-                  alerts.alert?.action === 'sign-in'
-                    ? askSignIn.open
-                    : undefined
-                }
-                saveId={saveId}
-                onDiscard={discard}
-                onSave={save}
-                deleteId="model-profile-delete"
-                deleteLabel={t('model-profile-delete')}
-                onDelete={openDelete}
-                deleteDisabled={!canDelete}
-                deleteExpanded={confirming}
-                deleteHint={
-                  doc.name === null
-                    ? t('names-failed')
-                    : shadows.length > 0
-                      ? t('model-profile-delete-blocked')
-                      : (modelProfileInUseReason(doc.usedBy) ?? undefined)
-                }
-                deleteReasonId={
-                  doc.name === null
-                    ? 'model-profile-names-status'
-                    : shadows.length > 0
-                      ? 'model-profile-delete-blocked'
-                      : undefined
-                }
-                restartNames={offer.pending.map((id) => nameOf(id)).join(', ')}
-              >
-                {barBody}
-              </SaveBar>
-            )}
-            {frozen && (
-              <div className="save-actions">
-                <button
-                  id="model-profile-delete"
-                  type="button"
-                  className="secondary save-bar-delete"
-                  aria-disabled={canDelete ? undefined : 'true'}
-                  aria-expanded={confirming ? 'true' : 'false'}
-                  onClick={openDelete}
-                >
-                  {t('model-profile-delete')}
-                </button>
-                {barBody}
-              </div>
-            )}
-          </section>
-        </FieldsOff.Provider>
-      )}
+              </section>
+              <ModelProfileCards shared={false} {...cardsPage} />
+            </>,
+          )}
+        {doc.strata !== null &&
+          part(
+            'strata',
+            engineName(STRATA),
+            null,
+            <FieldsOff.Provider value={strataFrozen}>
+              {strataFrozen && (
+                <p className="notice">
+                  <Icon name="triangle-alert" />
+                  {t('model-profile-engine-unavailable', engineName(STRATA))}
+                </p>
+              )}
+              <StrataModelForm form={strata} jumpTargets={doc.llama !== null} />
+            </FieldsOff.Provider>,
+          )}
+        {noForm ? null : (
+          <SaveBar
+            bar={bar}
+            status={status}
+            alert={alerts.alert}
+            dirty={dirty && !rebasing}
+            saving={phase === 'saving'}
+            reloadId={reloadId}
+            onReload={
+              alerts.alert?.action === 'reload' ? askReload.press : undefined
+            }
+            signInId={signInId}
+            onSignIn={
+              alerts.alert?.action === 'sign-in' ? askSignIn.open : undefined
+            }
+            saveId={saveId}
+            onDiscard={discard}
+            onSave={save}
+            deleteId="model-profile-delete"
+            deleteLabel={t('model-profile-delete')}
+            onDelete={openDelete}
+            deleteDisabled={!canDelete}
+            deleteExpanded={confirming}
+            deleteHint={
+              doc.name === null
+                ? t('names-failed')
+                : shadows.length > 0
+                  ? t('model-profile-delete-blocked')
+                  : (modelProfileInUseReason(doc.usedBy) ?? undefined)
+            }
+            deleteReasonId={
+              doc.name === null
+                ? 'model-profile-names-status'
+                : shadows.length > 0
+                  ? 'model-profile-delete-blocked'
+                  : undefined
+            }
+            restartNames={offer.pending.map((id) => nameOf(id)).join(', ')}
+          >
+            {barBody}
+          </SaveBar>
+        )}
+      </section>
       {askReload.asking && (
         <DiscardDialog onKeep={askReload.keep} onDiscard={askReload.confirm} />
       )}

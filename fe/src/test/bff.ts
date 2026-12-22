@@ -2,7 +2,7 @@
 // the English texts of the design brief, and the hash route of the page.
 // The shapes are those of fe/briefs/api-contract.md.
 import { expect, test, vi } from 'vitest'
-import { waitFor } from '@testing-library/react'
+import { waitFor, within } from '@testing-library/react'
 
 /**
  * The English of the strings keys the tests read, as the design brief gives
@@ -68,7 +68,6 @@ export const EN: Record<string, string> = {
   // model profile page's texts.
   'strata-model-files': 'Model files',
   'strata-model-speculation': 'Speculation',
-  'strata-model-sampling': 'Sampling and reasoning',
   'strata-model-incomplete':
     'This model profile cannot start an instance until its pack and its model file are named.',
   'strata-model-shape': 'Shape',
@@ -76,12 +75,10 @@ export const EN: Record<string, string> = {
   'field-default-words-off': 'off',
   'field-default-words-engine': 'the engine decides',
   'field-default-words-conv-mib': 'from free RAM, up to 8192',
-  'field-default-words-card': "the model card's",
   'field-default-words-llama': 'llama.cpp chooses',
   'field-default-words-parallel': 'auto: 4 slots, one shared cache',
   'field-default-words-no-limit': 'no limit',
   'field-default-words-model': 'read from the model',
-  'field-default-words-model-else': "the model's, else {0}",
   'strata-model-shape-general': 'general',
   'strata-model-shape-hint':
     "Which engine program runs the model: default is the general engine, the others are special programs built for one model family.\ndefault = the general engine, the framework's.\nKey: shape",
@@ -132,18 +129,6 @@ export const EN: Record<string, string> = {
   'strata-model-spec-min-p': 'Draft confidence',
   'strata-model-spec-min-p-hint':
     'The least confidence, from 0 to 1, a drafted token needs to be proposed.\ndefault = the engine decides; Strata states no value (its setup writes 0.5).\nKey: spec-min-p (flag --spec-min-p)',
-  'strata-model-temperature': 'Temperature',
-  'strata-model-top-p': 'Top-p',
-  'strata-model-top-k': 'Top-k',
-  'strata-model-min-p': 'Min-p',
-  'strata-model-presence': 'Presence penalty',
-  'strata-model-repetition': 'Repetition penalty',
-  'strata-model-sampling-hint':
-    "The defaults for a request that sends none. A client that sends its own value overrides them.\ndefault = the model card's value for the model family (Arch; Qwen3.8-Flash-Next's card when Arch is empty), per Strata's Terminal; min-p 0, repetition penalty 1 and presence penalty 0 where the card names none.\nRanges: temperature and presence penalty 0 or more; top-p above 0 to 1; top-k 1 to 64; min-p 0 to 1; repetition penalty above 0.",
-  'strata-model-effort': 'Reasoning effort',
-  'strata-model-effort-placeholder': "the engine's default",
-  'strata-model-effort-hint':
-    "The reasoning level for a request that names none, in the engine's own words, such as low.\ndefault = none: the chat template's own behaviour, per Strata's Terminal.\nKey: reasoning-effort",
   'api-strata-model-key-missing':
     'This Strata model profile has no {0}, which its settings need.',
   'api-strata-shape-engine':
@@ -473,10 +458,6 @@ export const EN: Record<string, string> = {
   'instance-profile-placement-default-strata': "Strata's choice",
   'instance-profile-placement-gpu': 'GPU {0}',
   'instance-profile-models-source-defaults-strata': "Strata's defaults",
-  'model-profile-summary-strata-pack': 'Engine {0}, pack {1}',
-  'model-profile-summary-strata-native': 'Engine {0}, model file {1}',
-  'model-profile-summary-strata-none':
-    'Engine {0}: set a pack folder or a native model file to serve it',
   // Brief 112 (SA112.14): replaces `api-model-profile-file-shared-with`.
   'api-model-profile-file-shared-by':
     'Nothing was removed. {0} is also used by these model profiles:',
@@ -1054,6 +1035,42 @@ export const EN: Record<string, string> = {
   'model-profiles-no-engine': 'No engine',
   'model-profiles-delete-question-both':
     'Delete the model profile {0}? It is on llama.cpp and Strata: its shared settings and the settings of both engines are removed. This cannot be undone.',
+  // Brief 121 NB8b (MP121.6, .7, .11): the page's parts, the shared Sampling and
+  // reasoning card and the notice of a profile with no form. The coder adds them
+  // to en_US.json (the `1a strings` test of App.test.tsx is its signal).
+  'model-profile-part-shared': 'Every engine',
+  'api-model-profile-neutral-in-form':
+    '{0} is a shared setting: set it under Every engine.',
+  'api-model-profile-neutral-name': '{0} is now called {1}.',
+  'api-model-profile-engine-key':
+    "{0} is an engine's own setting, not a shared one.",
+  'model-profile-part-shared-intro':
+    'These settings apply on every engine the profile is on. A client that sends its own value in a request overrides them.',
+  'model-sampling-card': 'Sampling and reasoning',
+  'model-sampling-default': "each engine's default",
+  'model-sampling-temperature': 'Temperature',
+  'model-sampling-temperature-hint':
+    "How adventurous the output is. Lower = more predictable, higher = more creative.\nDefault: llama.cpp takes the model file's own value, else 0.80; Strata the model card's value for the model family.\nStrata takes 0 or more.\nKey: temperature (llama.cpp's flag --temp)",
+  'model-sampling-top-k': 'Top-k',
+  'model-sampling-top-k-hint':
+    "Considers only the K likeliest next tokens.\nDefault: llama.cpp takes the model file's own value, else 40; Strata the model card's value.\nStrata takes 1 to 64; on llama.cpp 0 = off.\nKey: top-k",
+  'model-sampling-top-p': 'Top-p',
+  'model-sampling-top-p-hint':
+    "Considers only the smallest set of likely tokens whose probabilities add up to P (such as 0.95).\nDefault: llama.cpp takes the model file's own value, else 0.95; Strata the model card's value.\nStrata takes above 0 to 1.\nKey: top-p",
+  'model-sampling-min-p': 'Min-p',
+  'model-sampling-min-p-hint':
+    "Drops tokens less likely than this fraction of the likeliest one.\nDefault: llama.cpp takes the model file's own value, else 0.05; Strata the model card's value, else 0.\nStrata takes 0 to 1.\nKey: min-p",
+  'model-sampling-presence': 'Presence penalty',
+  'model-sampling-presence-hint':
+    "Positive values discourage any token already seen, pushing toward new topics.\nDefault: 0.0, off, on both engines unless Strata's model card names one.\nStrata takes 0 or more.\nKey: presence-penalty",
+  'model-sampling-repetition': 'Repetition penalty',
+  'model-sampling-repetition-hint':
+    "Above 1 discourages repeating recent tokens (such as 1.1).\nDefault: llama.cpp takes the model file's own value, else 1.0, off; Strata the model card's value, else 1.\nStrata takes above 0.\nKey: repetition-penalty (llama.cpp's flag --repeat-penalty)",
+  'model-sampling-effort': 'Reasoning effort',
+  'model-sampling-effort-hint':
+    "How hard the chat template asks the model to think: a level handed to the template, neither an on/off switch nor a token limit.\nDefault: the template's own behaviour.\nOnly some templates read it; the others ignore it silently.\nKey: reasoning-effort",
+  'model-profile-no-engine-notice':
+    "This model profile has no engine's settings, so no instance can serve it. Delete it from the Model profiles list.",
   // Slice IP5 (fe/briefs/22-model-sources.md, IP5.1, IP5.2, IP5.3): the plain
   // Models list. `model-profiles-column-status` and the row switch are gone with
   // the switch (IP5.1); `Used by` says who lists the model, and is the reason a
@@ -1453,22 +1470,6 @@ export const EN: Record<string, string> = {
   'model-profile-checkpoint-step': 'Checkpoint step',
   'model-profile-checkpoint-step-hint':
     "The minimum distance between two checkpoints, in tokens. Smaller = a changed prompt resumes closer to the change, but more checkpoints use more RAM (those of a cached prompt also count against Cache RAM).\nDefault: 8192 (llama.cpp's own). 0 = no minimum.\nFlag: --checkpoint-min-step",
-  'model-profile-sampling-overrides': 'Sampling overrides',
-  'model-profile-temperature': 'Temperature',
-  'model-profile-temperature-hint':
-    "How adventurous the output is. Lower = more predictable, higher = more creative.\nDefault: the model file's own value when it states one, else 0.80 (llama.cpp's own).\nFlag: --temp",
-  'model-profile-top-k-hint':
-    "Considers only the K likeliest next tokens. 0 = off.\nDefault: the model file's own value when it states one, else 40 (llama.cpp's own).\nFlag: --top-k",
-  'model-profile-top-p-hint':
-    "Considers only the smallest set of likely tokens whose probabilities add up to P (such as 0.95).\nDefault: the model file's own value when it states one, else 0.95 (llama.cpp's own).\nFlag: --top-p",
-  'model-profile-min-p-hint':
-    "Drops tokens less likely than this fraction of the likeliest one.\nDefault: the model file's own value when it states one, else 0.05 (llama.cpp's own).\nFlag: --min-p",
-  'model-profile-repeat-penalty': 'Repeat penalty',
-  'model-profile-repeat-penalty-hint':
-    "Above 1 discourages repeating recent tokens (such as 1.1).\nDefault: the model file's own value when it states one, else 1.0, off (llama.cpp's own).\nFlag: --repeat-penalty",
-  'model-profile-presence-penalty': 'Presence penalty',
-  'model-profile-presence-penalty-hint':
-    "Positive values discourage any token already seen, pushing toward new topics.\nDefault: 0.0, off (llama.cpp's own).\nFlag: --presence-penalty",
   'model-profile-backend-sampling': 'Backend sampling',
   'model-profile-backend-sampling-hint':
     "Experimental: picks the next token on the GPU that holds the model's output, instead of copying that output to the CPU first.\nOnly some samplers can run there (greedy, dist, top-k, top-p, min-p, temp, penalties, logit-bias). Any other in the chain (typical, xtc, mirostat, top-n-sigma, dry, adaptive-p) silently sends the WHOLE chain back to the CPU.\nTurned off by a grammar or JSON schema, by a Thinking budget, and by split mode tensor. A request asking for pre-sampling probabilities uses the CPU for that request.\nDefault: off (llama.cpp's own); on is the one value that changes anything. An MTP or DFlash drafter already samples on the GPU, whatever this says.\nFlag: --backend-sampling",
@@ -1498,9 +1499,6 @@ export const EN: Record<string, string> = {
   'model-profile-reasoning-format': 'Reasoning format',
   'model-profile-reasoning-format-hint':
     'How thinking is delivered to the client.\nauto = let the template decide.\ndeepseek = thinking goes in a separate channel, apart from the answer.\nnone = left inline in the answer.\nFlag: --reasoning-format',
-  'model-profile-reasoning-effort': 'Reasoning effort',
-  'model-profile-reasoning-effort-hint':
-    "How hard the template asks the model to think: a level handed to the chat template, neither an on/off switch nor a token limit.\nDefault: whatever the template does on its own.\nOnly some templates read it (gpt-oss and harmony do, most do not); the others ignore it silently, and llama-server's log does not say. The Thinking row in Model info is the place that tells you.\nSet it here, not in Chat kwargs below: this one setting binds both names templates use (reasoning_effort, reasoning_strength), and a hand-written one sets only one of them.\nFlag: --reasoning-effort",
   'model-profile-keep-past-thinking': 'Keep past thinking',
   'model-profile-keep-past-thinking-hint':
     "Sends the thinking of EVERY past assistant turn back to the model, not just the last one. It costs prompt tokens: the thinking is re-sent every turn.\nDefault: on (llama.cpp's own). on pins it; off drops it, the one value that changes anything.\nOnly works where the template supports it: llama-server says so in its log at startup.\nUse this, not preserve_thinking or preserve_reasoning in Chat kwargs below: templates read different names, so a hand-written one usually does nothing.\nFlags: --reasoning-preserve, --no-reasoning-preserve",
@@ -1854,8 +1852,6 @@ export const EN: Record<string, string> = {
     'llama.cpp knows no speculative type of this name, so the model cannot load while spec-type lists it. Untick it and save to remove it.',
   // H11a.2 (fe/briefs/08-hearth-h10-h11.md, section 2): the line under the
   // model profile's h1, the engine and the model file it points at.
-  'model-profile-summary': 'Engine {0}, model {1}',
-  'model-profile-summary-no-model': 'Engine {0}, no model file',
   // Slice 13 (fe/briefs/13-node-about.md, section 2): the host in the nav, the
   // About page, and the boot state that comes with the instances list.
   'nav-about': 'About',
@@ -4356,6 +4352,30 @@ export type BffOptions = {
     init?: RequestInit,
   ) => Response | Promise<Response>
   /**
+   * GET /api/profiles/model/{id}/document (brief 121, NB8b): the reply to the
+   * n-th read of the decoded id (from 1). Absent, the route is derived from
+   * `modelProfile` (or the default `modelProfileDoc`) by `documentOf`, so a
+   * page test written for the per-engine document reads the same facts.
+   */
+  modelDocument?: (
+    id: string,
+    n: number,
+    init?: RequestInit,
+  ) => Response | Promise<Response>
+  /**
+   * PUT /api/profiles/model/{id}/document: the reply to the n-th save (from 1),
+   * given the real body `{revision, values?, forms?}`. Absent, the save goes to
+   * `modelProfileSave` as the per-engine body it stands for (neutral keys in
+   * the engine's spelling), a 422 gaining `part` and `saved`; the default is
+   * `modelProfileSave`'s, 200 `{"revision": "r2", "running": false}`.
+   */
+  modelDocumentSave?: (
+    body: unknown,
+    id: string,
+    n: number,
+    init?: RequestInit,
+  ) => Response | Promise<Response>
+  /**
    * PUT /api/profiles/model/{id}: the reply to the n-th save (from 1), given the
    * parsed body and the decoded id. Default 200 {"revision": "r2",
    * "running": []} (fe/briefs/api-contract.md, as IP5.0 amends it: the save
@@ -4711,7 +4731,16 @@ export type BffOptions = {
   ) => Response | Promise<Response>
 }
 
-export type Call = { method: string; path: string; body: unknown }
+/** A request the fake saw. A call to a model profile's `/document` route is
+ *  logged under the per-engine path and body (`via: 'document'`), so the many
+ *  page tests that pin `PUT /api/profiles/model/<id>` keep pinning the same
+ *  facts; `fakeBff().documents` holds the real requests (brief 121, NB8b). */
+export type Call = {
+  method: string
+  path: string
+  body: unknown
+  via?: 'document'
+}
 
 function answer(a: Answer, init?: RequestInit): Promise<Response> {
   return Promise.resolve(typeof a === 'function' ? a(init) : a)
@@ -4722,6 +4751,204 @@ function answer(a: Answer, init?: RequestInit): Promise<Response> {
  * the bff always sends one (28 V2b), so a fixture body that leaves it out reads
  * as the profile named by its id. A refusal and a body that is no object pass.
  */
+const NEUTRAL_KEYS = [
+  'temperature',
+  'top-k',
+  'top-p',
+  'min-p',
+  'presence-penalty',
+  'repetition-penalty',
+  'reasoning-effort',
+]
+const NEUTRAL_OF_LLAMA: Record<string, string> = {
+  temp: 'temperature',
+  'repeat-penalty': 'repetition-penalty',
+}
+const LLAMA_OF_NEUTRAL: Record<string, string> = {
+  temperature: 'temp',
+  'repetition-penalty': 'repeat-penalty',
+}
+
+function isObj(v: unknown): v is Record<string, unknown> {
+  return typeof v === 'object' && v !== null && !Array.isArray(v)
+}
+
+/**
+ * The document GET /api/profiles/model/{id}/document answers (brief 121,
+ * api-contract.md "NB7"), derived from a per-engine document (what
+ * `modelProfileDoc()` builds, or a strata one): the seven neutral keys move to
+ * `values` in the neutral spelling, the rest is the one form's `values`.
+ */
+export function documentOf(old: Record<string, unknown>) {
+  const strata = old.engine === 'strata'
+  const values: Record<string, string> = {}
+  const form: Record<string, string> = {}
+  for (const [k, v] of Object.entries(
+    isObj(old.values) ? (old.values as Record<string, string>) : {},
+  )) {
+    const nk = NEUTRAL_OF_LLAMA[k] ?? k
+    if (NEUTRAL_KEYS.includes(nk)) values[nk] = v
+    else if (k !== 'display-name') form[k] = v
+  }
+  const available = old.engineAvailable !== false
+  const shadows = Array.isArray(old.shadows)
+    ? old.shadows.map((s) =>
+        isObj(s) ? { engine: strata ? 'strata' : 'llama.cpp', ...s } : s,
+      )
+    : undefined
+  return {
+    id: old.id,
+    ...('name' in old ? { name: old.name } : {}),
+    values,
+    ...('tags' in old ? { tags: old.tags } : {}),
+    revision: old.revision,
+    ...(old.usedBy !== undefined ? { usedBy: old.usedBy } : {}),
+    ...(shadows !== undefined ? { shadows } : {}),
+    forms: {
+      'llama.cpp': strata
+        ? null
+        : {
+            available,
+            values: form,
+            projectUrl: old.projectUrl ?? '',
+            origin: old.origin ?? null,
+          },
+      strata: strata ? { available, values: form } : null,
+    },
+  }
+}
+
+/** The per-engine save body a document save stands for: the neutral keys in
+ *  the engine's spelling beside the form's keys. */
+function oldSaveBody(body: unknown, engine: string): unknown {
+  if (!isObj(body)) return body
+  const out: Record<string, unknown> = {}
+  for (const [k, v] of Object.entries(isObj(body.values) ? body.values : {}))
+    out[engine === 'strata' ? k : (LLAMA_OF_NEUTRAL[k] ?? k)] = v
+  if (isObj(body.forms))
+    for (const form of Object.values(body.forms))
+      if (isObj(form)) Object.assign(out, form)
+  return { revision: body.revision, values: out }
+}
+
+/** A per-engine document's reply as the document route answers it. */
+async function documentReply(
+  res: Promise<Response> | Response,
+): Promise<Response> {
+  const r = await res
+  if (!r.ok) return r
+  let body: unknown
+  try {
+    body = await r.clone().json()
+  } catch {
+    return r
+  }
+  if (!isObj(body) || !isObj(body.values)) return r
+  return reply(r.status, documentOf(body))
+}
+
+/** A per-engine 422 as the document save answers it: `part` and `saved` added,
+ *  an engine spelling of a neutral key renamed. */
+async function documentRefusal(
+  res: Promise<Response> | Response,
+  engine: string,
+): Promise<Response> {
+  const r = await res
+  if (r.status !== 422) return r
+  let body: unknown
+  try {
+    body = await r.clone().json()
+  } catch {
+    return r
+  }
+  if (!isObj(body) || 'part' in body) return r
+  const field = typeof body.field === 'string' ? body.field : ''
+  const neutral = NEUTRAL_OF_LLAMA[field] ?? field
+  return reply(422, {
+    ...body,
+    ...(field === '' ? {} : { field: neutral }),
+    part: NEUTRAL_KEYS.includes(neutral) ? 'model' : engine,
+    saved: body.saved ?? [],
+  })
+}
+
+/** The section of the model profile page that holds its cards and the save bar,
+ * the one the hidden h2 used to open (brief 121, MP121.6 retired the h2): the
+ * outermost section around the Sampling and reasoning card's heading. Null
+ * until the read drew it. */
+export function queryProfileSettings(main: HTMLElement): HTMLElement | null {
+  const heading = within(main).queryByRole('heading', {
+    name: en('model-sampling-card'),
+  })
+  let found: HTMLElement | null = null
+  for (let el = heading; el !== null && el !== main; el = el.parentElement)
+    if (el.tagName === 'SECTION') found = el
+  return found
+}
+
+export function profileSettings(main: HTMLElement): HTMLElement {
+  const found = queryProfileSettings(main)
+  if (found === null)
+    throw new Error('the model profile settings are not drawn')
+  return found
+}
+
+/** The id of the two-form profile `profileDocument` builds. */
+export const DOCUMENT_ID = '5e1a6831'
+
+/** One form of `profileDocument`'s `forms`. */
+export function llamaForm(
+  values: Record<string, string> = {},
+  extra: Record<string, unknown> = {},
+) {
+  return {
+    available: true,
+    values: {
+      model: '/var/lib/private-ai/.llama.cpp/models/Swift-Qwen4-Q8_0.gguf',
+      'n-predict': '2048',
+      ...values,
+    },
+    projectUrl: 'https://huggingface.co/org/swift',
+    origin: null,
+    ...extra,
+  }
+}
+
+export function strataForm(
+  values: Record<string, string> = {},
+  extra: Record<string, unknown> = {},
+) {
+  return {
+    available: true,
+    values: {
+      pack: '/var/lib/private-ai/strata/packs/swift',
+      native: '/var/lib/private-ai/strata/models/swift.gguf',
+      ...values,
+    },
+    ...extra,
+  }
+}
+
+/**
+ * GET /api/profiles/model/{id}/document as a profile on both engines (brief
+ * 121, the contract's NB7 section): the record's neutral `values`, a llama.cpp
+ * and a Strata form. `extra` replaces top-level members, so a test passes
+ * `forms: {'llama.cpp': null, strata: strataForm()}` for a Strata-only profile.
+ */
+export function profileDocument(extra: Record<string, unknown> = {}) {
+  return {
+    id: DOCUMENT_ID,
+    name: 'Swift-Qwen4',
+    values: { temperature: '0.6', 'top-k': '20' },
+    tags: [],
+    revision: 'doc-r1',
+    usedBy: [] as string[],
+    shadows: [] as unknown[],
+    forms: { 'llama.cpp': llamaForm(), strata: strataForm() },
+    ...extra,
+  }
+}
+
 async function withName(
   id: string,
   res: Promise<Response> | Response,
@@ -4742,6 +4969,11 @@ async function withName(
 /** Stubs fetch with a fake bff; returns the calls it saw. */
 export function fakeBff(options: BffOptions = {}) {
   const calls: Call[] = []
+  // The real requests to a model profile's `/document` route (brief 121).
+  const documents: Call[] = []
+  // The engine the last document read of a profile came from, so a save that
+  // names no form (only `values`) is translated for that engine.
+  const engineOf = new Map<string, string>()
   // The rows each pool last answered, for the names read (28 V2a).
   const answered: Partial<Record<PoolKind, Promise<NamedRow[]>>> = {}
   // A pool's rows for the names read: an array as given, a function's as the
@@ -4774,6 +5006,61 @@ export function fakeBff(options: BffOptions = {}) {
         body = JSON.parse(init.body)
       } catch {
         body = init.body
+      }
+    }
+    const docRoute = /^\/api\/profiles\/model\/([^/]+)\/document$/.exec(path)
+    if (docRoute) {
+      const id = decodeURIComponent(docRoute[1]!)
+      const oldPath = `/api/profiles/model/${docRoute[1]}`
+      documents.push({ method, path, body })
+      if (method === 'PUT') {
+        const engine = engineOf.get(id) ?? 'llama.cpp'
+        const oldBody = oldSaveBody(body, engine)
+        calls.push({ method, path: oldPath, body: oldBody, via: 'document' })
+        const n = calls.filter(
+          (c) => c.method === 'PUT' && c.path === oldPath,
+        ).length
+        if (options.modelDocumentSave)
+          return Promise.resolve(options.modelDocumentSave(body, id, n, init))
+        return Promise.resolve(
+          documentRefusal(
+            options.modelProfileSave
+              ? options.modelProfileSave(oldBody, id, n, init)
+              : reply(200, { revision: 'r2', running: false }),
+            engine,
+          ),
+        )
+      }
+      if (method === 'GET') {
+        calls.push({ method, path: oldPath, body, via: 'document' })
+        const n = documents.filter(
+          (c) => c.method === 'GET' && c.path === path,
+        ).length
+        const read = options.modelDocument
+          ? Promise.resolve(options.modelDocument(id, n, init))
+          : documentReply(
+              options.modelProfile
+                ? options.modelProfile(id, init)
+                : reply(200, modelProfileDoc({}, { id })),
+            )
+        return withName(
+          id,
+          read.then(async (r) => {
+            try {
+              const b: unknown = await r.clone().json()
+              if (isObj(b) && isObj(b.forms))
+                engineOf.set(
+                  id,
+                  b.forms['llama.cpp'] === null && isObj(b.forms.strata)
+                    ? 'strata'
+                    : 'llama.cpp',
+                )
+            } catch {
+              // not a JSON body: nothing to learn
+            }
+            return r
+          }),
+        )
       }
     }
     calls.push({ method, path, body })
@@ -5606,6 +5893,8 @@ export function fakeBff(options: BffOptions = {}) {
   return {
     fetch,
     calls,
+    /** The real requests to `/api/profiles/model/<id>/document` (brief 121). */
+    documents,
     /** The calls to one route. */
     to(method: string, path: string): Call[] {
       return calls.filter((c) => c.method === method && c.path === path)

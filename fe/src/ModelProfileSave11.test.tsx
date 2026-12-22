@@ -33,6 +33,7 @@ import {
   startAt,
   stubDialog,
   type BffOptions,
+  profileSettings,
 } from './test/bff.ts'
 import { TICKED_108E, WORDS_108E, tickedShown } from './test/ticked108e.ts'
 
@@ -45,7 +46,7 @@ const PRE = en('model-profile-prefill-assistant')
 const PRE_TOGGLE = en('model-profile-prefill-assistant-toggle')
 const REASON = en('model-profile-reasoning')
 const FORMAT = en('model-profile-reasoning-format')
-const EFFORT = en('model-profile-reasoning-effort')
+const EFFORT = en('model-sampling-effort')
 const PRESERVE = en('model-profile-keep-past-thinking')
 /** The KV cache card's tri-state, editable since 2h.5's 164: the same reading
  * as `reasoning-preserve`, pinned beside it. */
@@ -228,10 +229,7 @@ function sentValues(
  * 6 of fe/briefs/14-gpu-distribution.md, ruling of 2026-11-21).
  */
 function status(main: HTMLElement): HTMLElement {
-  within(main).getByRole('heading', {
-    level: 2,
-    name: en('model-profile-settings-title'),
-  })
+  profileSettings(main)
   const all = within(main)
     .queryAllByRole('status')
     .filter((s) => s.closest('.save-bar') !== null)

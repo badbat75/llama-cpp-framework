@@ -335,10 +335,6 @@ test('22 D.3: confirm-delete sends DELETE /api/profiles/model/<id> once, the gro
   )
   expect(before(done, back), 'and the link follows it').toBe(true)
   expect(
-    main.querySelector('p.model-profile-summary'),
-    'the summary line is gone',
-  ).toBeNull()
-  expect(
     within(main).queryByRole('navigation', {
       name: en('model-profile-jump-label'),
     }),

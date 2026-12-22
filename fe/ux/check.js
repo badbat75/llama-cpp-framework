@@ -798,7 +798,7 @@ const STRATA_STATES = [
     probe: 'shared-alert-items',
   },
   // Brief 116 (CL116.1 to CL116.5): the model page of a llama.cpp profile whose architecture the
-  // installed llama.cpp does not know (stub `arch=unknown`): the notice right under the summary line.
+  // installed llama.cpp does not know (stub `arch=unknown`): the notice above the Assets card (MP121.20).
   {
     name: 'model-profile-arch-unknown',
     set: 'session=admin&arch=unknown',
@@ -2935,6 +2935,140 @@ const STATES = [
       'Swift-Flash-Next-Draft': ['Strata (not available)'],
     },
     probe: 'model-profiles-engines',
+  },
+  // Brief 121 NB8b (MP121.6 to MP121.11): the model profile page as parts. The texts are
+  // literals: the strings file is the coder's, so `S[...]` would read undefined. A part is
+  // `section[aria-labelledby]` holding its h2; the markers are visible at both widths.
+  {
+    name: 'model-profile-two-forms',
+    set: 'session=admin&engines=two&twoforms=one',
+    hash: '#/profiles/model/5e1a6831',
+    expect: [
+      { selector: 'main section[aria-labelledby] h2', text: 'Every engine' },
+      { selector: 'main section[aria-labelledby] h2', text: 'llama.cpp' },
+      { selector: 'main section[aria-labelledby] h2', text: 'Strata' },
+      {
+        selector:
+          'main section[aria-labelledby]:has(h2:text-is("Every engine")) h3 button[aria-expanded="true"]:has(> span:text-is("Sampling and reasoning"))',
+        message: 'the Sampling and reasoning card, open, in Every engine (MP121.7)',
+      },
+      {
+        selector: 'main section[aria-labelledby]:has(h2:text-is("Strata")) h3',
+        text: S['strata-model-files'],
+      },
+      { selector: 'main h3', text: 'Sampling overrides', absent: true },
+      { selector: 'main p.model-profile-summary', absent: true },
+    ],
+    probe: 'model-profile-parts',
+    partOrder: ['Every engine', 'llama.cpp', 'Strata'],
+  },
+  {
+    // MP121.6 (D2): one engine, a llama.cpp-only profile: no part heading, the Sampling and
+    // reasoning card second, after Tags.
+    name: 'model-profile-one-engine',
+    set: 'session=admin',
+    hash: `#/profiles/model/${MODEL_PROFILE_ID}`,
+    expect: [
+      { selector: '#page-heading', text: MODEL_PROFILE_ID },
+      { selector: 'main h3', text: 'Sampling and reasoning' },
+      { selector: 'main h2', text: 'Every engine', absent: true },
+      { selector: 'main h2:text-is("llama.cpp")', absent: true },
+    ],
+    probe: 'model-profile-parts',
+    partOrder: [],
+    cardOrder: [S['model-profile-tags'], 'Sampling and reasoning'],
+  },
+  {
+    // The clarification of 2026-12-22: a profile only Strata serves has no llama.cpp part and
+    // offers no way to add one.
+    name: 'model-profile-strata-only',
+    set: 'session=admin&engines=two',
+    hash: '#/profiles/model/strata-a',
+    expect: [
+      { selector: 'main section[aria-labelledby] h2', text: 'Every engine' },
+      { selector: 'main section[aria-labelledby] h2', text: 'Strata' },
+      { selector: 'main h2:text-is("llama.cpp")', absent: true },
+      { selector: 'main h3', text: S['model-profile-assets'], absent: true },
+      { selector: 'main button:has-text("llama.cpp")', absent: true },
+    ],
+    probe: 'model-profile-parts',
+    partOrder: ['Every engine', 'Strata'],
+  },
+  {
+    // The mirror: a llama.cpp-only profile on a node with two engines has no Strata part (today's
+    // Prepare for Strata stays until NB8c).
+    name: 'model-profile-llama-only',
+    set: 'session=admin&engines=two',
+    hash: `#/profiles/model/${MODEL_PROFILE_ID}`,
+    expect: [
+      { selector: 'main section[aria-labelledby] h2', text: 'Every engine' },
+      { selector: 'main section[aria-labelledby] h2', text: 'llama.cpp' },
+      { selector: 'main h2:text-is("Strata")', absent: true },
+      { selector: 'main button', text: S['prepare-open'] },
+    ],
+    probe: 'model-profile-parts',
+    partOrder: ['Every engine', 'llama.cpp'],
+  },
+  {
+    // MP121.11: a profile with no form: the Notice, the Tags card, no Save bar.
+    name: 'model-profile-no-engine',
+    set: 'session=admin&engines=two&twoforms=none',
+    hash: '#/profiles/model/5e1a6831',
+    expect: [
+      { selector: 'main .notice', text: "no engine's settings" },
+      { selector: 'main h3', text: S['model-profile-tags'] },
+      { selector: 'main h3', text: 'Sampling and reasoning' },
+      { selector: 'main h2:text-is("llama.cpp")', absent: true },
+      { selector: 'main h2:text-is("Strata")', absent: true },
+      { selector: 'main .save-bar', absent: true },
+    ],
+  },
+  {
+    // MP121.10: the save refused for Temperature (stub `dput=422`, part model, nothing written):
+    // the refusal stands under Temperature in Every engine, never inside a form.
+    name: 'model-profile-sampling-refused',
+    set: 'session=admin&engines=two&twoforms=one&dput=422',
+    hash: '#/profiles/model/5e1a6831',
+    expect: [
+      {
+        selector:
+          'main section[aria-labelledby]:has(h2:text-is("Every engine")) fieldset:has(> legend :text-is("Temperature"))',
+      },
+    ],
+    opens: [
+      {
+        fill: 'main section[aria-labelledby]:has(h2:text-is("Every engine")) fieldset:has(> legend :text-is("Temperature")) input[type="text"]',
+        value: '-1',
+        then: `main .save-bar button:has-text("${S['save-button']}")`,
+      },
+      {
+        click: `main .save-bar button:has-text("${S['save-button']}")`,
+        then: 'main .save-bar [role="alert"]',
+      },
+      {
+        wait: `main section[aria-labelledby]:has(h2:text-is("Every engine")) fieldset:has(> legend :text-is("Temperature")) .field-error:has-text("${fillS('api-strata-sampling-out-of-range', 'temperature', '-1')}")`,
+      },
+    ],
+  },
+  {
+    // MP121.18: the save met a change to Pack folder (stub `dput=409`): the focus goes to the
+    // Strata row, and the field with its clash line stands above the Save bar.
+    name: 'model-profile-pack-clash',
+    set: 'session=admin&engines=two&twoforms=one&dput=409&moved=0',
+    hash: '#/profiles/model/5e1a6831',
+    probe: 'focused-field-above-save-bar',
+    expect: [{ selector: `main fieldset:has(> legend :text-is("${S['strata-model-pack']}"))` }],
+    opens: [
+      {
+        fill: `main fieldset:has(> legend :text-is("${S['strata-model-pack']}")) input[type="text"]`,
+        value: '/var/lib/private-ai/strata/packs/other',
+        then: `main .save-bar button:has-text("${S['save-button']}")`,
+      },
+      {
+        click: `main .save-bar button:has-text("${S['save-button']}")`,
+        then: `main fieldset:has(> legend :text-is("${S['strata-model-pack']}")) p.field-elsewhere`,
+      },
+    ],
   },
   {
     // Brief 31, slice B (31 B.6): the Models list with the tags of its rows
@@ -10065,14 +10199,52 @@ async function pleField(page, width) {
   )
 }
 
+/** Brief 121 NB8b (MP121.6, .7): the parts of a model profile page. `state.partOrder` lists the part h2s,
+ *  top to bottom; each part is the section its h2 names and holds its own cards; `state.cardOrder` names the
+ *  first cards of a page with no part headings. No sideways scroll. */
+async function modelProfileParts(page, width, state) {
+  return page.evaluate(
+    ([w, order, cards]) => {
+      const found = []
+      const word = (el) => (el?.textContent ?? '').replace(/\s+/g, ' ').trim()
+      const h2s = [...document.querySelectorAll('main section[aria-labelledby] > h2, main section[aria-labelledby] h2')].filter(
+        (h) => order.includes(word(h)),
+      )
+      const names = h2s.map(word)
+      if (names.join('|') !== order.join('|'))
+        found.push(`parts: the h2s read [${names.join(', ')}], wanted [${order.join(', ')}] at ${w} px (MP121.6)`)
+      let last = -Infinity
+      for (const h of h2s) {
+        const top = h.getBoundingClientRect().top + window.scrollY
+        if (top < last) found.push(`parts: "${word(h)}" is above the part before it at ${w} px (MP121.6)`)
+        last = top
+        const section = h.closest('section[aria-labelledby]')
+        if (section?.getAttribute('aria-labelledby') !== h.id)
+          found.push(`parts: the section of "${word(h)}" is not named by its h2 at ${w} px (MP121.6)`)
+        if (word(h) === 'Every engine' && !section?.querySelector('h3'))
+          found.push(`parts: Every engine holds no card at ${w} px (MP121.7)`)
+      }
+      if (cards.length > 0) {
+        const titles = [...document.querySelectorAll('main section.card h3')].map(word)
+        if (titles.slice(0, cards.length).join('|') !== cards.join('|'))
+          found.push(`parts: the first cards read [${titles.slice(0, cards.length).join(', ')}], wanted [${cards.join(', ')}] at ${w} px (MP121.6)`)
+      }
+      if (document.documentElement.scrollWidth > window.innerWidth + 1)
+        found.push(`parts: the page scrolls sideways at ${w} px (MP121.6)`)
+      return found
+    },
+    [width, state.partOrder ?? [], state.cardOrder ?? []],
+  )
+}
+
 /** Brief 116 (CL116.3 to CL116.5): the unknown-architecture notice is right after the summary line, inside a
  *  status wrapper; its architecture span wraps inside itself and the page has no sideways scroll. */
 async function archUnknownNotice(page, width) {
   return page.evaluate((w) => {
     const found = []
-    const summary = document.querySelector('main p.model-profile-summary')
-    const wrapper = summary?.nextElementSibling
-    if (!wrapper || wrapper.getAttribute('role') !== 'status') return [`arch notice: no status wrapper right after the summary line at ${w} px (CL116.4)`]
+    const assets = document.getElementById('model-profile-card-assets')?.closest('section')
+    const wrapper = assets?.previousElementSibling
+    if (!wrapper || wrapper.getAttribute('role') !== 'status') return [`arch notice: no status wrapper right above the Assets card at ${w} px (CL116.4)`]
     const notice = wrapper.querySelector('div.notice')
     if (!notice) return [`arch notice: no div.notice in the status wrapper at ${w} px (CL116.3)`]
     const mono = notice.querySelector('span.mono')
@@ -10083,7 +10255,22 @@ async function archUnknownNotice(page, width) {
       if ([...mono.getClientRects()].some((q) => q.right > edge)) found.push(`arch notice: the architecture name overflows its paragraph at ${w} px (CL116.5)`)
     }
     if (document.documentElement.scrollWidth > window.innerWidth + 1) found.push(`arch notice: the page scrolls sideways at ${w} px (CL116.5)`)
+    const space = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--space-3'))
+    const gap = assets.getBoundingClientRect().top - notice.getBoundingClientRect().bottom
+    if (Math.abs(gap - space) > 1) found.push(`arch notice: ${gap.toFixed(1)} px from the notice to the Assets card, wanted --space-3 at ${w} px (MP121.20)`)
     return found
+  }, width)
+}
+
+/** MP121.18 (WCAG 2.4.11): the focused field, its clash line and error, ends above the Save bar. */
+async function focusedFieldAboveSaveBar(page, width) {
+  return page.evaluate((w) => {
+    const field = document.activeElement?.closest('.field')
+    const bar = document.querySelector('.save-bar')
+    if (!field || !bar) return [`clash focus: the focus is in no field, or there is no Save bar, at ${w} px (MP121.18)`]
+    const bottom = field.getBoundingClientRect().bottom
+    const top = bar.getBoundingClientRect().top
+    return bottom > top + 0.5 ? [`clash focus: the focused field ends at ${bottom.toFixed(1)}, under the Save bar at ${top.toFixed(1)}, at ${w} px (MP121.18)`] : []
   }, width)
 }
 
@@ -10690,6 +10877,7 @@ const PROBES = {
   'prepare-card-geometry': prepareCardGeometry,
   'add-form-cancel': addFormCancel,
   'arch-unknown-notice': archUnknownNotice,
+  'focused-field-above-save-bar': focusedFieldAboveSaveBar,
   'outside-catalog-items-3': outsideCatalogItems3,
   'outside-catalog-none': outsideCatalogNone,
   'in-use-list': inUseList,
@@ -10732,6 +10920,7 @@ const PROBES = {
   'nav-instance-line': navInstanceLine,
   'model-profiles-narrow': modelsListNarrow,
   'model-profiles-engines': modelsListEngines,
+  'model-profile-parts': modelProfileParts,
   'nav-column': navColumn,
   'instance-profiles-narrow': instanceListNarrow,
   'instance-profile-models-narrow': instanceProfileModelsNarrow,
@@ -10802,7 +10991,7 @@ async function load(page, state, base) {
   const wanted = size && size.width === 320 && state.narrowHeight ? state.narrowHeight : HEIGHT
   if (size && size.height !== wanted) await page.setViewportSize({ width: size.width, height: wanted })
   for (const q of [
-    'session=admin&list=one&tags=few&load=fast&node=ok&hf=none&hffiles=ok&hfsearch=ok&files=few&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&edevice=keep&failure=none&settings=ok&settingsput=none&ifaces=ok&gatewayput=none&names=ok&pname=short&unfitname=short&conflict=0&moved=0&main=file&projector=rows&draft=file&ple=0&mtp=0&draftput=none&draftlist=none&spec=default&specput=0&allreduce=default&ifname=none&downloads=none&linked=none&origin=none&dlpost=accept&dlread=none&restart2=0&gwkeys=two&gwroutes=two&gwlive=none&stale=off&gwopen=no&gwrow=default&ram=ok&metrics=live&gqput=none&logs=lines&history=ok&shadows=none&ename=ok&rfail=0&strataactive=0&copygone=0&inst=active&iprofile=default&key=withheld&pool=short&placement=default&removable=0&unfit=0&disabled=none&enable=ok&engines=one&instengine=llama.cpp&strpack=set&stratacfg=none&stratasplit=none&stratashape=none&scan=ready&arch=known&modelpool=rows&discard=ok&copy=none&sharedfile=none&stratamodels=none&strbuilds=one&twoforms=off',
+    'session=admin&list=one&tags=few&load=fast&node=ok&hf=none&hffiles=ok&hfsearch=ok&files=few&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&edevice=keep&failure=none&settings=ok&settingsput=none&ifaces=ok&gatewayput=none&names=ok&pname=short&unfitname=short&conflict=0&moved=0&main=file&projector=rows&draft=file&ple=0&mtp=0&draftput=none&draftlist=none&spec=default&specput=0&allreduce=default&ifname=none&downloads=none&linked=none&origin=none&dlpost=accept&dlread=none&restart2=0&gwkeys=two&gwroutes=two&gwlive=none&stale=off&gwopen=no&gwrow=default&ram=ok&metrics=live&gqput=none&logs=lines&history=ok&shadows=none&ename=ok&rfail=0&strataactive=0&copygone=0&inst=active&iprofile=default&key=withheld&pool=short&placement=default&removable=0&unfit=0&disabled=none&enable=ok&engines=one&instengine=llama.cpp&strpack=set&stratacfg=none&stratasplit=none&stratashape=none&scan=ready&arch=known&modelpool=rows&discard=ok&copy=none&sharedfile=none&stratamodels=none&strbuilds=one&twoforms=off&dput=off',
     state.set,
   ]) {
     const res = await fetch(`${base}/__set?${q}`)

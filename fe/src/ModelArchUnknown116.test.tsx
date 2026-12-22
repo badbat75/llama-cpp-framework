@@ -84,7 +84,14 @@ const noticeIn = (main: HTMLElement) =>
     (n.textContent ?? '').includes("does not know this model's architecture"),
   ) as HTMLElement | undefined
 
-test('116 CL116.2/3: architectureKnown false with a name shows the notice under the summary line, two p, the name in span.mono', async () => {
+/** The Assets card: the page's first llama.cpp card. */
+function assetsCard(main: HTMLElement): HTMLElement {
+  return main
+    .querySelector<HTMLElement>('#model-profile-card-assets')!
+    .closest('section')!
+}
+
+test('116 CL116.2/3: architectureKnown false with a name shows the notice above the first llama.cpp card, two p, the name in span.mono', async () => {
   const { main } = await page({
     modelInfo: info({ architecture: ARCH, architectureKnown: false }),
   })
@@ -98,24 +105,24 @@ test('116 CL116.2/3: architectureKnown false with a name shows the notice under 
     'one inner div, the notice is a flex row',
   ).toHaveLength(1)
   expect(notice.firstElementChild!.tagName).toBe('DIV')
-  const summary = main.querySelector('p.model-profile-summary')!
   const wrapper = notice.closest('[role="status"]')
   expect(wrapper, 'inside an always-mounted status').not.toBeNull()
-  expect(
-    summary.nextElementSibling,
-    'right under the summary line, before the prepare status',
-  ).toBe(wrapper)
+  // Brief 121 (MP121.8): with one engine the notice stays above the page's
+  // first llama.cpp card.
+  expect(wrapper!.nextElementSibling, 'above the first llama.cpp card').toBe(
+    assetsCard(main),
+  )
 })
 
 test('116 CL116.4: the status wrapper is mounted empty while there is no warning, and the notice is no alert', async () => {
   const { main } = await page({
     modelInfo: info({ architecture: 'qwen3', architectureKnown: true }),
   })
-  const summary = main.querySelector('p.model-profile-summary')!
-  const wrapper = summary.nextElementSibling as HTMLElement
-  expect(wrapper.getAttribute('role'), 'a status right after the summary').toBe(
-    'status',
-  )
+  const wrapper = assetsCard(main).previousElementSibling as HTMLElement
+  expect(
+    wrapper.getAttribute('role'),
+    'a status right above the first llama.cpp card',
+  ).toBe('status')
   expect(wrapper.children, 'empty: no box').toHaveLength(0)
   expect(wrapper.textContent).toBe('')
   expect(main.querySelector('div.notice [role="alert"]')).toBeNull()
@@ -139,9 +146,9 @@ for (const [label, facts] of [
   test(`116 CL116.1/2 (guard): ${label} shows no warning and no empty box`, async () => {
     const { main } = await page({ modelInfo: info(facts) })
     expect(noticeIn(main)).toBeUndefined()
-    expect(
-      main.querySelector('p.model-profile-summary + [role="status"] > *'),
-    ).toBeNull()
+    const wrapper = assetsCard(main).previousElementSibling
+    expect(wrapper?.getAttribute('role'), 'the notice wrapper').toBe('status')
+    expect(wrapper?.childElementCount, 'no empty box').toBe(0)
   })
 }
 
@@ -286,9 +293,11 @@ for (const [label, later] of [
         await screen.findByRole('dialog', { name: en('discard-title') }),
       ).getByRole('button', { name: en('discard-confirm') }),
     )
-    // The page is settled again (summary back, both reads answered) before the absence is judged.
+    // The page is settled again (cards back, both reads answered) before the absence is judged.
     await waitFor(() =>
-      expect(main.querySelector('p.model-profile-summary')).not.toBeNull(),
+      expect(
+        document.getElementById('model-profile-card-assets'),
+      ).not.toBeNull(),
     )
     await new Promise((r) => setTimeout(r, 50))
     expect(

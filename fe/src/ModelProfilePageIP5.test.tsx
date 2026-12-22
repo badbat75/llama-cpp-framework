@@ -4,7 +4,7 @@
 // `src/ModelProfileCards.tsx`.
 //
 // The head loses the state line's switch and gains a Used by row (IP5.4). The
-// page keeps the eight cards of IP5.5, in today's order, each filtered to
+// page keeps the nine cards (IP5.5, brief 121), in today's order, each filtered to
 // `checks::MODEL_PROFILE_STAY_KEYS`: no control of a `PLACEMENT_KEYS` key is
 // rendered, the four placement cards are gone, and the page reads no
 // `model-info` and no `/api/node/devices` any more (IP5.5). The Save bar's
@@ -201,7 +201,7 @@ test('IP5.4 (93.1): the page has no switch, and the head row Used by is gone fro
     [...main.querySelectorAll('dl.assets dt')].map((dt) =>
       (dt.textContent ?? '').trim(),
     ),
-    'IP5.4 (93.1): the Used by row leaves the head; the section under the summary names the profiles',
+    'IP5.4 (93.1): the Used by row leaves the head; the section under the head names the profiles',
   ).not.toContain(en('model-profiles-column-used-by'))
 })
 
@@ -217,15 +217,15 @@ test('IP5.4 (93.3): with no instance profile using the model, the Used by sectio
 
 // ── IP5.5: the cards that stay ──────────────────────────────────────────
 
-test('IP5.5: the page draws the Tags card (31 A.2) and the eight cards of IP5.5, in DOM order, and its jump list matches them', async () => {
+test('IP5.5: the page draws the Tags card (31 A.2) and the nine cards (IP5.5, brief 121), in DOM order, and its jump list matches them', async () => {
   const { main } = await page()
   const eight = [
     en('model-profile-tags'),
+    en('model-sampling-card'),
     en('model-profile-assets'),
     en('model-profile-embeddings'),
     en('model-profile-cache-reuse-card'),
     en('model-profile-chat-reasoning'),
-    en('model-profile-sampling-overrides'),
     en('model-profile-advanced'),
     en('model-profile-vision'),
     en('model-profile-speculative-decoding'),
@@ -305,11 +305,19 @@ test('IP5.5: every key that stays keeps its control', async () => {
       MODEL_PROFILE_STAY_KEYS.includes(key),
       `${key}: a key of checks::MODEL_PROFILE_STAY_KEYS, the list the page filters by`,
     ).toBe(true)
+  // Brief 121: the two keys the shared card spells the neutral way.
+  const rowOf = (key: string) =>
+    key === 'temp'
+      ? 'temperature'
+      : key === 'repeat-penalty'
+        ? 'repetition-penalty'
+        : key
   const missing = kept.filter(
     (key) =>
-      document.getElementById(`${fieldId(key)}-control`) === null &&
+      document.getElementById(`${fieldId(rowOf(key))}-control`) === null &&
       // 108e.4b: a ticked words default draws a span in the control's place.
-      document.getElementById(`${fieldId(key)}-control-default`) === null,
+      document.getElementById(`${fieldId(rowOf(key))}-control-default`) ===
+        null,
   )
   expect(
     missing,
@@ -538,11 +546,11 @@ test('IP5.5: every jump target of the list is a card the page draws', async () =
   expect(targets, 'the jump list is the nine, pinned above').toHaveLength(9)
   for (const id of [
     'tags',
+    'sampling',
     'assets',
     'embeddings',
     'kv-cache',
     'chat-reasoning',
-    'sampling-overrides',
     'advanced',
     'vision',
     'speculative-decoding',

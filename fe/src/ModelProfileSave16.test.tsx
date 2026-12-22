@@ -36,8 +36,13 @@ import {
   reply,
   startAt,
   stubDialog,
+  profileSettings,
 } from './test/bff.ts'
-import { cardHeadings, saveBarTabStops } from './test/modelProfileCards.ts'
+import {
+  cardHeadings,
+  fieldTabStops,
+  saveBarTabStops,
+} from './test/modelProfileCards.ts'
 
 const ID = 'Qwen3-27B'
 const HASH = `#/profiles/model/${ID}`
@@ -180,10 +185,7 @@ async function save(main: HTMLElement, bff: ReturnType<typeof fakeBff>) {
  * 6 of fe/briefs/14-gpu-distribution.md, ruling of 2026-11-21).
  */
 function status(main: HTMLElement): HTMLElement {
-  within(main).getByRole('heading', {
-    level: 2,
-    name: en('model-profile-settings-title'),
-  })
+  profileSettings(main)
   const all = within(main)
     .queryAllByRole('status')
     .filter((s) => s.closest('.save-bar') !== null)
@@ -307,10 +309,7 @@ test('2h.195: the Assets card intro model-profile-assets-read-only is the first 
 test('2h.196: the jump nav named model-profile-jump-label sits between the h2 and the Assets card (H11b.1: the Engine row is in it), and is a ul of ten buttons named by the ten card titles in card order, no link', async () => {
   const { main } = await form()
   const nav = navOf(main)
-  const h2 = within(main).getByRole('heading', {
-    level: 2,
-    name: en('model-profile-settings-title'),
-  })
+  const h2 = profileSettings(main)
   expect(nav.tagName, '196: a nav element').toBe('NAV')
   expect(before(h2, nav), 'the nav follows the h2').toBe(true)
   expect(
@@ -334,7 +333,7 @@ test('2h.196: the jump nav named model-profile-jump-label sits between the h2 an
 
 test.each([
   ['the first card', TITLES[0]!, 0],
-  ['the Assets card', ASSETS, 1],
+  ['the Assets card', ASSETS, TITLES.indexOf(ASSETS)],
   ['a middle card', KV, TITLES.indexOf(KV)],
   ['the last card', SPEC, TITLES.length - 1],
 ])(
@@ -390,7 +389,8 @@ test('2h.197 (22 D2.5): Tab from the top reaches the back link, then the save ba
     en('model-profile-tags'),
     `${en('field-about')} ${en('model-profile-tags-own')}`,
     en('instance-tag-add'),
-    ASSETS,
+    // Brief 121: the Sampling and reasoning card and its rows, then Assets.
+    ...fieldTabStops(BASE).slice(0, fieldTabStops(BASE).indexOf(ASSETS) + 1),
   ]
   expect(
     tabbed.slice(0, start.length),

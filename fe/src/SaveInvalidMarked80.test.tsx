@@ -6,7 +6,7 @@
 // clears the line while the form is still dirty; a save that succeeds leaves
 // no line; Discard clears the marks and the line. The fixtures are
 // test/savealert.tsx's; the refused saves are the ones 1b.31 and 198h pin
-// (Port 'abc', Top-K 'abc'), repeated here because a test file imports no
+// (Port 'abc', Top-k 'abc'), repeated here because a test file imports no
 // other test file.
 import { cleanup, fireEvent, waitFor, within } from '@testing-library/react'
 import { afterEach, expect, test } from 'vitest'
@@ -56,7 +56,7 @@ async function serverRefused() {
   return page
 }
 
-/** The model profile page with a refused save: Top-K 'abc' fails the
+/** The model profile page with a refused save: Top-k 'abc' fails the
  * whole-number check, the bar says save-invalid, the field is marked,
  * nothing is sent. */
 async function profileRefused() {
@@ -119,7 +119,7 @@ test('80.3, the model profile page: after a refused save, editing until no field
   expectError(
     box(main, TOP_K),
     en('field-error-whole-number'),
-    'the refused save marks Top-K',
+    'the refused save marks Top-k',
   )
   // The edit to a whole number different from the loaded one: the mark
   // clears, the form stays dirty.
@@ -144,7 +144,7 @@ test('80.3, the model profile page: Discard clears the marks and the line', asyn
   const { main } = await profileRefused()
   const status = profileStatus(main)
   fireEvent.click(within(main).getByRole('button', { name: DISCARD }))
-  expect(box(main, TOP_K).value, 'Top-K back to loaded').toBe(
+  expect(box(main, TOP_K).value, 'Top-k back to loaded').toBe(
     AS_LOADED['top-k'],
   )
   expectNoError(box(main, TOP_K), 'no mark after Discard')

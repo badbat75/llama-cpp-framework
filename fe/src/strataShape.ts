@@ -100,5 +100,9 @@ export function useMarkedOpen(
       setSeen((now) => ({ ...now, forced: now.forced.filter((c) => c !== id) }))
       if (cards.isOpen(id)) cards.toggle(id)
     },
+    collapseAll: () => {
+      setSeen((now) => ({ ...now, forced: [] }))
+      cards.collapseAll()
+    },
   }
 }

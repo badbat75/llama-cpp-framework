@@ -29,6 +29,7 @@ import {
   PLACEMENT_KEYS,
   reply,
   startAt,
+  profileSettings,
 } from './test/bff.ts'
 import { TICKED_108E, tickedShown } from './test/ticked108e.ts'
 import {
@@ -534,10 +535,7 @@ function exactOf(values: Record<string, string>) {
 }
 
 function settingsTitle(main: HTMLElement): HTMLElement {
-  return within(main).getByRole('heading', {
-    level: 2,
-    name: en('model-profile-settings-title'),
-  })
+  return profileSettings(main)
 }
 
 /** The Card whose h3 is `titleKey` (D5.2 Card: a `section.card`). */

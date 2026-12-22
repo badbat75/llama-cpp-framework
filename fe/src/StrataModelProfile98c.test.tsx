@@ -38,11 +38,12 @@ const BASE_VALUES = {
   pack: '/var/lib/private-ai/strata/packs/qwen',
   native: '/var/lib/private-ai/strata/models/qwen.gguf',
 }
-/** The three cards, in the order the page draws them (brief 98c section 2). */
+/** The three cards. Brief 121 (MP121.7): Sampling and reasoning is the
+ * shared card, so the page draws it first. */
 const CARDS = [
   'strata-model-files',
   'strata-model-speculation',
-  'strata-model-sampling',
+  'model-sampling-card',
 ] as const
 /** The rows of the first card, in its table order (brief 98c section 2). */
 const FILE_ROWS = [
@@ -62,15 +63,15 @@ const FILE_ROWS = [
 const PATH_ROWS = FILE_ROWS.filter((k) => k !== 'strata-model-shape')
 /** The numeric rows of the Speculation card (DefaultBox rows). */
 const SPEC_ROWS = ['strata-model-spec', 'strata-model-spec-min-p'] as const
-/** The six sampling rows, then the effort text (brief 98c section 2). */
+/** The six sampling rows, then the effort (brief 121, MP121.7). */
 const SAMPLING_ROWS = [
-  'strata-model-temperature',
-  'strata-model-top-p',
-  'strata-model-top-k',
-  'strata-model-min-p',
-  'strata-model-presence',
-  'strata-model-repetition',
-  'strata-model-effort',
+  'model-sampling-temperature',
+  'model-sampling-top-k',
+  'model-sampling-top-p',
+  'model-sampling-min-p',
+  'model-sampling-presence',
+  'model-sampling-repetition',
+  'model-sampling-effort',
 ] as const
 
 type RowKey =
@@ -214,28 +215,15 @@ function saves(bff: { to: (m: string, p: string) => { body: unknown }[] }) {
 
 // ── 98c.1: the page's parts ─────────────────────────────────────────────
 
-test('98 98c.1: the page draws exactly the three cards, in order: Model files, Speculation, Sampling and reasoning', async () => {
+test('98 98c.1: the page draws exactly the three cards, in order: Sampling and reasoning, Model files, Speculation', async () => {
   const { main } = await strata()
-  for (const card of CARDS) {
-    expect(
-      within(main).getByRole('heading', { name: en(card) }),
-      `the ${card} card`,
-    ).toBeTruthy()
-  }
-  expect(
-    before(
-      within(main).getByRole('heading', { name: en(CARDS[0]) }),
-      within(main).getByRole('heading', { name: en(CARDS[1]) }),
-    ),
-    'Model files comes before Speculation',
-  ).toBe(true)
-  expect(
-    before(
-      within(main).getByRole('heading', { name: en(CARDS[1]) }),
-      within(main).getByRole('heading', { name: en(CARDS[2]) }),
-    ),
-    'Speculation comes before Sampling and reasoning',
-  ).toBe(true)
+  const order = [CARDS[2], CARDS[0], CARDS[1]].map((card) =>
+    within(main).getByRole('heading', { name: en(card) }),
+  )
+  expect(before(order[0]!, order[1]!), 'Sampling before Model files').toBe(true)
+  expect(before(order[1]!, order[2]!), 'Model files before Speculation').toBe(
+    true,
+  )
 })
 
 test('98 98c.1: a Strata model page draws none of the llama.cpp parts: Assets, GGUF facts, the llama.cpp cards, a file picker or a Hugging Face control', async () => {
@@ -262,15 +250,18 @@ test('98 98c.1: a Strata model page draws none of the llama.cpp parts: Assets, G
   ).toBeNull()
 })
 
-test('98 98c.1: the page keeps its shell: the name pencil, the summary naming Strata, Tags, Used by, Delete and the Save bar', async () => {
+test('98 98c.1: the page keeps its shell: the name pencil, the Strata part, Tags, Used by, Delete and the Save bar', async () => {
   const { main } = await strata()
   expect(
     within(main).getByRole('button', { name: en('profile-name-edit') }),
   ).toBeTruthy()
-  const summary = main.querySelector('.model-profile-summary')
-  expect(summary?.textContent ?? '', 'the summary names the engine').toContain(
-    en('engine-name-strata'),
-  )
+  expect(
+    within(main).getByRole('heading', {
+      level: 2,
+      name: en('engine-name-strata'),
+    }),
+    'the part names the engine',
+  ).toBeTruthy()
   expect(
     within(main).getByRole('heading', { name: en('model-profile-tags') }),
   ).toBeTruthy()
@@ -355,7 +346,7 @@ test('98 98c.2: a changed sampling number is sent as the text typed', async () =
     strataDoc({ ...BASE_VALUES, temperature: '0.7' }),
   )
   openCard(main, CARDS[2])
-  type(textOf(main, 'strata-model-temperature'), '0.9')
+  type(textOf(main, 'model-sampling-temperature'), '0.9')
   fireEvent.click(saveButton(main))
   await within(main).findByText(en('save-saved'))
   const body = saves(bff)[0]!.body as { values: Record<string, unknown> }
@@ -541,11 +532,11 @@ test('98 98c.6: an unticked decimal row with text that is not a number shows fie
     strataDoc({ ...BASE_VALUES, temperature: '0.7' }),
   )
   openCard(main, CARDS[2])
-  type(textOf(main, 'strata-model-temperature'), 'abc')
+  type(textOf(main, 'model-sampling-temperature'), 'abc')
   fireEvent.click(saveButton(main))
   const text = en('field-error-decimal')
-  await within(row(main, 'strata-model-temperature')).findByText(text)
-  errorUnder(textOf(main, 'strata-model-temperature'), text)
+  await within(row(main, 'model-sampling-temperature')).findByText(text)
+  errorUnder(textOf(main, 'model-sampling-temperature'), text)
   expect(saves(bff), 'nothing sent').toHaveLength(0)
 })
 
@@ -554,23 +545,23 @@ test('98 98c.6: a decimal comma is read as a point and sent as the point', async
     strataDoc({ ...BASE_VALUES, temperature: '0.7' }),
   )
   openCard(main, CARDS[2])
-  type(textOf(main, 'strata-model-temperature'), '0,9')
+  type(textOf(main, 'model-sampling-temperature'), '0,9')
   fireEvent.click(saveButton(main))
   await within(main).findByText(en('save-saved'))
   const body = saves(bff)[0]!.body as { values: Record<string, unknown> }
   expect(body.values).toEqual({ temperature: '0.9' })
 })
 
-test('98 98c.6: an unticked whole-number row with text that is not a number shows field-error-number with its range', async () => {
+test('98 98c.6: an unticked whole-number row with text that is not a number shows field-error-whole-number (the check of the shared row)', async () => {
   const { bff, main } = await strata(
     strataDoc({ ...BASE_VALUES, 'top-k': '40' }),
   )
   openCard(main, CARDS[2])
-  type(textOf(main, 'strata-model-top-k'), 'abc')
+  type(textOf(main, 'model-sampling-top-k'), 'abc')
   fireEvent.click(saveButton(main))
-  const text = en('field-error-number', '1', '64')
-  await within(row(main, 'strata-model-top-k')).findByText(text)
-  errorUnder(textOf(main, 'strata-model-top-k'), text)
+  const text = en('field-error-whole-number')
+  await within(row(main, 'model-sampling-top-k')).findByText(text)
+  errorUnder(textOf(main, 'model-sampling-top-k'), text)
   expect(saves(bff), 'nothing sent').toHaveLength(0)
 })
 
@@ -617,7 +608,7 @@ test('98 98c.10: an engine not installed draws its Notice on the page', async ()
   ).toBeTruthy()
 })
 
-test('98 98c.10: an engine not installed disables every row of the form', async () => {
+test('98 98c.10: an engine not installed disables every row of the Strata part, not the shared ones', async () => {
   const { main } = await strata(
     strataDoc(
       { ...BASE_VALUES, temperature: '0.7' },
@@ -633,24 +624,22 @@ test('98 98c.10: an engine not installed disables every row of the form', async 
     selectOf(main, 'strata-model-shape').disabled,
     'Shape is disabled',
   ).toBe(true)
+  // Brief 121 (MP121.9): the other parts stay editable.
   expect(
-    textOf(main, 'strata-model-temperature').disabled,
-    'temperature is disabled',
-  ).toBe(true)
+    textOf(main, 'model-sampling-temperature').disabled,
+    'temperature, a shared row, stays enabled',
+  ).toBe(false)
   expect(
     boxOf(main, 'strata-model-spec-min-p').disabled,
     'the box is disabled',
   ).toBe(true)
 })
 
-test('98 98c.10: an engine not installed draws no Save button, and Delete stays', async () => {
+test('98 98c.10: an engine not installed keeps Save for the shared settings, and Delete stays', async () => {
   const { main } = await strata(
     strataDoc(BASE_VALUES, { engineAvailable: false }),
   )
-  expect(
-    within(main).queryByRole('button', { name: en('save-button') }),
-    'no Save button',
-  ).toBeNull()
+  expect(saveButton(main), 'the shared settings can be saved').toBeTruthy()
   expect(
     within(main).getByRole('button', { name: en('model-profile-delete') }),
     'Delete stays',
@@ -732,7 +721,7 @@ test('98 98c.8: Model files is open and Speculation folded; a card toggle has ar
 
 test('98 98c.8: the Sampling and reasoning card keeps its rows in order, the effort text last', async () => {
   const { main } = await strata()
-  fireEvent.click(within(main).getByRole('button', { name: en(CARDS[2]) }))
+  openCard(main, CARDS[2])
   for (let i = 1; i < SAMPLING_ROWS.length; i++) {
     expect(
       before(row(main, SAMPLING_ROWS[i - 1]!), row(main, SAMPLING_ROWS[i]!)),

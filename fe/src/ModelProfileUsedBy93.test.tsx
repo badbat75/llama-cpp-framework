@@ -25,6 +25,7 @@ import {
   reply,
   startAt,
   type BffOptions,
+  profileSettings,
 } from './test/bff.ts'
 
 const MODEL = MODEL_PROFILE_ID
@@ -208,7 +209,7 @@ test('93.4: a read again after a refused Delete redraws the section with the new
 
 // ── 93.1: where the section sits and what it is ─────────────────────────
 
-test('93.1: the Used by section is an h2 section labelled by its heading, after the summary line, before the settings', async () => {
+test('93.1: the Used by section is an h2 section labelled by its heading, after the page heading, before the settings', async () => {
   const { main, section } = await page({}, THREE, ['coder', 'edge'])
   const h2 = document.getElementById('model-profile-used-by-title')
   expect(h2?.tagName, 'the heading is an h2').toBe('H2')
@@ -222,14 +223,9 @@ test('93.1: the Used by section is an h2 section labelled by its heading, after 
   expect(h2?.closest('section')).toBe(section)
   const after = (a: Element, b: Element) =>
     (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
-  const summary = main.querySelector('.model-profile-summary')!
-  const settings = within(main)
-    .getByRole('heading', {
-      level: 2,
-      name: en('model-profile-settings-title'),
-    })
-    .closest('section')!
-  expect(after(summary, section), 'after the summary line').toBe(true)
+  const h1 = within(main).getByRole('heading', { level: 1 })
+  const settings = profileSettings(main)
+  expect(after(h1, section), 'after the page heading').toBe(true)
   expect(after(section, settings), 'before the settings section').toBe(true)
   // The Assets list is pinned by Origin48d (48.34): a page with no origin draws
   // none, and a bare `dl.assets` query would hit the settings card's list.

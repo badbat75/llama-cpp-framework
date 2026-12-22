@@ -25,6 +25,7 @@ import {
   reply,
   startAt,
   type BffOptions,
+  profileSettings,
 } from './test/bff.ts'
 import { cardHeadings } from './test/modelProfileCards.ts'
 
@@ -81,7 +82,7 @@ function railOf(main: HTMLElement) {
     nav,
     buttons,
     toggle: toggle as HTMLElement,
-    section: nav.parentElement as HTMLElement,
+    section: profileSettings(main),
   }
 }
 
@@ -106,7 +107,7 @@ function outOfOrder(landmarks: [string, HTMLElement][]): string[] {
   return bad
 }
 
-test('H9b.4: the rail is the region the settings heading names, and a press opens no dialog', async () => {
+test('H9b.4: the rail is in the settings region, and a press opens no dialog', async () => {
   // The engine-unavailable page: the state where the region sits between the
   // heading and the notice, the order the brief's section 4 keeps.
   const { bff, main } = await form({
@@ -118,14 +119,9 @@ test('H9b.4: the rail is the region the settings heading names, and a press open
   })
   const { nav, buttons, section } = railOf(main)
 
-  // The name the region is addressed by, the existing h2 text, is in the
-  // strings file under the key that already carries it (no new string).
-  const h2 = within(section).getByRole('heading', { level: 2 })
-  expect(h2.textContent, 'the heading names the region').toBe(
-    en('model-profile-settings-title'),
-  )
-  // H9b adds no role: a CSS-only slice cannot, and the region stays the
-  // section H9a renders, addressed by that heading.
+  // Brief 121 (MP121.6) retired the settings h2: the region is the section
+  // the rail shares with the cards. H9b adds no role: a CSS-only slice cannot,
+  // and the region stays the section H9a renders.
   expect(section.getAttribute('role'), 'H9b.4: no ARIA role added').toBeNull()
   expect(section.tagName, 'the rail lives in a section').toBe('SECTION')
   expect(
@@ -133,7 +129,7 @@ test('H9b.4: the rail is the region the settings heading names, and a press open
     'the nav keeps the H9a name, now via the label p (H10.1)',
   ).toBe('model-profile-jump-label')
 
-  // The reading flow of the narrow page, in document order: heading, region,
+  // The reading flow of the narrow page, in document order: region,
   // engine notice, Assets card (H11b.1: the Engine row is inside it).
   const notice = section.querySelector('p.notice') as HTMLElement
   expect(notice, 'the engine notice is there').not.toBeNull()
@@ -143,12 +139,11 @@ test('H9b.4: the rail is the region the settings heading names, and a press open
   })
   expect(
     outOfOrder([
-      ['h2', h2],
       ['nav.jump', nav],
       ['notice', notice],
       ['Assets card', assets],
     ]),
-    'H9b.4: heading, region, notice, card, in that order',
+    'H9b.4: region, notice, card, in that order',
   ).toEqual([])
 
   // The press of an entry moves focus to its card, and opens nothing.
@@ -228,10 +223,11 @@ test('H9b.4: the disclosure and the entries are the stops right after the save b
     name: en('model-profile-assets'),
   })
   // The card that follows the Assets card: TITLES[0] is the Tags card (31 A.2),
-  // TITLES[1] Assets, so the first 2e card is TITLES[2].
+  // TITLES[1] the Sampling card (brief 121), TITLES[2] Assets, so the first
+  // card after Assets is TITLES[3].
   const firstCard = within(main).getByRole('heading', {
     level: 3,
-    name: TITLES[2],
+    name: TITLES[3],
   })
   const bar = within(section)
     .getByRole('button', { name: en('save-button') })
@@ -300,10 +296,14 @@ test('H9b.6 and H9b.5: no new element, class or text, and the cards and the save
     'H9b.5: the cards stay children of the rail section',
   ).toEqual(cards.map(() => section))
   const children = Array.from(section.children)
+  // Brief 121, MP121.21: with no part heading drawn, the visually hidden
+  // settings h2 comes first, and the rail right after it.
   expect(
-    (children[0] as HTMLElement).tagName,
-    'the settings heading is the first child',
-  ).toBe('H2')
+    children.slice(0, 2).map((el) => el.tagName),
+    'the hidden h2, then the rail',
+  ).toEqual(['H2', 'NAV'])
+  expect(children[0]!.textContent).toBe(en('model-profile-settings-title'))
+  expect((children[0] as HTMLElement).className).toContain('visually-hidden')
   expect(
     (children[children.length - 1] as HTMLElement).className,
     'H9b.5, 22 L2.B1: the save bar is the section’s last child',

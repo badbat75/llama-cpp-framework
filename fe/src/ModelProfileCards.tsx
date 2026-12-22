@@ -529,6 +529,9 @@ const LOAD_MODES: Option[] = [
   { value: 'dio', text: 'dio' },
 ]
 
+/** The id of the card of the keys every engine reads (brief 121, MP121.7). */
+export const SHARED_CARD = 'sampling'
+
 /** The cards built so far, in the order of criterion 83: the Hardware card of
  * 2e.4 (107) after the Assets card, then the two of 2e.1 (Resource / context,
  * 92, and Embeddings, 93), the three of 2e.2 (KV cache, 96, Sampling overrides,
@@ -536,6 +539,79 @@ const LOAD_MODES: Option[] = [
  * cache, and Vision, 102, after Advanced), and the one of 2e.5 (Speculative
  * decoding, 112, after Vision, in the five groups of 90). */
 export const CARDS: CardFields[] = [
+  {
+    // Brief 121 (MP121.7): the seven keys every engine reads, in the neutral
+    // spelling; the page draws this card in its Every engine part.
+    id: SHARED_CARD,
+    title: t('model-sampling-card'),
+    rows: [
+      {
+        kind: 'number',
+        integer: false,
+        key: 'temperature',
+        words: t('model-sampling-default'),
+        label: t('model-sampling-temperature'),
+        hint: t('model-sampling-temperature-hint'),
+        editable: true,
+      },
+      {
+        kind: 'number',
+        integer: true,
+        key: 'top-k',
+        words: t('model-sampling-default'),
+        label: t('model-sampling-top-k'),
+        hint: t('model-sampling-top-k-hint'),
+        editable: true,
+      },
+      {
+        kind: 'number',
+        integer: false,
+        key: 'top-p',
+        words: t('model-sampling-default'),
+        label: t('model-sampling-top-p'),
+        hint: t('model-sampling-top-p-hint'),
+        editable: true,
+      },
+      {
+        kind: 'number',
+        integer: false,
+        key: 'min-p',
+        words: t('model-sampling-default'),
+        label: t('model-sampling-min-p'),
+        hint: t('model-sampling-min-p-hint'),
+        editable: true,
+      },
+      {
+        kind: 'number',
+        integer: false,
+        key: 'presence-penalty',
+        words: t('model-sampling-default'),
+        label: t('model-sampling-presence'),
+        hint: t('model-sampling-presence-hint'),
+        editable: true,
+      },
+      {
+        kind: 'number',
+        integer: false,
+        key: 'repetition-penalty',
+        words: t('model-sampling-default'),
+        label: t('model-sampling-repetition'),
+        hint: t('model-sampling-repetition-hint'),
+        editable: true,
+      },
+      {
+        kind: 'select',
+        key: 'reasoning-effort',
+        options: EFFORT,
+        absent: '',
+        box: true,
+        unsetNote: t('model-sampling-default'),
+        label: t('model-sampling-effort'),
+        hint: t('model-sampling-effort-hint'),
+        editable: true,
+      },
+    ],
+  },
   {
     // Brief 14 (fe/briefs/14-gpu-distribution.md), in the place 02e's 83
     // reserves: after the page's Assets card, before the Hardware card. Its one
@@ -1020,16 +1096,6 @@ export const CARDS: CardFields[] = [
       },
       {
         kind: 'select',
-        key: 'reasoning-effort',
-        options: EFFORT,
-        absent: '',
-        box: true,
-        label: t('model-profile-reasoning-effort'),
-        hint: t('model-profile-reasoning-effort-hint'),
-        editable: true,
-      },
-      {
-        kind: 'select',
         key: 'reasoning-preserve',
         reading: 'flag',
         options: TRISTATE,
@@ -1073,79 +1139,6 @@ export const CARDS: CardFields[] = [
     ],
   },
   {
-    id: 'sampling-overrides',
-    title: t('model-profile-sampling-overrides'),
-    rows: [
-      {
-        kind: 'number',
-        integer: false,
-        key: 'temp',
-        words: t('field-default-words-model-else', '0.80'),
-        label: t('model-profile-temperature'),
-        hint: t('model-profile-temperature-hint'),
-        editable: true,
-      },
-      {
-        // Not strings keys: Top-K, Top-P and Min-P are acronyms, so their
-        // labels are literals (table 97).
-        kind: 'number',
-        integer: true,
-        key: 'top-k',
-        words: t('field-default-words-model-else', '40'),
-        label: 'Top-K',
-        hint: t('model-profile-top-k-hint'),
-        editable: true,
-      },
-      {
-        kind: 'number',
-        integer: false,
-        key: 'top-p',
-        words: t('field-default-words-model-else', '0.95'),
-        label: 'Top-P',
-        hint: t('model-profile-top-p-hint'),
-        editable: true,
-      },
-      {
-        kind: 'number',
-        integer: false,
-        key: 'min-p',
-        words: t('field-default-words-model-else', '0.05'),
-        label: 'Min-P',
-        hint: t('model-profile-min-p-hint'),
-        editable: true,
-      },
-      {
-        kind: 'number',
-        integer: false,
-        key: 'repeat-penalty',
-        words: t('field-default-words-model-else', '1.0'),
-        label: t('model-profile-repeat-penalty'),
-        hint: t('model-profile-repeat-penalty-hint'),
-        editable: true,
-      },
-      {
-        kind: 'number',
-        integer: false,
-        key: 'presence-penalty',
-        known: '0.0',
-        label: t('model-profile-presence-penalty'),
-        hint: t('model-profile-presence-penalty-hint'),
-        editable: true,
-      },
-      {
-        kind: 'select',
-        key: 'backend-sampling',
-        reading: 'flag',
-        options: TRISTATE,
-        absent: '',
-        box: true,
-        label: t('model-profile-backend-sampling'),
-        hint: t('model-profile-backend-sampling-hint'),
-        editable: true,
-      },
-    ],
-  },
-  {
     id: 'advanced',
     title: t('model-profile-advanced'),
     rows: [
@@ -1164,6 +1157,17 @@ export const CARDS: CardFields[] = [
         key: 'chat-template-kwargs',
         label: t('model-profile-chat-kwargs'),
         hint: t('model-profile-chat-kwargs-hint'),
+        editable: true,
+      },
+      {
+        kind: 'select',
+        key: 'backend-sampling',
+        reading: 'flag',
+        options: TRISTATE,
+        absent: '',
+        box: true,
+        label: t('model-profile-backend-sampling'),
+        hint: t('model-profile-backend-sampling-hint'),
         editable: true,
       },
     ],
@@ -1713,6 +1717,12 @@ export function rowsOf(cards: CardFields[]): FieldRow[] {
   return rows
 }
 
+/** The keys of the shared card (brief 121): the ones a save sends as the
+ * profile's own `values`, never in an engine's form. */
+export const SHARED_KEYS: string[] = CARDS.find(
+  (card) => card.id === SHARED_CARD,
+)!.rows.map((row) => row.key)
+
 /** The rows of every card the page draws, in the page's order. */
 function pageFieldRows(): FieldRow[] {
   // `CARDS` holds every card the form knows, the placement ones included for
@@ -1882,10 +1892,10 @@ const INT_KEYS: Record<string, { min: number | null; max: number | null }> = {
  * applies to, the manager's `checks.rs` `MODEL_PROFILE_FLOAT_KEYS`. A later
  * card's keys are added here before its card is editable, as with `INT_KEYS`. */
 const FLOAT_KEYS: string[] = [
-  'temp',
+  'temperature',
   'top-p',
   'min-p',
-  'repeat-penalty',
+  'repetition-penalty',
   'presence-penalty',
   'spec-draft-p-min',
 ]
@@ -3051,11 +3061,11 @@ const STAY_KEYS = [
   'mmproj',
   'model-draft',
   'hf-repo-draft',
-  'temp',
+  'temperature',
   'top-k',
   'top-p',
   'min-p',
-  'repeat-penalty',
+  'repetition-penalty',
   'presence-penalty',
   'backend-sampling',
   'n-predict',
@@ -3490,12 +3500,20 @@ export function ProfileCard({
  * number fields into `boxed` through `onTick` and `onBoxText`; a page that only
  * shows the file leaves every control disabled and passes an empty `boxed`.
  * `errors` marks the fields a save refusal named (2h's 142), by key. */
-export default function ModelProfileCards(page: CardsProps) {
+export default function ModelProfileCards({
+  shared,
+  ...page
+}: CardsProps & {
+  /** Draw the shared card (the Every engine part) or the engine's own cards. */
+  shared: boolean
+}) {
   return (
     <NgramContext.Provider value={page.ngram ?? null}>
-      {pageCards().map((card) => (
-        <ProfileCard key={card.title} card={card} page={page} />
-      ))}
+      {pageCards()
+        .filter((card) => (card.id === SHARED_CARD) === shared)
+        .map((card) => (
+          <ProfileCard key={card.title} card={card} page={page} />
+        ))}
     </NgramContext.Provider>
   )
 }

@@ -189,7 +189,7 @@ test('22 L2 D4.31, 22 IP5.5: no card of the page carries a card-level About pane
 
 // ── Item 7: 22 D4.32, the page head ───────────────────────────────────────
 
-test('22 L2 D4.32: the model profile page settings heading is visually hidden, and a reader still finds it by role', async () => {
+test('22 L2 D4.32 (brief 121, MP121.21): the model profile page settings heading is visually hidden, and a reader still finds it by role', async () => {
   const main = await cardsPage()
   const title = en('model-profile-settings-title')
   const h2 = within(main).getByRole('heading', { level: 2, name: title })
