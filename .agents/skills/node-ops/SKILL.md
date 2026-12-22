@@ -100,6 +100,12 @@ takes only the keys that say where the model's memory sits").
   temperature 0 inflates it. With temperature 1 each run writes a different text, so compare means over
   several requests, not one. The temperature a request really ran at is in the slot's `sampler params`
   journal line, printed when the request starts (`temp = ...`): read it instead of assuming from the body.
+- A drafter's numbers for ONE request are the slot's `draft acceptance` line; the `common_specu:
+  statistics` lines add up over the model child's whole life, every request since its load.
+- A kernel trace of a running model: `rocprofv3 --attach` (optimize-preset section 4) with a passive
+  `sudo perf record -k CLOCK_MONOTONIC` beside it; without `-k` perf's default clock runs about 7.3 s
+  behind rocprofv3's timestamps and the two cannot be aligned. In the trace, `Stream_Id` tells the
+  contexts apart: the target's stream per card, the MTP draft's own stream, a copy stream.
 
 ### Reporting
 
