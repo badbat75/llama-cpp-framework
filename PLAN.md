@@ -905,6 +905,22 @@ Slices:
 Done when: inkling starts and answers a completion on the two cards with its campaign in `bench.db`, and the
 estimate refuses a looped entry whose real split does not fit, pinned by a test.
 
+### 43. One copy of the GPU runtimes for every engine (user, 2026-12-22: smaller packages)
+
+The ROCm, CUDA and Vulkan libraries are packaged once and shared by the engines (llama.cpp and Strata), instead of each package
+carrying its own.
+
+- What repeats today (`dpkg-deb -c`, unpacked sizes, `strata-hip` 0.2.36.1 and `llama.cpp-rocm` 10.2.0): `strata-hip` alone holds
+  846 MB of `libamd_comgr.so.3` (169 MB a copy) and 701 MB of `librocroller.so.1` (234 MB a copy), one per shape engine that
+  ships it, plus rocBLAS, rocSOLVER, hipBLASLt and RCCL; `llama.cpp-rocm` carries comgr, rocroller, rocSOLVER, rocBLAS and RCCL
+  again. A first slice may be only the copies inside `strata-hip`.
+- To settle in the design (architect first): whether the engines can run on one ROCm version (Strata's shape engines may be built
+  against their own; compare the copies' hashes and versions), the runtime packages' names and versions and who depends on whom,
+  upgrading one engine without moving the other's runtime, the kernel stores (`ROCM_KPACK_PATH`, hipBLASLt and rocBLAS
+  `library/`), the licences each package lists, `.deb`, `.rpm`, the MSIs and `.pkg`.
+- Done when: no GPU library file is installed twice on this node, both engines load a model from the shared copy, and the
+  packages' sizes before and after are in `docs/build-packaging.md`.
+
 ### 38. Strata on Windows (S10) and archiving strata-framework (S11) (user, 2026-12-17: at the end of the plan; on hold, user 2026-12-18)
 
 S10: the Strata instance on Windows (ARCHITECTURE.md "Strata as the second engine"; today `not-on-this-os` there,
