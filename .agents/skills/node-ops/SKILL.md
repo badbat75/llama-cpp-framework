@@ -147,7 +147,10 @@ does not hold, stop and report rather than widening the scope or guessing a valu
   context in VRAM. Do not size one from the other.
 - Raising `ctx-size` can push the compute-buffer allocation over the edge: the engine then logs
   `compute buffer allocation failed, retrying without pipeline parallelism` and runs the cards in series.
-  It is a WARNING, not an error, and easy to miss; check for it after every context change.
+  It is a WARNING, not an error, and easy to miss; check for it after every context or ubatch change, and
+  after the FIRST REQUEST, not after the load: the buffer is reallocated at the first prompt, and the
+  memory of the old one was still counted as used some 20-30 ms later (2026-12-22), so the card needs free
+  memory for a second full copy of the pipeline buffer.
 - An mmproj or a draft (MTP) head holds a whole card's worth of VRAM on the device it is placed on
   (`mmproj-device`, `device-draft`): budget weights + its KV + its compute buffer before the first load,
   and `mmproj-offload = false` is what keeps the projector on the CPU (no `mmproj-device` needed then).
