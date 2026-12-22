@@ -231,10 +231,9 @@ today's `models.ini`.
   instead of "Remove", the prepare card's two last lines joined into one.
 - Done when: the design is accepted and built, today's profiles migrate with the same llama-server flags.
 - Then a release (user, 2026-12-22: "at the end of step 32, let us make a release"), with the `release` skill, `xtask test` first.
-  Only what works goes in it (user, 2026-12-22): Strata 0.2.36.1, since 0.2.37 failed the
-  long-prompt test of 2026-12-22 as 0.2.38 did. The user means Strata's packages to be in it: 0.2.36.1's `strata-hip` packages are over GitHub's
-  2 GiB per asset (.deb 2,151,234,572 bytes, .rpm 2,441,341,029; the limit is 2,147,483,648), so
-  a stronger compression is tried first (coordinator); a file still over the limit stays out and the notes say so.
+  Only what works goes in it (user, 2026-12-22): Strata 0.2.38, the user's choice, once the manager starts it in the R9700
+  path's exact mode (`STRATA_R9700_Q4_EXACT=1`); without it 0.2.37 and 0.2.38 hang on long prompts. Its packages are made
+  with xz (d648ad0d), since GitHub's limit is 2,147,483,648 bytes per asset; a file still over it stays out and the notes say so.
 - After the release (user, 2026-12-22, for the night, in place of the stop after step 32): go on with steps 35, 26, 31, 33,
   41, 13e, 13f, 19 and 1, in this order, the coordinator taking the decisions and listing them for the user in the morning.
   Steps 38 and 39 stay on hold; every other step waits for the user.
@@ -704,12 +703,13 @@ manager runs and configures a Strata instance beside the llama.cpp ones.
 - The Strata instance profile rename (see the commit): left from its review, a pin of an id held by both pools (llama.cpp's renamed, Strata's untouched, as profile_engine resolves a clash).
 - Gateway after a configuration rename (seen 2026-12-17): between the save and the instance's restart the gateway lists NO model for the Strata instance (the backend up, serving the old name; the gateway's list follows the render's new name, ARCHITECTURE.md "Renaming a Shadow"), so clients lose the model until the restart instead of keeping the old name. Find whether llama.cpp instances behave the same; the list should follow what the backend serves (or keep the running name) until the restart.
 - `pai gateway on` fails while the unit is off and unloaded (seen 2026-12-21, reproduced by hand): `set_gateway_enabled(true)` (manager service.rs 2644) runs `reset_failed` first and systemd's `ResetFailedUnit` on a unit systemd no longer has loaded answers `NoSuchUnit: Unit private-ai-gateway.service not loaded.` (`systemctl reset-failed` on the unloaded unit exits 1); after `pai gateway off` the unit is stopped, disabled and garbage-collected, so every later `pai gateway on` fails until something else loads the unit (here: `systemctl enable --now` by hand). Fix: load the unit (as `unit_state`'s `LoadUnit` does) before the reset, or ignore `NoSuchUnit` from it; a seam test pins on, off, on. Done 2026-12-21 (see the commit): the reset's `NoSuchUnit` is answered ok (a unit systemd has unloaded has nothing failed to reset), the stop kept strict (`StopUnit` loads the unit from its file, so its `NoSuchUnit` is only the not-installed case the state refusal catches first); the seam tests ns7a_10 and ns7a_11 pin both directions. Instances' units are enabled and so never unloaded; scope stays the gateway switch.
-- Strata 0.2.38 (engine 0.1.90) hangs on every prompt of about 33k tokens on the two R9700 (2026-12-22, three of three;
-  0.2.36.1 with the same configuration passes): the node is back on 0.2.36.1. Built and tried the same day, 0.2.37 (engine 0.1.89) hangs
-  the same way, two of two with the same page faults, so it came with 0.2.37. Logs and the test script:
-  `~/.cache/private-ai/strata-0.2.38-hang-20261222`, `strata-0.2.37-test-20261222` beside it. Until a later release passes that script, neither on this node:
-  their packages are out of `dist/`, in `~/.cache/private-ai/strata-hangs-here`, so `xtask install` cannot take them. Reported upstream 2026-12-22 (user's
-  go-ahead): https://github.com/Niko1221/Strata/issues/7242#issuecomment-7968851791; look there before the next try.
+- Strata 0.2.37 and 0.2.38 hang on every prompt of about 33k tokens on the two R9700 (2026-12-22): their R9700 path became
+  "fast" by default. `STRATA_R9700_Q4_EXACT=1` or `STRATA_R9700_Q4=0` cures it (0.2.38: 4 of 4 fresh long prompts each, no
+  page fault; exact is the faster reader); more free VRAM, `GPU_MAX_HW_QUEUES=2`, `STRATA_PF_FUSED=0` and
+  `STRATA_KQP_R9700=0` do not. The manager sets the exact mode at the launch. Drop it when upstream fixes the fast mode: look at
+  https://github.com/Niko1221/Strata/issues/7242#issuecomment-7970888993 (reported with the user's go-ahead) and rerun the test script
+  in `~/.cache/private-ai/strata-0.2.38-hang-20261222` without the variable. Seen, not explained: three short requests at once
+  wait about 4 s for their first token in exact mode, under 1 s with the path off.
 - About 40 pai-manager tests still resolve the real `/etc/llama.cpp` and `/etc/strata` with no redirect (found 2026-12-22
   while fixing the 13 that read `/etc/private-ai/`: the pipe `*_as_*` and `version_*`, dv1*, cm8*, bls4, sd1, sd3, au3 and
   the observer's lv2* tests). They pass here today; one slice, with a seam rather than 40 isolated phases, and a guard
