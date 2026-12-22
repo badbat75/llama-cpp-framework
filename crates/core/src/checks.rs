@@ -545,9 +545,11 @@ pub const MODEL_PROFILE_MIN_MAX_KEYS: [(&str, &str); 3] = [
 /// The model profile keys the web may write, the table of "Saving a model profile from the
 /// web" in `ARCHITECTURE.md`: every key `pai-app` `model_profiles::render_section` can
 /// write that a control the model profile page enables sends. The bff's
-/// `PUT /api/profiles/model/{id}` accepts a body key only when it is one of these, in
-/// this exact spelling: llama-server knows a key only in its own case, so an
-/// unlisted name is refused rather than written.
+/// `PUT /api/profiles/model/{id}/document` accepts a key of its llama.cpp form only when
+/// it is one of these, in this exact spelling (llama-server knows a key only in its own
+/// case, so an unlisted name is refused rather than written), or one of the keys the bff
+/// takes with a `null` alone, to remove them; a neutral key is refused there, since the
+/// body carries the neutral values apart.
 ///
 /// The `pai-app` test `web_key_lists_are_exactly_what_render_section_writes`
 /// pins this list and [`MODEL_PROFILE_KEYS_NOT_ON_WEB`] against the writer: the keys of
