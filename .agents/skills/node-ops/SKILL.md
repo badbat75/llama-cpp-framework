@@ -93,6 +93,13 @@ takes only the keys that say where the model's memory sits").
   tokens). A fast first byte means a reused prefix, not a fast request: cache reuse is proven by the slot
   lines (`cached n_tokens`, prompt tokens minus evaluated tokens), never by TTFB alone.
 
+### Probes and benchmarks
+
+- Every probe or benchmark request on this node sends `"temperature": 1.0` (user, 2026-12-22), never the
+  preset's default and never 0: a drafter's acceptance, and so its speed, depends on the sampling, and
+  temperature 0 inflates it. With temperature 1 each run writes a different text, so compare means over
+  several requests, not one.
+
 ### Reporting
 
 Report what you measured, what you only estimated, and what is still unverified, each labelled. Name the
