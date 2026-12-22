@@ -434,7 +434,10 @@ pub fn save_downloaded_profile(
     }
     // The section's keys, as a save renders them, split the way the migration
     // split them: the moved keys go to the entry, the stay keys stay.
-    let rendered = model_profiles::render_section(p);
+    let mut rendered = model_profiles::render_section(p);
+    if files.record()?.is_some() {
+        rendered = crate::server_control::neutral_spelling(&rendered);
+    }
     let keys = ini::section_keys(&rendered, &p.id);
     let mut values: Vec<(String, String)> = Vec::new();
     let mut placement: Vec<(String, String)> = Vec::new();

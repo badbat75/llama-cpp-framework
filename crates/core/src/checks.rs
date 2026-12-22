@@ -144,6 +144,7 @@ pub const KEYS: &[&str] = &[
     "strata-spec-needs-prefill",
     "strata-delete-files",
     "strata-pool-line",
+    "ini-line-not-read",
     "strata-scan-failed",
     "strata-scan-nothing",
     "strata-backend-ambiguous",
@@ -394,6 +395,7 @@ impl Refusal {
             "strata-spec-needs-prefill" => strings::t("strata-spec-needs-prefill"),
             "strata-delete-files" => strings::fill("strata-delete-files", &[&v(0)]),
             "strata-pool-line" => strings::fill("strata-pool-line", &[&v(0), &v(1)]),
+            "ini-line-not-read" => strings::fill("ini-line-not-read", &[&v(0)]),
             "strata-scan-failed" => {
                 strings::fill("strata-scan-failed", &[&scan_reason(&self.values)])
             }
@@ -1596,6 +1598,22 @@ pub fn model_profile_values(get: impl Fn(&str) -> Option<String>) -> Result<(), 
         }
     }
     Ok(())
+}
+
+/// The value rules of a model profile on one key alone, `key` in llama.cpp's spelling.
+pub fn model_key_value(key: &str, value: &str) -> Result<(), Refusal> {
+    if let Some((_, range)) = MODEL_PROFILE_INT_KEYS.iter().find(|(k, _)| *k == key) {
+        whole_number(key, value, range)?;
+    }
+    model_profile_values(|asked| (asked == key).then(|| value.to_string()))
+}
+
+/// A whole-file text holds no line that starts with `[` and is no section header.
+pub fn section_headers(text: &str) -> Result<(), Refusal> {
+    match ini::unread_bracket_line(text) {
+        Some(section) => Err(Refusal::new("ini-line-not-read", &[&section])),
+        None => Ok(()),
+    }
 }
 
 // ── Sections read raw ───────────────────────────────────────────────────

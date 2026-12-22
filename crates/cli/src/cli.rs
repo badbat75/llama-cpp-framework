@@ -2298,7 +2298,15 @@ fn run_model_profile(c: ModelProfileCmd) -> Result<()> {
             // not written (V4b).
             let mut shown = l.model_profile.clone();
             shown.id = shown.name.clone();
-            println!("{}", model_profiles::render_section(&shown));
+            let mut section = model_profiles::render_section(&shown);
+            if server_control::backend()
+                .record()
+                .map_err(refused)?
+                .is_some()
+            {
+                section = server_control::neutral_spelling(&section);
+            }
+            println!("{section}");
             Ok(())
         }
         ModelProfileCmd::Delete {

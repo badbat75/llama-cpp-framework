@@ -61,6 +61,27 @@ pub fn read_all(path: &Path) -> Vec<Section> {
     parse_sections(&text)
 }
 
+/// The name of the section `line` opens, `None` when it is no section header.
+pub fn header_name(line: &str) -> Option<&str> {
+    let name = line.trim().strip_prefix('[')?.strip_suffix(']')?;
+    Some(name.trim())
+}
+
+/// The section (empty before the first header) holding the first line that starts with `[`
+/// and is no header: it looks like the start of a section, and `parse_sections` and the writers
+/// of [`text`] alike read it as a line of the section before it.
+pub fn unread_bracket_line(content: &str) -> Option<String> {
+    let mut section = "";
+    for line in content.lines() {
+        match header_name(line) {
+            Some(name) => section = name,
+            None if line.trim().starts_with('[') => return Some(section.to_string()),
+            None => {}
+        }
+    }
+    None
+}
+
 /// `read_all` over text already in memory.
 pub fn parse_sections(text: &str) -> Vec<Section> {
     let mut out: Vec<Section> = Vec::new();
@@ -70,17 +91,15 @@ pub fn parse_sections(text: &str) -> Vec<Section> {
         if t.is_empty() {
             continue;
         }
-        if let Some(stripped) = t.strip_prefix('[') {
-            if let Some(name) = stripped.strip_suffix(']') {
-                if let Some(s) = cur.take() {
-                    out.push(s);
-                }
-                cur = Some(Section {
-                    id: name.trim().to_string(),
-                    ..Default::default()
-                });
-                continue;
+        if let Some(name) = header_name(t) {
+            if let Some(s) = cur.take() {
+                out.push(s);
             }
+            cur = Some(Section {
+                id: name.to_string(),
+                ..Default::default()
+            });
+            continue;
         }
         if t.starts_with(';') || t.starts_with('#') {
             if let Some(s) = cur.as_mut() {
@@ -696,8 +715,8 @@ fn find_section_header(content: &str, section: &str) -> Option<(usize, usize)> {
     let mut offset = 0;
     for line in content.split_inclusive('\n') {
         let t = line.trim();
-        if let Some(name) = t.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
-            if name.trim().eq_ignore_ascii_case(section) {
+        if let Some(name) = header_name(t) {
+            if name.eq_ignore_ascii_case(section) {
                 let start = offset + (line.len() - line.trim_start().len());
                 return Some((start, start + t.len()));
             }
@@ -707,25 +726,16 @@ fn find_section_header(content: &str, section: &str) -> Option<(usize, usize)> {
     None
 }
 
-/// Byte offset of the first line at/after `from` that opens a new section.
-/// Tolerates leading blanks/tabs for the same reason as `find_section_header`;
-/// returns the line start (indent included) so section-boundary splices keep
-/// the next section's own line intact.
+/// Byte offset of the first line after the one at `from` that opens a new section, as
+/// [`header_name`] tells it: the line's start, indent included, so section-boundary splices
+/// keep the next section's own line intact.
 fn next_section_start(content: &str, from: usize) -> Option<usize> {
-    let bytes = content.as_bytes();
-    let mut i = from;
-    while i < bytes.len() {
-        if bytes[i] == b'\n' {
-            let line_start = i + 1;
-            let mut j = line_start;
-            while matches!(bytes.get(j), Some(b' ' | b'\t')) {
-                j += 1;
-            }
-            if bytes.get(j) == Some(&b'[') {
-                return Some(line_start);
-            }
+    let mut at = from + content[from..].find('\n')? + 1;
+    for line in content[at..].split_inclusive('\n') {
+        if header_name(line).is_some() {
+            return Some(at);
         }
-        i += 1;
+        at += line.len();
     }
     None
 }

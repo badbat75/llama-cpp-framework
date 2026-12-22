@@ -13202,6 +13202,24 @@ fn a_kept_key_with_no_line_goes_into_the_server_section() {
     );
 }
 
+/// The `[Server]` header is the one the readers find, in any letter case and with blanks
+/// inside the brackets: a kept key goes into that section, where it is read back.
+#[test]
+fn a_kept_key_goes_into_the_server_section_the_readers_find() {
+    let key = "sk-made-up-0000";
+    for header in ["[server]", "[ Server ]"] {
+        let sent = format!("{header}\nPort = 8090\n\n[Extra]\nFoo = 1\n");
+        let out = keep_held_api_key(&sent, key);
+        assert_eq!(
+            crate::server_cfg::from_text(&out)
+                .opencode_api_key
+                .as_deref(),
+            Some(key),
+            "{out:?}"
+        );
+    }
+}
+
 #[test]
 fn action_ids_are_the_agreed_polkit_ids() {
     assert_eq!(Action::Control.id(), "org.privateai.manager.control");
@@ -32247,7 +32265,8 @@ pub(crate) fn nb5_h_the_record_and_strata_forms_are_judged_e2e() {
         ),
         refusal("model-profile-neutral-in-form", &["temperature"])
     );
-    let good = "[1111111a]\ndisplay-name = Alpha\ntemperature = 0.9\n";
+    let good =
+        "[1111111a]\ndisplay-name = Alpha\ntemperature = 0.9\n\n[1111111b]\ndisplay-name = Beta\n";
     assert_eq!(
         m.write_file(&who, "model-profiles.ini", good, false),
         Ok(())
@@ -32495,7 +32514,7 @@ pub(crate) fn nb5_o_a_record_with_a_shared_name_is_refused_e2e() {
         m.write_file(
             &who,
             "model-profiles.ini",
-            "[1111111a]\ndisplay-name = Same\n\n[1111111b]\ndisplay-name = Same\n",
+            "[2222222a]\ndisplay-name = Same\n\n[2222222b]\ndisplay-name = Same\n",
             false
         ),
         Err(ManagerError::Invalid(pai_core::checks::Refusal {
@@ -32579,7 +32598,7 @@ pub(crate) fn nb5_s_a_record_with_an_invalid_name_is_refused_e2e() {
             m.write_file(
                 &who,
                 "model-profiles.ini",
-                &format!("[1111111a]\ndisplay-name = {name}\n"),
+                &format!("[2222222a]\ndisplay-name = {name}\n"),
                 false
             ),
             Err(ManagerError::Invalid(rule)),
@@ -32776,4 +32795,746 @@ pub(crate) fn nb7_b_a_save_with_no_record_edits_the_form_in_place_e2e() {
         !crate::paths::model_profiles_ini().exists(),
         "no record is made"
     );
+}
+
+// ── NB9a: the manager on a migrated tree ────────────────────────────────
+
+/// NB9a.1: on a tree with the record `ReadFile` of either engine's `model-tags.ini` answers the
+/// node's file, the one the tags are written to.
+#[cfg(test)]
+pub(crate) fn nb9a_a_a_read_of_the_tags_answers_the_nodes_file_e2e() {
+    let t = nb5_tree();
+    let node = "[1111111a]\nTags = x\n\n[1111111b]\nTags = y\n";
+    std::fs::write(
+        crate::paths::system_config_dir().join("model-tags.ini"),
+        node,
+    )
+    .expect("the node's tags");
+    let (m, who) = (t.manager(), nb5_who());
+    for name in ["model-tags.ini", "strata/model-tags.ini"] {
+        let read = m.read_file(Some(&who), name).expect(name);
+        assert_eq!(read.map(|f| f.text).as_deref(), Some(node), "{name}");
+    }
+}
+
+/// NB9a.1, a tree with no record: each name still answers its own engine's file.
+#[cfg(test)]
+pub(crate) fn nb9a_b_a_read_of_the_tags_with_no_record_answers_the_engines_file_e2e() {
+    let t = Nb4::new("[1111111a]\nmodel = /m/a.gguf\n", None, "");
+    let (llama, strata) = ("[1111111a]\nTags = x\n", "[1111111b]\nTags = y\n");
+    std::fs::write(t.llama.join("model-tags.ini"), llama).expect("llama tags");
+    std::fs::write(t.strata.join("model-tags.ini"), strata).expect("strata tags");
+    std::fs::write(
+        crate::paths::system_config_dir().join("model-tags.ini"),
+        "[2222222a]\nTags = z\n",
+    )
+    .expect("a node file nobody reads");
+    let (m, who) = (t.manager(), nb5_who());
+    for (name, want) in [("model-tags.ini", llama), ("strata/model-tags.ini", strata)] {
+        let read = m.read_file(Some(&who), name).expect(name);
+        assert_eq!(read.map(|f| f.text).as_deref(), Some(want), "{name}");
+    }
+}
+
+/// The neutral values llama.cpp cannot read, each with the refusal of its rule for the same
+/// value in a form, naming the neutral key.
+#[cfg(test)]
+fn nb9a_unreadable() -> Vec<(&'static str, &'static str, ManagerError)> {
+    [("temperature", "temp", "abc"), ("top-k", "top-k", "1.5")]
+        .into_iter()
+        .map(|(neutral, own, value)| {
+            let pool = format!("[m]\nmodel = /x\n{own} = {value}\n");
+            let mut rule = pai_core::checks::models_file(&pool, "", "", None)
+                .expect_err("control: llama.cpp's rule refuses the value");
+            for named in &mut rule.values {
+                if named == own {
+                    *named = neutral.to_string();
+                }
+            }
+            (neutral, value, ManagerError::Invalid(rule))
+        })
+        .collect()
+}
+
+/// NB9a.2: an `UpdateModelProfile` of a neutral value llama.cpp cannot read is refused naming
+/// the neutral key, nothing written.
+#[cfg(test)]
+pub(crate) fn nb9a_c_an_update_refuses_a_value_llama_cpp_cannot_read_e2e() {
+    let t = nb5_tree();
+    let (m, who) = (t.manager(), nb5_who());
+    let before = t.snapshot();
+    let revision = nb5_revision(Engine::LlamaCpp, "1111111a");
+    for (key, value, refused) in nb9a_unreadable() {
+        assert_eq!(
+            m.update_model_profile(
+                &who,
+                "1111111a",
+                "llama.cpp",
+                &[nb5_pair(key, value)],
+                &[nb5_pair("model", "/m/a.gguf")],
+                &revision
+            )
+            .map(|_| ()),
+            Err(refused),
+            "{key} = {value}"
+        );
+        assert_eq!(t.snapshot(), before, "{key}: nothing written");
+    }
+}
+
+/// NB9a.2: the same for a llama.cpp create.
+#[cfg(test)]
+pub(crate) fn nb9a_d_a_create_refuses_a_value_llama_cpp_cannot_read_e2e() {
+    let t = nb5_tree();
+    let (m, who) = (t.manager(), nb5_who());
+    let before = t.snapshot();
+    for (key, value, refused) in nb9a_unreadable() {
+        assert_eq!(
+            m.create_model_profile_in_engine(
+                &who,
+                "llama.cpp",
+                "Gamma",
+                "",
+                &[nb5_pair("model", "/m/g.gguf"), nb5_pair(key, value)]
+            )
+            .map(|_| ()),
+            Err(refused),
+            "{key} = {value}"
+        );
+        assert_eq!(t.snapshot(), before, "{key}: nothing written");
+    }
+}
+
+/// NB9a.2: the same for a write of the record by its name, plain and compare-and-swap, when the
+/// profile has a llama.cpp form.
+#[cfg(test)]
+pub(crate) fn nb9a_e_a_record_write_refuses_a_value_llama_cpp_cannot_read_e2e() {
+    let t = nb5_tree();
+    let (m, who) = (t.manager(), nb5_who());
+    let before = t.snapshot();
+    let held = std::fs::read_to_string(crate::paths::model_profiles_ini()).expect("record");
+    for (key, value, refused) in nb9a_unreadable() {
+        let text =
+            format!("[1111111a]\ndisplay-name = Alpha\n{key} = {value}\n\n[1111111b]\ndisplay-name = Beta\n");
+        assert_eq!(
+            m.write_file(&who, "model-profiles.ini", &text, false),
+            Err(refused.clone()),
+            "{key} = {value}"
+        );
+        assert_eq!(
+            m.write_file_if(&who, "model-profiles.ini", &text, &held)
+                .map(|_| ()),
+            Err(refused),
+            "if: {key} = {value}"
+        );
+        assert_eq!(t.snapshot(), before, "{key}: nothing written");
+    }
+}
+
+/// NB9a.2: a record write is judged by Strata when the profile has a Strata form (`top-k` is 1
+/// to 64 there), and by Strata only then.
+#[cfg(test)]
+pub(crate) fn nb9a_f_a_record_write_is_judged_by_strata_for_a_strata_form_e2e() {
+    let t = nb5_tree();
+    let (m, who) = (t.manager(), nb5_who());
+    let before = t.snapshot();
+    let rule = pai_core::strata_cfg::check_model_value("top-k", "100")
+        .expect_err("control: Strata refuses a top-k of 100");
+    assert_eq!(
+        m.write_file(
+            &who,
+            "model-profiles.ini",
+            "[1111111a]\ndisplay-name = Alpha\n\n[1111111b]\ndisplay-name = Beta\ntop-k = 100\n",
+            false
+        ),
+        Err(ManagerError::Invalid(rule))
+    );
+    assert_eq!(t.snapshot(), before, "nothing written");
+    assert_eq!(
+        m.write_file(
+            &who,
+            "model-profiles.ini",
+            "[1111111a]\ndisplay-name = Alpha\ntop-k = 100\n\n[1111111b]\ndisplay-name = Beta\n",
+            false
+        ),
+        Ok(()),
+        "a profile with a llama.cpp form alone takes it"
+    );
+}
+
+/// NB9a.2 guard: a Strata create, and a save of the llama.cpp form of a profile that also has a
+/// Strata form, are judged by Strata.
+#[cfg(test)]
+pub(crate) fn nb9a_g_a_create_and_an_update_are_judged_by_strata_e2e() {
+    let t = nb5_tree();
+    let versions = pai_core::bff_cfg::versions_dir_of(Engine::Strata).expect("a version folder");
+    std::fs::create_dir_all(&versions).expect("the version folder");
+    std::fs::write(versions.join("strata"), "0.2.31\n").expect("the version file");
+    std::fs::write(
+        t.strata.join("models.ini"),
+        "[1111111a]\nnative = /m/a\n\n[1111111b]\nnative = /m/b\n",
+    )
+    .expect("a profile on both engines");
+    let (m, who) = (t.manager(), nb5_who());
+    let before = t.snapshot();
+    let refused = Err(ManagerError::Invalid(
+        pai_core::strata_cfg::check_model_value("top-k", "100")
+            .expect_err("control: Strata refuses a top-k of 100"),
+    ));
+    assert_eq!(
+        m.create_model_profile_in_engine(
+            &who,
+            "strata",
+            "Gamma",
+            "",
+            &[nb5_pair("native", "/m/g"), nb5_pair("top-k", "100")]
+        )
+        .map(|_| ()),
+        refused,
+        "create"
+    );
+    assert_eq!(t.snapshot(), before, "create: nothing written");
+    assert_eq!(
+        m.update_model_profile(
+            &who,
+            "1111111a",
+            "llama.cpp",
+            &[nb5_pair("top-k", "100")],
+            &[nb5_pair("model", "/m/a.gguf")],
+            &nb5_revision(Engine::LlamaCpp, "1111111a")
+        )
+        .map(|_| ()),
+        refused,
+        "update"
+    );
+    assert_eq!(t.snapshot(), before, "update: nothing written");
+}
+
+/// Two migrated llama.cpp profiles, `Alpha` and `Gamma`, sharing one model file on disk.
+#[cfg(all(test, unix))]
+fn nb9a_shared() -> Nb4 {
+    let t = Nb4::new("", None, "");
+    let file = t._dir.path().join("shared.gguf");
+    std::fs::write(&file, b"gguf").expect("the model file");
+    let file = file.display();
+    std::fs::write(
+        t.llama.join("models.ini"),
+        format!("[1111111a]\nmodel = {file}\n\n[1111111c]\nmodel = {file}\n"),
+    )
+    .expect("pool");
+    std::fs::write(
+        crate::paths::model_profiles_ini(),
+        "[1111111a]\ndisplay-name = Alpha\n\n[1111111c]\ndisplay-name = Gamma\n",
+    )
+    .expect("the record");
+    t
+}
+
+/// NB9a.4: the linked files' `used_by` shows the record's names, not ids.
+#[cfg(all(test, unix))]
+pub(crate) fn nb9a_h_linked_files_name_their_users_from_the_record_e2e() {
+    let t = nb9a_shared();
+    let rows = t
+        .manager()
+        .linked_files(&nb5_who(), "1111111a")
+        .expect("the rows");
+    let users: Vec<_> = rows.iter().map(|r| r.file.used_by.clone()).collect();
+    assert_eq!(users, [vec!["Gamma".to_string()]]);
+}
+
+/// NB9a.4: so does the `model-profile-file-shared` refusal.
+#[cfg(all(test, unix))]
+pub(crate) fn nb9a_i_the_shared_file_refusal_names_from_the_record_e2e() {
+    let t = nb9a_shared();
+    let refused = t.manager().delete_model_profile_with_files(
+        &nb5_who(),
+        "1111111a",
+        &[pai_core::linked_files::Role::Model],
+        false,
+    );
+    match refused {
+        Err(ManagerError::Invalid(r)) if r.key == "model-profile-file-shared" => {
+            assert_eq!(r.values, ["shared.gguf", "Gamma"]);
+        }
+        other => panic!("the shared file is refused: {other:?}"),
+    }
+}
+
+/// NB9a.5: a write of the record keeps the names the file holds, plain and compare-and-swap:
+/// the rename is dropped and the rest of the write lands.
+#[cfg(test)]
+pub(crate) fn nb9a_j_a_record_write_keeps_the_held_names_e2e() {
+    let t = nb5_tree();
+    let (m, who) = (t.manager(), nb5_who());
+    let read = || std::fs::read_to_string(crate::paths::model_profiles_ini()).expect("record");
+    let check = |temperature: &str| {
+        let record = nb4_record();
+        for (id, name) in [("1111111a", "Alpha"), ("1111111b", "Beta")] {
+            assert_eq!(
+                nb4_key(&record, id, "display-name").as_deref(),
+                Some(name),
+                "{id}: {}",
+                read()
+            );
+        }
+        assert_eq!(
+            nb4_key(&record, "1111111a", "temperature").as_deref(),
+            Some(temperature),
+            "the value lands"
+        );
+    };
+    m.write_file(
+        &who,
+        "model-profiles.ini",
+        "[1111111a]\ndisplay-name = Renamed\ntemperature = 0.7\n\n[1111111b]\n",
+        false,
+    )
+    .expect("the write");
+    check("0.7");
+    let held = read();
+    m.write_file_if(
+        &who,
+        "model-profiles.ini",
+        "[1111111a]\ntemperature = 0.8\n\n[1111111b]\ndisplay-name = Renamed\n",
+        &held,
+    )
+    .expect("the compare-and-swap");
+    check("0.8");
+    // A header behind a form feed is still the next section's.
+    m.write_file(
+        &who,
+        "model-profiles.ini",
+        "[1111111a]\ntemperature = 0.9\n\x0c[1111111b]\ndisplay-name = Beta\n",
+        false,
+    )
+    .expect("the form feed write");
+    check("0.9");
+}
+
+/// NB9a.3: the migration's plan matches a section of the record to a pool section whose id is
+/// in another letter case: one section, the form stripped.
+#[test]
+fn nb9a_the_plan_matches_an_id_in_any_letter_case() {
+    let plan = crate::manager::neutral::plan(
+        "[ABCD1234]\ntemperature = 0.3\n",
+        ["[abcd1234]\nmodel = /m\ntemp = 0.3\ntop-k = 5\n", ""],
+        ["", ""],
+    )
+    .expect("the plan");
+    let record = plan.record.expect("top-k moves to the record");
+    let sections = pai_core::ini::parse_sections(&record);
+    assert_eq!(sections.len(), 1, "one section per profile: {record}");
+    assert_eq!(
+        sections[0].keys.get("top-k").map(String::as_str),
+        Some("5"),
+        "{record}"
+    );
+    assert_eq!(plan.forms[0].as_deref(), Some("[abcd1234]\nmodel = /m\n"));
+}
+
+/// NB9a.3: and a form's value that differs from the one the record holds under another letter
+/// case stays in the form.
+#[test]
+fn nb9a_the_plan_keeps_a_conflicting_value_under_another_letter_case() {
+    let plan = crate::manager::neutral::plan(
+        "[ABCD1234]\ntemperature = 0.3\n",
+        ["[abcd1234]\nmodel = /m\ntemp = 0.9\n", ""],
+        ["", ""],
+    )
+    .expect("the plan");
+    assert_eq!(plan.forms[0], None, "the form stays as it is");
+    assert_eq!(plan.record, None, "the record stays as it is");
+}
+
+/// NB9a.2, `[*]`: no `models.ini` write adds or changes llama.cpp's `[*]` (it is no model
+/// profile), so a neutral value llama.cpp cannot read cannot enter it through a write; an
+/// unchanged `[*]` holding a neutral key still passes.
+#[cfg(test)]
+pub(crate) fn nb9a_k_a_write_cannot_put_an_unreadable_value_in_the_defaults_e2e() {
+    let t = nb5_tree();
+    let (m, who) = (t.manager(), nb5_who());
+    let section = "[1111111a]\nmodel = /m/a.gguf\n";
+    let held = format!("[*]\ntemperature = 0.5\n\n{section}");
+    std::fs::write(t.llama.join("models.ini"), &held).expect("a hand-written [*]");
+    let before = t.snapshot();
+    for key in ["temperature", "repetition-penalty"] {
+        let text = format!("[*]\n{key} = abc\n\n{section}");
+        let answer = m.write_file(&who, "models.ini", &text, false);
+        assert!(
+            matches!(answer, Err(ManagerError::Invalid(_))),
+            "{key}: {answer:?}"
+        );
+        assert_eq!(t.snapshot(), before, "{key}: nothing written");
+    }
+    assert_eq!(m.write_file(&who, "models.ini", &held, false), Ok(()));
+}
+
+/// The record's sections for `id` in any letter case.
+#[cfg(test)]
+fn nb9a_record_of(id: &str) -> Vec<pai_core::ini::Section> {
+    nb4_record()
+        .into_iter()
+        .filter(|s| s.id.eq_ignore_ascii_case(id))
+        .collect()
+}
+
+/// The one display name the record holds for `id` in any letter case.
+#[cfg(test)]
+fn nb9a_name_of(id: &str) -> Option<String> {
+    let sections = nb9a_record_of(id);
+    assert_eq!(sections.len(), 1, "one section for {id}: {sections:?}");
+    sections[0].keys.get("display-name").cloned()
+}
+
+/// NB9a.5: the profile is its form, not its record section. A record write that drops the
+/// section of a named profile with a form keeps the section and its name, the neutral values
+/// going, so a drop followed by a re-add is no rename. A section with no form goes.
+#[cfg(test)]
+pub(crate) fn nb9a_l_a_record_write_cannot_drop_a_name_e2e() {
+    let t = nb5_tree();
+    std::fs::write(
+        crate::paths::model_profiles_ini(),
+        "[1111111a]\ndisplay-name = Alpha\ntemperature = 0.3\n\n[1111111b]\ndisplay-name = Beta\n\n[2222222a]\ndisplay-name = Formless\n",
+    )
+    .expect("the record");
+    let (m, who) = (t.manager(), nb5_who());
+    let read = || std::fs::read_to_string(crate::paths::model_profiles_ini()).expect("record");
+    m.write_file(&who, "model-profiles.ini", "", false)
+        .expect("the write that drops every section");
+    for (id, name) in [("1111111a", "Alpha"), ("1111111b", "Beta")] {
+        assert_eq!(nb9a_name_of(id).as_deref(), Some(name), "{}", read());
+    }
+    assert_eq!(
+        nb4_key(&nb4_record(), "1111111a", "temperature"),
+        None,
+        "the dropped value goes: {}",
+        read()
+    );
+    assert!(
+        nb9a_record_of("2222222a").is_empty(),
+        "no form, no profile to keep: {}",
+        read()
+    );
+    let held = read();
+    m.write_file_if(
+        &who,
+        "model-profiles.ini",
+        "[1111111a]\ndisplay-name = Renamed\n\n[1111111b]\ndisplay-name = Beta\n",
+        &held,
+    )
+    .expect("the re-add");
+    assert_eq!(nb9a_name_of("1111111a").as_deref(), Some("Alpha"));
+    m.write_file(
+        &who,
+        "model-profiles.ini",
+        "[1111111A]\ndisplay-name = Renamed\n\n[1111111b]\ndisplay-name = Beta\n",
+        false,
+    )
+    .expect("the re-add in another letter case");
+    assert_eq!(
+        nb9a_name_of("1111111a").as_deref(),
+        Some("Alpha"),
+        "{}",
+        read()
+    );
+}
+
+/// NB9a.5: a record write with two sections of one id, in any letter case, is refused as a
+/// repeated section of `models.ini` is (`model-profile-name-taken`), nothing written.
+#[cfg(test)]
+pub(crate) fn nb9a_m_a_record_write_with_a_repeated_section_is_refused_e2e() {
+    let t = nb5_tree();
+    let (m, who) = (t.manager(), nb5_who());
+    let before = t.snapshot();
+    let held = std::fs::read_to_string(crate::paths::model_profiles_ini()).expect("record");
+    for second in ["1111111a", "1111111A"] {
+        let text = format!("[1111111a]\ntemperature = 0.4\n\n[{second}]\ntop-k = 5\n");
+        for answer in [
+            m.write_file(&who, "model-profiles.ini", &text, false),
+            m.write_file_if(&who, "model-profiles.ini", &text, &held)
+                .map(|_| ()),
+        ] {
+            assert!(
+                matches!(&answer, Err(ManagerError::Invalid(r))
+                    if r.key == "model-profile-name-taken"
+                        && r.values.len() == 1
+                        && r.values[0].eq_ignore_ascii_case(second)),
+                "{second}: {answer:?}"
+            );
+            assert_eq!(t.snapshot(), before, "{second}: nothing written");
+        }
+    }
+}
+
+/// NB9a.5: a section written for an id that has a form and no held name loses its
+/// `display-name`; an id with no form yet (an import about to write it) keeps it.
+#[cfg(test)]
+pub(crate) fn nb9a_n_a_record_write_names_no_profile_that_has_a_form_e2e() {
+    let t = nb5_tree();
+    std::fs::write(
+        t.llama.join("models.ini"),
+        "[1111111a]\nmodel = /m/a.gguf\n\n[1111111c]\nmodel = /m/c.gguf\n",
+    )
+    .expect("llama pool");
+    std::fs::write(
+        t.strata.join("models.ini"),
+        "[1111111b]\nnative = /m/b\n\n[1111111d]\nnative = /m/d\n",
+    )
+    .expect("strata pool");
+    let (m, who) = (t.manager(), nb5_who());
+    m.write_file(
+        &who,
+        "model-profiles.ini",
+        "[1111111a]\ndisplay-name = Alpha\n\n[1111111b]\ndisplay-name = Beta\n\n[1111111c]\ndisplay-name = Sneaked\ntop-k = 5\n\n[1111111d]\ndisplay-name = Slipped\n\n[2222222a]\ndisplay-name = Imported\n",
+        false,
+    )
+    .expect("the write");
+    for id in ["1111111c", "1111111d"] {
+        for section in nb9a_record_of(id) {
+            assert_eq!(section.keys.get("display-name"), None, "{id}");
+        }
+    }
+    assert_eq!(
+        nb4_key(&nb4_record(), "1111111c", "top-k").as_deref(),
+        Some("5"),
+        "the value lands"
+    );
+    assert_eq!(nb9a_name_of("2222222a").as_deref(), Some("Imported"));
+}
+
+/// NB9a.3: a create copied from a source named in another letter case takes the source's
+/// neutral values.
+#[cfg(test)]
+pub(crate) fn nb9a_o_a_copy_from_another_letter_case_takes_the_neutral_values_e2e() {
+    let t = nb5_tree();
+    let (m, who) = (t.manager(), nb5_who());
+    m.create_model_profile(&who, "2222222c", "1111111A", &[])
+        .expect("the copy");
+    assert_eq!(
+        nb4_key(&nb4_record(), "2222222c", "temperature").as_deref(),
+        Some("0.3")
+    );
+}
+
+/// NB9a.2: a record write judges the values it changes: one already held that Strata refuses
+/// (a hand edit) does not block an edit of another profile.
+#[cfg(test)]
+pub(crate) fn nb9a_p_a_held_value_does_not_block_an_unrelated_record_edit_e2e() {
+    let t = nb5_tree();
+    let held = |temperature: &str| {
+        format!("[1111111a]\ndisplay-name = Alpha\ntemperature = {temperature}\n\n[1111111b]\ndisplay-name = Beta\ntop-k = 100\n")
+    };
+    std::fs::write(crate::paths::model_profiles_ini(), held("0.3")).expect("the record");
+    pai_core::strata_cfg::check_model_value("top-k", "100")
+        .expect_err("control: Strata refuses the held value");
+    let (m, who) = (t.manager(), nb5_who());
+    assert_eq!(
+        m.write_file(&who, "model-profiles.ini", &held("0.7"), false),
+        Ok(())
+    );
+}
+
+/// NB9a.3: two sections of one pool whose ids differ in letter case hold different values: the
+/// second stays in its form, logged, as a conflict with the record does.
+#[test]
+fn nb9a_the_plan_keeps_the_second_of_two_case_twins_values() {
+    let plan = crate::manager::neutral::plan(
+        "",
+        ["[abcd]\nmodel = /m\ntemp = 0.3\n\n[ABCD]\ntemp = 0.9\n", ""],
+        ["", ""],
+    )
+    .expect("the plan");
+    assert_eq!(
+        plan.forms[0].as_deref(),
+        Some("[abcd]\nmodel = /m\n\n[ABCD]\ntemp = 0.9\n")
+    );
+    let record = plan.record.expect("the record");
+    let sections = pai_core::ini::parse_sections(&record);
+    assert_eq!(sections.len(), 1, "{record}");
+    assert_eq!(
+        sections[0].keys.get("temperature").map(String::as_str),
+        Some("0.3"),
+        "{record}"
+    );
+    assert!(!plan.log.is_empty(), "the kept value is logged");
+}
+
+/// NB9a.2: a record section for an id with no form yet (an import about to write it) is judged
+/// by llama.cpp's rules: a value it cannot read is refused, nothing written; a valid one passes.
+#[cfg(test)]
+pub(crate) fn nb9a_q_a_record_section_with_no_form_is_judged_by_llama_cpp_e2e() {
+    let t = nb5_tree();
+    let (m, who) = (t.manager(), nb5_who());
+    let before = t.snapshot();
+    let held = std::fs::read_to_string(crate::paths::model_profiles_ini()).expect("record");
+    let with = |lines: &str| format!("{held}\n[2222222a]\ndisplay-name = Imported\n{lines}\n");
+    for (key, value, refused) in nb9a_unreadable() {
+        let text = with(&format!("{key} = {value}"));
+        assert_eq!(
+            m.write_file(&who, "model-profiles.ini", &text, false),
+            Err(refused.clone()),
+            "{key} = {value}"
+        );
+        assert_eq!(
+            m.write_file_if(&who, "model-profiles.ini", &text, &held)
+                .map(|_| ()),
+            Err(refused),
+            "if: {key} = {value}"
+        );
+        assert_eq!(t.snapshot(), before, "{key}: nothing written");
+    }
+    assert_eq!(
+        m.write_file(
+            &who,
+            "model-profiles.ini",
+            &with("temperature = 0.5\ntop-k = 100"),
+            false
+        ),
+        Ok(())
+    );
+}
+
+/// Lines that start with `[` and are no header: the writers end a section there, the readers
+/// do not.
+#[cfg(test)]
+const NB9A_NO_HEADERS: [&str; 3] = ["[", "[x] ; note", "  ["];
+
+/// The refusal of such a line in section `1111111a`.
+#[cfg(test)]
+fn nb9a_line_not_read() -> Result<(), ManagerError> {
+    Err(ManagerError::Invalid(pai_core::checks::Refusal {
+        key: "ini-line-not-read",
+        values: vec!["1111111a".to_string()],
+    }))
+}
+
+/// The served name of model profile `id`, as `ProfileNames` answers it.
+#[cfg(test)]
+fn nb9a_served_name(
+    m: &Manager<fakes::FakeService, fakes::FakeAuthority, fakes::FakeResolver>,
+    id: &str,
+) -> Option<String> {
+    m.profile_names(&nb5_who())
+        .expect("the rows")
+        .into_iter()
+        .find(|row| row.kind == "model" && row.id == id)
+        .map(|row| row.name)
+}
+
+/// NB9a.5: a record write holding a line that starts with `[` and is no header is refused,
+/// nothing written: under it a `display-name` would replace the held one. Comments and blank
+/// lines pass.
+#[cfg(test)]
+pub(crate) fn nb9a_r_a_record_write_with_a_bracket_line_cannot_rename_e2e() {
+    let t = nb5_tree();
+    let (m, who) = (t.manager(), nb5_who());
+    let before = t.snapshot();
+    let held = std::fs::read_to_string(crate::paths::model_profiles_ini()).expect("record");
+    for line in NB9A_NO_HEADERS {
+        let text =
+            format!("[1111111a]\n{line}\ndisplay-name = Evil\n\n[1111111b]\ndisplay-name = Beta\n");
+        for answer in [
+            m.write_file(&who, "model-profiles.ini", &text, false),
+            m.write_file_if(&who, "model-profiles.ini", &text, &held)
+                .map(|_| ()),
+        ] {
+            assert_eq!(
+                answer,
+                nb9a_line_not_read(),
+                "{line:?}: serving {:?}",
+                nb9a_served_name(&m, "1111111a")
+            );
+            assert_eq!(t.snapshot(), before, "{line:?}: nothing written");
+        }
+    }
+    let valid = "; the record\n\n[1111111a]\n# [ a comment\ndisplay-name = Alpha\n\ntemperature = 0.5\n\n[1111111b]\ndisplay-name = Beta\n";
+    assert_eq!(
+        m.write_file(&who, "model-profiles.ini", valid, false),
+        Ok(())
+    );
+}
+
+/// The `models.ini` of one engine on a tree with no record: a write holding a line that starts
+/// with `[` and is no header is refused, nothing written, so the held name is not replaced.
+#[cfg(test)]
+fn nb9a_pool_bracket_line(file: &str, engine: Engine, key: &str, global: &str) {
+    let section = |name: &str| format!("[1111111a]\n{key} = /m/a\ndisplay-name = {name}\n");
+    let held = format!("{global}{}", section("Alpha"));
+    let t = match engine {
+        Engine::LlamaCpp => Nb4::new(&held, None, ""),
+        Engine::Strata => Nb4::new("", Some(&held), ""),
+    };
+    let (m, who) = (t.manager(), nb5_who());
+    let before = t.snapshot();
+    for line in NB9A_NO_HEADERS {
+        let text = format!("{global}[1111111a]\n{key} = /m/a\n{line}\ndisplay-name = Evil\n");
+        for answer in [
+            m.write_file(&who, file, &text, false),
+            m.write_file_if(&who, file, &text, &held).map(|_| ()),
+        ] {
+            if engine == Engine::LlamaCpp {
+                assert_eq!(
+                    answer,
+                    nb9a_line_not_read(),
+                    "{line:?}: serving {:?}",
+                    nb9a_served_name(&m, "1111111a")
+                );
+            } else {
+                assert!(
+                    matches!(answer, Err(ManagerError::Invalid(_))),
+                    "{line:?}: {answer:?}"
+                );
+            }
+            assert_eq!(t.snapshot(), before, "{line:?}: nothing written");
+        }
+    }
+    let valid = format!(
+        "; a comment\n\n{global}[1111111a]\n# [ a comment\n{key} = /m/b\n\ndisplay-name = Alpha\n"
+    );
+    assert_eq!(m.write_file(&who, file, &valid, false), Ok(()));
+}
+
+/// NB9a.5, llama.cpp's pool with no record (`[*]` held unchanged).
+#[cfg(test)]
+pub(crate) fn nb9a_s_a_pool_write_with_a_bracket_line_cannot_rename_e2e() {
+    nb9a_pool_bracket_line(
+        "models.ini",
+        Engine::LlamaCpp,
+        "model",
+        "[*]\nctx-size = 8192\n\n",
+    );
+}
+
+/// NB9a.5: a header behind a form feed is the next section's for the writer too: keeping the
+/// held names of a pool with no record does not rename the profile that follows.
+#[cfg(test)]
+pub(crate) fn nb9a_u_a_pool_write_with_a_form_feed_header_keeps_both_names_e2e() {
+    let section =
+        |id: &str, name: &str| format!("[{id}]\nmodel = /m/{id}.gguf\ndisplay-name = {name}\n");
+    let held = format!(
+        "{}\n{}",
+        section("1111111b", "Beta"),
+        section("1111111a", "Alpha")
+    );
+    let t = Nb4::new(&held, None, "");
+    let (m, who) = (t.manager(), nb5_who());
+    let text = format!(
+        "[1111111a]\nmodel = /m/1111111a.gguf\n\x0c{}",
+        section("1111111b", "Beta")
+    );
+    assert_eq!(m.write_file(&who, "models.ini", &text, false), Ok(()));
+    let written = std::fs::read_to_string(t.llama.join("models.ini")).expect("pool");
+    for (id, name) in [("1111111a", "Alpha"), ("1111111b", "Beta")] {
+        assert_eq!(
+            nb9a_served_name(&m, id).as_deref(),
+            Some(name),
+            "{id}: {written:?}"
+        );
+    }
+}
+
+/// NB9a.5, Strata's pool with no record.
+#[cfg(test)]
+pub(crate) fn nb9a_t_a_strata_pool_write_with_a_bracket_line_cannot_rename_e2e() {
+    nb9a_pool_bracket_line("strata/models.ini", Engine::Strata, "native", "");
 }

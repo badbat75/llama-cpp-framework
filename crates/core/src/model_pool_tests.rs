@@ -459,3 +459,35 @@ fn nb1_odd_neutral_lines_round_trip() {
         );
     }
 }
+
+/// NB9a.3: a record section belongs to the form section of the same id in any letter case, and
+/// its lines are added once even when two form sections differ in case only.
+#[test]
+fn nb9a_the_view_matches_an_id_in_any_letter_case() {
+    for engine in [Engine::LlamaCpp, Engine::Strata] {
+        let got = view(
+            engine,
+            "[ABCD1234]\ntop-k = 5\n",
+            "[abcd1234]\nmodel = /a\n\n[Abcd1234]\nmodel = /b\n",
+        );
+        assert_eq!(got.matches("top-k = 5").count(), 1, "{engine:?}: {got}");
+        assert!(
+            got.find("top-k = 5") < got.find("/b"),
+            "{engine:?}, in the first section: {got}"
+        );
+    }
+}
+
+/// NB9a: a view split again gives the form back byte for byte (blank lines included), or the
+/// form grows at every write of the view.
+#[test]
+fn nb9a_a_view_split_again_is_the_form() {
+    let record = "[a]\ntemperature = 0.3\n\n[b]\ntop-k = 5\n";
+    let lf = "[a]\nmodel = /a\n\n[b]\nmodel = /b\n\n";
+    for form in [lf.to_string(), lf.replace('\n', "\r\n")] {
+        for engine in [Engine::LlamaCpp, Engine::Strata] {
+            let (_, back) = split(engine, &view(engine, record, &form));
+            assert_eq!(back, form, "{engine:?}");
+        }
+    }
+}

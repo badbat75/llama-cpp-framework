@@ -138,7 +138,8 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             return Ok(Vec::new());
         }
         let dir = crate::paths::engine_config_dir();
-        let sections = pai_core::ini::read_all(&dir.join("models.ini"));
+        let sections =
+            named_sections(&std::fs::read_to_string(dir.join("models.ini")).unwrap_or_default());
         let Some(target) = sections.iter().find(|s| s.id.eq_ignore_ascii_case(profile)) else {
             return Err(service::one_value_refusal(
                 "no-model-profile-named",
@@ -246,7 +247,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                 ],
             }));
         }
-        let sections = pai_core::ini::read_all(&dir.join("models.ini"));
+        let sections = named_sections(&text);
         let Some(target) = sections.iter().find(|s| s.id.eq_ignore_ascii_case(profile)) else {
             return Err(service::one_value_refusal(
                 "no-model-profile-named",
@@ -384,6 +385,16 @@ fn shared_file(listed: &[files::LinkedFile], roles: &[Role]) -> Option<String> {
 #[cfg_attr(windows, allow(dead_code))]
 fn shared_refusal_values(name: String, others: Vec<String>) -> Vec<String> {
     std::iter::once(name).chain(others).collect()
+}
+
+/// The sections of llama.cpp's pool `form` as the readers see them, so the other users of a
+/// file carry the names the record holds.
+#[cfg(not(windows))]
+fn named_sections(form: &str) -> Vec<pai_core::ini::Section> {
+    pai_core::ini::parse_sections(&service::models_view(
+        pai_core::engine::Engine::LlamaCpp,
+        form,
+    ))
 }
 
 /// The other profiles linking the file [`shared_file`] names, by their display

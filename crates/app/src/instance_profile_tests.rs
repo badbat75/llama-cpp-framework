@@ -357,7 +357,10 @@ fn the_model_profiles_files_keep_their_names() {
         Ok(Some("[Qwen3.8-27B]\nmodel = /m/q.gguf\n".to_string()))
     );
     assert_eq!(b.read_config(ConfigFile::ModelsDisabled), Ok(None));
-    assert_eq!(names_asked(&log), ["models.ini", "models.ini.disabled"]);
+    assert_eq!(
+        names_asked(&log),
+        ["models.ini", "model-profiles.ini", "models.ini.disabled"]
+    );
 }
 
 // ── V4b: a download creates its model profile under its name ───────────────
@@ -547,4 +550,55 @@ fn s31_3_app_2_a_taken_shadow_name_is_the_managers_name_refusal() {
         }
         other => panic!("a repeat under a taken name is refused: {other:?}"),
     }
+}
+
+// ── NB9c: the local download's create on a node with the record.
+
+/// The values of the one create a download of a sampled profile asks.
+fn nb9c_created(c: FakeClient) -> Vec<(String, String)> {
+    let created = c.created.clone();
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mut p = ip7c_profile(dir.path());
+    p.repeat_penalty = Some(1.1);
+    fake::scoped(fake::backend(c), || {
+        crate::hf::save_downloaded_profile(&p, dir.path(), None)
+    })
+    .expect("the model profile is created");
+    let calls = created.lock().unwrap();
+    assert_eq!(calls.len(), 1, "{calls:?}");
+    calls[0].2.clone()
+}
+
+fn value_of<'a>(values: &'a [(String, String)], key: &str) -> Option<&'a str> {
+    values
+        .iter()
+        .find(|(k, _)| k == key)
+        .map(|(_, v)| v.as_str())
+}
+
+#[test]
+fn nb9c_a_download_creates_with_the_neutral_names() {
+    let (_log, c) = manager_with_big();
+    let values = nb9c_created(c.with_file(fake::RECORD_FILE, ""));
+    assert_eq!(value_of(&values, "temperature"), Some("0.6"), "{values:?}");
+    assert_eq!(
+        value_of(&values, "repetition-penalty"),
+        Some("1.1"),
+        "{values:?}"
+    );
+    assert_eq!(value_of(&values, "temp"), None, "{values:?}");
+    assert_eq!(value_of(&values, "repeat-penalty"), None, "{values:?}");
+}
+
+#[test]
+fn nb9c_a_download_with_no_record_creates_with_llama_cpps_names() {
+    let (_log, c) = manager_with_big();
+    let values = nb9c_created(c);
+    assert_eq!(value_of(&values, "temp"), Some("0.6"), "{values:?}");
+    assert_eq!(
+        value_of(&values, "repeat-penalty"),
+        Some("1.1"),
+        "{values:?}"
+    );
+    assert_eq!(value_of(&values, "temperature"), None, "{values:?}");
 }

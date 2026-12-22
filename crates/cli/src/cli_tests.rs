@@ -10873,3 +10873,85 @@ fn ct5_control_of_a_llama_cpp_instance_keeps_the_llama_server_wording() {
         assert!(out.lines().any(|l| l == line), "{verb}: {out}");
     }
 }
+
+// ── NB9c: `model-profile` on a node whose manager holds the record.
+
+fn nb9c_manager() -> crate::server_control::fake::FakeClient {
+    let log = crate::server_control::fake::log();
+    crate::server_control::fake::FakeClient::new(&log, pai_core::client::InstanceState::Inactive)
+        .migrated()
+}
+
+/// The values of `key` among the lines `show` printed, comments left out.
+fn nb9c_values<'a>(out: &'a str, key: &str) -> Vec<&'a str> {
+    out.lines()
+        .filter_map(|l| l.split_once('='))
+        .filter(|(k, _)| k.trim() == key)
+        .map(|(_, v)| v.trim())
+        .collect()
+}
+
+#[test]
+fn nb9c_show_by_name_prints_the_neutral_names() {
+    let out = f3b_out(
+        "cli::tests::nb9c_show_by_name_prints_the_neutral_names",
+        nb9c_manager,
+        &[
+            "model-profile",
+            "show",
+            crate::server_control::fake::MIGRATED_NAME,
+        ],
+    );
+    let Some(out) = out else { return };
+    assert!(out.contains("[Qwen3.8-27B]"), "{out}");
+    assert_eq!(nb9c_values(&out, "temperature"), ["0.6"], "{out}");
+    assert_eq!(nb9c_values(&out, "repetition-penalty"), ["1.1"], "{out}");
+    assert!(nb9c_values(&out, "temp").is_empty(), "{out}");
+    assert!(nb9c_values(&out, "repeat-penalty").is_empty(), "{out}");
+}
+
+#[test]
+fn nb9c_show_with_no_record_prints_llama_cpps_names() {
+    let out = f3b_out(
+        "cli::tests::nb9c_show_with_no_record_prints_llama_cpps_names",
+        || {
+            let log = crate::server_control::fake::log();
+            crate::server_control::fake::FakeClient::new(
+                &log,
+                pai_core::client::InstanceState::Inactive,
+            )
+            .with_file(
+                "models.ini",
+                "[Qwen3.8-27B]\nmodel = /models/q.gguf\ntemp = 0.6\nrepeat-penalty = 1.1\n",
+            )
+        },
+        &["model-profile", "show", "Qwen3.8-27B"],
+    );
+    let Some(out) = out else { return };
+    assert_eq!(nb9c_values(&out, "temp"), ["0.6"], "{out}");
+    assert_eq!(nb9c_values(&out, "repeat-penalty"), ["1.1"], "{out}");
+    assert!(nb9c_values(&out, "temperature").is_empty(), "{out}");
+}
+
+#[test]
+fn nb9c_delete_by_the_records_name_sends_the_id() {
+    let c = nb9c_manager();
+    let log = c.log.clone();
+    f3b_run(
+        c,
+        &[
+            "model-profile",
+            "delete",
+            crate::server_control::fake::MIGRATED_NAME,
+        ],
+    )
+    .expect("delete by name");
+    let asked = crate::server_control::fake::actions(&log);
+    assert!(
+        asked.contains(&format!(
+            "delete_model_profile {}",
+            crate::server_control::fake::MIGRATED_ID
+        )),
+        "{asked:?}"
+    );
+}

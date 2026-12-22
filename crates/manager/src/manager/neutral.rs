@@ -55,6 +55,8 @@ fn record_text(record: &Record) -> String {
 
 /// `pool` with every neutral line whose key the record holds with another value replaced by a
 /// comment line `; nb4-keep-<n>`, so the split leaves it in the form; `kept` holds the lines.
+/// Where the record holds none, an earlier section of the pool (its id in another letter case)
+/// holds the value for the later one.
 /// A real comment collides only by spelling this exact marker; `restore` ignores a number that
 /// indexes no kept line.
 fn guard(
@@ -66,10 +68,13 @@ fn guard(
 ) -> String {
     let mut out = String::new();
     let mut section: Option<String> = None;
+    // The neutral values of the sections before this one, and of this one.
+    let (mut earlier, mut own): (Record, Record) = (Vec::new(), Vec::new());
     for line in pool.split_inclusive('\n') {
         let t = line.trim();
         if let Some(name) = t.strip_prefix('[').and_then(|r| r.strip_suffix(']')) {
             section = Some(name.trim().to_string());
+            earlier.append(&mut own);
         } else if let (Some(id), Some((key, value)), false) = (
             &section,
             t.split_once('='),
@@ -81,8 +86,9 @@ fn guard(
             let held = neutral.and_then(|n| {
                 record
                     .iter()
-                    .find(|(rid, _)| rid == id)
-                    .and_then(|(_, keys)| keys.get(n))
+                    .chain(&earlier)
+                    .filter(|(rid, _)| rid.eq_ignore_ascii_case(id))
+                    .find_map(|(_, keys)| keys.get(n))
                     .map(|v| (n, v))
             });
             let global = engine == Engine::LlamaCpp && id == "*";
@@ -96,6 +102,10 @@ fn guard(
                     kept.push(line.to_string());
                     continue;
                 }
+            }
+            if let Some(n) = neutral {
+                let value = BTreeMap::from([(n.to_string(), value.trim().to_string())]);
+                own.push((id.clone(), value));
             }
         }
         out.push_str(line);
@@ -153,7 +163,10 @@ pub(super) fn plan(record: &str, pools: [&str; 2], shadows: [&str; 2]) -> Result
         let guarded = guard(engine, pools[i], &before, &mut kept, &mut plan.log);
         let (rec, form) = split(engine, &guarded);
         for (id, keys) in record_of(&rec) {
-            match model.iter_mut().find(|(have, _)| *have == id) {
+            match model
+                .iter_mut()
+                .find(|(have, _)| have.eq_ignore_ascii_case(&id))
+            {
                 Some((_, held)) => {
                     for (key, value) in keys {
                         held.entry(key).or_insert(value);

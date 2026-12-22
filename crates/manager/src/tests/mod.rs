@@ -8997,3 +8997,173 @@ fn nb7_b_a_save_with_no_record_edits_the_form_in_place_e2e() {
         crate::manager::service::nb7_b_a_save_with_no_record_edits_the_form_in_place_e2e,
     );
 }
+
+#[test]
+fn nb9a_a_a_read_of_the_tags_answers_the_nodes_file_e2e() {
+    isolated(
+        "tests::nb9a_a_a_read_of_the_tags_answers_the_nodes_file_e2e",
+        crate::manager::service::nb9a_a_a_read_of_the_tags_answers_the_nodes_file_e2e,
+    );
+}
+
+#[test]
+fn nb9a_b_a_read_of_the_tags_with_no_record_answers_the_engines_file_e2e() {
+    isolated(
+        "tests::nb9a_b_a_read_of_the_tags_with_no_record_answers_the_engines_file_e2e",
+        crate::manager::service::nb9a_b_a_read_of_the_tags_with_no_record_answers_the_engines_file_e2e,
+    );
+}
+
+#[test]
+fn nb9a_c_an_update_refuses_a_value_llama_cpp_cannot_read_e2e() {
+    isolated(
+        "tests::nb9a_c_an_update_refuses_a_value_llama_cpp_cannot_read_e2e",
+        crate::manager::service::nb9a_c_an_update_refuses_a_value_llama_cpp_cannot_read_e2e,
+    );
+}
+
+#[test]
+fn nb9a_d_a_create_refuses_a_value_llama_cpp_cannot_read_e2e() {
+    isolated(
+        "tests::nb9a_d_a_create_refuses_a_value_llama_cpp_cannot_read_e2e",
+        crate::manager::service::nb9a_d_a_create_refuses_a_value_llama_cpp_cannot_read_e2e,
+    );
+}
+
+#[test]
+fn nb9a_e_a_record_write_refuses_a_value_llama_cpp_cannot_read_e2e() {
+    isolated(
+        "tests::nb9a_e_a_record_write_refuses_a_value_llama_cpp_cannot_read_e2e",
+        crate::manager::service::nb9a_e_a_record_write_refuses_a_value_llama_cpp_cannot_read_e2e,
+    );
+}
+
+#[test]
+fn nb9a_f_a_record_write_is_judged_by_strata_for_a_strata_form_e2e() {
+    isolated(
+        "tests::nb9a_f_a_record_write_is_judged_by_strata_for_a_strata_form_e2e",
+        crate::manager::service::nb9a_f_a_record_write_is_judged_by_strata_for_a_strata_form_e2e,
+    );
+}
+
+#[test]
+fn nb9a_g_a_create_and_an_update_are_judged_by_strata_e2e() {
+    isolated(
+        "tests::nb9a_g_a_create_and_an_update_are_judged_by_strata_e2e",
+        crate::manager::service::nb9a_g_a_create_and_an_update_are_judged_by_strata_e2e,
+    );
+}
+
+#[test]
+#[cfg(unix)]
+fn nb9a_h_linked_files_name_their_users_from_the_record_e2e() {
+    isolated(
+        "tests::nb9a_h_linked_files_name_their_users_from_the_record_e2e",
+        crate::manager::service::nb9a_h_linked_files_name_their_users_from_the_record_e2e,
+    );
+}
+
+#[test]
+#[cfg(unix)]
+fn nb9a_i_the_shared_file_refusal_names_from_the_record_e2e() {
+    isolated(
+        "tests::nb9a_i_the_shared_file_refusal_names_from_the_record_e2e",
+        crate::manager::service::nb9a_i_the_shared_file_refusal_names_from_the_record_e2e,
+    );
+}
+
+#[test]
+fn nb9a_j_a_record_write_keeps_the_held_names_e2e() {
+    isolated(
+        "tests::nb9a_j_a_record_write_keeps_the_held_names_e2e",
+        crate::manager::service::nb9a_j_a_record_write_keeps_the_held_names_e2e,
+    );
+}
+
+#[test]
+fn nb9a_k_a_write_cannot_put_an_unreadable_value_in_the_defaults_e2e() {
+    isolated(
+        "tests::nb9a_k_a_write_cannot_put_an_unreadable_value_in_the_defaults_e2e",
+        crate::manager::service::nb9a_k_a_write_cannot_put_an_unreadable_value_in_the_defaults_e2e,
+    );
+}
+
+#[test]
+fn nb9a_l_a_record_write_cannot_drop_a_name_e2e() {
+    isolated(
+        "tests::nb9a_l_a_record_write_cannot_drop_a_name_e2e",
+        crate::manager::service::nb9a_l_a_record_write_cannot_drop_a_name_e2e,
+    );
+}
+
+#[test]
+fn nb9a_m_a_record_write_with_a_repeated_section_is_refused_e2e() {
+    isolated(
+        "tests::nb9a_m_a_record_write_with_a_repeated_section_is_refused_e2e",
+        crate::manager::service::nb9a_m_a_record_write_with_a_repeated_section_is_refused_e2e,
+    );
+}
+
+#[test]
+fn nb9a_n_a_record_write_names_no_profile_that_has_a_form_e2e() {
+    isolated(
+        "tests::nb9a_n_a_record_write_names_no_profile_that_has_a_form_e2e",
+        crate::manager::service::nb9a_n_a_record_write_names_no_profile_that_has_a_form_e2e,
+    );
+}
+
+#[test]
+fn nb9a_o_a_copy_from_another_letter_case_takes_the_neutral_values_e2e() {
+    isolated(
+        "tests::nb9a_o_a_copy_from_another_letter_case_takes_the_neutral_values_e2e",
+        crate::manager::service::nb9a_o_a_copy_from_another_letter_case_takes_the_neutral_values_e2e,
+    );
+}
+
+#[test]
+fn nb9a_p_a_held_value_does_not_block_an_unrelated_record_edit_e2e() {
+    isolated(
+        "tests::nb9a_p_a_held_value_does_not_block_an_unrelated_record_edit_e2e",
+        crate::manager::service::nb9a_p_a_held_value_does_not_block_an_unrelated_record_edit_e2e,
+    );
+}
+
+#[test]
+fn nb9a_q_a_record_section_with_no_form_is_judged_by_llama_cpp_e2e() {
+    isolated(
+        "tests::nb9a_q_a_record_section_with_no_form_is_judged_by_llama_cpp_e2e",
+        crate::manager::service::nb9a_q_a_record_section_with_no_form_is_judged_by_llama_cpp_e2e,
+    );
+}
+
+#[test]
+fn nb9a_r_a_record_write_with_a_bracket_line_cannot_rename_e2e() {
+    isolated(
+        "tests::nb9a_r_a_record_write_with_a_bracket_line_cannot_rename_e2e",
+        crate::manager::service::nb9a_r_a_record_write_with_a_bracket_line_cannot_rename_e2e,
+    );
+}
+
+#[test]
+fn nb9a_s_a_pool_write_with_a_bracket_line_cannot_rename_e2e() {
+    isolated(
+        "tests::nb9a_s_a_pool_write_with_a_bracket_line_cannot_rename_e2e",
+        crate::manager::service::nb9a_s_a_pool_write_with_a_bracket_line_cannot_rename_e2e,
+    );
+}
+
+#[test]
+fn nb9a_u_a_pool_write_with_a_form_feed_header_keeps_both_names_e2e() {
+    isolated(
+        "tests::nb9a_u_a_pool_write_with_a_form_feed_header_keeps_both_names_e2e",
+        crate::manager::service::nb9a_u_a_pool_write_with_a_form_feed_header_keeps_both_names_e2e,
+    );
+}
+
+#[test]
+fn nb9a_t_a_strata_pool_write_with_a_bracket_line_cannot_rename_e2e() {
+    isolated(
+        "tests::nb9a_t_a_strata_pool_write_with_a_bracket_line_cannot_rename_e2e",
+        crate::manager::service::nb9a_t_a_strata_pool_write_with_a_bracket_line_cannot_rename_e2e,
+    );
+}

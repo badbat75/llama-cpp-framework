@@ -2221,7 +2221,11 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                 }
             }
             let path = match &strata {
+                // The tags are read where they are written: the node's one file on a tree
+                // with the record.
+                Some(file) if file == MODEL_TAGS_FILE => tags_file_in(&self.dirs(), Engine::Strata),
                 Some(file) => self.engine_dir(Engine::Strata).join(file),
+                None if name == MODEL_TAGS_FILE => tags_file_in(&self.dirs(), Engine::LlamaCpp),
                 None => file_path(&self.dirs(), name)?,
             };
             match std::fs::read_to_string(path) {
@@ -2254,6 +2258,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     ) -> Result<(), ManagerError> {
         self.write_guarded(who, name, "write_file", |file, engine| {
             refuse_strata_held(&self.dirs(), engine, file)?;
+            judge_header_lines(file, engine, contents)?;
             if matches!(file, ConfigFile::ModelProfiles) {
                 return self.save_record_file(contents).map(|_| ());
             }
@@ -2311,6 +2316,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             // other bytes mean its read is stale and the write is refused.
             match std::fs::read_to_string(file_path(&self.dirs(), name)?) {
                 Ok(text) if text == expected => {
+                    judge_header_lines(file, engine, contents)?;
                     if matches!(file, ConfigFile::ModelProfiles) {
                         return self
                             .save_record_file(contents)
@@ -3564,6 +3570,10 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         if migrated {
             pai_core::model_pool::check_form(Engine::LlamaCpp, &after)
                 .map_err(ManagerError::Invalid)?;
+            for (key, value) in &neutral {
+                pai_core::model_pool::check_value(Engine::LlamaCpp, key, value)
+                    .map_err(ManagerError::Invalid)?;
+            }
         }
         check_contents(
             &self.dirs(),
@@ -3655,10 +3665,26 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         write_served_file(&path, &ConfigFile::ModelProfiles, text, &*self.group).map_err(io)
     }
 
-    /// A whole-file save of the record by its name (NB5): judged by `check_record`, written, and
-    /// every instance rendered again, since the neutral keys are part of the render.
+    /// A whole-file save of the record by its name (NB5): judged by `check_record`, one section
+    /// per id, the names of the profiles kept ([`Self::record_keeping_names`]), each value it
+    /// changes judged by every engine that holds a form of that profile (llama.cpp's rules when
+    /// none does yet), written, and every instance rendered again, since the neutral keys are
+    /// part of the render.
     fn save_record_file(&self, contents: &str) -> RenderPass {
         pai_core::model_pool::check_record(contents).map_err(ManagerError::Invalid)?;
+        let sections = pai_core::ini::parse_sections(contents);
+        for (i, section) in sections.iter().enumerate() {
+            if sections[..i]
+                .iter()
+                .any(|earlier| earlier.id.eq_ignore_ascii_case(&section.id))
+            {
+                return Err(one_value_refusal("model-profile-name-taken", &section.id));
+            }
+        }
+        let held = read_record(&crate::paths::model_profiles_ini())
+            .map_err(|e| ManagerError::Io(e.kind()))?;
+        let contents = self.record_keeping_names(contents, &held)?;
+        let contents = contents.as_str();
         let names: Vec<String> = pai_core::ini::parse_sections(contents)
             .into_iter()
             .filter_map(|section| section.keys.get("display-name").cloned())
@@ -3669,8 +3695,74 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             pai_core::profile_ids::check_names_unique(name, names[..i].iter())
                 .map_err(ManagerError::Invalid)?;
         }
+        for section in pai_core::ini::parse_sections(contents) {
+            let mut engines = self.form_engines(&section.id)?;
+            if engines.is_empty() {
+                engines.push(Engine::LlamaCpp);
+            }
+            let before = pai_core::ini::section_keys(&held, &section.id);
+            for (key, value) in &section.keys {
+                if before.iter().any(|(k, v)| k == key && v == value) {
+                    continue;
+                }
+                for engine in &engines {
+                    pai_core::model_pool::check_value(*engine, key, value)
+                        .map_err(ManagerError::Invalid)?;
+                }
+            }
+        }
         self.write_model_record(contents)?;
         self.render_pass()
+    }
+
+    /// The record text `contents` with the names of the record `held`: a profile is its form, so
+    /// a section keeps its held name, one with a form and no held name takes none, and a named
+    /// one with a form that the text drops keeps a section holding its name alone.
+    fn record_keeping_names(&self, contents: &str, held: &str) -> Result<String, ManagerError> {
+        const NAME: &str = "display-name";
+        let names: Vec<(String, String)> = pai_core::ini::parse_sections(held)
+            .into_iter()
+            .filter_map(|mut section| {
+                let name = section.keys.remove(NAME).filter(|name| !name.is_empty())?;
+                Some((section.id, name))
+            })
+            .collect();
+        let mut out = contents.to_string();
+        for section in pai_core::ini::parse_sections(contents) {
+            let id = &section.id;
+            match names.iter().find(|(held, _)| held.eq_ignore_ascii_case(id)) {
+                Some((_, name)) => out = pai_core::ini::text::set_key(&out, id, NAME, name),
+                None if !self.form_engines(id)?.is_empty() => {
+                    out = pai_core::ini::text::remove_key(&out, id, NAME);
+                }
+                None => {}
+            }
+        }
+        let eol = pai_core::ini::detect_eol(if contents.is_empty() { held } else { contents });
+        for (id, name) in &names {
+            if pai_core::ini::text::section_text(&out, id).is_some()
+                || self.form_engines(id)?.is_empty()
+            {
+                continue;
+            }
+            if !out.is_empty() {
+                out = format!("{}{eol}{eol}", out.trim_end_matches(['\r', '\n']));
+            }
+            out.push_str(&format!("[{id}]{eol}{NAME} = {name}{eol}"));
+        }
+        Ok(out)
+    }
+
+    /// The engines whose pool holds a form of model profile `id`, llama.cpp first.
+    fn form_engines(&self, id: &str) -> Result<Vec<Engine>, ManagerError> {
+        let mut engines = Vec::new();
+        for engine in [Engine::LlamaCpp, Engine::Strata] {
+            let form = read_models_form_of(&self.dirs(), engine)?;
+            if pai_core::ini::text::section_text(&form, id).is_some() {
+                engines.push(engine);
+            }
+        }
+        Ok(engines)
     }
 
     /// The record with the section of the new model profile `profile` appended (NB5): the neutral
@@ -3687,7 +3779,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         let mut keys: std::collections::BTreeMap<String, String> =
             pai_core::ini::parse_sections(&record)
                 .into_iter()
-                .find(|section| section.id == from)
+                .find(|section| section.id.eq_ignore_ascii_case(from))
                 .map(|section| section.keys)
                 .unwrap_or_default();
         keys.remove("display-name");
@@ -4117,18 +4209,14 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                 }
                 pai_core::model_pool::check_record(&next).map_err(ManagerError::Invalid)?;
             }
-            // A neutral value the profile's other engine refuses.
-            let other = match engine {
-                Engine::LlamaCpp => Engine::Strata,
-                Engine::Strata => Engine::LlamaCpp,
-            };
-            let other_form = read_models_form_of(&self.dirs(), other)?;
-            if engine == Engine::Strata
-                || (other == Engine::Strata
-                    && pai_core::ini::text::section_text(&other_form, profile).is_some())
-            {
+            // A neutral value an engine with a form of the profile refuses. With no record
+            // llama.cpp's rules judge the form below, in its own spelling.
+            for judge in self.form_engines(profile)? {
+                if judge == Engine::LlamaCpp && !migrated {
+                    continue;
+                }
                 for (key, value) in values {
-                    pai_core::strata_cfg::check_model_value(key, value)
+                    pai_core::model_pool::check_value(judge, key, value)
                         .map_err(ManagerError::Invalid)?;
                 }
             }
@@ -13364,6 +13452,21 @@ fn read_only_file(name: &str) -> bool {
     name == ASSIGNMENTS_FILE || name == INSTANCES_FILE || name == MODEL_TAGS_FILE
 }
 
+/// A whole-file write of llama.cpp's model profile pool or of the record holds no line that
+/// starts with `[` and is no header: the names would be kept in a section ending there, and read
+/// past it. Strata's pool has its own strict read.
+fn judge_header_lines(
+    file: &ConfigFile,
+    engine: Engine,
+    contents: &str,
+) -> Result<(), ManagerError> {
+    if engine == Engine::LlamaCpp && matches!(file, ConfigFile::Models | ConfigFile::ModelProfiles)
+    {
+        pai_core::checks::section_headers(contents).map_err(ManagerError::Invalid)?;
+    }
+    Ok(())
+}
+
 /// `contents` with the name key of `file`'s kind set as the file `name` on disk
 /// holds it ([`pai_core::profile_ids::keep_names`]): a save does not rename a
 /// profile, nor name one a file does not name. A file that is not there holds
@@ -13456,8 +13559,8 @@ fn keep_held_api_key(contents: &str, key: &str) -> String {
         } else {
             out.push_str(line);
         }
-        if t.starts_with('[') {
-            in_server = t == "[Server]";
+        if let Some(name) = pai_core::ini::header_name(t) {
+            in_server = name.eq_ignore_ascii_case("Server");
             if in_server {
                 insert_at = Some(out.len());
             }

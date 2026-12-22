@@ -472,6 +472,7 @@ fn manager_read_config_reads_each_file_from_the_manager() {
         [
             "read_file server@default.ini",
             "read_file models.ini",
+            "read_file model-profiles.ini",
             "read_file models.ini.disabled"
         ]
     );
@@ -1612,4 +1613,160 @@ fn s6d1_f_a_strata_row_server_file_is_refused_by_key_and_read_nothing() {
         !entries.iter().any(|e| e.starts_with("read_file")),
         "S6d1.f: no file is read: {entries:?}"
     );
+}
+
+// ── NB9c: the seam on a node whose manager holds the record of the model
+// profiles (`ARCHITECTURE.md`, "Engine-neutral model profiles", point 12).
+// `models.ini` reads as the joined view; a write of it is split again.
+
+/// A migrated node's backend, with the log and the files it holds.
+fn migrated() -> (fake::Log, fake::Files, Backend) {
+    let log = fake::log();
+    let c = FakeClient::new(&log, InstanceState::Inactive).migrated();
+    let files = c.files.clone();
+    (log, files, fake::backend(c))
+}
+
+fn file_of(files: &fake::Files, name: &str) -> String {
+    files.lock().unwrap().get(name).cloned().unwrap_or_default()
+}
+
+fn view_of(b: &Backend) -> String {
+    b.read_config(ConfigFile::Models)
+        .expect("models.ini is read")
+        .expect("models.ini exists")
+}
+
+fn keys_of(text: &str, id: &str) -> std::collections::BTreeMap<String, String> {
+    crate::ini::parse_sections(text)
+        .into_iter()
+        .find(|s| s.id == id)
+        .map(|s| s.keys)
+        .unwrap_or_default()
+}
+
+/// The bench records and every reader of a section take llama.cpp's names.
+#[test]
+fn nb9c_a_read_of_models_ini_joins_the_records_name_and_sampling() {
+    let (_log, _files, b) = migrated();
+    let keys = keys_of(&view_of(&b), fake::MIGRATED_ID);
+    for (key, value) in [
+        ("display-name", fake::MIGRATED_NAME),
+        ("temp", "0.6"),
+        ("top-k", "20"),
+        ("top-p", "0.9"),
+        ("min-p", "0.05"),
+        ("presence-penalty", "0.5"),
+        ("repeat-penalty", "1.1"),
+        ("reasoning-effort", "high"),
+        ("model", "/models/q.gguf"),
+    ] {
+        assert_eq!(
+            keys.get(key).map(String::as_str),
+            Some(value),
+            "{key}: {keys:?}"
+        );
+    }
+}
+
+#[test]
+fn nb9c_a_changed_value_goes_to_the_record_first_and_the_form_keeps_no_neutral_key() {
+    let (log, files, b) = migrated();
+    let text = crate::ini::text::set_key(&view_of(&b), fake::MIGRATED_ID, "temp", "0.9");
+    b.write_config(ConfigFile::Models, &text).expect("written");
+    assert_eq!(
+        fake::writes(&log),
+        ["write_file model-profiles.ini", "write_file models.ini"]
+    );
+    let record = file_of(&files, fake::RECORD_FILE);
+    let keys = keys_of(&record, fake::MIGRATED_ID);
+    assert_eq!(
+        keys.get("temperature").map(String::as_str),
+        Some("0.9"),
+        "{record:?}"
+    );
+    assert_eq!(
+        keys.get("display-name").map(String::as_str),
+        Some(fake::MIGRATED_NAME),
+        "{record:?}"
+    );
+    assert_eq!(file_of(&files, "models.ini"), fake::MIGRATED_FORM);
+    assert!(
+        record.contains(fake::STRATA_ONLY_SECTION),
+        "another engine's section stays byte for byte: {record:?}"
+    );
+}
+
+/// An unset value leaves the record too, else the next read brings it back.
+#[test]
+fn nb9c_a_removed_value_leaves_the_record() {
+    let (_log, files, b) = migrated();
+    let text = crate::ini::text::remove_key(&view_of(&b), fake::MIGRATED_ID, "temp");
+    b.write_config(ConfigFile::Models, &text).expect("written");
+    let record = file_of(&files, fake::RECORD_FILE);
+    let keys = keys_of(&record, fake::MIGRATED_ID);
+    assert_eq!(keys.get("temperature"), None, "{record:?}");
+    assert_eq!(
+        keys.get("top-k").map(String::as_str),
+        Some("20"),
+        "{record:?}"
+    );
+}
+
+#[test]
+fn nb9c_an_unmoved_value_writes_the_form_alone() {
+    let (log, files, b) = migrated();
+    let text = view_of(&b);
+    b.write_config(ConfigFile::Models, &text).expect("written");
+    assert_eq!(fake::writes(&log), ["write_file models.ini"]);
+    assert_eq!(file_of(&files, "models.ini"), fake::MIGRATED_FORM);
+    assert_eq!(file_of(&files, fake::RECORD_FILE), fake::MIGRATED_RECORD);
+}
+
+#[test]
+fn nb9c_a_refused_record_write_leaves_the_form_unwritten() {
+    let log = fake::log();
+    let mut c = FakeClient::new(&log, InstanceState::Inactive).migrated();
+    c.fail_write_of
+        .insert(fake::RECORD_FILE.into(), ClientError::NotAuthorized);
+    let files = c.files.clone();
+    let b = fake::backend(c);
+    let view = view_of(&b);
+    let text = crate::ini::text::set_key(&view, fake::MIGRATED_ID, "temp", "0.9");
+    let text = crate::ini::text::set_key(&text, fake::MIGRATED_ID, "spec-draft-n-max", "7");
+    assert_eq!(
+        b.write_config(ConfigFile::Models, &text),
+        Err(ClientError::NotAuthorized.text())
+    );
+    assert_eq!(file_of(&files, "models.ini"), fake::MIGRATED_FORM);
+}
+
+/// A record that cannot be read is not a node without one: the form alone
+/// would show every profile under its id, and a write of it would be split
+/// over nothing.
+#[test]
+fn nb9c_a_refused_record_read_fails_the_read_of_models_ini() {
+    let log = fake::log();
+    let mut c = FakeClient::new(&log, InstanceState::Inactive).migrated();
+    c.fail_read_of
+        .insert(fake::RECORD_FILE.into(), ClientError::NotAuthorized);
+    let got = fake::backend(c).read_config(ConfigFile::Models);
+    assert_eq!(got, Err(ClientError::NotAuthorized.text()));
+}
+
+/// The migration stopped: read and written as it is, and `pai` never makes
+/// the first record.
+#[test]
+fn nb9c_with_no_record_models_ini_is_read_and_written_as_it_is() {
+    const POOL: &str = "[Qwen3.8-27B]\nmodel = /models/q.gguf\ntemp = 0.6\n";
+    let log = fake::log();
+    let c = FakeClient::new(&log, InstanceState::Inactive).with_file("models.ini", POOL);
+    let files = c.files.clone();
+    let b = fake::backend(c);
+    assert_eq!(view_of(&b), POOL);
+    let text = POOL.replace("0.6", "0.9");
+    b.write_config(ConfigFile::Models, &text).expect("written");
+    assert_eq!(fake::writes(&log), ["write_file models.ini"]);
+    assert_eq!(file_of(&files, "models.ini"), text);
+    assert!(!files.lock().unwrap().contains_key(fake::RECORD_FILE));
 }

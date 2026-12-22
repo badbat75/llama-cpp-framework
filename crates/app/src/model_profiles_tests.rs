@@ -2337,3 +2337,67 @@ fn save_removes_an_unknown_key_as_llama_server_refuses_it() {
     let (written, _) = save_qwen_in(text, |_| {});
     assert_eq!(written, text.replace("future-key = 3\n", ""));
 }
+
+// ── NB9c: the profiles of a node whose manager holds the record.
+
+/// `list`, `show`, `delete` and the bench commands look a profile up in these.
+#[test]
+fn nb9c_a_profile_is_found_by_the_name_the_record_gives_it() {
+    use crate::server_control::fake::{self, FakeClient};
+    let log = fake::log();
+    let c = FakeClient::new(&log, pai_core::client::InstanceState::Inactive).migrated();
+    let (listed, all) = fake::scoped(fake::backend(c), || (load_listed(), load_all()));
+    let at = position_named(&listed, fake::MIGRATED_NAME, |l| &l.model_profile);
+    assert_eq!(
+        at.map(|i| listed[i].model_profile.id.as_str()),
+        Some(fake::MIGRATED_ID),
+        "{listed:?}"
+    );
+    assert!(
+        position_named(&all, fake::MIGRATED_NAME, |p| p).is_some(),
+        "{all:?}"
+    );
+}
+
+/// The save a sweep makes of a section, and of it put back: the name and every
+/// neutral value stay in the record, byte for byte.
+#[test]
+fn nb9c_a_save_of_a_form_key_leaves_the_records_bytes() {
+    use crate::server_control::fake::{self, FakeClient};
+    let log = fake::log();
+    let c = FakeClient::new(&log, pai_core::client::InstanceState::Inactive).migrated();
+    let files = c.files.clone();
+    fake::scoped(fake::backend(c), || {
+        let all = load_all();
+        let at = position_named(&all, fake::MIGRATED_NAME, |p| p).expect("found by name");
+        let mut p = all[at].clone();
+        p.spec_draft_n_max = Some(7);
+        save(&p).expect("the sweep's edit");
+        let written = files.lock().unwrap()["models.ini"].clone();
+        let keys = ini::section_keys(&written, fake::MIGRATED_ID);
+        assert!(
+            keys.iter()
+                .any(|(k, v)| k == "spec-draft-n-max" && v == "7"),
+            "{written:?}"
+        );
+        assert_eq!(
+            pai_core::model_pool::check_form(pai_core::engine::Engine::LlamaCpp, &written),
+            Ok(())
+        );
+        p.spec_draft_n_max = Some(4);
+        save(&p).expect("put back");
+    });
+    let files = files.lock().unwrap();
+    assert_eq!(files[fake::RECORD_FILE], fake::MIGRATED_RECORD);
+    assert_eq!(
+        ini::section_keys(&files["models.ini"], fake::MIGRATED_ID),
+        ini::section_keys(fake::MIGRATED_FORM, fake::MIGRATED_ID)
+    );
+    assert!(
+        fake::writes(&log)
+            .iter()
+            .all(|w| w == "write_file models.ini"),
+        "{:?}",
+        fake::writes(&log)
+    );
+}

@@ -704,6 +704,52 @@ fn set_key_appends_a_new_key_inside_the_section() {
     );
 }
 
+// A writer ends a section exactly where `parse_sections` does: a header behind
+// any white space `header_name` trims is the next section's.
+#[test]
+fn set_key_and_remove_key_stop_at_a_header_behind_any_white_space() {
+    for ws in ["\x0c", "\r", "\u{a0}"] {
+        let header = format!("{ws}[b]");
+        let next = file_of(&[&header, "name = Beta"], "\n");
+        let text = format!("[a]\nk = 1\n{next}");
+        assert_eq!(
+            text::set_key(&text, "a", "name", "Alpha"),
+            format!("[a]\nk = 1\nname = Alpha\n{next}"),
+            "set_key, {ws:?}"
+        );
+        assert_eq!(
+            text::remove_key(&text, "a", "name"),
+            text,
+            "remove_key, {ws:?}"
+        );
+    }
+}
+
+// The same rule the other way: a line that starts with `[` and is no header
+// ends no section, as `parse_sections` reads it.
+#[test]
+fn set_key_and_remove_key_read_past_a_bracket_line_that_is_no_header() {
+    for line in ["[", "[x] ; note", "  ["] {
+        let of = |name: &[&str]| {
+            let mut lines = vec!["[a]", "k = 1", line];
+            lines.extend(name);
+            lines.extend(["[b]", "name = Beta"]);
+            file_of(&lines, "\n")
+        };
+        let text = of(&["name = Alpha"]);
+        assert_eq!(
+            text::set_key(&text, "a", "name", "New"),
+            of(&["name = New"]),
+            "set_key, {line:?}"
+        );
+        assert_eq!(
+            text::remove_key(&text, "a", "name"),
+            of(&[]),
+            "remove_key, {line:?}"
+        );
+    }
+}
+
 // A section header sitting on the file's LAST line has no line ending of
 // its own. An absent key appended under it must start on its own line,
 // never glued to the `]` (the header's terminator is added, as

@@ -9,7 +9,8 @@ use pai_core::client::{
     Affected, ClientError, DownloadJob, InstanceInfo, InstanceProfileInfo, InstanceState,
     ManagerClient, ProfileName,
 };
-use pai_core::engine::instance_engine;
+use pai_core::engine::{instance_engine, Engine};
+use pai_core::model_pool;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -254,19 +255,47 @@ impl ManagerBackend {
         })
     }
 
+    /// The manager's record of the model profiles' neutral keys; `None` on a
+    /// node that has none. A refused read is an error, never "no record".
+    fn record(&self) -> Result<Option<String>, ClientError> {
+        Ok(self.client()?.read_file(RECORD_FILE)?.map(|f| f.text))
+    }
+
     /// The file as the manager answers it, its error kept whole (a `NoInstance`
     /// stays one, for a caller that reads a missing instance as no profile).
+    /// With a record, `models.ini` is read as the view of the two, in
+    /// llama.cpp's names (`ARCHITECTURE.md`, "Engine-neutral model profiles").
     pub fn read_config(&self, file: ConfigFile) -> Result<Option<String>, ClientError> {
         let read = self.client()?.read_file(&self.manager_name(file)?)?;
         if file == ConfigFile::Server && read.as_ref().is_some_and(|f| f.withheld) {
             self.withheld.store(true, Ordering::Relaxed);
         }
-        Ok(read.map(|f| f.text))
+        let text = read.map(|f| f.text);
+        if file == ConfigFile::Models {
+            if let Some(form) = &text {
+                if let Some(record) = self.record()? {
+                    return Ok(Some(model_pool::view(Engine::LlamaCpp, &record, form)));
+                }
+            }
+        }
+        Ok(text)
     }
 
     /// A server file written with no key after a withheld read asks the
-    /// manager to keep the key it holds.
+    /// manager to keep the key it holds. With a record, a write of `models.ini`
+    /// is split again: the record first, only when a value moved, then the form.
     fn write_config(&self, file: ConfigFile, contents: &str) -> Result<(), ClientError> {
+        if file == ConfigFile::Models {
+            if let Some(record) = self.record()? {
+                let after = record_after(&record, contents);
+                if after != record {
+                    self.client()?.write_file(RECORD_FILE, &after, false)?;
+                }
+                let (_, form) = model_pool::split(Engine::LlamaCpp, contents);
+                let name = self.manager_name(file)?;
+                return self.client()?.write_file(&name, &form, false);
+            }
+        }
         let keep = file == ConfigFile::Server
             && self.withheld.load(Ordering::Relaxed)
             && crate::server_cfg::from_text(contents)
@@ -275,6 +304,62 @@ impl ManagerBackend {
         self.client()?
             .write_file(&self.manager_name(file)?, contents, keep)
     }
+}
+
+/// The manager's name of the record of the model profiles' neutral keys.
+const RECORD_FILE: &str = "model-profiles.ini";
+
+/// `record` as a write of the view `text` leaves it: each section `text` holds
+/// takes its neutral values from there, a value gone from it leaving the
+/// record too. An unmoved value keeps its bytes, and so does every section
+/// `text` does not hold (another engine's).
+fn record_after(record: &str, text: &str) -> String {
+    use pai_core::ini;
+    let (written, _) = model_pool::split(Engine::LlamaCpp, text);
+    let eol = ini::detect_eol(if record.is_empty() { text } else { record });
+    let mut out = record.to_string();
+    for section in ini::parse_sections(text) {
+        let id = section.id.as_str();
+        if id == "*" {
+            continue;
+        }
+        let keys = |t: &str| -> std::collections::BTreeMap<String, String> {
+            ini::section_keys(t, id).into_iter().collect()
+        };
+        let (new, old) = (keys(&written), keys(record));
+        for key in model_pool::NEUTRAL_KEYS {
+            match new.get(key) {
+                Some(value) if old.get(key) != Some(value) => {
+                    if ini::text::section_text(&out, id).is_none() {
+                        if !out.is_empty() {
+                            out = format!("{}{eol}{eol}", out.trim_end_matches(['\r', '\n']));
+                        }
+                        out.push_str(&format!("[{id}]{eol}"));
+                    }
+                    out = ini::text::set_key(&out, id, key, value);
+                }
+                None if old.contains_key(key) => out = ini::text::remove_key(&out, id, key),
+                _ => {}
+            }
+        }
+    }
+    out
+}
+
+/// A rendered section with every neutral value under its neutral name, as a
+/// node with the record shows and creates a model profile.
+pub fn neutral_spelling(section: &str) -> String {
+    section
+        .split_inclusive('\n')
+        .map(|line| {
+            line.split_once('=')
+                .and_then(|(key, rest)| {
+                    model_pool::neutral_key(Engine::LlamaCpp, key.trim_end())
+                        .map(|neutral| format!("{neutral} ={rest}"))
+                })
+                .unwrap_or_else(|| line.to_string())
+        })
+        .collect()
 }
 
 /// How often a stop asks whether the instance is gone.
@@ -394,6 +479,23 @@ impl Backend {
                 crate::ini::atomic_write(&path, contents).map_err(|e| e.to_string())
             }
             Backend::Manager(m) => m.write_config(file, contents).map_err(|e| e.text()),
+        }
+    }
+
+    /// The record of the model profiles' neutral keys; `None` where there is
+    /// none, `Direct` included.
+    pub fn record(&self) -> Result<Option<String>, ClientError> {
+        match self {
+            Backend::Direct => Ok(None),
+            Backend::Manager(m) => m.record(),
+        }
+    }
+
+    /// Replace the record, to put back the text `record` answered.
+    pub(crate) fn write_record(&self, text: &str) -> Result<(), ClientError> {
+        match self {
+            Backend::Direct => Err(ClientError::Unavailable),
+            Backend::Manager(m) => m.client()?.write_file(RECORD_FILE, text, false),
         }
     }
 
@@ -1591,6 +1693,27 @@ pub mod fake {
             .map(|(_, shadow)| shadow)
     }
 
+    /// NB9c: the manager's record of the model profiles' neutral keys, by the
+    /// name `read_file` and `write_file` know it.
+    pub const RECORD_FILE: &str = "model-profiles.ini";
+
+    /// NB9c: the llama.cpp profile of [`MIGRATED_RECORD`] and its form, and
+    /// the id of the record's profile that is on Strata alone.
+    pub const MIGRATED_ID: &str = "1a2b3c4d";
+    pub const MIGRATED_NAME: &str = "Qwen3.8-27B";
+    pub const STRATA_ONLY_SECTION: &str =
+        "[5e1a6831]\ndisplay-name = Strata only\ntemperature = 0.2\ntop-k = 40\n";
+
+    /// NB9c: `models.ini` on a migrated node: no name and no neutral key.
+    pub const MIGRATED_FORM: &str = "[1a2b3c4d]\nmodel = /models/q.gguf\nspec-draft-n-max = 4\n";
+
+    /// NB9c: the record beside [`MIGRATED_FORM`], every neutral key set on the
+    /// llama.cpp profile, and [`STRATA_ONLY_SECTION`] after it.
+    pub const MIGRATED_RECORD: &str = "[1a2b3c4d]\ndisplay-name = Qwen3.8-27B\n\
+        temperature = 0.6\ntop-k = 20\ntop-p = 0.9\nmin-p = 0.05\npresence-penalty = 0.5\n\
+        repetition-penalty = 1.1\nreasoning-effort = high\n\n\
+        [5e1a6831]\ndisplay-name = Strata only\ntemperature = 0.2\ntop-k = 40\n";
+
     /// What a write that keeps the manager's API key is logged with, after
     /// its name: `"write_file <name> keep_api_key"`.
     pub const KEEP_API_KEY: &str = "keep_api_key";
@@ -1637,6 +1760,8 @@ pub mod fake {
         pub files: Files,
         /// What read_file fails with.
         pub fail_read: Option<ClientError>,
+        /// NB9c: what read_file fails with for one file name only.
+        pub fail_read_of: std::collections::BTreeMap<String, ClientError>,
         /// Whether read_file says the API key was withheld from an instance
         /// file (`server@<id>.ini`), as the manager does for a caller who may
         /// not configure. The text is answered as held: a test holds the
@@ -1712,6 +1837,7 @@ pub mod fake {
                 fail_instances: None,
                 files: Files::default(),
                 fail_read: None,
+                fail_read_of: Default::default(),
                 withhold: Arc::new(Mutex::new(false)),
                 fail_write: None,
                 fail_write_of: Default::default(),
@@ -1840,6 +1966,13 @@ pub mod fake {
             self
         }
 
+        /// NB9c: the fake of a migrated node: [`MIGRATED_FORM`] in
+        /// `models.ini` beside [`MIGRATED_RECORD`].
+        pub fn migrated(self) -> FakeClient {
+            self.with_file("models.ini", MIGRATED_FORM)
+                .with_file(RECORD_FILE, MIGRATED_RECORD)
+        }
+
         /// The fake whose `instances()` answers one instance: `id` running the
         /// server profile `server_profile` on `port`.
         pub fn with_instance(mut self, id: &str, server_profile: &str, port: u16) -> FakeClient {
@@ -1922,7 +2055,7 @@ pub mod fake {
         }
         fn read_file(&self, name: &str) -> Result<Option<ManagerFile>, ClientError> {
             self.record("read_file", name);
-            if let Some(e) = &self.fail_read {
+            if let Some(e) = self.fail_read.as_ref().or(self.fail_read_of.get(name)) {
                 return Err(e.clone());
             }
             Ok(self
@@ -1949,11 +2082,27 @@ pub mod fake {
             if let Some(e) = self.fail_write.as_ref().or(self.fail_write_of.get(name)) {
                 return Err(e.clone());
             }
+            // NB5: with the record the manager holds a form to no neutral key
+            // and no old spelling, and the record to the neutral keys alone.
+            let migrated = self.files.lock().unwrap().contains_key(RECORD_FILE);
+            if migrated && name == "models.ini" {
+                pai_core::model_pool::check_form(pai_core::engine::Engine::LlamaCpp, contents)
+                    .map_err(ClientError::Invalid)?;
+            }
+            if name == RECORD_FILE {
+                pai_core::model_pool::check_record(contents).map_err(ClientError::Invalid)?;
+            }
             self.files
                 .lock()
                 .unwrap()
                 .insert(name.to_string(), contents.to_string());
             Ok(())
+        }
+        /// The delete is recorded; the files are left as they are (the
+        /// manager's own delete is pinned in its crate).
+        fn delete_model_profile(&self, profile: &str) -> Result<Affected, ClientError> {
+            self.record("delete_model_profile", profile);
+            Ok(Affected::default())
         }
         fn boot_enabled(&self, id: &str) -> Result<bool, ClientError> {
             self.record("boot_enabled", id);
@@ -2271,6 +2420,8 @@ pub mod fake {
                 "server@default.ini" => Ok(crate::paths::server_ini()),
                 "models.ini" => Ok(crate::paths::models_ini()),
                 "models.ini.disabled" => Ok(crate::paths::models_disabled_ini()),
+                // A missing record reads as none, as the manager answers it.
+                RECORD_FILE => Ok(crate::paths::model_profiles_ini()),
                 _ => Err(ClientError::BadFileName),
             }
         }

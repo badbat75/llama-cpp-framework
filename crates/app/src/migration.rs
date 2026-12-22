@@ -182,7 +182,22 @@ pub fn import_user_config(b: &Backend, user_dir: &Path) -> Import {
             // the entries (IP7f review 3).
             let changed = merged != held;
             if changed {
+                // The write of a node with the record changes two files: a
+                // refused models.ini puts the record's old text back.
+                let record = match b.record() {
+                    Ok(record) => record,
+                    Err(e) => {
+                        done.refused = Some((file, e.text()));
+                        break;
+                    }
+                };
                 if let Err(e) = b.write_config(file, &merged) {
+                    if let Some(old) = record {
+                        if b.record().is_ok_and(|now| now.as_ref() != Some(&old)) {
+                            // The refusal of models.ini is the one to report.
+                            let _ = b.write_record(&old);
+                        }
+                    }
                     done.refused = Some((file, e));
                     break;
                 }

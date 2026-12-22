@@ -219,9 +219,7 @@ today's `models.ini`.
   alone show that engine's default instead of "each engine's default", the no-engine notice links to the Model profiles
   list, `--space-3` between the Origin row and "On this page" at 320 px, Reasoning effort's default text inline as on the
   rows above it), NB8c the engine actions and the retired routes (MP121.12 to .17, done 2026-12-22); NB9 in five slices (ARCHITECTURE.md, the slices of "Engine-neutral model profiles", 2026-12-22):
-  NB9a the manager on a migrated tree (`ReadFile` of the tags, llama.cpp's value rules on the sampling, `view` ignoring
-  the id's case), NB9b the start around the migration (gate still off), NB9c `pai` under the manager (its reads joined,
-  its writes split), NB9e the gate on with a Windows CI run and the skills, NB9d macOS, which does not hold the gate;
+  NB9a the manager on a migrated tree (done 2026-12-22), NB9b the start around the migration (gate still off), NB9c `pai` under the manager (done 2026-12-22), NB9e the gate on with a Windows CI run and the skills, NB9d macOS, which does not hold the gate;
   before NB9e's deploy the installed debs are copied out of `dist/` and no sweep, bench or hand edit of the pools runs; then the deploy check (every `models@<id>.ini` `same_preset`
   before and after, `run@<id>.json` byte for byte, no "restart pending") and the hand merge.
   Then the docs pass: api-contract.md (rows ~94-95, sections ~591-772 and 924, the "proposed" header of NB7, ~1157,

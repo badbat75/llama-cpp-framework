@@ -1474,7 +1474,12 @@ pub fn save(model_profile: &ModelProfile) -> io::Result<()> {
     // An existing section is edited key by key, so a hand-written section keeps
     // its own layout; only a section the file does not have is written whole.
     let written = if ini::text::section_text(&text, &model_profile.id).is_some() {
-        edit_section(&text, &model_profile.id, &body)
+        // With the record the text read is the view, and it carries the name.
+        let named = files
+            .record()
+            .map_err(|e| io::Error::other(e.text()))?
+            .is_some();
+        edit_section(&text, &model_profile.id, &body, named)
     } else {
         ini::text::replace_section(&text, &model_profile.id, &body)
     };
@@ -1637,7 +1642,7 @@ fn without_unset_fit(body: &str, id: &str) -> String {
 /// dropped as an unknown key. The two comment-borne values follow their own
 /// marker lines (`set_marker`); the file's own `fit` is left out of the removal
 /// pass, the line the manager's stripped body no longer holds.
-fn edit_section(text: &str, id: &str, body: &str) -> String {
+fn edit_section(text: &str, id: &str, body: &str, keep_name: bool) -> String {
     let rendered = ini::section_keys(body, id);
     let mut out = text.to_string();
     for (key, value) in &rendered {
@@ -1647,6 +1652,11 @@ fn edit_section(text: &str, id: &str, body: &str) -> String {
         // The manager's body never carries `fit` (`without_unset_fit`): a fit
         // the file carries, in any case, is the file's own and stays as it was.
         if key.eq_ignore_ascii_case("fit") {
+            continue;
+        }
+        // The name is no key of the render: where it is the record's, a save
+        // never removes it.
+        if keep_name && key.eq_ignore_ascii_case("display-name") {
             continue;
         }
         if !rendered.iter().any(|(k, _)| k.eq_ignore_ascii_case(&key)) {

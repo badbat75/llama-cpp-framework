@@ -1190,3 +1190,94 @@ fn ip7f_a_rerun_adds_no_second_shadow_of_a_model_the_profile_holds() {
         entries.lock().unwrap()
     );
 }
+
+// ── NB9c: the hand-over to a node whose manager holds the record.
+
+/// A user's pool as an earlier install wrote it, with llama.cpp's spellings.
+const SAMPLED: &str = "[Mistral-7B]\r\nmodel = /mnt/data/models/Mistral-7B.gguf\r\n\
+    temp = 0.7\r\nrepeat-penalty = 1.2\r\ntop-k = 30\r\n";
+
+fn file_of(files: &fake::Files, name: &str) -> String {
+    files.lock().unwrap().get(name).cloned().unwrap_or_default()
+}
+
+#[test]
+fn nb9c_import_puts_the_sampling_in_the_record_and_a_second_run_adds_nothing() {
+    let dir = user_dir(&[(PRESETS_USER, SAMPLED)]);
+    let log = fake::log();
+    // A record written empty is a record (NB9b): a fresh migrated node.
+    let c = FakeClient::new(&log, InstanceState::Inactive)
+        .with_file(MODELS_SYS, SHIPPED_POOL)
+        .with_file(fake::RECORD_FILE, "");
+    let files = c.files.clone();
+    let got = import_user_config(&fake::backend(c), dir.path());
+    assert_eq!(got.refused, None);
+    let record = file_of(&files, fake::RECORD_FILE);
+    let keys = pai_core::ini::section_keys(&record, "Mistral-7B");
+    for (key, value) in [
+        ("temperature", "0.7"),
+        ("repetition-penalty", "1.2"),
+        ("top-k", "30"),
+    ] {
+        assert!(
+            keys.iter().any(|(k, v)| k == key && v == value),
+            "{key} = {value}: {record:?}"
+        );
+    }
+    let form = file_of(&files, MODELS_SYS);
+    assert!(form.contains("Mistral-7B.gguf"), "{form:?}");
+    assert_eq!(
+        pai_core::model_pool::check_form(pai_core::engine::Engine::LlamaCpp, &form),
+        Ok(())
+    );
+
+    let log = fake::log();
+    let mut c = FakeClient::new(&log, InstanceState::Inactive);
+    c.files = files.clone();
+    let again = import_user_config(&fake::backend(c), dir.path());
+    assert_eq!(again.refused, None);
+    assert_eq!(fake::writes(&log), Vec::<String>::new(), "the second run");
+}
+
+/// Once the manager drew the profile's id, its name is in the record alone.
+#[test]
+fn nb9c_import_does_not_append_a_profile_the_record_names() {
+    let dir = user_dir(&[(
+        PRESETS_USER,
+        "[Qwen3.8-27B]\r\nmodel = /mnt/data/models/q.gguf\r\ntemp = 0.9\r\n",
+    )]);
+    let log = fake::log();
+    let c = FakeClient::new(&log, InstanceState::Inactive).migrated();
+    let files = c.files.clone();
+    let got = import_user_config(&fake::backend(c), dir.path());
+    assert_eq!(got.refused, None);
+    assert_eq!(fake::writes(&log), Vec::<String>::new());
+    assert_eq!(file_of(&files, fake::RECORD_FILE), fake::MIGRATED_RECORD);
+    assert_eq!(file_of(&files, MODELS_SYS), fake::MIGRATED_FORM);
+}
+
+#[test]
+fn nb9c_import_with_models_ini_refused_puts_the_records_old_text_back() {
+    let dir = user_dir(&[(PRESETS_USER, SAMPLED)]);
+    let log = fake::log();
+    let mut c = FakeClient::new(&log, InstanceState::Inactive).migrated();
+    c.fail_write_of
+        .insert(MODELS_SYS.into(), ClientError::Invalid(refusal()));
+    let files = c.files.clone();
+    let got = import_user_config(&fake::backend(c), dir.path());
+    assert_eq!(
+        got.refused,
+        Some((ConfigFile::Models, ClientError::Invalid(refusal()).text()))
+    );
+    assert_eq!(
+        fake::writes(&log),
+        [
+            "write_file model-profiles.ini",
+            "write_file models.ini",
+            "write_file model-profiles.ini"
+        ],
+        "the record, the refused form, the record put back"
+    );
+    assert_eq!(file_of(&files, fake::RECORD_FILE), fake::MIGRATED_RECORD);
+    assert_eq!(file_of(&files, MODELS_SYS), fake::MIGRATED_FORM);
+}

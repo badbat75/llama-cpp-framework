@@ -2,9 +2,9 @@
 //! the neutral vocabulary, the split of an engine pool into the record and the form, and the
 //! view that joins them back into the text of today's pool.
 
-use crate::checks::Refusal;
+use crate::checks::{self, Refusal};
 use crate::engine::Engine;
-use crate::ini;
+use crate::{ini, strata_cfg};
 
 /// The neutral keys of a model profile record, in the design's order.
 pub const NEUTRAL_KEYS: [&str; 8] = [
@@ -162,12 +162,12 @@ pub fn view(engine: Engine, record: &str, form: &str) -> String {
             }
             continue;
         }
-        let added: Vec<String> = if done.contains(id) {
+        let added: Vec<String> = if done.iter().any(|d| d.eq_ignore_ascii_case(id)) {
             Vec::new()
         } else {
             records
                 .iter()
-                .filter(|r| r.id.as_deref() == Some(id.as_str()))
+                .filter(|r| r.id.as_ref().is_some_and(|r| r.eq_ignore_ascii_case(id)))
                 .flat_map(|r| r.lines.iter())
                 .filter_map(|line| key_line(line))
                 .filter_map(|(key, value)| {
@@ -185,7 +185,12 @@ pub fn view(engine: Engine, record: &str, form: &str) -> String {
         out.push_str(trimmed);
         out.push_str(eol);
         added.iter().for_each(|l| out.push_str(l));
-        out.push_str(&body[trimmed.len()..]);
+        // The first line ending of the tail is the one already written above.
+        let tail = &body[trimmed.len()..];
+        let rest = tail
+            .strip_prefix("\r\n")
+            .or_else(|| tail.strip_prefix('\n'));
+        out.push_str(rest.unwrap_or(tail));
     }
     out
 }
@@ -239,6 +244,23 @@ pub fn check_form(engine: Engine, form: &str) -> Result<(), Refusal> {
         }
     }
     Ok(())
+}
+
+/// `engine`'s value rules on the neutral key `key`, the refusal naming the neutral key.
+pub fn check_value(engine: Engine, key: &str, value: &str) -> Result<(), Refusal> {
+    if engine == Engine::Strata {
+        return strata_cfg::check_model_value(key, value);
+    }
+    let Some(own) = engine_key(engine, key) else {
+        return Ok(());
+    };
+    checks::model_key_value(own, value).map_err(|mut refused| {
+        // The key the rule names comes first; a value spelled like it stays.
+        if let Some(named) = refused.values.iter_mut().find(|named| *named == own) {
+            *named = key.to_string();
+        }
+        refused
+    })
 }
 
 fn refusal(key: &'static str, values: Vec<String>) -> Refusal {

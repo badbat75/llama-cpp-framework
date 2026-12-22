@@ -1082,3 +1082,5 @@ model-profile-neutral-name = "The key {0} is now called {1}"
 strata-form-exists = "The model profile {0} already has a Strata form"
 # `model-profile fit`: the local file's headers cannot be read, so there is nothing to fit: {0} is the path, {1} the header reader's reason.
 fit-file-unreadable = "the model file {0} cannot be read: {1}"
+# A whole-file save of a model profile file holds a line that starts with [ and is no header: {0} is the section it is in (empty before the first one).
+ini-line-not-read = "A line of section [{0}] starts with [ and is not a section header."
