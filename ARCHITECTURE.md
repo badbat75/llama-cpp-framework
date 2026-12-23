@@ -4456,7 +4456,7 @@ the instances. Rejected: no key on the loopback (any local account, and a proxy 
 - Buckets (choices): 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60, 120, 300, 600 s.
 - **Cardinality** (https://prometheus.io/docs/practices/naming/: every label combination is a series): only names the source's answer holds become labels. An unknown model, a 401, a 404 route are `model="", backend=""`, so a client cannot create a series. `route` is one of the
   relay's paths or empty. Never a key or its id, a client address, a User-Agent, a conversation, a prompt. A name or instance gone from the source keeps its series until the restart; model and backend are escaped by the text format's rule.
-- In memory, zero at each start (a counter reset is what `rate()` expects). Keeping history is the collector's, or the observer's ("LV").
+- In memory, zero at each start (a counter reset is what `rate()` expects). Keeping history is the collector's, or the observer's ("The history of the engines' speeds", designed).
 - **Adding one** is one row in one table in `gateway/metrics.rs` (name, type, help, labels), the rendering read from it; names are stable, a changed meaning takes a new name. The help texts are the collector's, literal in the code as the units' descriptions are (read by programs).
 - Fed where the log line is written (the same guard), so a request is in both or in neither, **but for the scrape itself**: a request to `/metrics` (its 401 and 405 included) is in the log only (decided 2026-12-12, GW4m). Counting it would make every scrape move what the next one reads; the log keeps who scraped and who was refused. Rejected: counting it with `route=""` beside the refusals, which mixes the collector with the clients.
 - A request that sent no status (the gateway's shutdown) is `status="0"`, where its log line has no `status`; a client that left is 499, as in the log.
@@ -4688,7 +4688,7 @@ a piece is not always one token (a stop word held back, a character cut in two, 
 - **The figure** is the growth of a counter over the time between two readings, on the gateway's clock, summed over the requests being served; only the same request seen in both readings
   counts (the same task; for Strata the same slot and prompt length, no counter gone back, so two prompts of one length in a row on a slot are not told apart). Window: the last 4 s for the answer and the last 10 s for the prompt, which grows a batch at a time; at least
   1 s of it, else no figure. No growth is no figure, never 0.
-- **When it reads**: one task for all watchers, every 2 s, and only a model at which this gateway has a request in `reading`, `working` or `answering`. So nothing is asked with nobody
+- **When it reads** (SH5 below, designed: also with nobody watching, for the 5-minute charts): one task for all watchers, every 2 s, and only a model at which this gateway has a request in `reading`, `working` or `answering`. So nothing is asked with nobody
   watching, and a model asleep or not loaded is never woken: `/slots` would wake one. 1 s for an answer of at most 1 MiB; a failure, a refusal (`--no-slots`) or
   another shape is no figure, with no line in the gateway's log, and the next round tries again.
 - **An engine that asks for a key gives no live figure**: the gateway holds no credential of an engine and reads without one. The last answer's speed stays.
@@ -4846,7 +4846,173 @@ unknown bff account is refused everything, as today.
   and the stream at its next heartbeat. They pin routes already built, so they are green from the start. `lt3_the_stream_never_renews_the_session_and_ends_at_the_idle_limit` stays as it is: the stream alone still renews nothing.
   Docs: `crates/bff/README.md`, `fe/DESIGN.md` "Live state", the Settings > System words if they name the log as the only exception.
 
-**Can wait**: a history, the director's gateways on other machines, the engine's own queue (`/slots`).
+**Can wait**: the director's gateways on other machines, the engine's own queue (`/slots`).
+
+### The history of the engines' speeds, and the live charts (SH, `PLAN.md` step 53, user 2026-12-23): designed 2026-12-23, not built
+
+The user: keep over time the tokens per second of prefill and of generation, for each configuration, engine and instance; in the gateway's view one chart of each
+per configuration, the last 5 minutes with a point every 5 s; a click opens the history. This is the data; the designer draws it.
+
+**The configuration is the Shadow**: the entry `[<p>/<s>]` an instance serves, by its id (`DATA-MODEL.md` section 1).
+
+**In short.** The gateway writes each answer's own timings in the request line it already logs. The observer, which already reads that journal, folds the new lines once
+a minute into its own `metrics.db`. The live points stay in the gateway's memory. One route of the bff serves both. No new account, socket, right or service.
+
+What was looked at, on this node on 2026-12-23 and read only:
+
+| Fact | Kind |
+| --- | --- |
+| Decode of one configuration (NemoChonk, llama.cpp) is 61.6 t/s under 8k tokens of context, 53.3 to 32k, 36.3 to 128k, 34.4 above; its prefill 1110 and 566 at the two ends (1 567 answers, engine's journal; not a benchmark, no campaign) | measured |
+| Of 1 777 answers `llama.cpp@e3c2f44b` finished since the gateway's first request to it, 1 248 match a request of the gateway (same token count, within 3 s) and 529 do not: sent straight to the port, or cut | measured, the match a heuristic |
+| Half of the reading and writing phases there last less than 2.5 s, 1 in 100 more than 214 s, the longest 849 s | measured |
+| Reading 30 days of the gateway's journal takes 0.23 s (8 825 entries) | measured |
+| journald keeps 10 000 messages in 30 s per service, more with free disk; the gateway wrote about 8 800 in 13 days | `journald.conf(5)`; measured |
+
+**(1) The source: what passes through the gateway**
+
+| Option | Verdict |
+| --- | --- |
+| **The gateway's answers alone (chosen)** | One JSON shape for both engines, exact, already parsed, and the request's configuration is known. What a client sends straight to an engine's port is not in it, and the page says so |
+| The engines' journals too | llama.cpp prints exact lines for every answer, Strata prints a generation speed rounded to 0.1 and no prompt time (`terminal/serve/server.py`, `[strata] done:`). Two texts that change with each engine version, one of them incomplete, and every gateway answer would come twice |
+| The engines' own totals | Strata has them (`/metrics` `totals`); llama.cpp's are off by default. They restart with the engine and hold no request, so no context |
+
+What is lost is real (529 of 1 777 above) but is mostly our own benchmarks, which `bench.db` records better (assumed). If a client must stay on the port, its engine's journal can become a second source later.
+
+**(2) How a figure reaches the store**
+
+| Option | After a restart of the gateway, of the observer | Trust | Verdict |
+| --- | --- | --- | --- |
+| **The gateway's journal lines, read after a cursor (chosen)** | Nothing lost, nothing twice: a line is written as its request ends, and the cursor is saved in the same transaction as the figures | None new: the observer already reads this unit's journal | The journal is the queue |
+| The observer polls the gateway's totals on its admin socket | Lost: what ended since the last poll, which at a stop is the long answers being drained | The socket must admit a second account | More code on both sides, less exact |
+| The gateway writes to the observer | Lost while the observer is down, unless the gateway keeps a queue | The network-facing process gets a door into the one that reads every log | Refused |
+| A store in the gateway | Nothing lost | The network-facing process gets a disk | A second store, a second reader; refused |
+
+- **The line.** `RequestLine`'s log line gains, when known: `config` (the Shadow's id), `prompt_n`, `prompt_ms`, `cache_n`, `predicted_n`, `predicted_ms`, under the engines' own names. Only where the
+  answer names them, by the rules of "Metrics" (whole counts, `_ms` finite and not below 0). Nothing else changes in it. The numbers are of the kind already there (`prompt_tokens`, `first_byte_ms`).
+- **`config`** comes from the manager: `GatewayModel` gains `config`, additive and optional as `use` was, no PROTOCOL bump. The gateway fixes it when it picks the backend, so a rename or a removal during the
+  answer does not move it. A retry leaves the last backend's.
+- **The read.** Once a minute, on a thread of its own (never the 1 s sampling thread): `journalctl -u private-ai-gateway.service --after-cursor=<c> -o json --output-fields=MESSAGE --no-pager -q`, line by line, 64 KiB a line,
+  at most 50 000 entries or 5 s, then the child is killed and the rest waits for the next minute. A cursor the journal no longer holds: `--since` the time of the last line counted, saved beside it, and only later lines are taken, so nothing
+  counts twice. No cursor at all (first start, a store set aside, its sums gone with it): `--since=-30d`. Only lines that carry `config` count,
+  so an older line is never a false "answer without timings". So the history **begins when the gateway's slice is installed**, even before the observer's, and a lost store rebuilds itself from what the journal still holds.
+- **The commit** is the one of `buckets`: the thread hands a batch (sums and new cursor) to the committer, which writes both in its transaction, and reads on only from a cursor that was saved. One writer, one connection, one recovery. A failed commit is
+  read again a minute later. The history is up to about 2 minutes behind.
+- **An engine switch** needs nothing: each line names its own backend.
+- **Still lost**: an answer cut before its end (the engine sends no timings: in "Metrics" too); lines journald drops or that a node with no stored journal never keeps.
+
+**(3) What is stored: sums, never averages.** For each configuration on each instance and each step of time:
+
+| Sum | Of |
+| --- | --- |
+| `prompt_tokens`, `prompt_s` | `prompt_n`, `prompt_ms`: tokens read, the cached ones out |
+| `cached_tokens` | `cache_n`, apart; never in a speed |
+| `gen_tokens`, `gen_s` | `max(predicted_n - 1, 0)`, `predicted_ms`: as in "Metrics" |
+| `prompt_ctx`, `gen_ctx` | the request's whole prompt (`prompt_n + cache_n`) times its seconds of that phase |
+| `answers`, `untimed` | answers with timings, and good answers without (embeddings, rerank, a whole `/v1/responses`) |
+
+- **A speed is tokens over seconds of the step**, so any steps and instances add up. It is the speed **of one request**, not of the card: two answers at 40 t/s side by side are 40, not 80. The same as the engines' own words.
+- **An answer is spread over the time it took**: ending at the line's time, `predicted_ms` before it is generation, `prompt_ms` before that is reading, each at its average, shared among the steps by overlap. Otherwise an answer of 10 minutes is a spike at its end after 10 minutes
+  of nothing. The sums stay exact. One function in `pai-core`, which the gateway uses too ((4)). An answer whose two times together exceed the request's own `ms` by more than 1 s is counted `untimed`, so a lying engine cannot paint the past.
+- **Strata's counts.** In `timings` its `prompt_n` already leaves out what the cache held (`serve/server_parts/core.py`, `request_timings`), so the prefill figures compare. Its `prompt_read` of the live readings does not ((2c) above); it is used there for growth alone. Its own speed divides all the tokens,
+  llama.cpp's all but the first: we take one off for both, at most 1 token an answer of difference.
+- **The context matters, and is told, not corrected.** The speed halves between a short and a long conversation (measured above), so a fall may be longer chats and nothing worse. Each point carries the mean context, `gen_ctx / gen_s`, and the page shows it beside the speed. Two columns and no new series.
+  Rejected: a series per context band (four times the series, thin points), a corrected speed (a model of ours sold as a measure), nothing (the chart would mislead).
+
+**(4) The live points.** The timings come only at an answer's end, so the live charts cannot be made of them alone; the live readings alone would miss every answer under about 3 s, half of them here.
+
+- The gateway keeps, in memory, 60 steps of 5 s on the wall clock for each (backend, configuration), prefill and generation apart.
+- **A point is the engine's live reading**: the last one of (2b) made in that step, but **per request**: the growth of the requests in that phase over the sum of their times, both readings showing the request in the phase (a request writing for the prompt's chart never counts, nor the time before its first token). The windows of (2b), 4 s and 10 s, stay.
+- **Where a step has no live reading, the ended answers fill it**, spread as in (3): short answers show within a moment of their end, and an engine that asks for a key still has a chart. A live reading is never replaced, so a chart does not rewrite itself.
+- **No figure is a gap, `null`, never 0**: nothing read or written, waiting for a place, a batch that has not moved.
+- **With the history**: same unit, same per-request meaning, different grain. Live is what was seen moment by moment; the history is each answer at its own average, there only once it ended. So the two can differ inside one long answer and agree over it. The history is the record.
+- **It reads always while a request is under way, watched or not** (this changes (2b), "When it reads"), or the page would open on an empty chart.
+
+| | Reads only while watched (today) | **Reads whenever a request is under way (chosen)** |
+| --- | --- | --- |
+| The charts at arrival | empty, full after 5 minutes | full |
+| An idle node, a sleeping model | nothing asked | nothing asked |
+| At the engine | - | a small read every 2 s of work. In llama.cpp's journal a line each: 54 hours of work in the last 17 days would have been about 97 000 lines beside 663 000 (measured, computed) |
+| At the computing | - | `/slots` is answered by the engine's own loop between two steps: assumed small, to be measured (SH6) before it stays. If it shows, a reading each 5 s while nobody watches |
+
+- A restart of the gateway empties the live charts, not the history. A backend or configuration gone from the manager's answer loses its live points.
+
+**(5) Which series is which**
+
+- **Key: (configuration, instance)**, both generated ids; the engine follows from the instance. A rename of either changes nothing; the name kept beside is the last one a line gave.
+- **One chart pair per configuration** (user). **Served by two instances** (two instances of one instance profile): one chart, the sums of both, so the mean over their requests, not a total; the answer lists the instances and `instance=` gives one alone.
+- **An instance that serves several configurations at once**: each has its own chart, a request counting only for its own. They slow each other down, and both charts show it: that is what happened, not an error.
+- **The same model in two instance profiles is two configurations**, on purpose: placement is what one wants to compare. Never summed over an engine: a mean of different models says nothing.
+- **Deleted**: its history stays until it expires, listed as no longer there. A new Shadow with the same name is a new id, a new history.
+- **A change of settings or of engine version** is marked, not split (SH7). The manager adds to the row `engineVersion` and, per model, `settings`: 8 hex digits of a SHA-256 over the Shadow's, the model profile's and the server profile's keys, names, labels and tags left out; both absent while the instance waits for a restart, since
+  the running engine is not what the files say. The line carries them and the observer stores a mark when one differs from the last. The page draws a thin line there. Without it a jump in the chart cannot be told from luck, and it cannot be added to the past.
+- A gateway with no `config` (an older manager) writes no history.
+
+**(6) Bounds**
+
+- **Steps**: the node's five (5 s for 1 h, 20 s for 4 h, 2 min for 24 h, 15 min for 7 days, 1 h for 30 days) and **1 day for 1 year**, UTC days: a year is what comparing configurations needs, and it costs 366 rows. Only steps with work have a row.
+- At most 128 series; one more removes the one silent for longest. At most 3 918 rows a series, about 0.4 MB (assumed, 100 bytes a row): 50 MB if all 128 worked without a pause for a year, a few MB here.
+- **Memory**: none held; a read is a query, a batch at most 50 000 lines folded as they come. `MemoryMax=256M` stays (12.7 MB used, 20 MB at most, measured). Rows past their step's life go at each commit.
+- **Privacy**: ids, served names, sums. No text, key or its id, client address, user agent, conversation or single request: the finest step holds the sum of 5 s, for an hour; with one answer in it that is one answer's size, as in (2c). To members of `pai`.
+
+**(7) The wire**
+
+`GET /api/gateway/speeds?range=<r>[&config=<id>][&instance=<id>][&poll=1]`, `r` one of `5m`, `1h`, `4h`, `24h`, `7d`, `30d`, `1y`:
+
+```json
+{"range": "24h", "step": 120, "configurations": [{"config": "4be1c09d", "name": "Swift", "engine": "strata", "instances": ["0f902a3d"],
+  "untimed": 0, "prefill": [{"t": 1798036080, "rate": 812.4, "context": 41200}, null],
+  "generation": [{"t": 1798036080, "rate": 44.0, "context": 39800}, null], "marks": []}]}
+```
+
+- **One route, two holders.** `5m` is the gateway's memory (its admin socket gains the read `{"read": "speeds"}`, every configuration in one frame, `context` `null`); the others the observer's store (requests `Speeds` and `SpeedsList`, its framing and its refusals). One shape, so the live chart and the window share their code.
+- Past `5m`, `config` is required: a year of every configuration is not one answer. `GET /api/gateway/speeds/configurations` lists what there is to choose: `config`, `name`, `engine`, `instances`, `first`, `last`. The page tells a removed one by its absence from `/api/gateway/routes`, whose models gain `config`.
+- The bff judges the query before asking anybody, and rebuilds the answer field by field as in (3) above.
+
+| Answer | When |
+| --- | --- |
+| 401 `session-required` | no session. `current`, or `peeked` with `poll=1`, as `GET /api/node/metrics/history` |
+| 400 `metrics-bad-range`, `metrics-bad-series` | a `range` that is none of the seven or twice; an id of another shape, `config` missing past `5m` |
+| 503 `gateway-unreachable` (`5m`), `metrics-unavailable` (the rest) | the holder does not answer: the other still serves |
+| 422 `gateway-traffic-unsupported` | `5m` and a gateway without the read |
+| 403 `session-not-administrator`, ending the session | past `5m`, the observer finds the user out of `pai`. `5m` does not re-check, as the traffic |
+
+- An id nobody knows is an empty list, not an error.
+- **Windows**: no observer, so the history is 503 `metrics-unavailable`, as the node's; `5m` is 422 `gateway-not-installed` until the admin pipe of GW8e carries this read too. **macOS**: no gateway, no bff.
+
+**(8) Trust**
+
+| Crossing | Authenticated by | An attacker there can | Fails closed |
+| --- | --- | --- | --- |
+| Gateway to observer, through the journal | journald's own `_SYSTEMD_UNIT` (`journalctl -u`): no other unprivileged process can write under that unit | a compromised gateway invents speeds, or fills the 128 series and so pushes old ones out. It gets no connection to the observer | a line that does not parse, an id that is not 8 hex digits, a time in the future, a name over 128 characters or with control characters: skipped |
+| bff to gateway and to observer | `SO_PEERCRED`, as today | a compromised bff reads names and speeds, which the page shows anyway | the connection closed; `not-authorized` |
+
+A client can write nothing here: a request's text reaches the line only as its user agent, inside a JSON string of a field nobody reads.
+
+**(9) The past.** What the journals still hold, read only and with the lines naming a key, token, secret or bearer left out:
+
+| Source | Recoverable |
+| --- | --- |
+| llama.cpp, `slot print_timing` | Exactly, both speeds and the context: 6 432 answers of `e3c2f44b` since 2026-12-06, a few dozen of older instances. The model from the router's `spawning server instance` line, by name |
+| Strata, `[strata] done:` | Generation alone, from a speed rounded to 0.1: about 2 650 answers since 2026-12-17. Prefill and cached tokens no: only progress lines in whole seconds |
+| The gateway's old lines | Nothing: token counts, no engine time |
+
+Worth one script run once, not code we ship: a file in `tools/`, given the store's directory, with the observer stopped, writing (3)'s sums for answers **before the first line with `config`**, so nothing counts twice. Names are matched to today's Shadows; what matches none is left out and listed. These figures hold the direct traffic and benchmarks too, and only the 1 hour
+and 1 day steps are worth it. The oldest lines go when journald needs their room (2.8 GB now), so it should not wait months. User's choice.
+
+**Slices**, each test first. SH1 and SH2 first and soon: the record starts with them.
+- **SH1, the configuration's id on the wire** (`pai-core` `client.rs`; `pai-manager` `manager/gateway.rs`, `manager.rs` `StrataServing`). Done when: two instances of one instance profile answer the same `config`, one model in two profiles two; a renamed Shadow keeps it; Strata's row has it; an answer without it still parses.
+- **SH2, the line** (`pai-gateway` `state.rs`, `line.rs`, `log.rs`, `lib.rs` for the routes' `config`; `pai-bff` `gateway_routes.rs`). Done when, with a fake engine: an answer's five timings and `config` are in its line, streamed or not; `usage` alone gives `config` and no timing; `5.0`, `-3` and a negative `_ms` are absent; a Shadow renamed while its answer runs keeps its id; the line holds no new text; `/metrics` unchanged.
+- **SH3, the observer keeps them** (`pai-core` new `speeds.rs` for the steps and the spread; `pai-manager` `observer/speeds.rs` new, `store.rs`, `manager.rs`). Done when: an answer ended at 10:00:12 with 900 tokens read in 3 s and 101 written in 10 s gives, in the 5 s steps, 300 tokens at 09:59:55 and 600 at 10:00:00 read, and 30, 50 and 20 written at 10:00:00, :05 and :10, so 300 t/s and 10 t/s;
+  100 tokens in 1 s and 100 in 4 s in one step are 40 t/s, not 62.5; a stop between the read and the commit, and one after it, end in the same sums; a cursor the journal has dropped counts no line twice; a store of today opens with its `buckets` kept; a lost store is rebuilt from the given lines; the 129th series removes the most silent; expired rows go; a blocked `journalctl` leaves the 1 s samples on time.
+- **SH4, the history's route** (`pai-manager` `observer/mod.rs`; `pai-bff` new `gateway_speeds.rs`). Done when: the table of (7) row by row; two instances of one configuration answer one series of their sums, and `instance=` one; a step without work is `null`; `context` is weighted by time; `poll=1` leaves the idle limit where it was; the Windows build answers 503.
+- **SH5, the live points** (`pai-gateway` `speed.rs`, `traffic.rs`, `line.rs`, `admin.rs`; `pai-bff` `gateway_speeds.rs`). Can go before SH3 and SH4. Done when, on a paused clock: with nobody watching, a request under way is read each 2 s and an idle or sleeping model never; two requests at 40 t/s give 40; one that reads beside one that writes gives both charts their own; an answer of 1 s fills its step at its end and does not touch a step with a live reading;
+  silence is `null`; 60 points, the last still filling; after a restart they are empty; one configuration on two instances is one series. The live figures of (2b) and (2c) unchanged.
+- **SH6, the proof on this node** (sys-admin, after SH5's deploy; generations need the user's go-ahead). As GM4: one prompt, fixed seed, 1 000 tokens, through the gateway with its reading on and straight to the port with none, A B B A, three times, on each engine. Done when the medians are within A's own spread and 1 %; else a reading each 5 s while nobody watches.
+- **SH7, the marks** (`pai-manager` `manager/gateway.rs`, `observer/speeds.rs`; `pai-gateway` `line.rs`; `pai-bff`). Done when: a changed placement key marks after the restart and not before; a renamed Shadow or a new tag does not; a new engine version does; an unchanged restart does not.
+- **SH8, the page** (`fe`), after the designer's brief: the live charts after SH5, the window after SH4. **SH9, the past** (`tools/`), if the user wants it, after SH3.
+- Docs with SH4 and SH5: `crates/README.md` "The observer" and "The gateway", `crates/bff/README.md`, `fe/briefs/api-contract.md`, the routes of `docs/architecture/system.html`.
+
+**Can wait**: traffic that goes round the gateway, speeds in `pai`, drafts' acceptance over time, the whole card's throughput.
 
 ### The gateway on Windows (GW8): designed 2026-12-23, not built
 

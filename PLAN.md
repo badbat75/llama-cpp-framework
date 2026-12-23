@@ -628,8 +628,11 @@ without a request that uses it (`IDLE` in `crates/bff/src/session.rs`), the only
   secondi come nelle istanze. e cliccando sui grafici si va allo storico": the gateway's view has live charts of prefill and generation,
   the last 5 minutes, a point every 5 s, as the node page's charts; a click opens the history in its own window, as theirs does.
   The charts are per configuration (user, 2026-12-23: "i grafici sono per configurazione"): each has its own prefill and generation.
-- First the architect's design, then the designer's brief for where it is shown (the charts most likely in the live traffic window, since
-  Settings > Gateway keeps only its link), after the traffic window (step 49).
+- Designed 2026-12-23: ARCHITECTURE.md "The history of the engines' speeds, and the live charts", slices SH1 to SH9. SH1 and SH2 (the
+  gateway writes each answer's timings with its configuration) go first: the record starts at their install. SH6 (its cost on the GPUs)
+  needs the user's go-ahead; SH9 (the past from the journals) is his choice, asked 2026-12-23.
+- The designer's brief for where it is shown (the charts most likely in the live traffic window, since
+  Settings > Gateway keeps only its link) is brief 136; its page, SH8, after the traffic window (step 49).
 - Done when: after a gateway restart, the web UI still shows the prefill and generation speed of the last days for a chosen
   configuration, instance and engine, equal to what the answers' timings say, and no prompt or answer text is stored; and the live
   charts move every 5 s while an engine reads or answers, and open that history at a click.

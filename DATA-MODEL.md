@@ -347,6 +347,22 @@ table:
   the observer (`store.rs` header).
 - Busy timeout 250 ms; page size 1024 for a new store; journal size limit 1 MiB.
 
+**The engines' speeds, designed 2026-12-23, not built** (SH3 and SH7, ARCHITECTURE.md "The history of the engines' speeds, and the live charts"; the reasons are there). Three tables more in the same file and the same
+one-minute transaction, a fourth with SH7. An older observer ignores them; each one's schema is checked as `buckets`' is.
+
+- `speed_series(id INTEGER PRIMARY KEY, config TEXT, instance TEXT, engine TEXT, name TEXT, first INTEGER, last INTEGER)`, unique on (`config`, `instance`): the Shadow's id, the instance's id, the last served name, the first and
+  last answer. At most 128; one more removes the one with the oldest `last`, its rows with it. A rename of the Shadow or the instance keeps the row; a removal of either leaves it until its last row expires.
+- `speeds(series INTEGER, tier INTEGER, start INTEGER, prompt_tokens REAL, prompt_s REAL, cached_tokens REAL, gen_tokens REAL, gen_s REAL, prompt_ctx REAL, gen_ctx REAL, answers INTEGER, untimed INTEGER)`, primary key
+  (`series`, `tier`, `start`), `WITHOUT ROWID`. Sums, added to at each commit; a speed is made at the read, tokens over seconds. A step with no work has no row. Real numbers, because an answer is shared among the steps it lasted;
+  `cached_tokens`, `answers` and `untimed` go whole to the step of its end.
+- Tiers: the five above and 1 day for 366 days (UTC). An expired row is deleted at a commit.
+- `speed_cursor(id INTEGER PRIMARY KEY CHECK (id = 1), cursor TEXT, at INTEGER)`: the journal position (and its line's time in microseconds, used when the journal has dropped that entry) up to which the gateway's lines are in the sums, written in their transaction: no line lost, none counted twice. Without the row the observer reads the last 30 days again,
+  into empty tables: cursor and sums are only ever dropped together.
+- `speed_marks(series INTEGER, at INTEGER, engine_version TEXT, settings TEXT)`, primary key (`series`, `at`) (SH7): the first answer after a change of either.
+- Never in it: text, a key or its id, a client, a single request's row.
+
+The last 5 minutes of the live charts are not here: they are in the gateway's memory and end with its process.
+
 ### 3.3 No other store
 
 - `pai-bff` writes no file: `crates/bff/src` (outside tests) has no `fs::write`, `File::create`,
