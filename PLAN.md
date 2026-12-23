@@ -595,6 +595,13 @@ for that metric with the history of its use.
 - Done when: the page shows the four live charts and the temperatures the machine can read, no history; a click opens the metric's
   window with its history; the speed of a generation is the same with and without the sampling.
 
+### 47. Release 2.99.8 (user, 2026-12-23)
+
+The user's go-ahead of 2026-12-23 covers preparing it and publishing it on GitHub, tag included, once steps 44, 45 and 46 are closed.
+
+- With the `release` skill; `xtask test` first, once, on a clean main. Only engine versions that work on this node go in it.
+- Done when: the release 2.99.8 is on GitHub with its packages, and this node runs it.
+
 ### 38. Strata on Windows: our MSI (S10f) (user, 2026-12-17)
 
 S10 designed 2026-12-23 (ARCHITECTURE.md "Strata as the second engine", section (12)): upstream runs natively on Windows; the
