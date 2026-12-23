@@ -172,3 +172,7 @@ does not hold, stop and report rather than widening the scope or guessing a valu
 - An mmproj or a draft (MTP) head holds a whole card's worth of VRAM on the device it is placed on
   (`mmproj-device`, `device-draft`): budget weights + its KV + its compute buffer before the first load,
   and `mmproj-offload = false` is what keeps the projector on the CPU (no `mmproj-device` needed then).
+- A temporary model profile: `CreateModelProfileNamed` and `UpdateModelProfile` over D-Bus (pai has no command), then `pai instance-profile` and `CreateInstance`/`RemoveInstance`; `--instance` takes an instance's name or id, not its profile's.
+- Strata's read time and its conversation-cache park and restore times are in `/var/lib/private-ai/.local/share/private-ai/state/<id>/strata.log`, not in the journal.
+- Read the gateway's routes as `private-ai-bff` on /run/private-ai-gateway/admin.sock (4-byte LE length, then JSON); test polkit with `systemd-run -p PAMName=login` and `pkcheck`; run an engine on a scratch runtime with `unshare -m` binds and `setpriv --groups`.
+- A llama.cpp upgrade leaves a stopped instance stopped.

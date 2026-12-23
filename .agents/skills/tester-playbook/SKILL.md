@@ -118,6 +118,9 @@ the isolated e2e phases, `PAI_TEST_ISOLATED_BOUND_MS`) is in `crates/README.md` 
 - Build absolute paths per OS (`#[cfg(windows)]` `C:\...`); `/mnt/...` is relative on Windows.
 - The Linux run never executes `cfg(windows)` tests: the Windows CI does, by name filter (`installers-windows.yml`), and a filter silently skips what it misses. List every filter after `--` there and pin it in `xtask/src/ci_windows.rs`.
 - pai-cli tests have no GPU: inject a budget with `p35_budget_override`. A child's printed marker leads with `\n`, or libtest's `test ... ` prefix glues to it.
+- A Windows layout is testable on Linux by passing it as an argument (`is_absolute` does not see `C:\`). A test the Windows CI runs must not call a host-layout wrapper nor match LF in `include_str!` text; `isolated("manager::windows::tests::<name>", ..)` gives a real-SCM test its data root.
+- A test of a refused Windows delete asserts the refusal's own reason: a failed open keeps the file too.
+- CI calls to manager verbs `pai` lacks go through `installer/ci/pipe_call.py` (CreateFileW with the client's access; a plain open is denied).
 
 ## Pitfalls
 
@@ -180,3 +183,7 @@ the isolated e2e phases, `PAI_TEST_ISOLATED_BOUND_MS`) is in `crates/README.md` 
 - pai-app's `runstate::start` and `stop` cannot run on a node with live llama-servers (`stop` would kill them); `command_line` can, from a hard link of the test binary beside a stand-in `llama-server`. Such a re-exec inside `isolated` captures the inner output (`.output()`), or its "1 passed" is counted.
 - To fail the Shadow migration alone: an entry with no `same-as` and `with_id_random(|| None)`.
 - A pai-manager test over `with_engine_dirs` still reads `system_config_dir()` (the model profile record, manager.ini): run one that renders or writes through `pai_core::isolated`, or it passes or fails by what this machine has installed.
+- After a `findBy` put focus, title and status checks in `waitFor`; `fe/src/test/stream.ts` fakes a streamed fetch; `en()` throws for keys missing from `EN`.
+- A bff observer test with a multi-MiB reply needs `app_with_bound`; a "not installed" or "unreadable" fixture drops the `gateway` row; a port free on 127.0.0.1 is not free on other loopback addresses.
+- A .deb built in a test needs a non-empty `description`; use `dpkg --root` with `--force-not-root`.
+- Never wait in a loop for another agent: report what is missing and end.

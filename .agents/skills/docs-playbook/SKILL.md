@@ -201,3 +201,4 @@ Grep the old word, path, count and signature in every `.md` (counts in words too
 - `npx prettier --check fe/briefs/<file>` warns by design; `npm --prefix fe run format:check` decides.
 - Never search from `/`: it hangs on the busy data disk; cite the upstream repository at its commit.
 - A bff route added or retired also lives in the route table of `docs/architecture/system.html` and in the top table of `fe/briefs/api-contract.md`; no check reads either.
+- Package sizes, Depends and link counts come from `dpkg-deb -f` and `-c` on the files in dist/, not from a design record.

@@ -48,3 +48,4 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
 - A start-time migration step: trace its second and third start against every state the newer verbs create (a profile with two forms), not only against its own output.
 - A file in a folder the instance's account owns: `O_NOFOLLOW` still blocks on a FIFO; a root reader or writer needs `O_NONBLOCK` and a regular-file check too.
 - A record split from its forms: trace a hand edit of a form and a stale twin section through both the next start and the next unrelated save.
+- Probe masking with compact JSON; count idle accept loops' places on a shared semaphore; in Windows code check that a system program runs by absolute path and that both sides of a final-path compare drop `\\?\`.

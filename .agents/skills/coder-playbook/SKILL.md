@@ -75,6 +75,8 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills". The 
 - `system_files::files()` lists plain text files (0644); a symlink is linked outside that loop and has its own `%files` line.
 - xtask's `names_lint.rs` reads every line under `xtask/src`, comments and tests included: spell a retired name from its constant.
 - The Windows CI workflow is pinned as text by `xtask/src/ci_windows.rs`; `wix msi validate` runs only in CI.
+- `link_repeats` runs last in `stage_backend`; a `LLAMA_CPP_REVISION` bump needs a grep of `pai<N>` in all of xtask. Symlinked files drop out of xtask's `walk`: check the rpm excludes and the shlibdeps list.
+- After packaging read the built .deb's `Depends` (`dpkg-deb -f`): a scan with a fallback list fails unnoticed. Compare a `+suffix` rpm release with `rpm.vercmp`.
 
 ### Refreshing the llama.cpp patches
 
@@ -98,6 +100,7 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills". The 
 - A `role="status"` line carries only its text; a retry or Sign in sits beside it.
 - A form with its own `focusField` goes through `focusControl` (`fe/src/formFocus.ts`), after its card is open: a plain `focus()` leaves the row behind the Save bar in Chromium, and jsdom does not show it.
 - Before deleting a CSS rule nothing uses, or adding a first child to a page section, grep `Reflow.test.ts` and `Hearth*.test.tsx`: they pin class lists, selectors and child order.
+- index.css: Reflow R1.8 refuses id selectors and a new class joins its census; a new `ux/stub.py` STATE key needs its default in check.js `load()`. In a check.js state `expect` is read before `opens`: what a click brings goes in a `wait` step.
 
 ### The UX check
 
@@ -152,3 +155,6 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills". The 
 - A button with an icon beside words takes `icon-button-gap`; `RowConfirm`'s verb is always `#confirm-delete`.
 - On a migrated tree an engine's `models.ini` holds the form alone: in the manager, code that reads names or sampling uses `read_models_pool_of` (the view), never `read_models_pool` (raw).
 - macOS types can be checked from Linux: `cargo check -p <crate> --target aarch64-apple-darwin` with `CC_aarch64_apple_darwin` and `AR_aarch64_apple_darwin` pointing at stub scripts that only create their output file (the bundled SQLite). Run it when unix code changes: `mode_t` is u16 there, so take `nix::libc::mode_t`, never `u32`.
+- A slice that generalises a call or lifts a refusal: grep the old name in every `*_tests.rs`, text pins and `cfg(windows)` tests included.
+- A render copies its pool section's trailing blank line, so a change to section separators changes `models@<id>.ini` and can read as a pending restart.
+- windows-sys has `SE_GROUP_ENABLED` only under `Win32_System_SystemServices`; `pipe_server::Descriptor` is the module's LocalFree guard.
