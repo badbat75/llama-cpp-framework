@@ -67,6 +67,8 @@ pub const KEYS: &[&str] = &[
     "instance-no-model-profiles",
     "instance-bad-label",
     "instance-label-taken",
+    "instance-bad-group",
+    "exclusive-group-boot",
     "instance-profile-bad-id",
     "instance-profile-exists",
     "instance-profile-in-use",
@@ -284,6 +286,8 @@ impl Refusal {
             "instance-no-model-profiles" => strings::fill("instance-no-model-profiles", &[&v(0)]),
             "instance-bad-label" => strings::fill("instance-bad-label", &[&v(0)]),
             "instance-label-taken" => strings::fill("instance-label-taken", &[&v(0), &v(1)]),
+            "instance-bad-group" => strings::fill("instance-bad-group", &[&v(0)]),
+            "exclusive-group-boot" => strings::fill("exclusive-group-boot", &[&v(0), &v(1)]),
             "instance-profile-bad-id" => strings::fill("instance-profile-bad-id", &[&v(0)]),
             "instance-profile-exists" => strings::fill("instance-profile-exists", &[&v(0)]),
             "instance-profile-in-use" => strings::fill("instance-profile-in-use", &[&v(0), &v(1)]),
@@ -1567,6 +1571,16 @@ pub fn instance_label(text: &str) -> Result<(), Refusal> {
     };
     if fallback_form(label) {
         return Err(Refusal::new("instance-bad-label", &[&label]));
+    }
+    Ok(())
+}
+
+/// An instance's exclusive group (`ExclusiveGroup` of its `instances.ini` section): one
+/// word under the tag rule, or blank.
+pub fn exclusive_group(text: &str) -> Result<(), Refusal> {
+    let word = text.trim_matches([' ', '\t']);
+    if !word.is_empty() && tags_rule(&[word.to_string()]).is_err() {
+        return Err(Refusal::new("instance-bad-group", &[&word]));
     }
     Ok(())
 }

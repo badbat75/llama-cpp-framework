@@ -52,7 +52,8 @@
 //! `CreateServerProfile`, `DeleteServerProfile`, `CopyServerProfile`,
 //! `CopyInstanceProfile`, `CopyInstanceProfileCarrying`, `CreateModelProfile`,
 //! `DeleteModelProfile`,
-//! `SetInstanceTags`, `SetModelProfileTags`, `Devices`, `ModelInfo`,
+//! `SetInstanceTags`, `SetInstanceGroup`, `SetInstanceGatewayStart`,
+//! `SetModelProfileTags`, `Devices`, `ModelInfo`,
 //! `ModelFiles`, `LinkedFiles`, `DeleteModelProfileWithFiles`,
 //! `StartDownload`, `Downloads`, `CancelDownload` and `DiscardDownload` go as the
 //! `As` form of the same request, with the user's name in a `principal` field
@@ -1133,6 +1134,18 @@ impl<S: Read + Write> ManagerClient for PipeClient<S> {
         self.call_unit(self.guarded(
             "SetInstanceLabel",
             &[("instance", json!(instance)), ("label", json!(label))],
+        ))
+    }
+    fn set_instance_group(&self, instance: &str, group: &str) -> Result<(), ClientError> {
+        self.call_unit(self.guarded(
+            "SetInstanceGroup",
+            &[("instance", json!(instance)), ("group", json!(group))],
+        ))
+    }
+    fn set_instance_gateway_start(&self, instance: &str, on: bool) -> Result<(), ClientError> {
+        self.call_unit(self.guarded(
+            "SetInstanceGatewayStart",
+            &[("instance", json!(instance)), ("on", json!(on))],
         ))
     }
     fn set_model_profile_tags(&self, profile: &str, tags: &[String]) -> Result<(), ClientError> {

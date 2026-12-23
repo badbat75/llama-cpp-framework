@@ -137,7 +137,10 @@ pub use pai_core::client::pipe::BAD_REQUEST;
 /// its shape. It also carries NB6: `ModelInfoOf(As)` (`profile`, `engine`; the reply of
 /// `ModelInfo`, of that engine's form), and `StartStrataPrepareAs` without `name` (the bus's
 /// signature is `principal, profile, build, instance_profile, mtp, vision`).
-pub const PROTOCOL: u32 = 27;
+/// 28 carries the GW6a verbs (ARCHITECTURE.md "Switching engines"): `SetInstanceGroup(As)`
+/// (`instance`, `group`) and `SetInstanceGatewayStart(As)` (`instance`, `on`); no reply changes
+/// its shape.
+pub const PROTOCOL: u32 = 28;
 
 /// The suffix of the `As` form of a guarded method, the one that carries a
 /// `principal`.
@@ -169,6 +172,10 @@ enum Request {
     /// `instance`, `label`: the label of an instance, the text the web UI shows
     /// beside its id (IL1). The empty text removes the key.
     SetInstanceLabel(String, String, Option<Principal>),
+    /// `instance`, `group`: the exclusive group of an instance; blank removes it.
+    SetInstanceGroup(String, String, Option<Principal>),
+    /// `instance`, `on`: whether the gateway may start the instance.
+    SetInstanceGatewayStart(String, bool, Option<Principal>),
     /// `profile`, `tags`: the tags of a model profile in `model-tags.ini`.
     SetModelProfileTags(String, Vec<String>, Option<Principal>),
     /// `profile`, `name`: the name of a server profile (N4).
@@ -577,6 +584,18 @@ impl Request {
             "SetInstanceLabelAs" => {
                 Request::SetInstanceLabel(arg("instance")?, arg("label")?, principal().map(Some)?)
             }
+            "SetInstanceGroup" => Request::SetInstanceGroup(arg("instance")?, arg("group")?, None),
+            "SetInstanceGroupAs" => {
+                Request::SetInstanceGroup(arg("instance")?, arg("group")?, principal().map(Some)?)
+            }
+            "SetInstanceGatewayStart" => {
+                Request::SetInstanceGatewayStart(arg("instance")?, v.get("on")?.as_bool()?, None)
+            }
+            "SetInstanceGatewayStartAs" => Request::SetInstanceGatewayStart(
+                arg("instance")?,
+                v.get("on")?.as_bool()?,
+                principal().map(Some)?,
+            ),
             // The tags of a model profile: the profile and the list that
             // replaces its tags in `model-tags.ini`.
             "SetModelProfileTags" => Request::SetModelProfileTags(arg("profile")?, tags()?, None),
@@ -1227,6 +1246,12 @@ where
         // The label of one instance, the text the web UI shows beside its id.
         Request::SetInstanceLabel(instance, label, principal) => requester(caller, principal)
             .and_then(|who| manager.set_instance_label(&who, &instance, &label))
+            .map(|()| Value::Null),
+        Request::SetInstanceGroup(instance, group, principal) => requester(caller, principal)
+            .and_then(|who| manager.set_instance_group(&who, &instance, &group))
+            .map(|()| Value::Null),
+        Request::SetInstanceGatewayStart(instance, on, principal) => requester(caller, principal)
+            .and_then(|who| manager.set_instance_gateway_start(&who, &instance, on))
             .map(|()| Value::Null),
         // The tags of one model profile, in `model-tags.ini`.
         Request::SetModelProfileTags(profile, tags, principal) => requester(caller, principal)

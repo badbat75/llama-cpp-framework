@@ -616,3 +616,32 @@ async fn gw3_a_redirect_is_a_failed_probe_and_is_not_followed() {
     );
     assert_eq!(target_stub.hits(), 0, "the redirect was followed");
 }
+
+/// GW6a: a stopped instance marked startable is still a stopped one: not probed,
+/// and nothing is relayed to it.
+#[tokio::test]
+async fn gw6a_a_stopped_startable_instance_is_not_probed_and_gets_no_relay() {
+    let key = drawn("0000000a", 0xa1);
+    let (addr, stub) = backend_on_loopback(listing(&["alpha"])).await;
+    let (gw, _log) = new_gateway();
+    let mut row = backend("llama.cpp-00000001", addr, "stopped", &[("alpha", "p1")]);
+    row.startable = true;
+    row.group = Some("llms".into());
+    gw.pull(&FakeSource::answering(config(&[&key], vec![row])));
+    gw.probe_round().await;
+    let auth = bearer(&key);
+    let request = axum::http::Request::post("/v1/chat/completions")
+        .header("authorization", &auth)
+        .header("content-type", "application/json")
+        .body(axum::body::Body::from(r#"{"model":"alpha","messages":[]}"#))
+        .expect("a request");
+    let response = tower::ServiceExt::oneshot(gw.router(), request)
+        .await
+        .expect("an answer");
+    let status = response.status();
+    assert!(
+        status == StatusCode::NOT_FOUND || status == StatusCode::SERVICE_UNAVAILABLE,
+        "{status}"
+    );
+    assert_eq!(stub.hits(), 0, "a stopped instance was reached");
+}

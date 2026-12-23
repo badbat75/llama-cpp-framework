@@ -1107,3 +1107,7 @@ strata-form-exists = "The model profile {0} already has a Strata form"
 fit-file-unreadable = "the model file {0} cannot be read: {1}"
 # A whole-file save of a model profile file holds a line that starts with [ and is no header: {0} is the section it is in (empty before the first one).
 ini-line-not-read = "A line of section [{0}] starts with [ and is not a section header."
+# An instance's exclusive group is not a tag word: {0} is what was given.
+instance-bad-group = "the group `{0}` is not a word of 1 to 32 characters of a-z, 0-9 and '-'"
+# A second member of an exclusive group enabled at boot: {0} is the instance that already is, {1} the group.
+exclusive-group-boot = "the instance `{0}` already starts at boot in the group `{1}`: only one member of a group may"

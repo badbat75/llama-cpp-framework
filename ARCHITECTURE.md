@@ -3658,7 +3658,7 @@ killed when it runs over. The manager's lib suite went from 7 min 39 s to 4.1 s.
 A phase that fails intermittently alone is a timing defect of that phase, to be fixed in its own right.
 Isolation removes only the interference between phases.
 
-## The gateway (R11, `PLAN.md` step 10 item 14 "The router"): GW1 to GW5 and GW4m built (bf02f17b to f3f33e59, 2026-12-03 to 12), enabled and running on this node since 2026-12-10; GQ1 to GQ5 and GQ7 built; the routing synopsis GS111 built 2026-12-18; GW6 to GW10 designed, not built
+## The gateway (R11, `PLAN.md` step 10 item 14 "The router"): GW1 to GW5 and GW4m built (bf02f17b to f3f33e59, 2026-12-03 to 12), enabled and running on this node since 2026-12-10; GQ1 to GQ5 and GQ7 built; the routing synopsis GS111 built 2026-12-18; GW6a built 2026-12-23; the rest of GW6 to GW10 designed, not built
 
 One OpenAI-compatible endpoint: a client holds one address and one API key, names a model, and the gateway
 sends the request to a backend that serves it. "Router" below means llama-server's own router mode, which every
@@ -3925,7 +3925,7 @@ conversation costs a whole prefill. So **sticky by conversation, least in flight
   **With no other backend to try** (the usual node has one), or at the second try, a 502 or 503 the backend answered is **relayed as it is**, `Retry-After` included: it says why ("Loading model"), and ours would hide it. Our 502 is for a connection that failed or was lost, or a head that is no final answer (a 1xx, `101` included: `upstream_failed`). Nothing left after a
   first try is never 404 or `model_unavailable`, even if the row went meanwhile. A **refused connect takes the backend down at once**, as a refused probe does (same address and generation), so the next request does not meet it.
 
-### Switching engines (user, 2026-12-03): the manager decides; designed, not built (GW6, GW7)
+### Switching engines (user, 2026-12-03): the manager decides; the declaration built (GW6a), the switch designed (GW6b to GW7)
 
 A request for a model no running instance serves, on a stopped startable instance, makes the manager start it, after stopping the running
 instances of its exclusive group. One engine per instance, profiles unchanged; an instance outside any group is never stopped by this.
@@ -4437,8 +4437,8 @@ synopsis, which is less than the misrouting it can already do. The gateway down,
 
 Built: GW1 to GW5h and GW4m (above). Open, every one doable before the director:
 
-- **GW6a, the two keys** and their verbs, `pai instance group` and `gateway-start`, the boot rule, `startable` and `group` in the rows (the rows already carry `group` null and `startable` false). Done when: a non-member is refused; an unmarked stopped instance is not startable; a second boot member is refused.
-- **GW6b, the `Switcher`**, pure over a clock, the service seam and a `/slots` seam: a table test per state and exit above. Done when: an unmarked or ungrouped instance is never started or stopped; stay, drain limit, its 60 s and the cooling hold; the oldest want by the manager's clock wins; a lying `in_flight` of 0 with a busy slot
+- **GW6a, the two keys** and their verbs, `pai instance group` and `gateway-start`, the boot rule, `startable` and `group` in the rows (built 2026-12-23, PROTOCOL 28; a `failed` unit counts as stopped; the gateway reads neither field yet; a `systemctl enable` by hand passes by the boot rule). Done when: a non-member is refused; an unmarked stopped instance is not startable; a second boot member is refused.
+- **GW6b, the `Switcher`**, pure over a clock, the service seam and a `/slots` seam: a table test per state and exit above. The mark decides who may be started, the group who may be stopped (coordinator, 2026-12-23, from the user's rulings): an unmarked running member of the group is stopped too, and a marked instance outside any group is started stopping nothing. Done when: an unmarked instance is never started, an ungrouped one never stopped; stay, drain limit, its 60 s and the cooling hold; the oldest want by the manager's clock wins; a lying `in_flight` of 0 with a busy slot
   does not stop; a silent session ends a drain; a failed start brings the others back once; a person's stop wins; the target's start is asked only after the others are inactive.
 - **GW6c, `EngineSync` on both transports**, the thread, the action record. Done when: refused to anyone but the gateway; a write during a switch is not blocked; an oversized or malformed report is refused and changes nothing.
 - **GW7a, the gateway obeys**: the sync loop, holding, `closed`, the verdicts, the caps, the held requests against the queue's places. Done when, with a stub manager: ten waiters make one want; no request reaches a closed backend and its epoch is reported only then; a `refused` is 503 with `Retry-After`; a client that leaves ends its want; the manager gone reopens after 15 s; the embedding answers throughout.

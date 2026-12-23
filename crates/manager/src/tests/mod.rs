@@ -189,6 +189,7 @@ mod hf_token;
 // registered below.
 mod gw2_api_keys;
 mod gw2d_gateway_config;
+mod gw6a_exclusive_group;
 // S7a of the Strata engine (ARCHITECTURE.md "Strata as the second engine", (5)): the gateway's
 // config carries each Strata instance. One isolated phase per test in `s7a_gateway_strata.rs`.
 mod s7a_gateway_strata;
@@ -9499,5 +9500,47 @@ fn sp7_a_nameless_configuration_is_named_by_its_model_profile() {
     isolated(
         "tests::sp7_a_nameless_configuration_is_named_by_its_model_profile",
         crate::tests::s7m6_strata_shadow_verbs::sp7_a_nameless_configuration_is_named_by_its_model_profile_phase,
+    );
+}
+
+#[test]
+fn gw6a_the_verbs_write_the_two_keys_and_refuse() {
+    isolated(
+        "tests::gw6a_the_verbs_write_the_two_keys_and_refuse",
+        crate::tests::gw6a_exclusive_group::gw6a_the_verbs_write_the_two_keys_and_refuse_phase,
+    );
+}
+
+#[test]
+fn gw6a_a_second_boot_member_of_a_group_is_refused() {
+    isolated(
+        "tests::gw6a_a_second_boot_member_of_a_group_is_refused",
+        crate::tests::gw6a_exclusive_group::gw6a_a_second_boot_member_of_a_group_is_refused_phase,
+    );
+}
+
+#[test]
+fn gw6a_the_rows_carry_group_and_startable() {
+    isolated(
+        "tests::gw6a_the_rows_carry_group_and_startable",
+        crate::tests::gw6a_exclusive_group::gw6a_the_rows_carry_group_and_startable_phase,
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn gw6a_the_dbus_client_sets_group_and_gateway_start() {
+    isolated(
+        "tests::gw6a_the_dbus_client_sets_group_and_gateway_start",
+        dbus_client::gw6a_the_dbus_client_sets_group_and_gateway_start,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn gw6a_the_pipe_client_sets_group_and_gateway_start() {
+    isolated(
+        "tests::gw6a_the_pipe_client_sets_group_and_gateway_start",
+        pipe_client::gw6a_the_pipe_client_sets_group_and_gateway_start,
     );
 }

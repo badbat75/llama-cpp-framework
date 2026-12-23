@@ -6,8 +6,8 @@
 
 use super::api_keys::{read_records, record_path};
 use super::service::{
-    bind_interfaces, instance_cfg, read_applied, read_record, record_key, AsRequester, Authority,
-    Manager, ManagerError, Resolver, ServiceControl, UnitState,
+    bind_interfaces, instance_cfg, read_applied, read_record, record_key, rekeying_refusal,
+    AsRequester, Authority, Manager, ManagerError, Resolver, ServiceControl, UnitState,
 };
 use pai_core::api_keys::hash;
 use pai_core::client::{
@@ -41,6 +41,21 @@ fn state_name(state: UnitState) -> &'static str {
         UnitState::Inactive => "stopped",
         UnitState::Failed => "failed",
     }
+}
+
+/// A row's `group` and `startable` from the instance's record section: startable is a
+/// marked, stopped instance with models that is not being re-keyed.
+fn switching(
+    record: &str,
+    id: &str,
+    state: UnitState,
+    models: &[GatewayModel],
+) -> (Option<String>, bool) {
+    let startable = record_key(record, id, "GatewayStart").as_deref() == Some("true")
+        && matches!(state, UnitState::Inactive | UnitState::Failed)
+        && !models.is_empty()
+        && rekeying_refusal(record, id).is_none();
+    (record_key(record, id, "ExclusiveGroup"), startable)
 }
 
 /// The loopback of `ip`'s family: what a wildcard listens on, as the row names it.
@@ -167,13 +182,15 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             } else {
                 SocketAddr::new(ip, port)
             };
+            let models = gateway_models(&id, &profile, &served);
+            let (group, startable) = switching(&record, &id, state, &models);
             rows.push(GatewayBackend {
                 name: row_name(Engine::LlamaCpp, &id),
                 address: address.to_string(),
                 state: state_name(state).to_string(),
-                group: None,
-                startable: false,
-                models: gateway_models(&id, &profile, &served),
+                group,
+                startable,
+                models,
             });
         }
         rows.extend(self.strata_backends());
@@ -227,13 +244,15 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             } else {
                 SocketAddr::new(ip, port)
             };
+            let models = strata_models(&config, &record, &id);
+            let (group, startable) = switching(&record, &id, state, &models);
             rows.push(GatewayBackend {
                 name: row_name(Engine::Strata, &id),
                 address: address.to_string(),
                 state: state_name(state).to_string(),
-                group: None,
-                startable: false,
-                models: strata_models(&config, &record, &id),
+                group,
+                startable,
+                models,
             });
         }
         rows

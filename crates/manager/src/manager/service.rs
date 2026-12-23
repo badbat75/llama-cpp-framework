@@ -3371,6 +3371,13 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
             self.rekeying_check(id)?;
             let engine = self.instance_known(id)?;
+            if enabled {
+                let record = read_record(&self.engine_dir(engine).join(INSTANCES_FILE))
+                    .map_err(|e| ManagerError::Io(e.kind()))?;
+                if let Some(group) = record_key(&record, id, "ExclusiveGroup") {
+                    self.group_boot_check(id, &group)?;
+                }
+            }
             self.service
                 .set_boot_enabled(engine, id, enabled)
                 .map_err(ManagerError::Service)
@@ -4413,6 +4420,119 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             &record,
             &pai_core::model_tags::prune(&record, &basis),
         )
+    }
+
+    /// Sets the `ExclusiveGroup` key of the instance's section of its engine's record
+    /// (`ARCHITECTURE.md`, "Switching engines"), a blank `group` removing it. Guarded as
+    /// `set_instance_label` is. Joining a group refuses an instance enabled at boot while
+    /// another member is (`exclusive-group-boot`); leaving is never refused.
+    pub fn set_instance_group<W: AsRequester>(
+        &self,
+        who: &W,
+        instance: &str,
+        group: &str,
+    ) -> Result<(), ManagerError> {
+        let who = who.as_requester();
+        let run = || -> Result<(), ManagerError> {
+            self.authorize_as(&who, Action::Configure)?;
+            let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
+            self.rekeying_check(instance)?;
+            valid_id(instance)?;
+            pai_core::checks::exclusive_group(group).map_err(ManagerError::Invalid)?;
+            let group = group.trim_matches([' ', '\t']);
+            let engine = self.instance_engine(instance)?;
+            if !group.is_empty()
+                && self
+                    .service
+                    .boot_enabled(engine, instance)
+                    .map_err(ManagerError::Service)?
+            {
+                self.group_boot_check(instance, group)?;
+            }
+            self.set_record_key(engine, instance, "ExclusiveGroup", group)
+        };
+        let answer = run();
+        self.record_action("set_instance_group", instance, Some(&who), &answer);
+        answer
+    }
+
+    /// Marks the instance as one the gateway may start (`GatewayStart = true`), or removes
+    /// the mark. Guarded as `set_instance_label` is.
+    pub fn set_instance_gateway_start<W: AsRequester>(
+        &self,
+        who: &W,
+        instance: &str,
+        on: bool,
+    ) -> Result<(), ManagerError> {
+        let who = who.as_requester();
+        let run = || -> Result<(), ManagerError> {
+            self.authorize_as(&who, Action::Configure)?;
+            let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
+            self.rekeying_check(instance)?;
+            valid_id(instance)?;
+            let engine = self.instance_engine(instance)?;
+            let value = if on { "true" } else { "" };
+            self.set_record_key(engine, instance, "GatewayStart", value)
+        };
+        let answer = run();
+        self.record_action("set_instance_gateway_start", instance, Some(&who), &answer);
+        answer
+    }
+
+    /// Writes `key` in the instance's section of `engine`'s record, an empty `value`
+    /// removing it. The caller holds the `writing` lock.
+    fn set_record_key(
+        &self,
+        engine: Engine,
+        instance: &str,
+        key: &str,
+        value: &str,
+    ) -> Result<(), ManagerError> {
+        let io = |e: std::io::Error| ManagerError::Io(e.kind());
+        let path = self.engine_dir(engine).join(INSTANCES_FILE);
+        let record = read_record(&path).map_err(io)?;
+        if !pai_core::ini::parse_sections(&record)
+            .iter()
+            .any(|section| section.id == instance)
+        {
+            return Err(ManagerError::NoInstance);
+        }
+        let text = if value.is_empty() {
+            pai_core::ini::text::remove_key(&record, instance, key)
+        } else {
+            pai_core::ini::text::set_key(&record, instance, key, value)
+        };
+        write_served_file(&path, &ConfigFile::Models, &text, &*self.group).map_err(io)
+    }
+
+    /// Refuses when another member of `group`, of either engine, is enabled at boot. A
+    /// member whose boot state cannot be read refuses too. The caller holds the `writing`
+    /// lock.
+    fn group_boot_check(&self, instance: &str, group: &str) -> Result<(), ManagerError> {
+        let (llama, strata) = self.node_records_locked()?;
+        for (engine, record) in [(Engine::LlamaCpp, llama), (Engine::Strata, strata)] {
+            for section in pai_core::ini::parse_sections(&record) {
+                if section.id == instance
+                    || record_key(&record, &section.id, "ExclusiveGroup").as_deref() != Some(group)
+                {
+                    continue;
+                }
+                if self
+                    .service
+                    .boot_enabled(engine, &section.id)
+                    .map_err(ManagerError::Service)?
+                {
+                    return Err(ManagerError::Invalid(pai_core::checks::Refusal {
+                        key: "exclusive-group-boot",
+                        values: vec![
+                            pai_core::ids::instance_display(&record, &section.id),
+                            group.to_string(),
+                        ],
+                    }));
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Replaces the `Label` key of the instance's own section of its engine's
@@ -10939,7 +11059,7 @@ fn label(text: &str, section: &str, kind: pai_core::profile_ids::Kind, id: &str)
 /// The refusal of a verb on an instance whose section holds a re-key of its id:
 /// `RekeyTo` while the move is intended, `RekeyFrom` once it is committed (M8,
 /// decision B). Named by the display name, `instance-rekeying`; `None` otherwise.
-fn rekeying_refusal(record: &str, instance: &str) -> Option<ManagerError> {
+pub(super) fn rekeying_refusal(record: &str, instance: &str) -> Option<ManagerError> {
     let rekeying = pai_core::ini::parse_sections(record).iter().any(|section| {
         section.id == instance
             && (section.keys.contains_key("RekeyTo") || section.keys.contains_key("RekeyFrom"))

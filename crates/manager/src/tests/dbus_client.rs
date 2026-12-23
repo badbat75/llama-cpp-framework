@@ -1299,7 +1299,7 @@ fn the_dbus_client_reads_the_managers_version() {
             version: env!("CARGO_PKG_VERSION").to_string(),
             // IP4b 3: the row grew `instanceProfile` and `hostname` and
             // `CreateInstance` answers the port, so the protocol is the one the manager's PROTOCOL names.
-            protocol: 27,
+            protocol: 28,
         })),
         "the version this manager answers"
     );
@@ -6940,4 +6940,50 @@ pub(crate) fn nb6_dbus_model_info_takes_an_engine_e2e() {
     let c = core(true, &[]);
     let (_server, client) = connect(&c, Some(":1.42"));
     super::pipe_client::nb6_model_info_over(&client);
+}
+
+/// GW6a: the two verbs over the bus, plain and `As` for a member; a non-member
+/// vouched for is refused.
+#[cfg(target_os = "linux")]
+pub(crate) fn gw6a_the_dbus_client_sets_group_and_gateway_start() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    let sys = crate::paths::engine_config_dir();
+    std::fs::create_dir_all(&sys).expect("engine config dir");
+    let record = sys.join("instances.ini");
+    let seeded = "[default]\nServerProfile = default\n";
+    std::fs::write(&record, seeded).expect("record");
+    let c = Arc::new(
+        Manager::new(
+            FakeService::new(),
+            FakeAuthority::new(true).bff(&Caller(":1.9".into())),
+            FakeResolver::lan(),
+        )
+        .with_group(crate::manager::service::fakes::FakeGroup::new())
+        .with_passwords(crate::manager::service::fakes::FakePasswords::new()),
+    );
+    {
+        let (_server, client) = connect(&c, Some(":1.42"));
+        let text = || std::fs::read_to_string(&record).expect("record");
+        assert_eq!(client.set_instance_group("default", "llms"), Ok(()));
+        assert_eq!(client.set_instance_gateway_start("default", true), Ok(()));
+        assert_eq!(
+            text(),
+            format!("{seeded}ExclusiveGroup = llms\nGatewayStart = true\n")
+        );
+    }
+    let (_server, bff) = connect(&c, Some(":1.9"));
+    let alice = bff.acting_for("alice");
+    assert_eq!(alice.set_instance_group("default", ""), Ok(()));
+    assert_eq!(alice.set_instance_gateway_start("default", false), Ok(()));
+    assert_eq!(std::fs::read_to_string(&record).expect("record"), seeded);
+    let bob = bff.acting_for("bob");
+    assert_eq!(
+        bob.set_instance_group("default", "llms"),
+        Err(ClientError::NotAuthorized)
+    );
+    assert_eq!(
+        bob.set_instance_gateway_start("default", true),
+        Err(ClientError::NotAuthorized)
+    );
 }

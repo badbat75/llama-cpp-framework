@@ -36,6 +36,10 @@
 //! SetInstanceTagsAs(s principal, s instance, as tags)
 //! SetInstanceLabel(s instance, s label)
 //! SetInstanceLabelAs(s principal, s instance, s label)
+//! SetInstanceGroup(s instance, s group)
+//! SetInstanceGroupAs(s principal, s instance, s group)
+//! SetInstanceGatewayStart(s instance, b on)
+//! SetInstanceGatewayStartAs(s principal, s instance, b on)
 //! SetModelProfileTags(s profile, as tags)
 //! SetModelProfileTagsAs(s principal, s profile, as tags)
 //! ModelInfo(s profile) -> (s model, (b has_info, t block_count, b moe,
@@ -1116,6 +1120,20 @@ impl ManagerClient for DbusClient {
         match self.acting() {
             Some(principal) => self.call("SetInstanceLabelAs", &(principal, instance, label)),
             None => self.call("SetInstanceLabel", &(instance, label)),
+        }
+        .map(|_| ())
+    }
+    fn set_instance_group(&self, instance: &str, group: &str) -> Result<(), ClientError> {
+        match self.acting() {
+            Some(principal) => self.call("SetInstanceGroupAs", &(principal, instance, group)),
+            None => self.call("SetInstanceGroup", &(instance, group)),
+        }
+        .map(|_| ())
+    }
+    fn set_instance_gateway_start(&self, instance: &str, on: bool) -> Result<(), ClientError> {
+        match self.acting() {
+            Some(principal) => self.call("SetInstanceGatewayStartAs", &(principal, instance, on)),
+            None => self.call("SetInstanceGatewayStart", &(instance, on)),
         }
         .map(|_| ())
     }

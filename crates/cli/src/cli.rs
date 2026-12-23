@@ -991,6 +991,20 @@ pub enum InstanceCmd {
     // The args struct, so clap can require one of the flags and refuse a host
     // given and cleared at once (IP7e).
     Address(InstanceAddress),
+    /// Set an instance's exclusive group; no word removes it.
+    Group {
+        #[arg(value_name = "INSTANCE")]
+        id: String,
+        #[arg(value_name = "GROUP")]
+        group: Option<String>,
+    },
+    /// Say whether the gateway may start the instance.
+    GatewayStart {
+        #[arg(value_name = "INSTANCE")]
+        id: String,
+        #[arg(value_enum)]
+        state: OnOff,
+    },
 }
 
 #[derive(Args, Debug)]
@@ -3653,6 +3667,16 @@ fn run_instance(c: InstanceCmd) -> Result<()> {
                 .map_err(refused)?;
             print_affected(b, &a);
             Ok(())
+        }
+        InstanceCmd::Group { id, group } => {
+            let id = instance_of(b, &id)?;
+            b.set_instance_group(&id, group.as_deref().unwrap_or(""))
+                .map_err(refused)
+        }
+        InstanceCmd::GatewayStart { id, state } => {
+            let id = instance_of(b, &id)?;
+            b.set_instance_gateway_start(&id, state == OnOff::On)
+                .map_err(refused)
         }
         InstanceCmd::Address(a) => {
             // The instance is resolved first. The record, read once: its text

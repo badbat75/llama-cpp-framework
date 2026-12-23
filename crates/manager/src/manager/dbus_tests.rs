@@ -5239,7 +5239,7 @@ fn version_answers_the_framework_version_and_the_protocol_over_dbus() {
         );
         assert_eq!(
             body::<(String, u32)>(&reply),
-            (env!("CARGO_PKG_VERSION").to_string(), 27),
+            (env!("CARGO_PKG_VERSION").to_string(), 28),
             "{sender:?}: the framework version and the protocol"
         );
         assert!(

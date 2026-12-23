@@ -2582,6 +2582,28 @@ impl Ip7dManager {
 }
 
 impl pai_core::client::ManagerClient for Ip7dManager {
+    fn set_instance_group(
+        &self,
+        instance: &str,
+        group: &str,
+    ) -> Result<(), pai_core::client::ClientError> {
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("set_instance_group {instance} [{group}]"));
+        Ok(())
+    }
+    fn set_instance_gateway_start(
+        &self,
+        instance: &str,
+        on: bool,
+    ) -> Result<(), pai_core::client::ClientError> {
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("set_instance_gateway_start {instance} {on}"));
+        Ok(())
+    }
     fn linked_files(
         &self,
         profile: &str,
@@ -11452,5 +11474,44 @@ fn ns6w2_a_refused_file_list_ends_the_delete_with_nothing_removed() {
         calls.lock().unwrap().is_empty(),
         "{:?}",
         calls.lock().unwrap()
+    );
+}
+
+/// GW6a: `pai instance group` and `gateway-start` ask the manager; no word is
+/// the blank that removes the group; an instance no row names asks nothing.
+#[test]
+fn gw6a_instance_group_and_gateway_start_ask_the_manager() {
+    let id = IP7E_INSTANCE;
+    let cases: [(&[&str], String); 4] = [
+        (
+            &["group", id, "llms"],
+            format!("set_instance_group {id} [llms]"),
+        ),
+        (&["group", id], format!("set_instance_group {id} []")),
+        (
+            &["gateway-start", id, "on"],
+            format!("set_instance_gateway_start {id} true"),
+        ),
+        (
+            &["gateway-start", id, "off"],
+            format!("set_instance_gateway_start {id} false"),
+        ),
+    ];
+    for (args, call) in cases {
+        let c = ip7e_manager();
+        let calls = c.calls.clone();
+        let mut argv = vec!["instance"];
+        argv.extend_from_slice(args);
+        ip7d_run(c, &argv).unwrap_or_else(|e| panic!("{args:?}: {e:#}"));
+        let calls = calls.lock().unwrap();
+        assert!(calls.contains(&call), "{args:?}: {calls:?}");
+    }
+    let c = ip7e_manager();
+    let calls = c.calls.clone();
+    ip7d_run(c, &["instance", "group", "no-such", "llms"]).expect_err("no such instance");
+    let calls = calls.lock().unwrap();
+    assert!(
+        !calls.iter().any(|c| c.starts_with("set_instance")),
+        "{calls:?}"
     );
 }

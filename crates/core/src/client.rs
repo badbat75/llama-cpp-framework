@@ -1438,6 +1438,20 @@ pub trait ManagerClient {
             "this transport of the manager has no SetInstanceLabel".into(),
         ))
     }
+    /// Sets the exclusive group of an instance; blank removes it.
+    fn set_instance_group(&self, instance: &str, group: &str) -> Result<(), ClientError> {
+        let _ = (instance, group);
+        Err(ClientError::Other(
+            "this transport of the manager has no SetInstanceGroup".into(),
+        ))
+    }
+    /// Marks an instance the gateway may start, or removes the mark.
+    fn set_instance_gateway_start(&self, instance: &str, on: bool) -> Result<(), ClientError> {
+        let _ = (instance, on);
+        Err(ClientError::Other(
+            "this transport of the manager has no SetInstanceGatewayStart".into(),
+        ))
+    }
     /// Sets the name of server profile `profile` (N4). A transport that
     /// speaks the method overrides it; the default answers
     /// [`ClientError::Other`].

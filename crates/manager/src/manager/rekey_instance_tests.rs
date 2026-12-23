@@ -2148,3 +2148,23 @@ fn m8_12_a_failed_pair_copy_in_the_loop_keeps_the_intent() {
     assert_eq!(rekey_to(&record, OLD).as_deref(), Some(NEW), "{record}");
     assert!(ids(&record).iter().all(|id| id != NEW), "{record}");
 }
+
+/// GW6a: a re-key renames the section, so the instance keeps its exclusive group
+/// and its gateway-start mark.
+#[test]
+fn gw6a_a_rekey_keeps_the_group_and_the_gateway_start_mark() {
+    let staged = STAGED.replacen(
+        "Label = llm\n",
+        "Label = llm\nExclusiveGroup = llms\nGatewayStart = true\n",
+        1,
+    );
+    let out = drop_rekey_keys(&commit_rekey(&staged, OLD, NEW), NEW);
+    assert_eq!(
+        out,
+        DONE.replacen(
+            "Label = llm\n",
+            "Label = llm\nExclusiveGroup = llms\nGatewayStart = true\n",
+            1
+        )
+    );
+}

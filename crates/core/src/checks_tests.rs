@@ -3945,3 +3945,36 @@ fn step31_model_profile_assigned_names_the_instance_profiles_and_their_shadow_na
         "The model profile `Swift 27B` is used by the instance profiles Daily (Fast), Night (Slow): remove it from them before deleting it"
     );
 }
+
+/// GW6a: an exclusive group is one tag word (spaces and tabs trimmed at the
+/// ends); blank is allowed, the caller then removes the key.
+#[test]
+fn gw6a_an_exclusive_group_is_one_tag_word_or_blank() {
+    let longest = "a".repeat(TAG_MAX);
+    for ok in ["", "  ", "llms", " big-2 ", longest.as_str()] {
+        assert_eq!(exclusive_group(ok), Ok(()), "{ok:?}");
+    }
+    let too_long = "a".repeat(TAG_MAX + 1);
+    for bad in [
+        "Llms",
+        "two words",
+        "a,b",
+        "a_b",
+        "a;b",
+        "a#b",
+        "a\nb",
+        too_long.as_str(),
+    ] {
+        let refusal = exclusive_group(bad).expect_err(bad);
+        assert_eq!(refusal.key, "instance-bad-group", "{bad:?}");
+    }
+}
+
+/// GW6a: the two new refusals have their texts, each naming what it is given.
+#[test]
+fn gw6a_the_group_refusals_have_texts() {
+    for key in ["instance-bad-group", "exclusive-group-boot"] {
+        let text = crate::strings::fill(key, &[&"ZZ-NAMED"]);
+        assert!(text.contains("ZZ-NAMED"), "{key}: {text}");
+    }
+}

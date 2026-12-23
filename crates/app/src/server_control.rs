@@ -1220,6 +1220,22 @@ impl Backend {
         }
     }
 
+    /// Set the exclusive group of the instance `instance`; blank removes it.
+    pub fn set_instance_group(&self, instance: &str, group: &str) -> Result<(), ClientError> {
+        match self {
+            Backend::Direct => Err(ClientError::Unavailable),
+            Backend::Manager(m) => m.client()?.set_instance_group(instance, group),
+        }
+    }
+
+    /// Mark the instance `instance` as one the gateway may start, or remove the mark.
+    pub fn set_instance_gateway_start(&self, instance: &str, on: bool) -> Result<(), ClientError> {
+        match self {
+            Backend::Direct => Err(ClientError::Unavailable),
+            Backend::Manager(m) => m.client()?.set_instance_gateway_start(instance, on),
+        }
+    }
+
     /// The machine's interfaces with their classed addresses (BL5), as the
     /// manager lists them: the names a bind choice may hold.
     pub fn node_interfaces(&self) -> Result<Vec<pai_core::bind::NodeInterface>, ClientError> {

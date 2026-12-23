@@ -1607,6 +1607,60 @@ where
             .await?)
     }
 
+    /// `SetInstanceGroup`: the exclusive group of one instance, `(ss)`; blank removes it.
+    async fn set_instance_group(
+        &self,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+        instance: String,
+        group: String,
+    ) -> Result<(), Error> {
+        let who = requester_of(&header)?;
+        Ok(self
+            .core(move |m| m.set_instance_group(&who, &instance, &group))
+            .await?)
+    }
+
+    /// `SetInstanceGroup` for `principal`.
+    async fn set_instance_group_as(
+        &self,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+        principal: String,
+        instance: String,
+        group: String,
+    ) -> Result<(), Error> {
+        let who = requester_as(&header, principal)?;
+        Ok(self
+            .core(move |m| m.set_instance_group(&who, &instance, &group))
+            .await?)
+    }
+
+    /// `SetInstanceGatewayStart`: whether the gateway may start one instance, `(sb)`.
+    async fn set_instance_gateway_start(
+        &self,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+        instance: String,
+        on: bool,
+    ) -> Result<(), Error> {
+        let who = requester_of(&header)?;
+        Ok(self
+            .core(move |m| m.set_instance_gateway_start(&who, &instance, on))
+            .await?)
+    }
+
+    /// `SetInstanceGatewayStart` for `principal`.
+    async fn set_instance_gateway_start_as(
+        &self,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+        principal: String,
+        instance: String,
+        on: bool,
+    ) -> Result<(), Error> {
+        let who = requester_as(&header, principal)?;
+        Ok(self
+            .core(move |m| m.set_instance_gateway_start(&who, &instance, on))
+            .await?)
+    }
+
     /// `SetModelProfileTags`: the tags of one model profile in `model-tags.ini`,
     /// `(as)`: the profile, then the list that replaces the tags of it.
     async fn set_model_profile_tags(
