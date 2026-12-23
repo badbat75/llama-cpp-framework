@@ -886,7 +886,8 @@ gateway-keepalive-invalid = "the gateway's keepalive switch is the word true or 
 gateway-keepalive-idle-invalid = "the gateway's keepalive idle time is a whole number of seconds from 10 to 7200: {0} is not"
 gateway-keepalive-interval-invalid = "the gateway's keepalive probe interval is a whole number of seconds from 1 to 300: {0} is not"
 gateway-keepalive-count-invalid = "the gateway's keepalive probe count is a whole number of probes from 1 to 127: {0} is not"
-gateway-setting-invalid = "the gateway's settings are one JSON object of bind, port, inFlight, queueLength, queueWait, bodySize, affinityTtl, keepalive, keepaliveIdle, keepaliveInterval and keepaliveCount: a member outside them, a figure that is no whole number, a keepalive that is no true or false, a bind without its port or no field at all is no gateway setting"
+gateway-switch-invalid = "the gateway's {0} is a whole number from {1} to {2}: {3} is not"
+gateway-setting-invalid = "the gateway's settings are one JSON object of bind, port, inFlight, queueLength, queueWait, bodySize, affinityTtl, keepalive, keepaliveIdle, keepaliveInterval, keepaliveCount, switchStay, switchIdle, switchCooling, switchClose, switchStop, switchStart, switchWait, switchHeld and switchRetryAfter: a member outside them, a figure that is no whole number, a keepalive that is no true or false, a bind without its port or no field at all is no gateway setting"
 
 # NK3: printed once, after the command's own line, when the gateway is enabled, the node has no key and it listens on the network.
 gateway-open-network = "No API key, and the gateway listens on the network: anyone who reaches its address can use every model, and nothing records who. Create a key with pai key create, or make the gateway listen on localhost only with pai node set gateway-listen 127.0.0.1:23600."

@@ -8313,6 +8313,10 @@ fn gq4_reply() -> pai_core::client::NodeSettingsReply {
             value: Some("5".into()),
             effective: 5,
         },
+        switch: pai_core::gateway_cfg::SWITCH_KEYS.map(|key| pai_core::node_settings::Figure {
+            value: None,
+            effective: key.default,
+        }),
         revision: "gq4-rev".into(),
         reason: None,
     });

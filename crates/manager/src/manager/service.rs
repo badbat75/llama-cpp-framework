@@ -2925,11 +2925,13 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     /// The `gateway` write of [`Self::set_node_setting`] (GQ2b, GW5c, GQ7b,
     /// ARCHITECTURE.md "Waiting for a place"), under the `writing` lock: the
     /// gateway's address, its five figures, the keepalive switch and its
-    /// three figures in one save of `gateway.ini`. The value is a JSON
+    /// three figures, and the switching figures
+    /// ([`pai_core::gateway_cfg::SWITCH_KEYS`]), in one save of
+    /// `gateway.ini`. The value is a JSON
     /// object of `bind`, `port`, `inFlight`, `queueLength`, `queueWait`,
     /// `bodySize`, `affinityTtl`, `keepalive`, `keepaliveIdle`,
-    /// `keepaliveInterval` and `keepaliveCount`, every member
-    /// optional: absent keeps the file's line, `null`
+    /// `keepaliveInterval`, `keepaliveCount` and the switching members, every
+    /// member optional: absent keeps the file's line, `null`
     /// removes it, a value sets it; `bind` and `port` come together or not at
     /// all. In order, nothing written before the last step: no `gateway.ini`
     /// is `gateway-not-installed`; the value's shape
@@ -2938,12 +2940,15 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     /// [`Self::judge_listen_choice`] judges a choice;
     /// the eight figures present, in the table's order, each with its own
     /// judge ([`pai_core::gateway_cfg::judge_in_flight`] and its twins), the
-    /// first refusal answering; `expected` against the section revision
+    /// first refusal answering, then the switching figures in their table's
+    /// order; `expected` against the section revision
     /// ([`pai_core::gateway_cfg::setting_revision`]); the address probe
     /// ([`Self::probe_bind_choice`]), only when the address changes; the
     /// edited text written whole, every other byte kept ([`bind_form`] for the
-    /// address, [`pai_core::ini::text`] for the member lines); and one
-    /// try-restart of an active gateway, an inactive one staying stopped to run
+    /// address, [`pai_core::ini::text`] for the member lines); and, unless
+    /// only switching figures changed
+    /// ([`pai_core::gateway_cfg::needs_restart`]), one try-restart of an
+    /// active gateway, an inactive one staying stopped to run
     /// the new settings at its next start. A value equal to the file's lines
     /// writes nothing and restarts nothing.
     fn set_gateway(&self, value: &str, expected: &str) -> Result<(), ManagerError> {
@@ -3008,7 +3013,17 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                 })?;
             }
         }
-        // The revision: the section's twelve lines as they are.
+        for (switch, held) in pai_core::gateway_cfg::SWITCH_KEYS.iter().zip(value.switch) {
+            if let Some(Some(number)) = held {
+                switch.judge(number).map_err(|key| {
+                    ManagerError::Invalid(pai_core::checks::Refusal {
+                        key,
+                        values: switch.refusal_values(&number.to_string()),
+                    })
+                })?;
+            }
+        }
+        // The revision: the section's setting lines as they are.
         if expected != pai_core::gateway_cfg::setting_revision(&text) {
             return Err(ManagerError::Changed);
         }
@@ -3041,7 +3056,14 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             ("KeepaliveIdle", line(value.keepalive_idle)),
             ("KeepaliveInterval", line(value.keepalive_interval)),
             ("KeepaliveCount", line(value.keepalive_count)),
-        ] {
+        ]
+        .into_iter()
+        .chain(
+            pai_core::gateway_cfg::SWITCH_KEYS
+                .iter()
+                .zip(value.switch)
+                .map(|(switch, held)| (switch.key, line(held))),
+        ) {
             match figure {
                 Some(Some(text)) => {
                     written = pai_core::ini::text::set_key(&written, "Gateway", key, &text);
@@ -3059,7 +3081,12 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         }
         super::rekey::write_whole(&path, &written, None, super::rekey::POOL_MODE)
             .map_err(|e| ManagerError::Io(e.kind()))?;
-        if let Ok(Some(UnitState::Active)) = self.components.state(Component::Gateway) {
+        if pai_core::gateway_cfg::needs_restart(&text, &written)
+            && matches!(
+                self.components.state(Component::Gateway),
+                Ok(Some(UnitState::Active))
+            )
+        {
             self.components
                 .try_restart(Component::Gateway)
                 .map_err(ManagerError::Service)?;
@@ -10340,7 +10367,7 @@ fn bind_form(text: &str, section: &str, bind: &pai_core::bind::Bind, port: u16) 
 
 /// The one `gateway` setting's value as [`parse_gateway_value`] read it
 /// (GQ2b, GQ7b): the address as a pair, the five figures, the keepalive
-/// switch and its three figures, each member in one of three states: absent
+/// switch and its three figures and the switching figures, each member in one of three states: absent
 /// (the file's line stays), `null` (the line goes) or a value. `address` is
 /// `Some(Some(..))` when the value sets the pair, `Some(None)` when both
 /// members are `null` (the pair's removal) and `None` when neither is in the
@@ -10356,6 +10383,8 @@ struct GatewayValue {
     keepalive_idle: Option<Option<i64>>,
     keepalive_interval: Option<Option<i64>>,
     keepalive_count: Option<Option<i64>>,
+    /// In the order of [`pai_core::gateway_cfg::SWITCH_KEYS`].
+    switch: [Option<Option<i64>>; 9],
 }
 
 /// One figure of a [`GatewayValue`] beside the judge of its bounds
@@ -10366,8 +10395,10 @@ type FigureEntry = (Option<Option<i64>>, fn(i64) -> Result<u32, &'static str>);
 
 /// The `gateway` save's value read (GQ2b, GW5c, GQ7b): a JSON object of
 /// `bind`, `port`, `inFlight`, `queueLength`, `queueWait`, `bodySize`,
-/// `affinityTtl`, `keepalive`, `keepaliveIdle`, `keepaliveInterval` and
-/// `keepaliveCount`, every member optional and no other member: `bind` and
+/// `affinityTtl`, `keepalive`, `keepaliveIdle`, `keepaliveInterval`,
+/// `keepaliveCount` and the switching members
+/// ([`pai_core::gateway_cfg::SWITCH_KEYS`]), every member optional and no
+/// other member: `bind` and
 /// `port` together or not at all (a string `bind` and a whole `port` set
 /// them, both `null` remove them), each figure a whole number setting its
 /// line or `null` removing it, the switch a JSON boolean setting its line
@@ -10413,6 +10444,7 @@ fn parse_gateway_value(value: &str) -> Result<GatewayValue, ManagerError> {
         keepalive_idle: None,
         keepalive_interval: None,
         keepalive_count: None,
+        switch: [None; 9],
     };
     let mut fields = 0;
     for (name, member) in members {
@@ -10428,7 +10460,13 @@ fn parse_gateway_value(value: &str) -> Result<GatewayValue, ManagerError> {
             "keepaliveIdle" => out.keepalive_idle = Some(figure(member)?),
             "keepaliveInterval" => out.keepalive_interval = Some(figure(member)?),
             "keepaliveCount" => out.keepalive_count = Some(figure(member)?),
-            _ => return Err(invalid()),
+            other => {
+                let index = pai_core::gateway_cfg::SWITCH_KEYS
+                    .iter()
+                    .position(|switch| switch.member == other)
+                    .ok_or_else(invalid)?;
+                out.switch[index] = Some(figure(member)?);
+            }
         }
     }
     // `bind` and `port` come together or not at all: the address is one

@@ -100,6 +100,7 @@ pub const KEYS: &[&str] = &[
     "gateway-keepalive-idle-invalid",
     "gateway-keepalive-interval-invalid",
     "gateway-keepalive-count-invalid",
+    "gateway-switch-invalid",
     "node-listen-unavailable",
     "node-setting-unknown",
     "profile-bad-name",
@@ -343,6 +344,9 @@ impl Refusal {
             }
             "gateway-keepalive-count-invalid" => {
                 strings::fill("gateway-keepalive-count-invalid", &[&v(0)])
+            }
+            "gateway-switch-invalid" => {
+                strings::fill("gateway-switch-invalid", &[&v(0), &v(1), &v(2), &v(3)])
             }
             "node-listen-unavailable" => strings::fill("node-listen-unavailable", &[&v(0)]),
             "node-setting-unknown" => strings::fill("node-setting-unknown", &[&v(0)]),

@@ -115,6 +115,83 @@ pub const DEFAULT_KEEPALIVE_IDLE: u32 = 30;
 pub const DEFAULT_KEEPALIVE_INTERVAL: u32 = 10;
 pub const DEFAULT_KEEPALIVE_COUNT: u32 = 3;
 
+/// One switching figure (ARCHITECTURE.md, "The switching figures as
+/// settings"): its line in the file, its member in the `gateway` setting, the
+/// default and the bounds, in the key's unit.
+#[derive(Debug, Clone, Copy)]
+pub struct SwitchKey {
+    pub key: &'static str,
+    pub member: &'static str,
+    pub default: u32,
+    pub lowest: u32,
+    pub highest: u32,
+}
+
+impl SwitchKey {
+    /// The judge of the figure: a whole number within the bounds, else the
+    /// one refusal key of the switching figures.
+    pub fn judge(&self, value: i64) -> Result<u32, &'static str> {
+        figure(
+            value,
+            self.lowest.into(),
+            self.highest.into(),
+            "gateway-switch-invalid",
+        )
+    }
+
+    /// The values of the refusal of `given`: the member, the bounds and what
+    /// was given.
+    pub fn refusal_values(&self, given: &str) -> Vec<String> {
+        vec![
+            self.member.to_string(),
+            self.lowest.to_string(),
+            self.highest.to_string(),
+            given.to_string(),
+        ]
+    }
+}
+
+const fn switch_key(
+    key: &'static str,
+    member: &'static str,
+    default: u32,
+    lowest: u32,
+    highest: u32,
+) -> SwitchKey {
+    SwitchKey {
+        key,
+        member,
+        default,
+        lowest,
+        highest,
+    }
+}
+
+/// The nine switching figures, the one table everything about them goes
+/// through.
+pub const SWITCH_KEYS: [SwitchKey; 9] = [
+    switch_key("SwitchStay", "switchStay", 120, 0, 86400),
+    switch_key("SwitchIdle", "switchIdle", 0, 0, 3600),
+    switch_key("SwitchCooling", "switchCooling", 600, 30, 86400),
+    switch_key("SwitchClose", "switchClose", 5, 5, 60),
+    switch_key("SwitchStop", "switchStop", 340, 340, 510),
+    switch_key("SwitchStart", "switchStart", 670, 60, 670),
+    switch_key("SwitchWait", "switchWait", 900, 10, 3600),
+    switch_key("SwitchHeld", "switchHeld", 16, 1, 256),
+    switch_key("SwitchRetryAfter", "switchRetryAfter", 30, 1, 3600),
+];
+
+/// Whether going from the file's text `old` to `new` needs the gateway's
+/// restart: whether any line but the switching figures' differs.
+pub fn needs_restart(old: &str, new: &str) -> bool {
+    let lines = |text: &str| {
+        let mut keys = ini::section_keys(text, GATEWAY);
+        keys.retain(|(name, _)| SWITCH_KEYS.iter().all(|switch| switch.key != name));
+        keys
+    };
+    lines(old) != lines(new)
+}
+
 /// Where the gateway takes its backends from. `Manager` alone until step 14
 /// adds `director`, which is refused until then.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -251,14 +328,15 @@ const SETTING_KEYS: [&str; 12] = [
 ];
 
 /// The revision of the one setting `gateway` (GQ2b): the SHA-256, lowercase
-/// hex, of the twelve lines of [`SETTING_KEYS`] as the section holds them, in
-/// this order, as `key=value` lines; a line the section does not hold is left
-/// out, and a line outside the twelve (a comment, another key) moves no
+/// hex, of the lines of [`SETTING_KEYS`] and [`SWITCH_KEYS`] as the section
+/// holds them, in this order, as `key=value` lines; a line the section does
+/// not hold is left out, and a line outside them (a comment, another key) moves no
 /// revision. The `gateway` save judges its `expected` against this and the
 /// figures' read ([`figures`]) answers it.
 pub fn setting_revision(text: &str) -> String {
     let mut lines = String::new();
-    for key in SETTING_KEYS {
+    let switch = SWITCH_KEYS.iter().map(|switch| switch.key);
+    for key in SETTING_KEYS.into_iter().chain(switch) {
         if let Some(value) = section_key(text, key) {
             lines.push_str(key);
             lines.push('=');
@@ -380,6 +458,22 @@ pub fn figures(text: &str) -> crate::node_settings::GatewayFigures {
         judge_keepalive_count,
     );
     reason = reason.or(next);
+    let switch = SWITCH_KEYS.map(|switch| {
+        let value = section_key(text, switch.key);
+        let mut effective = switch.default;
+        if let Some(given) = &value {
+            match switch.judge(given.parse().unwrap_or(i64::MIN)) {
+                Ok(held) => effective = held,
+                Err(refused) => {
+                    reason.get_or_insert_with(|| crate::client::Reason {
+                        key: refused.to_string(),
+                        args: switch.refusal_values(given),
+                    });
+                }
+            }
+        }
+        crate::node_settings::Figure { value, effective }
+    });
     crate::node_settings::GatewayFigures {
         in_flight,
         queue_length,
@@ -390,6 +484,7 @@ pub fn figures(text: &str) -> crate::node_settings::GatewayFigures {
         keepalive_idle,
         keepalive_interval,
         keepalive_count,
+        switch,
         revision: setting_revision(text),
         reason,
     }
@@ -537,7 +632,14 @@ fn scan(text: &str) -> Result<Scanned, ConfigError> {
                     out.keepalive_count =
                         figure_key(value, "KeepaliveCount", judge_keepalive_count)?;
                 }
-                other => return Err(refused(GATEWAY, other)),
+                // The switching figures are the manager's to obey: judged
+                // here as every other figure, and not kept.
+                other => {
+                    let switch = SWITCH_KEYS.iter().find(|switch| switch.key == other);
+                    let switch = switch.ok_or_else(|| refused(GATEWAY, other))?;
+                    let number = value.parse().map_err(|_| refused(GATEWAY, other))?;
+                    switch.judge(number).map_err(|_| refused(GATEWAY, other))?;
+                }
             }
         }
     }

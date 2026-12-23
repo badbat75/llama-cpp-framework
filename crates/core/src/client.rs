@@ -2132,7 +2132,7 @@ fn listen_setting(name: &str) -> bool {
 /// `reason`, null when every line passes.
 fn gateway_row_json(figures: &crate::node_settings::GatewayFigures) -> serde_json::Value {
     let figure = |f: &crate::node_settings::Figure| serde_json::json!({"value": f.value, "effective": f.effective});
-    serde_json::json!({
+    let mut row = serde_json::json!({
         "inFlight": figure(&figures.in_flight),
         "queueLength": figure(&figures.queue_length),
         "queueWait": figure(&figures.queue_wait),
@@ -2147,7 +2147,11 @@ fn gateway_row_json(figures: &crate::node_settings::GatewayFigures) -> serde_jso
             serde_json::Value::Null,
             |r| serde_json::json!({"key": r.key, "args": r.args}),
         ),
-    })
+    });
+    for (key, held) in crate::gateway_cfg::SWITCH_KEYS.iter().zip(&figures.switch) {
+        row[key.member] = figure(held);
+    }
+    row
 }
 
 /// The `NodeSettingsReply` a reply's JSON holds, the four rows in the design's
@@ -2252,6 +2256,18 @@ pub fn node_settings_of(v: &serde_json::Value) -> Option<NodeSettingsReply> {
                         .collect::<Option<Vec<_>>>()?,
                 }),
             };
+            // The switching figures, optional as the members above: a row
+            // without one reads its default.
+            let mut switch =
+                crate::gateway_cfg::SWITCH_KEYS.map(|key| crate::node_settings::Figure {
+                    value: None,
+                    effective: key.default,
+                });
+            for (held, key) in switch.iter_mut().zip(crate::gateway_cfg::SWITCH_KEYS) {
+                if row.get(key.member).is_some() {
+                    *held = figure(key.member)?;
+                }
+            }
             Some(crate::node_settings::GatewayFigures {
                 in_flight: figure("inFlight")?,
                 queue_length: figure("queueLength")?,
@@ -2299,6 +2315,7 @@ pub fn node_settings_of(v: &serde_json::Value) -> Option<NodeSettingsReply> {
                     },
                     Some(_) => figure("keepaliveCount")?,
                 },
+                switch,
                 revision: row.get("revision")?.as_str()?.to_string(),
                 reason,
             })

@@ -1032,3 +1032,132 @@ fn lt2_the_use_of_a_model_is_its_section_over_the_common_one() {
         assert_eq!(model_use(ini, "m"), usage, "{ini:?}");
     }
 }
+
+// ── SW1: the nine switching figures (ARCHITECTURE.md, "The switching figures
+// as settings") ───────────────────────────────────────────────────────────
+
+/// Key, member, default, lowest, highest: the design's table.
+const SW1: [(&str, &str, u32, u32, u32); 9] = [
+    ("SwitchStay", "switchStay", 120, 0, 86400),
+    ("SwitchIdle", "switchIdle", 0, 0, 3600),
+    ("SwitchCooling", "switchCooling", 600, 30, 86400),
+    ("SwitchStop", "switchStop", 340, 340, 510),
+    ("SwitchStart", "switchStart", 670, 60, 670),
+    ("SwitchWait", "switchWait", 900, 10, 3600),
+    ("SwitchHeld", "switchHeld", 16, 1, 256),
+    ("SwitchClose", "switchClose", 5, 5, 60),
+    ("SwitchRetryAfter", "switchRetryAfter", 30, 1, 3600),
+];
+
+/// The `gateway` row the manager answers for this file, as JSON.
+fn sw1_row(text: &str) -> serde_json::Value {
+    let reply = crate::client::NodeSettingsReply {
+        settings: vec![],
+        gateway: crate::client::GatewayUnit {
+            installed: true,
+            enabled: true,
+            state: "active".into(),
+            open: "no".into(),
+        },
+        gateway_source: "manager".into(),
+        gateway_row: Some(figures(text)),
+    };
+    crate::client::node_settings_json(&reply)["settings"]["gateway"].clone()
+}
+
+#[test]
+fn sw1_the_file_takes_each_switch_key_within_its_range_only() {
+    for (key, _, _, low, high) in SW1 {
+        for good in [low, high] {
+            let text = format!("[Gateway]\n{key} = {good}\n");
+            assert!(parse(&text).is_ok(), "{key} = {good} is taken");
+        }
+        let below = i64::from(low) - 1;
+        let above = i64::from(high) + 1;
+        for bad in [below.to_string(), above.to_string(), "1.5".into()] {
+            assert_eq!(
+                parse(&format!("[Gateway]\n{key} = {bad}\n")),
+                Err(refused("Gateway", key)),
+                "{key} = {bad}"
+            );
+        }
+    }
+}
+
+#[test]
+fn sw1_the_read_gives_each_member_its_line_or_its_default() {
+    let bare = sw1_row("[Gateway]\n");
+    for (key, member, default, low, high) in SW1 {
+        assert_eq!(
+            bare[member],
+            serde_json::json!({"value": null, "effective": default}),
+            "{member} without a line"
+        );
+        // A bound no default is: the low one unless it is the default.
+        let held = if low == default { high } else { low };
+        let row = sw1_row(&format!("[Gateway]\n{key} = {held}\n"));
+        assert_eq!(
+            row[member],
+            serde_json::json!({"value": held.to_string(), "effective": held}),
+            "{member} with its line"
+        );
+        assert_eq!(row["reason"], serde_json::Value::Null, "{member}");
+    }
+}
+
+#[test]
+fn sw1_a_refused_line_reads_as_the_default_with_the_one_reason() {
+    for (key, member, default, low, high) in SW1 {
+        let bad = (high + 1).to_string();
+        let row = sw1_row(&format!("[Gateway]\n{key} = {bad}\n"));
+        assert_eq!(
+            row[member],
+            serde_json::json!({"value": bad, "effective": default}),
+            "{member}"
+        );
+        assert_eq!(
+            row["reason"],
+            serde_json::json!({
+                "key": "gateway-switch-invalid",
+                "args": [member, low.to_string(), high.to_string(), bad],
+            }),
+            "{member}"
+        );
+    }
+}
+
+#[test]
+fn sw1_the_revision_moves_with_each_switch_line() {
+    let base = "[Gateway]\nPort = 23600\n";
+    for (key, ..) in SW1 {
+        assert_ne!(
+            setting_revision(base),
+            setting_revision(&format!("{base}{key} = 100\n")),
+            "{key} is in the revision"
+        );
+    }
+}
+
+#[test]
+fn sw1_the_one_refusal_has_a_text_and_the_setting_text_names_the_members() {
+    let cli = include_str!("../strings/cli.toml");
+    let checks = include_str!("checks.rs");
+    let production = checks.split("\n#[cfg(test)]\nmod tests").next().unwrap();
+    let line = |key: &str| cli.lines().find(|l| l.starts_with(&format!("{key} = ")));
+    assert!(
+        line("gateway-switch-invalid")
+            .is_some_and(|l| (0..4).all(|i| l.contains(&format!("{{{i}}}")))),
+        "gateway-switch-invalid has a text with its four values"
+    );
+    assert!(
+        production.matches("\"gateway-switch-invalid\"").count() >= 2,
+        "gateway-switch-invalid is not in checks.rs's list and text arm"
+    );
+    let shape = line("gateway-setting-invalid").expect("the shape refusal");
+    for (_, member, ..) in SW1 {
+        assert!(
+            shape.contains(member),
+            "gateway-setting-invalid names {member}"
+        );
+    }
+}

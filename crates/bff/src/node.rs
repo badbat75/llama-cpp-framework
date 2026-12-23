@@ -821,6 +821,8 @@ fn gateway_setting_refusal(refusal: Refusal) -> Response<Body> {
         "gateway-keepalive-idle-invalid" => Some("keepaliveIdle"),
         "gateway-keepalive-interval-invalid" => Some("keepaliveInterval"),
         "gateway-keepalive-count-invalid" => Some("keepaliveCount"),
+        // The one switching refusal: its first value is the member.
+        "gateway-switch-invalid" => refusal.values.first().map(String::as_str),
         "node-listen-invalid" | "node-port-in-engine-range" => Some("port"),
         _ if refusal.key.starts_with("bind-") => Some("bind"),
         _ => None,

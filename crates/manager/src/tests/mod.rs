@@ -9684,3 +9684,29 @@ fn lt2_each_model_carries_its_use() {
         crate::tests::s7a_gateway_strata::lt2_each_model_carries_its_use_phase,
     );
 }
+
+// SW1: the switching figures of the `gateway` write (isolated phases in
+// `gq2b_gateway_setting.rs`).
+#[test]
+fn sw1_a_switch_figure_past_its_range_writes_nothing() {
+    isolated(
+        "tests::sw1_a_switch_figure_past_its_range_writes_nothing",
+        crate::tests::gq2b_gateway_setting::sw1_a_switch_figure_past_its_range_writes_nothing_phase,
+    );
+}
+
+#[test]
+fn sw1_saving_only_switch_figures_writes_them_and_restarts_nothing() {
+    isolated(
+        "tests::sw1_saving_only_switch_figures_writes_them_and_restarts_nothing",
+        crate::tests::gq2b_gateway_setting::sw1_saving_only_switch_figures_writes_them_and_restarts_nothing_phase,
+    );
+}
+
+#[test]
+fn sw1_a_switch_figure_with_another_change_restarts_once() {
+    isolated(
+        "tests::sw1_a_switch_figure_with_another_change_restarts_once",
+        crate::tests::gq2b_gateway_setting::sw1_a_switch_figure_with_another_change_restarts_once_phase,
+    );
+}

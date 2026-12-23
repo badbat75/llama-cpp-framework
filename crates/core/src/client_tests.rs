@@ -1316,6 +1316,10 @@ fn gq2c_figures() -> crate::node_settings::GatewayFigures {
             value: Some("5".into()),
             effective: 5,
         },
+        switch: crate::gateway_cfg::SWITCH_KEYS.map(|key| Figure {
+            value: None,
+            effective: key.default,
+        }),
         revision: "abc123".into(),
         reason: Some(Reason {
             key: "gateway-queue-wait-invalid".into(),
@@ -1344,6 +1348,15 @@ fn gq2c_the_row_is_written_as_the_design_shape() {
             "keepaliveIdle": {"value": "37", "effective": 37},
             "keepaliveInterval": {"value": "7", "effective": 7},
             "keepaliveCount": {"value": "5", "effective": 5},
+            "switchStay": {"value": null, "effective": 120},
+            "switchIdle": {"value": null, "effective": 0},
+            "switchCooling": {"value": null, "effective": 600},
+            "switchStop": {"value": null, "effective": 340},
+            "switchStart": {"value": null, "effective": 670},
+            "switchWait": {"value": null, "effective": 900},
+            "switchHeld": {"value": null, "effective": 16},
+            "switchClose": {"value": null, "effective": 5},
+            "switchRetryAfter": {"value": null, "effective": 30},
             "revision": "abc123",
             "reason": {"key": "gateway-queue-wait-invalid", "args": ["0"]},
         }),
@@ -1894,4 +1907,80 @@ fn lt2_a_model_with_no_use_or_an_unknown_one_is_still_an_answer() {
     let written = gateway_config_json(&cfg);
     assert!(written["backends"][0]["models"][0]["use"].is_null());
     assert!(gateway_config_of(&lt2_answer(Some("vision".into()))).is_some());
+}
+
+// ── SW1: the switching figures in the `gateway` row ──────────────────────
+
+/// Member, default, a figure that is not the default.
+const SW1_ROW: [(&str, u32, u32); 9] = [
+    ("switchStay", 120, 121),
+    ("switchIdle", 0, 7),
+    ("switchCooling", 600, 601),
+    ("switchStop", 340, 341),
+    ("switchStart", 670, 61),
+    ("switchWait", 900, 901),
+    ("switchHeld", 16, 17),
+    ("switchClose", 5, 6),
+    ("switchRetryAfter", 30, 31),
+];
+
+/// A reply document with a `gateway` row, its `switch*` members replaced by
+/// `member(name, default, other)` (none leaves the member out).
+fn sw1_doc(member: impl Fn(&str, u32, u32) -> Option<serde_json::Value>) -> serde_json::Value {
+    let mut reply = nk2_reply("loopback");
+    reply.gateway_row = Some(gq2c_figures());
+    let mut doc = node_settings_json(&reply);
+    let row = doc["settings"]["gateway"]
+        .as_object_mut()
+        .expect("the gateway row");
+    for (name, default, other) in SW1_ROW {
+        row.remove(name);
+        if let Some(value) = member(name, default, other) {
+            row.insert(name.to_string(), value);
+        }
+    }
+    doc
+}
+
+fn sw1_rewritten(doc: &serde_json::Value) -> serde_json::Value {
+    node_settings_json(&node_settings_of(doc).expect("the reply decodes"))
+}
+
+#[test]
+fn sw1_the_row_reads_back_the_switch_members() {
+    let doc = sw1_doc(|_, _, other| Some(json!({"value": other.to_string(), "effective": other})));
+    let back = sw1_rewritten(&doc);
+    for (name, _, other) in SW1_ROW {
+        assert_eq!(
+            back["settings"]["gateway"][name],
+            json!({"value": other.to_string(), "effective": other}),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn sw1_a_row_without_the_switch_members_reads_the_defaults() {
+    let back = sw1_rewritten(&sw1_doc(|_, _, _| None));
+    for (name, default, _) in SW1_ROW {
+        assert_eq!(
+            back["settings"]["gateway"][name],
+            json!({"value": null, "effective": default}),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn sw1_a_malformed_switch_member_fails_the_row() {
+    for (bad_name, ..) in SW1_ROW {
+        let doc = sw1_doc(|name, default, _| {
+            (name == bad_name).then(|| json!({"value": default, "effective": default}))
+        });
+        assert_eq!(
+            node_settings_of(&doc),
+            None,
+            "{bad_name}: a number as value"
+        );
+    }
 }

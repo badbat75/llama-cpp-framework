@@ -165,6 +165,12 @@ impl ManagerClient for FakeManager {
                     value: Some("5".into()),
                     effective: 5,
                 },
+                switch: pai_core::gateway_cfg::SWITCH_KEYS.map(|key| {
+                    pai_core::node_settings::Figure {
+                        value: None,
+                        effective: key.default,
+                    }
+                }),
                 revision: "rev-1".into(),
                 reason: None,
             }),
@@ -801,4 +807,35 @@ async fn gq7b_a_save_passes_the_keepalive_members_to_the_manager() {
             "rev-1".to_string()
         )]
     );
+}
+
+/// SW1: the one switching refusal is 422, its `field` the member its first
+/// value names.
+#[tokio::test]
+async fn sw1_a_switch_refusal_names_its_field() {
+    for member in [
+        "switchStay",
+        "switchIdle",
+        "switchCooling",
+        "switchStop",
+        "switchStart",
+        "switchWait",
+        "switchHeld",
+        "switchClose",
+        "switchRetryAfter",
+    ] {
+        let app = app();
+        let args = [member, "1", "2", "3"].map(String::from).to_vec();
+        app.refuse_with(ClientError::Invalid(Refusal {
+            key: "gateway-switch-invalid",
+            values: args.clone(),
+        }));
+        let cookie = app.sign_in().await;
+        let body = format!(r#"{{"value":{{"{member}":3}},"expected":"rev-1"}}"#);
+        let r = app.put("gateway", Some(&cookie), &body).await;
+        assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+        assert_eq!(r.json()["key"], "gateway-switch-invalid", "{}", r.body);
+        assert_eq!(r.json()["args"], json!(args), "{}", r.body);
+        assert_eq!(r.json()["field"], member, "SW1: {}", r.body);
+    }
 }

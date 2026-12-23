@@ -1152,3 +1152,133 @@ pub(crate) fn gq7b_a_keepalive_change_restarts_a_running_gateway_and_no_change_d
         "GQ7b: an inactive gateway is not restarted"
     );
 }
+
+// ── SW1: the nine switching figures of the `gateway` write ───────────────
+
+/// Member, key, lowest, highest.
+const SW1: [(&str, &str, i64, i64); 9] = [
+    ("switchStay", "SwitchStay", 0, 86400),
+    ("switchIdle", "SwitchIdle", 0, 3600),
+    ("switchCooling", "SwitchCooling", 30, 86400),
+    ("switchStop", "SwitchStop", 340, 510),
+    ("switchStart", "SwitchStart", 60, 670),
+    ("switchWait", "SwitchWait", 10, 3600),
+    ("switchHeld", "SwitchHeld", 1, 256),
+    ("switchClose", "SwitchClose", 5, 60),
+    ("switchRetryAfter", "SwitchRetryAfter", 1, 3600),
+];
+
+fn restarts(components: &FakeComponents) -> Vec<String> {
+    components
+        .asked()
+        .into_iter()
+        .filter(|c| c.starts_with("try_restart") || c.starts_with("restart "))
+        .collect()
+}
+
+/// A value past either bound is `gateway-switch-invalid` with the member, the
+/// bounds and what was given: nothing written, nothing restarted.
+pub(crate) fn sw1_a_switch_figure_past_its_range_writes_nothing_phase() {
+    let _dir = fresh_root();
+    write_system("gateway.ini", BASE);
+    let components = FakeComponents::active();
+    let m = mgr(FakeAuthority::new(true), components.clone());
+    for (member, _, low, high) in SW1 {
+        for bad in [low - 1, high + 1] {
+            let mut value = serde_json::json!({ "inFlight": 16 });
+            value[member] = bad.into();
+            let answer = save(&m, &value, &revision(&m));
+            let Err(ManagerError::Invalid(r)) = &answer else {
+                panic!("SW1: {member} = {bad}: {answer:?}");
+            };
+            assert_eq!(r.key, "gateway-switch-invalid", "SW1: {member} = {bad}");
+            assert_eq!(
+                r.values,
+                [
+                    member.to_string(),
+                    low.to_string(),
+                    high.to_string(),
+                    bad.to_string()
+                ],
+                "SW1: {member} = {bad}"
+            );
+            assert_eq!(read_system("gateway.ini"), BASE, "SW1: nothing written");
+        }
+        let mut value = serde_json::json!({});
+        value[member] = "30".into();
+        let answer = save(&m, &value, &revision(&m));
+        assert!(
+            is_refused_with(&answer, "gateway-setting-invalid"),
+            "SW1: {member} a string: {answer:?}"
+        );
+    }
+    assert_eq!(read_system("gateway.ini"), BASE, "SW1: nothing written");
+    assert!(restarts(&components).is_empty(), "SW1: nothing restarted");
+}
+
+/// A save of switching figures alone writes, keeps and removes their lines
+/// (both bounds taken) and leaves a running gateway alone.
+pub(crate) fn sw1_saving_only_switch_figures_writes_them_and_restarts_nothing_phase() {
+    let _dir = fresh_root();
+    write_system("gateway.ini", BASE);
+    let components = FakeComponents::active();
+    let m = mgr(FakeAuthority::new(true), components.clone());
+    for (member, key, low, high) in SW1 {
+        for good in [low, high] {
+            let mut value = serde_json::json!({});
+            value[member] = good.into();
+            let answer = save(&m, &value, &revision(&m));
+            assert!(answer.is_ok(), "SW1: {member} = {good}: {answer:?}");
+            let text = read_system("gateway.ini");
+            assert!(text.contains(&format!("{key} = {good}")), "SW1: {text}");
+        }
+    }
+    let held = read_system("gateway.ini");
+    let answer = save(
+        &m,
+        &serde_json::json!({ "switchStay": 86400 }),
+        &revision(&m),
+    );
+    assert!(answer.is_ok(), "SW1: {answer:?}");
+    assert_eq!(
+        read_system("gateway.ini"),
+        held,
+        "SW1: the other lines stay"
+    );
+    for (member, key, ..) in SW1 {
+        let mut value = serde_json::json!({});
+        value[member] = serde_json::Value::Null;
+        let answer = save(&m, &value, &revision(&m));
+        assert!(answer.is_ok(), "SW1: {member} = null: {answer:?}");
+        let text = read_system("gateway.ini");
+        assert!(
+            !text.contains(&format!("{key} =")),
+            "SW1: {key} removed: {text}"
+        );
+    }
+    assert!(
+        restarts(&components).is_empty(),
+        "SW1: no restart: {:?}",
+        components.asked()
+    );
+}
+
+/// A save that changes another line beside a switching figure restarts a
+/// running gateway once.
+pub(crate) fn sw1_a_switch_figure_with_another_change_restarts_once_phase() {
+    let _dir = fresh_root();
+    write_system("gateway.ini", BASE);
+    let components = FakeComponents::active();
+    let m = mgr(FakeAuthority::new(true), components.clone());
+    let value = serde_json::json!({ "switchStay": 77, "inFlight": 16 });
+    let answer = save(&m, &value, &revision(&m));
+    assert!(answer.is_ok(), "SW1: {answer:?}");
+    let text = read_system("gateway.ini");
+    assert!(text.contains("SwitchStay = 77"), "SW1: {text}");
+    assert!(text.contains("InFlight = 16"), "SW1: {text}");
+    assert_eq!(
+        restarts(&components),
+        ["try_restart Gateway"],
+        "SW1: restarted once"
+    );
+}

@@ -129,6 +129,8 @@ pub struct GatewayFigures {
     pub keepalive_idle: Figure,
     pub keepalive_interval: Figure,
     pub keepalive_count: Figure,
+    /// The switching figures, in the order of [`gateway_cfg::SWITCH_KEYS`].
+    pub switch: [Figure; 9],
     pub revision: String,
     pub reason: Option<crate::client::Reason>,
 }
