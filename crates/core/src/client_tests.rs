@@ -1415,7 +1415,27 @@ fn gq2c_the_decoder_refuses_the_other_malformed_rows() {
     let base = node_settings_json(&reply);
     assert!(node_settings_of(&base).is_some(), "the base decodes");
     type Edit = Box<dyn Fn(&mut serde_json::Value)>;
-    let cases: [(&str, Edit); 5] = [
+    let cases: [(&str, Edit); 8] = [
+        (
+            "a figure with no value member",
+            Box::new(|d| {
+                d["settings"]["gateway"]["inFlight"]
+                    .as_object_mut()
+                    .expect("object")
+                    .remove("value");
+            }),
+        ),
+        (
+            "a reason with no key",
+            Box::new(|d| d["settings"]["gateway"]["reason"] = json!({"args": []})),
+        ),
+        (
+            "a reason with an arg that is no text",
+            Box::new(|d| {
+                d["settings"]["gateway"]["reason"] =
+                    json!({"key": "gateway-queue-wait-invalid", "args": [0]})
+            }),
+        ),
         (
             "a numeric figure value",
             Box::new(|d| d["settings"]["gateway"]["inFlight"]["value"] = json!(16)),

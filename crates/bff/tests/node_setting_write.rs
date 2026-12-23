@@ -901,3 +901,24 @@ async fn settings_write_unavailable_before_the_write_was_sent_is_503_client_unav
         app.calls()
     );
 }
+
+/// BL5: a `value` object that is no `{bind: string, port: number}` is 400
+/// `settings-malformed`, the manager not asked.
+#[tokio::test]
+async fn bl5_a_value_object_of_another_shape_is_400_and_the_manager_is_not_asked() {
+    for value in [
+        r#"{"bind":"localhost"}"#,
+        r#"{"port":23611}"#,
+        r#"{"bind":"localhost","port":"23611"}"#,
+        r#"{"bind":["localhost"],"port":23611}"#,
+        r#"{"hostname":"localhost","port":23611}"#,
+    ] {
+        let app = app();
+        let cookie = app.sign_in().await;
+        let body = format!(r#"{{"value":{value},"expected":"127.0.0.1:23601"}}"#);
+        let r = app.put("web.listen", Some(&cookie), &body).await;
+        assert_eq!(r.status, StatusCode::BAD_REQUEST, "{value}: {}", r.body);
+        assert!(r.body.contains("settings-malformed"), "{value}: {}", r.body);
+        assert!(app.calls().is_empty(), "{value}: {:?}", app.calls());
+    }
+}

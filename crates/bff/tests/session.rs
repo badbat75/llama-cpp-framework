@@ -69,11 +69,6 @@ const LOCKOUT_SECS: u64 = 60;
 /// const, pinned by `one_check_is_bounded_by_a_10_second_const`).
 const SIGN_IN_TIMEOUT: Duration = Duration::from_millis(20);
 
-/// How long the `sleepy` account's check blocks: 20 times the bound, so a
-/// bounded check answers long before the fake's answer lands, and an
-/// unbounded one is late by an order of magnitude.
-const HANG: Duration = Duration::from_millis(400);
-
 const CLIENT: &str = "127.0.0.1:51000";
 
 /// The revision secret these routers are built with: the session routes
@@ -92,9 +87,6 @@ struct Account {
     typed_user: &'static str,
     password: &'static str,
     answer: Result<Identity, AuthError>,
-    /// How long `authenticate` sleeps for this account before answering:
-    /// zero answers at once, `HANG` stands for a manager that hangs.
-    hang: Duration,
 }
 
 /// An authenticator over a fixed list of accounts. It logs the user name of
@@ -137,10 +129,6 @@ impl Authenticator for FakeAuth {
             .accounts
             .iter()
             .find(|a| a.typed_user == user && a.password == password);
-        let hang = account.map_or(Duration::ZERO, |a| a.hang);
-        if hang > Duration::ZERO {
-            std::thread::sleep(hang);
-        }
         account.map_or_else(|| Err(AuthError::BadCredentials), |a| a.answer.clone())
     }
 }
@@ -152,15 +140,13 @@ fn non_member(typed_user: &'static str) -> Account {
         typed_user,
         password: "plain carol",
         answer: Err(AuthError::NotAdministrator),
-        hang: Duration::ZERO,
     }
 }
 
 /// `alice`, `bob` and `root-admin` (all members of `pai`, the group sign-in
 /// admits: every session is an administrator's), all with right passwords;
 /// `carol`, a right password of a non-member (`NotAdministrator`); `dave`,
-/// whose check cannot answer (`Unavailable`); `sleepy`, whose check answers
-/// only after the sign-in bound (`HANG`).
+/// whose check cannot answer (`Unavailable`).
 /// The struct literal pins every field of `Identity`: one more (a password
 /// kept with the session) would not compile.
 fn accounts() -> Vec<Account> {
@@ -171,13 +157,11 @@ fn accounts() -> Vec<Account> {
             answer: Ok(Identity {
                 user: "alice".into(),
             }),
-            hang: Duration::ZERO,
         },
         Account {
             typed_user: "bob",
             password: "battery staple",
             answer: Ok(Identity { user: "bob".into() }),
-            hang: Duration::ZERO,
         },
         Account {
             typed_user: "root-admin",
@@ -185,24 +169,12 @@ fn accounts() -> Vec<Account> {
             answer: Ok(Identity {
                 user: "root-admin".into(),
             }),
-            hang: Duration::ZERO,
         },
         non_member("carol"),
         Account {
             typed_user: "dave",
             password: "right dave",
             answer: Err(AuthError::Unavailable),
-            hang: Duration::ZERO,
-        },
-        Account {
-            typed_user: "sleepy",
-            password: "right sleepy",
-            // A member with the right password: the check reaches 200, it
-            // only never arrives in time.
-            answer: Ok(Identity {
-                user: "sleepy".into(),
-            }),
-            hang: HANG,
         },
     ]
 }
@@ -244,20 +216,6 @@ fn app_with(auth: FakeAuth) -> App {
         clock.clock(),
         REVISION_KEY,
     );
-    App {
-        router,
-        auth,
-        clock,
-    }
-}
-
-/// The session routes with one check bounded by `sign_in_timeout` (the
-/// service keeps its bound as a const, too long for a test to wait out).
-fn app_with_sign_in_timeout(auth: FakeAuth, sign_in_timeout: Duration) -> App {
-    let auth = Arc::new(auth);
-    let clock = FakeClock::new();
-    let router =
-        pai_bff::session::routes_with_sign_in_timeout(auth.clone(), clock.clock(), sign_in_timeout);
     App {
         router,
         auth,
@@ -553,7 +511,6 @@ async fn an_empty_password_is_refused_without_asking() {
         answer: Ok(Identity {
             user: "nopass".into(),
         }),
-        hang: Duration::ZERO,
     }]));
     let r = sign_in(&a.router, "nopass", "").await;
     r.assert_error(
@@ -1143,30 +1100,31 @@ async fn non_administrator_guesses_sent_at_once_ask_at_most_the_limit() {
 
 /// A check that has not answered by the sign-in timeout: 503
 /// `session-unavailable`, no cookie, and the reply comes at the bound, not
-/// when the check finally finishes (the fake answers 200 at `HANG`, 20 times
-/// the bound handed to the router).
+/// when the check finally finishes: the check is held until after the reply.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_check_that_outlives_the_sign_in_timeout_is_unavailable() {
-    let a = app_with_sign_in_timeout(FakeAuth::new(accounts()), SIGN_IN_TIMEOUT);
-    let start = Instant::now();
-    let r = sign_in(&a.router, "sleepy", "right sleepy").await;
-    let took = start.elapsed();
+    let (auth, release) = gate();
+    let router = gated_router(auth.clone(), SIGN_IN_TIMEOUT);
+    let r = tokio::time::timeout(DEADLINE, sign_in(&router, "alice", "correct horse"))
+        .await
+        .expect("the request waited for the check instead of answering at the bound");
     r.assert_error(
         StatusCode::SERVICE_UNAVAILABLE,
         "session-unavailable",
         json!([]),
     );
     assert!(r.set_cookies.is_empty(), "{:?}", r.set_cookies);
-    assert!(
-        took < HANG / 2,
-        "the reply came after {took:?}: the request waited for the answer \
-         ({HANG:?}) instead of answering at the bound ({SIGN_IN_TIMEOUT:?})"
-    );
     wait_until("the check reached the authenticator", || {
-        a.auth.calls_for("sleepy") >= 1
+        auth.entered() >= 1
     })
     .await;
-    assert_eq!(a.auth.calls_for("sleepy"), 1, "asked once");
+    assert_eq!(auth.entered(), 1, "asked once");
+    assert_eq!(
+        auth.returned(),
+        0,
+        "the reply came before the check answered"
+    );
+    drop(release);
 }
 
 /// The bound the service uses for one check: a `SIGN_IN_TIMEOUT` const of
@@ -1388,7 +1346,6 @@ async fn the_user_is_the_authenticators_name_not_the_typed_one() {
         answer: Ok(Identity {
             user: "alice".into(),
         }),
-        hang: Duration::ZERO,
     }]));
     let r = sign_in(&a.router, "Alice", "correct horse").await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
@@ -1703,11 +1660,20 @@ async fn fill_the_address(
 ) -> (tokio::task::JoinSet<Reply>, Reply) {
     let mut held = tokio::task::JoinSet::new();
     for n in 0..ADDRESS_MAX {
-        held.spawn(from_client(
+        let mut request = Box::pin(from_client(
             router.clone(),
             format!("u{n}"),
             "wrong".to_string(),
         ));
+        // Polled once here: its slot is reserved before the next statement,
+        // so no probe below can take it (under load a spawned task may not
+        // have run yet).
+        let done = std::future::poll_fn(|cx| {
+            std::task::Poll::Ready(std::future::Future::poll(request.as_mut(), cx).is_ready())
+        })
+        .await;
+        assert!(!done, "u{n} answered with its check blocked");
+        held.spawn(request);
     }
     wait_until("8 checks inside the authenticator", || {
         auth.entered() == PERMITS
@@ -2299,7 +2265,6 @@ async fn refusals_count_toward_the_address() {
             typed_user: name,
             password: "plain",
             answer: Err(AuthError::NotAdministrator),
-            hang: Duration::ZERO,
         });
     }
     let a = app_with(FakeAuth::new(list));

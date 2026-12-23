@@ -76,7 +76,7 @@ struct Shared {
     calls: Mutex<Vec<String>>,
     connects: AtomicUsize,
     record: Mutex<Option<Record>>,
-    interfaces_down: Mutex<bool>,
+    interfaces_down: Mutex<Option<ClientError>>,
     /// Set by a test: the instance list fails once a bind write has landed.
     read_back_fails: Mutex<bool>,
     /// Set by `set_instance_bind` when it lands.
@@ -178,13 +178,14 @@ impl ManagerClient for FakeManager {
     }
     fn node_interfaces(&self) -> Result<Vec<NodeInterface>, ClientError> {
         self.record("node_interfaces".into());
-        if *self
+        if let Some(failure) = self
             .shared
             .interfaces_down
             .lock()
             .unwrap_or_else(|e| e.into_inner())
+            .take()
         {
-            return Err(ClientError::Unavailable);
+            return Err(failure);
         }
         Ok(interfaces())
     }
@@ -479,7 +480,7 @@ async fn bl5b_4_interfaces_with_the_manager_down_is_503_client_unavailable() {
     *app.shared
         .interfaces_down
         .lock()
-        .unwrap_or_else(|e| e.into_inner()) = true;
+        .unwrap_or_else(|e| e.into_inner()) = Some(ClientError::Unavailable);
     let r = app
         .send(
             Method::GET,
@@ -491,6 +492,29 @@ async fn bl5b_4_interfaces_with_the_manager_down_is_503_client_unavailable() {
         .await;
     assert_eq!(r.status, StatusCode::SERVICE_UNAVAILABLE, "{}", r.body);
     assert_eq!(r.json(), json!({"key": "client-unavailable", "args": []}));
+}
+
+/// A manager that answers the list with any other failure is 502
+/// `client-other`, its detail out of the body.
+#[tokio::test]
+async fn bl5b_4_interfaces_with_a_failing_manager_is_502_client_other() {
+    let app = app();
+    let cookie = app.sign_in().await;
+    *app.shared
+        .interfaces_down
+        .lock()
+        .unwrap_or_else(|e| e.into_inner()) = Some(ClientError::Other("secret detail".into()));
+    let r = app
+        .send(
+            Method::GET,
+            "/api/node/interfaces",
+            Some(&cookie),
+            None,
+            None,
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::BAD_GATEWAY, "{}", r.body);
+    assert_eq!(r.json(), json!({"key": "client-other", "args": []}));
 }
 
 // ── moved_url for the all and mixed choices ───────────────────────────────

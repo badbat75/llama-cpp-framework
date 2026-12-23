@@ -237,3 +237,58 @@ async fn bl4_5_the_key_check_answers_on_every_socket() {
         .expect("serve did not panic")
         .expect("serve ends cleanly at a stop");
 }
+
+/// Waits, within the bound, until the log holds `count` lines of `key`'s text.
+async fn until_logged(log: &Memory, key: &str, count: usize) {
+    let text = pai_core::strings::t(key);
+    let deadline = Instant::now() + WAIT;
+    while log.lines().iter().filter(|l| l.contains(&text)).count() != count {
+        assert!(
+            Instant::now() < deadline,
+            "{key} x{count} never logged: {:?}",
+            log.lines()
+        );
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
+/// BL4: a choice with no address listens on nothing and says so once; the
+/// address that comes back is served with one line; an address that goes
+/// closes its socket and empties the set again.
+#[tokio::test]
+async fn bl4_an_empty_set_says_so_and_again_when_it_comes_back_and_goes() {
+    let port = free_port();
+    let dir = tempfile::tempdir().unwrap();
+    let path = ini(
+        &dir,
+        &format!("[Gateway]\nBind = wlan-test\nPort = {port}\n"),
+    );
+    let key = drawn("0000000e", 0xe5);
+    let source: Arc<dyn Source> = Arc::new(FakeSource::answering(config(&[&key], vec![])));
+    let log = Arc::new(Memory::default());
+    let (net, machine) = machine(vec![iface("wlan-test", vec![])]);
+    let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
+    let serving = tokio::spawn(serve_set(
+        path,
+        source,
+        log.clone(),
+        cadence(),
+        net,
+        async {
+            let _ = stop_rx.await;
+        },
+    ));
+    let addr = SocketAddr::new(v4(127, 0, 0, 2), port);
+    until_logged(&log, "bind-set-empty", 1).await;
+    machine.set_and_reread(vec![iface("wlan-test", vec![v4(127, 0, 0, 2)])]);
+    until_200(addr, &key.text).await;
+    until_logged(&log, "bind-set-back", 1).await;
+    machine.set_and_reread(vec![iface("wlan-test", vec![])]);
+    until_refused(addr).await;
+    until_logged(&log, "bind-set-empty", 2).await;
+    let _ = stop_tx.send(());
+    serving
+        .await
+        .expect("serve did not panic")
+        .expect("serve ends cleanly at a stop");
+}

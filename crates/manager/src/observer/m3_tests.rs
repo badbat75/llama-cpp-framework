@@ -367,3 +367,50 @@ fn ob1_history_buckets_by_the_wall_time_of_the_steps_not_the_monotonic_clock() {
     assert_eq!(counted[0][4], 1, "{cpu:?}");
     assert_eq!(counted[0][0], WALL / step * step, "{cpu:?}");
 }
+
+/// M3b: the cap is inclusive: a body of exactly `MAX_FRAME` is one frame, one
+/// byte more splits it, and no body passes the cap.
+#[test]
+fn m3b_a_history_body_of_exactly_max_frame_is_one_frame_and_one_byte_more_two() {
+    let cap = MAX_FRAME as usize;
+    let skeleton = history_body(5, &[], true).len();
+    // Two series and the comma between them fill the cap exactly.
+    let first = "a".repeat(1000);
+    let second = "b".repeat(cap - skeleton - first.len() - 1);
+    let frames = history_frames(5, &[first.clone(), second.clone()]);
+    assert_eq!(frames.len(), 1);
+    assert_eq!(frames[0].len(), cap);
+    let frames = history_frames(5, &[first, second + "b"]);
+    assert_eq!(frames.len(), 2);
+    assert!(frames.iter().all(|f| f.len() <= cap));
+}
+
+/// M3b: a series name holding a quote or a backslash travels as itself in a
+/// frame that is still JSON.
+#[test]
+fn m3b_a_series_name_with_a_quote_or_backslash_reads_back_as_written() {
+    let pci = "0000:\"a\\b";
+    let reader: Reader = Box::new(move |_, _| Sample {
+        gpus: vec![GpuSample {
+            pci: pci.to_string(),
+            memory: Ok(pai_core::host::LiveMemory {
+                total_mib: 100,
+                used_mib: 1,
+            }),
+        }],
+        ram: Ok(RamUse {
+            total_mib: 100,
+            used_mib: 1,
+        }),
+        cpu: Ok(0),
+    });
+    let sampler = Sampler::with_reader(std::path::PathBuf::new(), reader);
+    sampler.step(SystemTime::UNIX_EPOCH + Duration::from_secs(NOW));
+    let st = ask(&sampler, &FakeMembers::always(), &req(json!("1h")));
+    let frames = st.frames();
+    let names: Vec<&str> = flat(&frames)
+        .iter()
+        .map(|(_, s)| s["name"].as_str().expect("name"))
+        .collect();
+    assert_eq!(names, ["cpu", "ram", "vram:0000:\"a\\b"]);
+}

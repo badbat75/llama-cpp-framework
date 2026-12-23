@@ -790,9 +790,10 @@ async fn lv4_download_is_cut_at_10000_lines_with_a_last_line_saying_so() {
 async fn lv4_download_is_cut_at_5_mib_with_a_last_line_saying_so() {
     let big = "y".repeat(2_000);
     let lines: Vec<String> = (0..3_000).map(|_| big.clone()).collect(); // 6 MB
-    let app = app(Observer::listening(Play::Frames(download_frames(
-        &lines, 200,
-    ))));
+    let app = app_with_bound(
+        Observer::listening(Play::Frames(download_frames(&lines, 200))),
+        LV4C_BOUND,
+    );
     let cookie = app.sign_in().await;
     let rep = app.get("/api/logs/manager/download", Some(&cookie)).await;
     assert_eq!(rep.status, StatusCode::OK);
@@ -896,9 +897,10 @@ async fn lv4b_the_5_mib_cut_keeps_the_newest_lines_and_ends_with_the_notice() {
     let lines: Vec<String> = (0..3_000)
         .map(|i| format!("{i:05}{}", "y".repeat(1_995)))
         .collect();
-    let app = app(Observer::listening(Play::Frames(download_frames(
-        &lines, 200,
-    ))));
+    let app = app_with_bound(
+        Observer::listening(Play::Frames(download_frames(&lines, 200))),
+        LV4C_BOUND,
+    );
     let cookie = app.sign_in().await;
     let rep = app.get("/api/logs/manager/download", Some(&cookie)).await;
     assert_eq!(rep.status, StatusCode::OK);
@@ -1015,7 +1017,8 @@ async fn lv4b_a_path_in_an_instance_name_is_404_log_unknown_and_not_asked() {
 /// taken for the route's own limit.
 const LV4C_BOUND: Duration = Duration::from_secs(5);
 
-/// The app with the observer bound given, for the one test that needs room.
+/// The app with the observer bound given, for the tests whose answer is megabytes:
+/// the router's short bound is passed under load.
 fn app_with_bound(obs: Observer, bound: Duration) -> App {
     let connects = Arc::new(AtomicUsize::new(0));
     let c = connects.clone();
@@ -1120,7 +1123,10 @@ async fn lv8a_tail_with_17_frames_is_502_client_other() {
 
 #[tokio::test]
 async fn lv8a_tail_with_frames_past_8_mib_is_502_client_other() {
-    let app = app(Observer::listening(Play::Frames(n_big_frames(9))));
+    let app = app_with_bound(
+        Observer::listening(Play::Frames(n_big_frames(9))),
+        LV4C_BOUND,
+    );
     let cookie = app.sign_in().await;
     let rep = app.get("/api/logs/manager", Some(&cookie)).await;
     rep.assert_error(StatusCode::BAD_GATEWAY, "client-other");
@@ -1154,7 +1160,10 @@ async fn lv8a_download_with_17_frames_is_502_client_other() {
 
 #[tokio::test]
 async fn lv8a_download_with_frames_past_8_mib_is_502_client_other() {
-    let app = app(Observer::listening(Play::Frames(n_big_frames(9))));
+    let app = app_with_bound(
+        Observer::listening(Play::Frames(n_big_frames(9))),
+        LV4C_BOUND,
+    );
     let cookie = app.sign_in().await;
     let rep = app.get("/api/logs/manager/download", Some(&cookie)).await;
     rep.assert_error(StatusCode::BAD_GATEWAY, "client-other");
@@ -1169,4 +1178,47 @@ async fn lv8a_download_with_exactly_16_frames_is_200_with_every_line() {
     assert_eq!(rep.status, StatusCode::OK, "{}", rep.body);
     let want: Vec<String> = (0..16).map(|i| format!("l{i}")).collect();
     assert_eq!(rep.body.lines().collect::<Vec<_>>(), want);
+}
+
+/// Nine frames whose bytes total just under the 8 MiB one reply may gather.
+fn frames_just_under_8_mib() -> Vec<Value> {
+    let line = "z".repeat(931_000);
+    let lines: Vec<String> = (0..9).map(|_| line.clone()).collect();
+    let frames = download_frames(&lines, 1);
+    let total: usize = frames.iter().map(|f| f.to_string().len()).sum();
+    let cap = 8 * 1024 * 1024;
+    assert!(total <= cap && total > cap - 16 * 1024, "{total}");
+    frames
+}
+
+#[tokio::test]
+async fn lv8a_tail_with_frames_just_under_8_mib_is_200_with_every_line() {
+    let app = app_with_bound(
+        Observer::listening(Play::Frames(frames_just_under_8_mib())),
+        LV4C_BOUND,
+    );
+    let cookie = app.sign_in().await;
+    let rep = app.get("/api/logs/manager", Some(&cookie)).await;
+    assert_eq!(rep.status, StatusCode::OK);
+    assert_eq!(rep.json()["lines"].as_array().expect("lines").len(), 9);
+}
+
+#[tokio::test]
+async fn lv8a_download_with_frames_just_under_8_mib_is_200_cut_to_the_file_cap() {
+    let app = app_with_bound(
+        Observer::listening(Play::Frames(frames_just_under_8_mib())),
+        LV4C_BOUND,
+    );
+    let cookie = app.sign_in().await;
+    let rep = app.get("/api/logs/manager/download", Some(&cookie)).await;
+    assert_eq!(rep.status, StatusCode::OK);
+    // Five of the nine lines fit the 5 MiB file, and the notice says so.
+    let got: Vec<&str> = rep.body.lines().collect();
+    assert_eq!(got.len(), 6, "five lines and the notice");
+    assert!(got[..5]
+        .iter()
+        .all(|l| l.len() == 931_000 && l.starts_with('z')));
+    let notice = got[5];
+    assert!(!notice.starts_with('z'), "{notice:?}");
+    assert!(notice.contains("5 MiB"), "{notice:?}");
 }

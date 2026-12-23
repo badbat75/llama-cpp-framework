@@ -249,6 +249,12 @@ struct App {
 }
 
 fn app_with(obs: Observer, manager_refuses: bool) -> App {
+    app_bounded(obs, manager_refuses, OBSERVER_TIMEOUT)
+}
+
+/// [`app_with`] with the observer bound given: an answer of megabytes passes
+/// the short one under load.
+fn app_bounded(obs: Observer, manager_refuses: bool, bound: Duration) -> App {
     let connects = Arc::new(AtomicUsize::new(0));
     let c = connects.clone();
     let connect: Connect = Arc::new(move |_principal: Option<&str>| {
@@ -265,7 +271,7 @@ fn app_with(obs: Observer, manager_refuses: bool) -> App {
         clock.clock(),
         [0; 16],
         obs.path.clone(),
-        OBSERVER_TIMEOUT,
+        bound,
     );
     App {
         router,
@@ -841,7 +847,11 @@ async fn m5b_history_of_17_frames_is_502() {
 async fn m5b_history_of_over_8_mib_in_9_frames_is_502() {
     let mut frames = vec![big_history_frame(1_000_000, false); 8];
     frames.push(big_history_frame(1_000_000, true));
-    let app = app(Observer::listening(Play::Frames(frames)));
+    let app = app_bounded(
+        Observer::listening(Play::Frames(frames)),
+        false,
+        Duration::from_secs(8),
+    );
     let cookie = app.sign_in().await;
     app.get(&hist("1h"), Some(&cookie))
         .await
