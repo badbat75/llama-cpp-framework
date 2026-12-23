@@ -404,7 +404,11 @@ type Mark = {
   instance: string
   kind: 'settings' | 'version'
   version: string
+  before: Side | null
+  after: Side | null
 }
+/** The averages on one side of a change. */
+type Side = { answers: number; prefill: Average; generation: Average }
 type Series = {
   untimed: number
   average: { prefill: Average; generation: Average }
@@ -432,6 +436,15 @@ const averageIn = (v: unknown): Average =>
     ? { rate: v.rate, context: v.context }
     : null
 
+const sideIn = (v: unknown): Side | null =>
+  isRecord(v) && isNumber(v.answers)
+    ? {
+        answers: v.answers,
+        prefill: averageIn(v.prefill),
+        generation: averageIn(v.generation),
+      }
+    : null
+
 /** A change of a kind the page knows; any other is not drawn (section 8). */
 function marksIn(v: unknown): Mark[] {
   if (!Array.isArray(v)) return []
@@ -446,6 +459,8 @@ function marksIn(v: unknown): Mark[] {
             instance: m.instance,
             kind: m.kind,
             version: typeof m.version === 'string' ? m.version : '',
+            before: sideIn(m.before),
+            after: sideIn(m.after),
           },
         ]
       : [],
@@ -718,27 +733,189 @@ function Read({
       />
       {scope}
       {marks.length > 0 && (
-        <div className="node-history-chart">
-          <h2>{t('speeds-changes')}</h2>
-          <ul className="plain">
-            {marks.map((m, i) => (
-              <li key={i} className="metric-figures">
-                <strong aria-hidden="true">
-                  {places.indexOf(placeOf(m)) + 1}
-                </strong>{' '}
-                <time dateTime={iso(m.t)}>{shown(m.t)}</time>{' '}
-                <span>
-                  {m.kind === 'settings'
-                    ? t('speeds-change-settings')
-                    : t('speeds-change-version', m.version)}
-                </span>{' '}
-                {nameOf !== null && <span>{nameOf(m.instance)}</span>}
-              </li>
-            ))}
-          </ul>
-        </div>
+        <Changes
+          marks={marks}
+          numberOf={(m) => places.indexOf(placeOf(m)) + 1}
+          nameOf={nameOf}
+        />
       )}
     </>
+  )
+}
+
+type ChangesProps = {
+  /** The changes shown, newest first. */
+  marks: Mark[]
+  numberOf: (m: Mark) => number
+  nameOf: ((id: string) => string) | null
+}
+
+const changeWords = (m: Mark) =>
+  m.kind === 'settings'
+    ? t('speeds-change-settings')
+    : t('speeds-change-version', m.version)
+
+function ChangeLine({
+  mark,
+  what,
+  numberOf,
+  nameOf,
+}: Omit<ChangesProps, 'marks'> & { mark: Mark; what: string }) {
+  return (
+    <>
+      <strong aria-hidden="true">{numberOf(mark)}</strong>{' '}
+      <time dateTime={iso(mark.t)}>{shown(mark.t)}</time> <span>{what}</span>{' '}
+      {nameOf !== null && <span>{nameOf(mark.instance)}</span>}
+    </>
+  )
+}
+
+/** The changes: a list, or, when any carries the averages before and after it,
+ * a table of them (brief 137). */
+function Changes({ marks, ...line }: ChangesProps) {
+  const headingId = useId()
+  const sided = marks.some((m) => m.before !== null || m.after !== null)
+  return (
+    <div className="node-history-chart">
+      <h2 id={headingId}>{t('speeds-changes')}</h2>
+      {sided ? (
+        <SidesTable headingId={headingId} marks={marks} {...line} />
+      ) : (
+        <ul className="plain">
+          {marks.map((m, i) => (
+            <li key={i} className="metric-figures">
+              <ChangeLine mark={m} what={changeWords(m)} {...line} />
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  )
+}
+
+function SidesTable({
+  headingId,
+  marks,
+  ...line
+}: ChangesProps & { headingId: string }) {
+  // Two changes of one instance at one moment are one group (BA137.4).
+  const groups = new Map<string, Mark[]>()
+  for (const m of marks) {
+    const key = `${m.instance} ${m.t}`
+    groups.set(key, [...(groups.get(key) ?? []), m])
+  }
+  // The newest group of each instance: its After is still growing.
+  const newest = new Map<string, string>()
+  for (const [key, [m]] of groups)
+    if (!newest.has(m!.instance)) newest.set(m!.instance, key)
+  const column = (label: string, unit: string) => (
+    <th scope="col">
+      {label} <span>({unit})</span>
+    </th>
+  )
+  return (
+    <>
+      <p>
+        {t('speeds-changes-note')} {t('speeds-changes-scope')}
+      </p>
+      <div
+        className="table-scroll"
+        role="region"
+        tabIndex={0}
+        aria-labelledby={headingId}
+      >
+        <table className="node-history-table" aria-labelledby={headingId}>
+          <thead>
+            <tr>
+              <td />
+              {column(t('speeds-prefill'), 'tokens/s')}
+              {column(t('speeds-generation'), 'tokens/s')}
+              {column(t('speeds-changes-length'), 'tokens')}
+            </tr>
+          </thead>
+          {[...groups].map(([key, group]) => {
+            const mark = group[0]!
+            const version = group.find((m) => m.kind === 'version')
+            const both =
+              version !== undefined && group.some((m) => m.kind === 'settings')
+            const before = group.find((m) => m.before !== null)?.before ?? null
+            const after = group.find((m) => m.after !== null)?.after ?? null
+            return (
+              <tbody key={key}>
+                <tr>
+                  <th scope="rowgroup" colSpan={4}>
+                    <span>
+                      <ChangeLine
+                        mark={mark}
+                        what={
+                          both
+                            ? t('speeds-change-both', version.version)
+                            : changeWords(mark)
+                        }
+                        {...line}
+                      />
+                    </span>
+                  </th>
+                </tr>
+                {(before !== null || after !== null) && (
+                  <>
+                    <SideRow name={t('speeds-before')} side={before} />
+                    <SideRow
+                      name={
+                        newest.get(mark.instance) === key
+                          ? t('speeds-after-growing')
+                          : t('speeds-after')
+                      }
+                      side={after}
+                    />
+                  </>
+                )}
+              </tbody>
+            )
+          })}
+        </table>
+      </div>
+    </>
+  )
+}
+
+function SideRow({ name, side }: { name: string; side: Side | null }) {
+  const sentence = (words: string) => (
+    <td colSpan={3} className="muted">
+      {words}
+    </td>
+  )
+  const speed = (average: Average) =>
+    average === null ? (
+      <td className="muted">{t('speeds-side-none')}</td>
+    ) : (
+      <td>{rate(average.rate)}</td>
+    )
+  const length = side?.generation?.context ?? side?.prefill?.context
+  return (
+    <tr>
+      <th scope="row">
+        {name}{' '}
+        {side !== null && (
+          <span className="muted">
+            {side.answers === 1
+              ? t('speeds-answers-one')
+              : t('speeds-answers', side.answers.toLocaleString())}
+          </span>
+        )}
+      </th>
+      {side === null ? (
+        sentence(t('speeds-side-unknown'))
+      ) : length === undefined ? (
+        sentence(t('speeds-side-few'))
+      ) : (
+        <>
+          {speed(side.prefill)}
+          {speed(side.generation)}
+          <td>{Math.round(length).toLocaleString()}</td>
+        </>
+      )}
+    </tr>
   )
 }
 
@@ -824,7 +1001,7 @@ function SpeedChart({
           {drawn.length > 0 && (
             <>
               <span className="node-history-axis-top">
-                {`${top.toLocaleString()} ${unit}`}
+                {top.toLocaleString()} <span>{unit}</span>
               </span>
               <span className="node-history-axis-zero">0</span>
             </>

@@ -16,11 +16,11 @@ The data: `ARCHITECTURE.md`, "The history of the engines' speeds, and the live c
 
 ## 2. The section
 
-- **BA137.1 When.** With at least one mark in the range whose `before` or `after` is an object, the section is: `h2` `speeds-changes`; one `p`: `speeds-changes-scope`, a space, `speeds-changes-note`; the table. With none (absent or `null` everywhere: an old observer or bff) it is **today's list, unchanged**, with neither sentence. No marks: nothing, as today. A side that is no object, or whose `answers` is no number, is `null`.
+- **BA137.1 When.** With at least one mark in the range whose `before` or `after` is an object, the section is: `h2` `speeds-changes`; one `p`, in the text's colour, not muted: `speeds-changes-note`, a space, `speeds-changes-scope` (review: what the figures can tell comes first); the table. With none (absent or `null` everywhere: an old observer or bff) it is **today's list, unchanged**, with neither sentence. No marks: nothing, as today. A side that is no object, or whose `answers` is no number, is `null`.
 - **BA137.2 The table.** The `h2` names it: `div.table-scroll`, `role="region"`, `tabindex="0"`, `aria-labelledby` the `h2`, as Figures' ([2.1.1](https://www.w3.org/TR/WCAG22/#keyboard)). Head row: an empty `td`, then three `th scope="col"`: `speeds-prefill` with `(tokens/s)`, `speeds-generation` with `(tokens/s)`, `speeds-changes-length` with `(tokens)`; each unit in a span that never breaks. Units stay in the code.
 - **BA137.3 A change** is one `tbody`, newest first, in LT136.23's order. Its first row is one `th scope="rowgroup"` over the four columns: the number (`strong`, `aria-hidden`, as today), the time, what changed at weight 600, and the instance's name under today's condition (All, two instances or more).
 - **BA137.4 Two changes at one moment.** Marks of the same `t` **and** the same `instance` are one group, in words `speeds-change-both` with the version; its sides are the first of the two that is not `null`. Same `t` but two instances: two groups. The numbers over the plots do not change.
-- **BA137.5 The sides.** Then a row Before and a row After, always in this order. Row header, `th scope="row"`: the side (`speeds-before`, `speeds-after`), then, muted, `speeds-answers` with the count grouped in the browser's locale (`speeds-answers-one` for 1).
+- **BA137.5 The sides.** Then a row Before and a row After, always in this order. Row header, `th scope="row"`, at weight 400 (review: only what changed is bold, so the eye finds the changes): the side (`speeds-before`, `speeds-after`), then, muted, `speeds-answers` with the count grouped in the browser's locale (`speeds-answers-one` for 1).
 - **BA137.6 Still growing.** The After of the newest change **of its instance** among those shown reads `speeds-after-growing`; every other one `speeds-after`. Two instances: one each.
 - **BA137.7 Figures.** Speeds by the page's `rate` (`790.2` is `790`, `43.1` is `43.1`), the length whole and grouped (`40,100`): generation's `context`, else prefill's.
 
@@ -36,7 +36,7 @@ The data: `ARCHITECTURE.md`, "The history of the engines' speeds, and the live c
 
 ## 3. Layout (a browser checks it: jsdom has no layout)
 
-- **BA137.10 Wide.** The paragraph and the box are at most 48rem wide, at the left: over the whole 1,248 px a figure would be 350 px from the next. Figures and their column names end at the same right edge, `tabular-nums`; the muted sentences of BA137.7 start at the left of their cell, `speeds-side-none` ends at the right like a figure. Cells `vertical-align: top`. A `--line` rule between two groups, none inside one; the head's `--control` rule spans all four columns. At 1280 and 960 px a side is one line and a group about 112 px high.
+- **BA137.10 Wide.** The paragraph and the box are at most 48rem wide, at the left: over the whole 1,248 px a figure would be 350 px from the next. Figures and their column names end at the same right edge, `tabular-nums`; the muted sentences of BA137.7 start at the left of their cell, `speeds-side-none` ends at the right like a figure. Cells `vertical-align: top`. A `--line` rule between two groups, none inside one; the head's `--control` rule spans all four columns, the empty cell too. Inside a group a row has no padding under it, but the last; the first row's items stand `--space-3` apart and wrap whole (review). At 1280 and 960 px a side is one line and a group about 112 px high.
 - **BA137.11 Narrow** (below 45em, the window's own step). The table in `--fs-sm`, `--space-1` at the sides of each cell; the count drops under the side's name. At 320 px and 100 % text the box does not scroll sideways, with `12,038 answers`, `1,204`, `41.7`, `127,350` and the longest words.
 - **BA137.12 200 % text at 320 px.** The table may scroll in its box, never the page ([1.4.10](https://www.w3.org/TR/WCAG22/#reflow), which excepts data tables). A change's first row is not cut there: its content is at most as wide as the box (`100cqi` less its padding: `.table-scroll` is a size container) and stays at the box's left while the figures scroll (`position: sticky`). No word or figure breaks inside itself but an instance's name or a version longer than the line.
 - **BA137.13 Forced colours.** The rules between groups are real borders, so they stay; no meaning is in a colour ([1.4.1](https://www.w3.org/TR/WCAG22/#use-of-color)). Muted text is `--muted` on `--bg`, already AA.
@@ -49,8 +49,8 @@ The data: `ARCHITECTURE.md`, "The history of the engines' speeds, and the live c
 
 | Key | English |
 | --- | --- |
-| `speeds-changes-scope` | `Averages of all the answers from one change to the next, also outside the range shown.` |
-| `speeds-changes-note` | `With nothing changed, two averages can still differ by a third, and by more after few answers: only a larger difference, at a similar length, points to the change.` |
+| `speeds-changes-scope` | `Each average covers all the answers from one change to the next, also outside the range shown.` |
+| `speeds-changes-note` | `Speeds can differ by a third with nothing changed, and by more when the answers are few. Only a bigger difference, at a similar length, suggests that the change caused it.` |
 | `speeds-changes-length` | `Length` |
 | `speeds-change-both` | `Settings changed, engine version {0}` |
 | `speeds-before` | `Before` |
@@ -62,7 +62,7 @@ The data: `ARCHITECTURE.md`, "The history of the engines' speeds, and the live c
 | `speeds-side-unknown` | `Not recorded` |
 
 Reused unchanged: `speeds-changes`, `speeds-change-settings`, `speeds-change-version`, `speeds-prefill`, `speeds-generation`, `speeds-length-note` (it already says that a long conversation is slower: not said twice).
-"A third" is the measurement in (10): on this node nine pairs in ten of 100 answers stayed under 35 % for generation, 43 % for prefill; hence "can" and "by more after few answers".
+"A third" is the measurement in (10): on this node nine pairs in ten of 100 answers stayed under 35 % for generation, 43 % for prefill; hence "can" and "by more when the answers are few".
 
 ## 6. Tests and `fe/ux/check.js`
 

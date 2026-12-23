@@ -648,7 +648,8 @@ def gw_speeds(mode):
 # untimed answers), `hist-two` (the first with two instances), `hist-empty` (no
 # configuration), `hist-down` (503), `hist-range-empty` (nothing in any range)
 # `hist-ended` (401 to every range but 24 hours) or `hist-nomarks` (as `hist`
-# with no change marked).
+# with no change marked). `hist-sides` (brief 137) is `hist-two` with the
+# averages before and after each change; `hist` sends none, as an older observer.
 SPEED_RANGES = {"1h": (5, 720), "4h": (20, 720), "24h": (120, 720),
                 "7d": (900, 672), "30d": (3600, 720), "1y": (86400, 366)}
 
@@ -660,10 +661,36 @@ def gw_speeds_list(mode):
     out = []
     for n, config in ((0, None), (1, None), (2, "cafecafe")):
         iid, name = SPEED_MODELS[n]
-        instances = [iid, "4d5e6f70"] if n == 0 and mode == "hist-two" else [iid]
+        instances = [iid, "4d5e6f70"] if n == 0 and mode in ("hist-two", "hist-sides") else [iid]
         out.append({"config": config or gw_config(iid), "name": name, "engine": "strata",
                     "instances": instances, "first": now - 2592000, "last": now - 3600 * (n + 1)})
     return {"configurations": out}
+
+
+def speed_side(answers, prefill, generation):
+    figure = lambda f: None if f is None else {"rate": f[0], "context": f[1]}
+    return {"answers": answers, "prefill": figure(prefill), "generation": figure(generation)}
+
+
+def sided_marks(start, step, places, iid):
+    """Brief 137 section 6: four changes on two instances, the two of one
+    moment being one event."""
+    other = "4d5e6f70"
+    full = speed_side(412, (790.2, 40100), (43.1, 40100))
+    large = speed_side(12038, (1204, 127350), (41.7, 127350))
+    one = speed_side(1, None, None)
+
+    def mark(place, instance, kind, before, after):
+        return {"t": start + place * step, "instance": instance, "kind": kind,
+                "version": "0.1.92" if kind == "version" else None,
+                "before": before, "after": after}
+
+    top, both = places * 7 // 8, places * 5 // 8
+    return [mark(top, iid, "version", full, speed_side(7, None, None)),
+            mark(both, iid, "settings", large, full),
+            mark(both, iid, "version", large, full),
+            mark(places * 3 // 8, other, "settings", one, speed_side(2448, None, (92, 61020))),
+            mark(places // 8, other, "settings", None, one)]
 
 
 def gw_speeds_history(mode, span, config):
@@ -679,8 +706,9 @@ def gw_speeds_history(mode, span, config):
                 for i in range(places)]
 
     iid, name = SPEED_MODELS[0]
+    instances = [iid, "4d5e6f70"] if mode == "hist-sides" else [iid]
     answer["configurations"] = [{
-        "config": config, "name": name, "engine": "strata", "instances": [iid], "untimed": 3,
+        "config": config, "name": name, "engine": "strata", "instances": instances, "untimed": 3,
         "average": {"prefill": {"rate": 790.2, "context": 40100},
                     "generation": {"rate": 41.7, "context": 40100}},
         "prefill": line(780.0, 9000), "generation": line(38.0, 9000),
@@ -691,6 +719,8 @@ def gw_speeds_history(mode, span, config):
                    "version": None},
                   {"t": start + places // 2 * step, "instance": iid, "kind": "settings",
                    "version": None}]}]
+    if mode == "hist-sides":
+        answer["configurations"][0]["marks"] = sided_marks(start, step, places, iid)
     return answer
 
 

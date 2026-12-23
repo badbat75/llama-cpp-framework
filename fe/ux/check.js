@@ -1192,6 +1192,21 @@ const SPEED_STATES = [
       speedWords('speeds-scope'),
     ],
   }),
+  // Brief 137 section 6 (SH10b): the averages before and after each change.
+  speedsWindow({
+    name: 'speeds-changes',
+    speeds: 'hist-sides',
+    probe: 'speeds-changes',
+    expect: [
+      speedPlots,
+      { selector: 'main h2 ~ div.table-scroll table', count: 1, message: 'the table of changes' },
+      { selector: 'main h2 ~ div.table-scroll tbody', count: 4, message: 'four changes' },
+      { selector: 'main tbody td', text: S['speeds-side-few'] },
+      { selector: 'main tbody td', text: S['speeds-side-none'] },
+      { selector: 'main tbody td', text: S['speeds-side-unknown'] },
+      { selector: 'main tbody th', text: S['speeds-after-growing'] },
+    ],
+  }),
   speedsWindow({
     name: 'speeds-two-instances',
     speeds: 'hist-two',
@@ -12834,6 +12849,25 @@ async function speedsPlots(page) {
     return out
   })
   if (style.length) return style.map((why) => `speeds-plots: ${why} (136 LT136.19)`)
+  // Brief 137 BA137.14: the axis top's unit is whole on its line; below 45em
+  // the number is on that line too.
+  const units = await page.evaluate(() => {
+    const lines = (node) => {
+      const range = document.createRange()
+      range.selectNodeContents(node)
+      const rects = [...range.getClientRects()].filter((r) => r.width > 0)
+      return rects.filter((r, i) => !rects.slice(0, i).some((q) => r.top < q.bottom - 1 && q.top < r.bottom - 1)).length
+    }
+    const wide = window.innerWidth >= 45 * 16
+    return [...document.querySelectorAll('main .node-history-axis-top')].flatMap((top) => {
+      const unit = top.querySelector('span')
+      if (unit === null) return ['an axis top with no span for its unit']
+      if (lines(unit) !== 1) return [`the unit of "${top.textContent}" breaks`]
+      if (!wide && lines(top) !== 1) return [`"${top.textContent}" is not on one line below 45em`]
+      return []
+    })
+  })
+  if (units.length) return units.map((why) => `speeds-plots: ${why} (137 BA137.14)`)
   return [0, 1]
     .filter((side) => Math.max(...sides.map((s) => s[side])) - Math.min(...sides.map((s) => s[side])) > 1)
     .map((side) => `speeds-plots: the plots' ${side ? 'right' : 'left'} edges differ (136 LT136.19)`)
@@ -12876,6 +12910,100 @@ async function speeds960Plots(page, width) {
   await page.setViewportSize(size)
   if (bottom === null) return ['speeds-960-plots: not three plots (136 LT136.19)']
   return bottom <= 860 ? [] : [`speeds-960-plots: the third plot ends at ${Math.round(bottom)} px of 860 (136 LT136.19)`]
+}
+
+/** Brief 137 BA137.10 to .12: the table of changes, at its own width, at 960
+ * px, and at 320 px with the text at 100 and at 200 %. */
+async function speedsChanges(page, width) {
+  const read = () => page.evaluate((none) => {
+    const box = document.querySelector('main h2 ~ div.table-scroll')
+    if (box === null) return null
+    const rects = (node) => {
+      const range = document.createRange()
+      range.selectNodeContents(node)
+      return [...range.getClientRects()].filter((r) => r.width > 0)
+    }
+    const rem = parseFloat(getComputedStyle(document.documentElement).fontSize)
+    const cells = [...box.querySelectorAll('tbody td')]
+    const figures = cells.filter((c) => c.colSpan === 1)
+    const edges = [1, 2, 3].map((column) => {
+      const at = [
+        box.querySelector('thead tr').cells[column],
+        ...figures.filter((c) => c.cellIndex === column && (/^\d/.test(c.textContent) || c.textContent.trim() === none)),
+      ].map((c) => Math.max(...rects(c).map((r) => r.right)))
+      return Math.max(...at) - Math.min(...at)
+    })
+    const sides = [...box.querySelectorAll('tbody tr')].filter((tr) => tr.querySelector('th[scope="row"]'))
+    const two = sides.filter((tr) => {
+      const all = [...tr.cells].flatMap(rects)
+      return Math.max(...all.map((r) => r.top)) >= Math.min(...all.map((r) => r.bottom))
+    }).length
+    const beside = sides.filter((tr) => {
+      const count = tr.querySelector('th .muted')
+      if (count === null) return false
+      const name = [...tr.querySelector('th').childNodes].find((n) => n !== count && n.textContent.trim())
+      const range = document.createRange()
+      range.selectNode(name)
+      return count.getBoundingClientRect().top < range.getClientRects()[0].bottom - 1
+    }).length
+    const frame = box.getBoundingClientRect()
+    const firsts = [...box.querySelectorAll('tbody > tr:first-child > th')]
+    return {
+      edges,
+      two,
+      beside,
+      wide: Math.max(frame.width, box.parentElement.querySelector('p')?.getBoundingClientRect().width ?? 0) - 48 * rem,
+      over: box.scrollWidth - box.clientWidth,
+      page: document.documentElement.scrollWidth - window.innerWidth,
+      cut: firsts.filter((th) => rects(th).some((r) => r.left < frame.left - 1 || r.right > frame.right + 1)).length,
+      broken: figures.filter((c) => /^[\d.,\s]+$/.test(c.textContent) && rects(c).length !== 1).length,
+      heavy: firsts.every((th) => [...th.querySelectorAll('*')].some((e) => getComputedStyle(e).fontWeight === '600')),
+      figured: figures.filter((c) => /^\d/.test(c.textContent)).every((c) => getComputedStyle(c).fontVariantNumeric.includes('tabular-nums')),
+      top: cells.every((c) => getComputedStyle(c).verticalAlign === 'top'),
+      // The head's rule, under each of its four cells, the empty one too.
+      colours: new Set([...box.querySelector('thead tr').cells].map((c) => getComputedStyle(c).borderBottomColor)).size,
+      ruled: [...box.querySelector('thead tr').cells].every((c) => parseFloat(getComputedStyle(c).borderBottomWidth) > 0 && getComputedStyle(c).borderBottomStyle !== 'none'),
+    }
+  }, S['speeds-side-none'])
+  const found = []
+  const fail = (why, criterion) => found.push(`speeds-changes: ${why} (137 ${criterion})`)
+  const first = await read()
+  if (first === null) return ['speeds-changes: no table of changes (137 BA137.2)']
+  if (!first.ruled || first.colours !== 1) fail("the head's rule does not span all four columns in one colour", 'BA137.10')
+  if (!first.heavy) fail('what changed is not at weight 600', 'BA137.3')
+  if (!first.figured) fail('figures without tabular-nums', 'BA137.10')
+  if (!first.top) fail('cells not aligned at the top', 'BA137.10')
+  if (width === 1280) {
+    const size = page.viewportSize()
+    for (const at of [1280, 960]) {
+      await page.setViewportSize({ width: at, height: size.height })
+      await page.waitForTimeout(200)
+      const got = await read()
+      if (got.wide > 1) fail(`the paragraph or the box is ${Math.round(got.wide)} px over 48rem at ${at} px`, 'BA137.10')
+      if (got.edges.some((d) => d > 1)) fail(`right edges differ by ${got.edges.map(Math.round).join(', ')} px at ${at} px`, 'BA137.10')
+      if (got.two) fail(`${got.two} sides on two lines at ${at} px`, 'BA137.10')
+    }
+    await page.setViewportSize(size)
+    return found
+  }
+  if (first.over > 0) fail(`the box scrolls sideways by ${first.over} px at ${width} px`, 'BA137.11')
+  if (first.beside) fail(`${first.beside} counts beside the side's name at ${width} px`, 'BA137.11')
+  // Set through the object model, which the content policy allows.
+  await page.evaluate(() => { document.documentElement.style.fontSize = '200%' })
+  await page.waitForTimeout(200)
+  for (const end of [false, true]) {
+    if (end) await page.evaluate(() => { document.querySelector('main h2 ~ div.table-scroll').scrollLeft = 1e6 })
+    const got = await read()
+    const where = end ? 'scrolled to its end' : 'at its start'
+    if (got.cut) fail(`${got.cut} first rows cut at 200 % text, the box ${where}`, 'BA137.12')
+    if (got.page > 0) fail(`the page scrolls sideways by ${got.page} px at 200 % text`, 'BA137.12')
+    if (got.broken) fail(`${got.broken} figures broken at 200 % text`, 'BA137.12')
+  }
+  await page.evaluate(() => {
+    document.querySelector('main h2 ~ div.table-scroll').scrollLeft = 0
+    document.documentElement.style.fontSize = ''
+  })
+  return found
 }
 
 /** Brief 131 UL131.6: the strip icon's centre is within the first line of its text. */
@@ -12957,6 +13085,7 @@ const PROBES = {
   'speeds-960': speeds960,
   'speeds-plots': speedsPlots,
   'speeds-labels': speedsLabels,
+  'speeds-changes': speedsChanges,
   'speeds-960-plots': speeds960Plots,
   'draft-rows': draftRows,
   'ngram': ngramCard,

@@ -6125,6 +6125,96 @@ main:has(> .metric-bar) {
   align-self: flex-start;
 }
 
+/* The averages before and after each change (brief 137): one table, a group of
+   rows a change. Words and figures stay whole; the first row's line stays in
+   the box's sight when the figures scroll, and only a name longer than the
+   line breaks. */
+.node-history-axis-top > span {
+  white-space: nowrap;
+}
+
+.node-history-chart:has(> .table-scroll) > p,
+.node-history-chart > .table-scroll {
+  max-width: 48rem;
+}
+
+.node-history-chart > .table-scroll th,
+.node-history-chart > .table-scroll td {
+  vertical-align: top;
+  overflow-wrap: normal;
+}
+
+.node-history-chart > .table-scroll thead th > span {
+  white-space: nowrap;
+}
+
+.node-history-chart > .table-scroll thead td {
+  border-bottom: 1px solid var(--control);
+}
+
+.node-history-chart > .table-scroll tbody th,
+.node-history-chart > .table-scroll tbody td {
+  border-bottom: 0;
+}
+
+.node-history-chart > .table-scroll tbody th {
+  color: var(--text);
+  font-size: var(--fs-body);
+}
+
+.node-history-chart > .table-scroll tbody th[scope='row'] {
+  font-weight: 400;
+}
+
+.node-history-chart > .table-scroll tbody tr:not(:last-child) > * {
+  padding-bottom: 0;
+}
+
+.node-history-chart > .table-scroll tbody + tbody > tr:first-child > th {
+  border-top: 1px solid var(--line);
+}
+
+.node-history-chart > .table-scroll th[scope='rowgroup'] > span {
+  position: sticky;
+  left: var(--space-3);
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--space-3);
+  max-width: calc(100cqi - 2 * var(--space-3));
+  overflow-wrap: anywhere;
+}
+
+.node-history-chart > .table-scroll th[scope='rowgroup'] time,
+.node-history-chart > .table-scroll th[scope='rowgroup'] > span > span ~ span,
+.node-history-chart > .table-scroll th .muted {
+  font-weight: 400;
+}
+
+.node-history-chart > .table-scroll td[colspan='3'] {
+  text-align: left;
+}
+
+@media (max-width: 44.99875em) {
+  .node-history-chart > .table-scroll th,
+  .node-history-chart > .table-scroll td {
+    padding-inline: var(--space-1);
+  }
+
+  .node-history-chart > .table-scroll tbody th,
+  .node-history-chart > .table-scroll td {
+    font-size: var(--fs-sm);
+  }
+
+  .node-history-chart > .table-scroll th .muted {
+    display: block;
+  }
+
+  .node-history-chart > .table-scroll th[scope='rowgroup'] > span {
+    left: var(--space-1);
+    max-width: calc(100cqi - 2 * var(--space-1));
+  }
+}
+
 /* The speed history (brief 136, slice SH8b): a change is a dashed line on each
    plot, and the list's configurations stand apart. */
 .metric-mark {

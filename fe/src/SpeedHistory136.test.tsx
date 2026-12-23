@@ -1255,3 +1255,326 @@ test('136 LT136.27: Tab goes the ranges, Live updates, All configurations, the i
   ] as const)
     expect(text(el)).toContain(en(key))
 })
+
+// ── Brief 137 (fe/briefs/137-before-and-after-a-change.md), slice SH10b:
+// the averages before and after each change. "137 BA137.n" is its criterion.
+
+type Fig = [rate: number, context: number] | null
+const figure = (f: Fig) => f && { rate: f[0], context: f[1] }
+const side = (answers: number, prefill: Fig, generation: Fig): Obj => ({
+  answers,
+  prefill: figure(prefill),
+  generation: figure(generation),
+})
+const BEFORE = side(412, [790.2, 40100], [43.1, 40100])
+const AFTER = side(2448, [812, 9000], [92, 61020])
+const sided = (at: number, over: Obj = {}, kind = 'settings'): Obj =>
+  mark(at, kind, { before: BEFORE, after: AFTER, ...over })
+
+const section = () => {
+  const h2 = changes()
+  expect(h2, 'the Changes heading').toBeDefined()
+  return h2!.parentElement!
+}
+const box = () => {
+  const found = section().querySelector<HTMLElement>(
+    ':scope > div.table-scroll',
+  )
+  expect(found, 'the table of changes').not.toBeNull()
+  return found!
+}
+const groups = () => [...box().querySelectorAll<HTMLElement>('tbody')]
+const rowsOf = (group: Element) => [...group.querySelectorAll('tr')]
+const cellsOf = (row: Element) => [
+  ...row.querySelectorAll<HTMLTableCellElement>('td'),
+]
+const muted = (el: Element) =>
+  el.matches('.muted') || el.querySelector('.muted') !== null
+/** A side's row: its name, the count under it and the cells' words. */
+const sideRow = (row: Element) => {
+  const th = row.querySelector('th')!
+  expect(th.getAttribute('scope')).toBe('row')
+  const count = text(th.querySelector('.muted'))
+  return {
+    name: text(th)
+      .slice(0, text(th).length - count.length)
+      .trim(),
+    count,
+    cells: cellsOf(row).map(text),
+  }
+}
+const sidesOf = (group: Element) => rowsOf(group).slice(1).map(sideRow)
+const TWO_LISTED = {
+  instances: TWO as never,
+  gatewaySpeedsList: list(listed({ instances: [I1, I2] })),
+}
+
+test('137 BA137.1: with a side on one change the section is the heading, one paragraph and the table, no list', async () => {
+  await open(ONE, {
+    answer: marked([mark(100, 'settings'), sided(600, { before: null })]),
+  })
+  const ps = [...section().querySelectorAll(':scope > p')].map(text)
+  expect(ps).toEqual([
+    `${en('speeds-changes-note')} ${en('speeds-changes-scope')}`,
+  ])
+  expect(section().querySelector(':scope > p')!.matches('.muted')).toBe(false)
+  expect(section().querySelectorAll('table')).toHaveLength(1)
+  expect(section().querySelector('li')).toBeNull()
+})
+
+test.each<[string, Obj]>([
+  ['absent', {}],
+  ['null', { before: null, after: null }],
+  ['not objects', { before: 'x', after: 7 }],
+  [
+    'without a number of answers',
+    { before: { answers: '412' }, after: { prefill: null } },
+  ],
+])(
+  "137 BA137.1: sides %s everywhere leave today's list, with neither sentence",
+  async (_name, sides) => {
+    await open(ONE, { answer: marked([mark(100, 'settings', sides)]) })
+    expect(changeRows()).toHaveLength(1)
+    expect(section().querySelector('table, p')).toBeNull()
+  },
+)
+
+test('137 BA137.2: the table is a focusable region named by the heading, with its three columns and their units', async () => {
+  await open(ONE, { answer: marked([sided(600)]) })
+  expect(box().getAttribute('role')).toBe('region')
+  expect(box().getAttribute('tabindex')).toBe('0')
+  expect(box().getAttribute('aria-labelledby')).toBe(changes()!.id)
+  expect(changes()!.id).not.toBe('')
+  const head = [...box().querySelectorAll('thead tr > *')]
+  expect(head.map((c) => c.tagName)).toEqual(['TD', 'TH', 'TH', 'TH'])
+  expect(text(head[0])).toBe('')
+  expect(head.slice(1).map((c) => c.getAttribute('scope'))).toEqual([
+    'col',
+    'col',
+    'col',
+  ])
+  expect(head.slice(1).map(text)).toEqual([
+    `${en('speeds-prefill')} (tokens/s)`,
+    `${en('speeds-generation')} (tokens/s)`,
+    `${en('speeds-changes-length')} (tokens)`,
+  ])
+  // Each unit in its own span, which the sheet keeps whole.
+  expect(head.slice(1).map((c) => text(c.querySelector('span')))).toEqual([
+    '(tokens/s)',
+    '(tokens/s)',
+    '(tokens)',
+  ])
+})
+
+test('137 BA137.3: each change is one group, newest first, opened by its hidden number, time and what changed', async () => {
+  await open(ONE, {
+    answer: marked([sided(100), sided(600, {}, 'version')]),
+  })
+  expect(groups()).toHaveLength(2)
+  for (const [i, number, at, what] of [
+    [0, '2', 600, en('speeds-change-version', '0.1.92')],
+    [1, '1', 100, en('speeds-change-settings')],
+  ] as const) {
+    const first = rowsOf(groups()[i]!)[0]!
+    expect(first.children).toHaveLength(1)
+    const th = first.querySelector('th')!
+    expect(th.getAttribute('scope')).toBe('rowgroup')
+    expect(th.colSpan).toBe(4)
+    const strong = th.querySelector('strong')!
+    expect(strong.getAttribute('aria-hidden')).toBe('true')
+    expect(text(strong)).toBe(number)
+    expect(th.querySelector('time')!.getAttribute('datetime')).toBe(
+      iso(startOf('24h') + at * 120),
+    )
+    expect(text(th)).toContain(shown(startOf('24h') + at * 120))
+    expect(text(th)).toContain(what)
+    // One instance: it is not named.
+    expect(text(th)).not.toContain('Left')
+  }
+})
+
+test('137 BA137.3: with All showing two instances a group names its instance', async () => {
+  await open(ONE, {
+    ...TWO_LISTED,
+    answer: marked([sided(600, { instance: I2 })]),
+  })
+  expect(text(rowsOf(groups()[0]!)[0])).toContain(
+    en('instance-name-auto', 'strata', '23624'),
+  )
+})
+
+test('137 BA137.4: two marks of one time and instance are one group in both words, each side the one of the two that is not null', async () => {
+  await open(ONE, {
+    answer: marked([
+      sided(600, { before: null }, 'settings'),
+      sided(600, { after: null }, 'version'),
+    ]),
+  })
+  expect(groups()).toHaveLength(1)
+  expect(text(rowsOf(groups()[0]!)[0])).toContain(
+    en('speeds-change-both', '0.1.92'),
+  )
+  expect(sidesOf(groups()[0]!).map((s) => s.count)).toEqual([
+    en('speeds-answers', '412'),
+    en('speeds-answers', (2448).toLocaleString()),
+  ])
+})
+
+test('137 BA137.4: one time on two instances is two groups', async () => {
+  await open(ONE, {
+    ...TWO_LISTED,
+    answer: marked([sided(600), sided(600, { instance: I2 }, 'version')]),
+  })
+  expect(groups()).toHaveLength(2)
+  expect(says(en('speeds-change-both', '0.1.92'))).toBe(false)
+})
+
+test('137 BA137.5: each group has Before then After, the count grouped beside the name', async () => {
+  await open(ONE, {
+    answer: marked([
+      sided(600, {
+        before: side(12038, [1204, 127350], [41.7, 127350]),
+        after: side(1, null, null),
+      }),
+    ]),
+  })
+  expect(sidesOf(groups()[0]!).map(({ name, count }) => [name, count])).toEqual(
+    [
+      [en('speeds-before'), en('speeds-answers', (12038).toLocaleString())],
+      [en('speeds-after-growing'), en('speeds-answers-one')],
+    ],
+  )
+})
+
+test('137 BA137.6: only the newest change of each instance has an After still growing', async () => {
+  await open(ONE, {
+    ...TWO_LISTED,
+    answer: marked([
+      sided(100),
+      sided(200, { instance: I2 }),
+      sided(300),
+      sided(600, { instance: I2 }),
+    ]),
+  })
+  // Newest first: I2, I1, I2, I1.
+  expect(groups().map((g) => sidesOf(g)[1]!.name)).toEqual([
+    en('speeds-after-growing'),
+    en('speeds-after-growing'),
+    en('speeds-after'),
+    en('speeds-after'),
+  ])
+})
+
+test("137 BA137.7: speeds as the page writes them, one length, generation's else prefill's, whole and grouped", async () => {
+  await open(ONE, {
+    answer: marked([
+      sided(600, {
+        before: side(412, [790.2, 9000], [43.1, 40100]),
+        after: side(412, [1204, 127350.4], null),
+      }),
+    ]),
+  })
+  const [before, after] = sidesOf(groups()[0]!)
+  expect(before!.cells).toEqual(['790', '43.1', (40100).toLocaleString()])
+  expect(after!.cells).toEqual([
+    (1204).toLocaleString(),
+    en('speeds-side-none'),
+    (127350).toLocaleString(),
+  ])
+})
+
+test('137 BA137.7: one phase without a figure says so in its own cell, muted', async () => {
+  await open(ONE, {
+    answer: marked([sided(600, { after: side(2448, null, [92, 61020]) })]),
+  })
+  const after = rowsOf(groups()[0]!)[2]!
+  expect(cellsOf(after).map(text)).toEqual([
+    en('speeds-side-none'),
+    '92.0',
+    (61020).toLocaleString(),
+  ])
+  expect(cellsOf(after).map(muted)).toEqual([true, false, false])
+})
+
+test('137 BA137.7: a side with neither phase is its count and one muted sentence over the three columns', async () => {
+  await open(ONE, {
+    answer: marked([sided(600, { after: side(7, null, null) })]),
+  })
+  const after = rowsOf(groups()[0]!)[2]!
+  expect(sideRow(after).count).toBe(en('speeds-answers', '7'))
+  expect(cellsOf(after).map((c) => [text(c), c.colSpan, muted(c)])).toEqual([
+    [en('speeds-side-few'), 3, true],
+  ])
+})
+
+test.each<[string, unknown]>([
+  ['null', null],
+  ['absent', undefined],
+  ['not an object', 'x'],
+  ['without a number of answers', { answers: '5', prefill: null }],
+])(
+  '137 BA137.7: a side %s beside a known one is Not recorded, with no count',
+  async (_name, before) => {
+    await open(ONE, { answer: marked([sided(600, { before })]) })
+    const row = rowsOf(groups()[0]!)[1]!
+    expect(sideRow(row)).toEqual({
+      name: en('speeds-before'),
+      count: '',
+      cells: [en('speeds-side-unknown')],
+    })
+    const [cell] = cellsOf(row)
+    expect([cell!.colSpan, muted(cell!)]).toEqual([3, true])
+  },
+)
+
+test('137 BA137.7: a change with no side, among others that have, is its first row alone', async () => {
+  await open(ONE, { answer: marked([mark(100, 'settings'), sided(600)]) })
+  expect(groups().map((g) => rowsOf(g).length)).toEqual([3, 1])
+})
+
+test('137 BA137.8: a new answer changes the figures in place, the box keeps its focus and nothing is announced', async () => {
+  const page = await open(ONE, {
+    answer: marked([sided(100, { after: side(7, null, null) })]),
+  })
+  const region = box()
+  const [group] = groups()
+  region.focus()
+  // A newer change comes on top: the groups are keyed by instance and time.
+  page.answer = marked([sided(100), sided(600, {}, 'version')])
+  await tick(120_000)
+  expect(box()).toBe(region)
+  expect(groups()).toHaveLength(2)
+  expect(groups()[1]).toBe(group)
+  expect(sidesOf(group!)[1]!.count).toBe(
+    en('speeds-answers', (2448).toLocaleString()),
+  )
+  expect(document.activeElement).toBe(region)
+  expect(section().querySelector('[role="status"], [aria-live]')).toBeNull()
+  expect(strip()).toBe('')
+})
+
+test("137 BA137.9: the table's box is the last Tab stop, after each Figures", async () => {
+  await open(ONE, { answer: marked([sided(600)]) })
+  const stops = [
+    ...main().querySelectorAll<HTMLElement>(
+      'a[href], button, input, summary, [tabindex="0"]',
+    ),
+  ]
+  expect(stops.slice(-3)).toEqual([
+    chart('speeds-prefill').querySelector('summary'),
+    chart('speeds-generation').querySelector('summary'),
+    box(),
+  ])
+})
+
+test("137 BA137.14: the axis top's unit is a span of its own, the text unchanged", async () => {
+  await open(ONE)
+  for (const [key, unit] of [
+    ['speeds-prefill', 'tokens/s'],
+    ['speeds-length', 'tokens'],
+  ] as const) {
+    const top = chart(key).querySelector('.node-history-axis-top')!
+    expect(text(top), key).toMatch(new RegExp(`^[\\d.,]+ ${unit}$`))
+    expect(text(top.querySelector('span')), key).toBe(unit)
+  }
+})

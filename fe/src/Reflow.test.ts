@@ -327,6 +327,11 @@ test('10 R1.1: the body rule declares overflow-wrap: break-word, and every rule 
       // Brief 61 GK.14 (amended by 61 GK.14): the key span of the one-time
       // panel breaks anywhere, so a 77-character key wraps inside 320 px.
       '.gateway-key-text = anywhere',
+      // Brief 137 BA137.12: the cells of the table of changes keep figures and
+      // words whole (the box scrolls), and the line of a change's first row,
+      // an instance's name or a version longer than it, breaks anywhere.
+      '.node-history-chart > .table-scroll th, .node-history-chart > .table-scroll td = normal',
+      ".node-history-chart > .table-scroll th[scope='rowgroup'] > span = anywhere",
       // Brief 71 LG.8: the text span of a log line breaks anywhere.
       '.log-line span = anywhere',
       // Brief 129 LW129.12: the window's long name wraps whole below 45em.
