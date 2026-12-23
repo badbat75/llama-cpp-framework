@@ -424,6 +424,7 @@ pub(super) fn strata_models(config: &std::path::Path, record: &str, id: &str) ->
             name: serving.served_name(),
             profile: serving.original,
             tags: Vec::new(),
+            usage: Some("text".to_string()),
         }],
         Err(_) => Vec::new(),
     }
@@ -451,6 +452,7 @@ pub(super) fn gateway_models(
                 name: section.id.clone(),
                 profile: original.clone(),
                 tags: Vec::new(),
+                usage: Some(pai_core::gateway_cfg::model_use(&render, &section.id).to_string()),
             })
         })
         .collect()

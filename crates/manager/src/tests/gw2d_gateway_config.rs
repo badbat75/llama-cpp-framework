@@ -175,6 +175,7 @@ fn qwen() -> GatewayModel {
         name: "qwen".into(),
         profile: MODEL.into(),
         tags: Vec::new(),
+        usage: Some("text".into()),
     }
 }
 
@@ -768,6 +769,7 @@ pub(crate) fn gw2d_an_unnamed_profile_is_answered_by_its_id_phase() {
             name: MODEL.into(),
             profile: MODEL.into(),
             tags: Vec::new(),
+            usage: Some("text".into()),
         }]),
         "GW2b2: an unnamed profile is named by its id"
     );
@@ -1545,6 +1547,7 @@ pub(crate) fn sh2g_a_shadow_is_answered_by_its_served_name_phase() {
             name: "qwen-v2".into(),
             profile: MODEL.into(),
             tags: Vec::new(),
+            usage: Some("text".into()),
         }],
         "STEP 31 (g): the Shadow's served name answers the model, its profile the original's id"
     );
@@ -1576,6 +1579,7 @@ pub(crate) fn s35f_a_switched_off_shadow_is_not_a_gateway_model_phase() {
             name: "qwen-on".into(),
             profile: MODEL.into(),
             tags: Vec::new(),
+            usage: Some("text".into()),
         }],
         "35f 2: the switched-off Shadow is no model of the gateway; the one on is"
     );
@@ -1629,6 +1633,7 @@ pub(crate) fn gw2d_same_served_name_of_two_profiles_answers_each_own_original_ph
             name: "Qwen4".into(),
             profile: MODEL.into(),
             tags: Vec::new(),
+            usage: Some("text".into()),
         }]),
         "GW2b2: the instance of the first profile serves `Qwen4` as the first profile's Shadow"
     );
@@ -1638,6 +1643,7 @@ pub(crate) fn gw2d_same_served_name_of_two_profiles_answers_each_own_original_ph
             name: "Qwen4".into(),
             profile: ORIGINAL_B.into(),
             tags: Vec::new(),
+            usage: Some("text".into()),
         }]),
         "GW2b2: the instance of the second profile serves `Qwen4` as the second profile's Shadow, \
          of its own original, not the first profile's"

@@ -32,6 +32,7 @@ fn backend(name: &str, state: BackendState, models: &[&str]) -> Backend {
                 name: (*m).into(),
                 profile: "p1".into(),
                 tags: Vec::new(),
+                usage: None,
             })
             .collect(),
     }
@@ -94,7 +95,7 @@ fn gs111_a_running_row_that_lists_its_model_is_listed_and_routed() {
     assert_eq!(
         value["backends"],
         json!([{"name": "llama.cpp-0f902a3d", "state": "running", "health": "up", "startable": false,
-                "models": [{"name": "alpha", "listed": true, "routed": true}]}])
+                "models": [{"name": "alpha", "listed": true, "routed": true, "endpoints": null}]}])
     );
 }
 
@@ -119,7 +120,7 @@ fn gs111_the_rename_case_is_up_but_not_listed_and_not_routed() {
     assert_eq!(value["backends"][0]["health"], "up");
     assert_eq!(
         value["backends"][0]["models"],
-        json!([{"name": "configured", "listed": false, "routed": false}])
+        json!([{"name": "configured", "listed": false, "routed": false, "endpoints": null}])
     );
 }
 
@@ -154,7 +155,7 @@ fn gs111_health_is_unknown_before_the_first_probe_and_down_after_two_failed() {
     assert_eq!(value["backends"][0]["health"], "down");
     assert_eq!(
         value["backends"][0]["models"],
-        json!([{"name": "alpha", "listed": false, "routed": false}])
+        json!([{"name": "alpha", "listed": false, "routed": false, "endpoints": null}])
     );
 }
 
@@ -180,8 +181,8 @@ fn gs111_a_stopped_row_is_unknown_and_keeps_its_names() {
     assert_eq!(value["backends"][0]["health"], "unknown");
     assert_eq!(
         value["backends"][0]["models"],
-        json!([{"name": "alpha", "listed": false, "routed": false},
-               {"name": "beta", "listed": false, "routed": false}])
+        json!([{"name": "alpha", "listed": false, "routed": false, "endpoints": null},
+               {"name": "beta", "listed": false, "routed": false, "endpoints": null}])
     );
 }
 
@@ -280,4 +281,55 @@ fn gw7a1_the_synopsis_says_whether_a_request_may_start_a_backend() {
     let value = synopsis(&shared);
     assert_eq!(value["backends"][0]["startable"], json!(true), "{value}");
     assert_eq!(value["backends"][1]["startable"], json!(false), "{value}");
+}
+
+/// LT2: the synopsis puts on each model the paths of its engine and use; no use (an older
+/// manager) or a word not known is `null`, never a guess.
+#[test]
+fn lt2_each_model_of_the_synopsis_says_the_paths_it_answers() {
+    let row = |name: &str, models: Value| {
+        json!({"name": name, "address": ADDRESS, "state": "stopped", "group": null,
+               "startable": false, "models": models})
+    };
+    let model =
+        |name: &str, usage: &str| json!({"name": name, "profile": "p1", "tags": [], "use": usage});
+    let config = pai_core::client::gateway_config_of(&json!({
+        "revision": "r", "keys": [], "options": {}, "keyless": true,
+        "backends": [
+            row("llama.cpp-00000001", json!([
+                model("M", "text"),
+                model("E", "embedding"),
+                model("X", "vision"),
+                {"name": "old", "profile": "p1", "tags": []},
+            ])),
+            row("strata-00000002", json!([model("M", "text")])),
+        ],
+    }))
+    .expect("a configuration");
+    let shared = shared();
+    shared.install(Answer::from_config(&config).expect("installed"));
+    let value = synopsis(&shared);
+    let paths = |row: usize| -> Vec<Value> {
+        value["backends"][row]["models"]
+            .as_array()
+            .expect("models")
+            .iter()
+            .map(|m| m["endpoints"].clone())
+            .collect()
+    };
+    assert_eq!(
+        paths(0),
+        vec![
+            json!(["/v1/chat/completions", "/v1/completions", "/v1/responses"]),
+            json!(["/v1/embeddings"]),
+            Value::Null,
+            Value::Null,
+        ],
+        "{value}"
+    );
+    assert_eq!(
+        paths(1),
+        vec![json!(["/v1/chat/completions", "/v1/responses"])],
+        "{value}"
+    );
 }

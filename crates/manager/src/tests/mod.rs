@@ -9676,3 +9676,11 @@ fn cm2_strata_the_same_model_again_judges_nothing() {
         crate::tests::s7m6_strata_shadow_verbs::cm2_strata_the_same_model_again_judges_nothing_phase,
     );
 }
+
+#[test]
+fn lt2_each_model_carries_its_use() {
+    isolated(
+        "tests::lt2_each_model_carries_its_use",
+        crate::tests::s7a_gateway_strata::lt2_each_model_carries_its_use_phase,
+    );
+}

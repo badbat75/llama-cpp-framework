@@ -749,7 +749,9 @@ pub fn gateway_config_json(cfg: &GatewayConfig) -> serde_json::Value {
             "group": b.group,
             "startable": b.startable,
             "models": b.models.iter()
-                .map(|m| json!({"name": m.name, "profile": m.profile, "tags": m.tags}))
+                .map(|m| {
+                    json!({"name": m.name, "profile": m.profile, "tags": m.tags, "use": m.usage})
+                })
                 .collect::<Vec<_>>(),
         })).collect::<Vec<_>>(),
         "keyless": cfg.keyless,
@@ -797,10 +799,17 @@ pub fn gateway_config_of(v: &serde_json::Value) -> Option<GatewayConfig> {
                             .map(|tag| tag.as_str().map(str::to_string))
                             .collect::<Option<Vec<_>>>()?,
                     };
+                    // LT2: an earlier manager leaves `use` out; a word not known
+                    // passes, any other value than a text is no answer.
+                    let usage = match m.get("use") {
+                        None | Some(Value::Null) => None,
+                        Some(usage) => Some(usage.as_str()?.to_string()),
+                    };
                     Some(GatewayModel {
                         name: text(m, "name")?,
                         profile: text(m, "profile")?,
                         tags,
+                        usage,
                     })
                 })
                 .collect::<Option<Vec<_>>>()?;
@@ -852,6 +861,9 @@ pub struct GatewayModel {
     pub name: String,
     pub profile: String,
     pub tags: Vec<String>,
+    /// The wire's `use`: `text`, `embedding` or `rerank`; `None` from a manager
+    /// that does not say it.
+    pub usage: Option<String>,
 }
 
 /// One gateway API key as the list answers it (GW2b): never its text nor its hash.

@@ -1862,3 +1862,36 @@ fn gw9a_tags_are_written_always_and_read_back() {
         );
     }
 }
+
+/// A `GatewayConfig` reply of one model, `use` as given (`None` leaves it out).
+fn lt2_answer(usage: Option<serde_json::Value>) -> serde_json::Value {
+    let mut model = serde_json::json!({"name": "m", "profile": "p", "tags": []});
+    if let Some(usage) = usage {
+        model["use"] = usage;
+    }
+    serde_json::json!({
+        "revision": "r", "keys": [], "options": {}, "keyless": true,
+        "backends": [{"name": "llama.cpp-0f902a3d", "address": "127.0.0.1:1", "state": "stopped",
+                      "group": null, "startable": false, "models": [model]}],
+    })
+}
+
+/// LT2: the model's use crosses the wire both ways.
+#[test]
+fn lt2_the_use_of_a_model_crosses_the_wire() {
+    for usage in ["text", "embedding", "rerank"] {
+        let cfg = gateway_config_of(&lt2_answer(Some(usage.into()))).expect("answered");
+        let written = gateway_config_json(&cfg);
+        assert_eq!(written["backends"][0]["models"][0]["use"], usage);
+    }
+}
+
+/// LT2: an older manager's model (no `use`) and a word not known still install, and no use
+/// is made up for the one that had none.
+#[test]
+fn lt2_a_model_with_no_use_or_an_unknown_one_is_still_an_answer() {
+    let cfg = gateway_config_of(&lt2_answer(None)).expect("an older manager");
+    let written = gateway_config_json(&cfg);
+    assert!(written["backends"][0]["models"][0]["use"].is_null());
+    assert!(gateway_config_of(&lt2_answer(Some("vision".into()))).is_some());
+}

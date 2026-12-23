@@ -156,7 +156,17 @@ mod unix {
         state: &'static str,
         health: &'a str,
         startable: bool,
-        models: HashMap<&'a str, (bool, bool)>,
+        service: String,
+        /// Listed, routed and the paths (`null` when not said), by name.
+        models: HashMap<&'a str, (bool, bool, Value)>,
+    }
+
+    /// A model's `endpoints` as the gateway says them: a list of texts, else `null`.
+    fn paths_of(value: &Value) -> Value {
+        match value.as_array() {
+            Some(paths) if paths.iter().all(Value::is_string) => value.clone(),
+            _ => Value::Null,
+        }
     }
 
     /// Whether a member of `row`'s group is up without the start mark or with no
@@ -207,6 +217,7 @@ mod unix {
                         (
                             model["listed"].as_bool() == Some(true),
                             model["routed"].as_bool() == Some(true),
+                            paths_of(&model["endpoints"]),
                         ),
                     );
                     names.insert(name, ());
@@ -221,6 +232,7 @@ mod unix {
                         _ => "unknown",
                     },
                     startable: backend["startable"].as_bool() == Some(true),
+                    service: engine.service(id),
                     models,
                 },
             );
@@ -243,10 +255,12 @@ mod unix {
                     .iter()
                     .filter_map(|row| {
                         let k = kept.get(&(row.engine.as_str(), row.id.as_str()))?;
-                        let (listed, routed) = *k.models.get(name)?;
+                        let (listed, routed, endpoints) = k.models.get(name)?;
                         Some(json!({
                             "id": row.id,
                             "engine": row.engine,
+                            "endpoints": endpoints,
+                            "service": k.service,
                             "label": row.label,
                             "port": row.port,
                             "state": k.state,
@@ -269,7 +283,14 @@ mod unix {
             .as_array()
             .into_iter()
             .flatten()
-            .map(|p| json!({ "path": p["path"], "endpoints": p["endpoints"], "models": models }))
+            .map(|p| {
+                json!({
+                    "path": p["path"],
+                    "endpoints": p["endpoints"],
+                    "answeredByGateway": ["/v1/models"],
+                    "models": models,
+                })
+            })
             .collect();
         json!({ "paths": paths })
     }

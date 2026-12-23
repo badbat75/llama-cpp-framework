@@ -21,6 +21,23 @@ impl Engine {
         format!("{}@{id}.service", self.name())
     }
 
+    /// The system service of instance `id` as this OS names it.
+    pub fn service(self, id: &str) -> String {
+        if cfg!(windows) {
+            format!("{}{id}", self.windows_service_prefix())
+        } else {
+            format!("{}@{id}", self.name())
+        }
+    }
+
+    /// The SCM name of every instance's service on Windows, before the id.
+    pub const fn windows_service_prefix(self) -> &'static str {
+        match self {
+            Engine::LlamaCpp => "llama.cpp_",
+            Engine::Strata => "strata_",
+        }
+    }
+
     /// The engine's package name, which names its version file (`versions/<package>`).
     pub const fn package(self) -> &'static str {
         self.name()

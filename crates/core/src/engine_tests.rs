@@ -89,3 +89,17 @@ fn la2_an_empty_or_malformed_list_says_nothing() {
         assert_eq!(architecture_known(list, "llama"), None, "{list:?}");
     }
 }
+
+/// LT2: the system service of an instance, per engine and OS.
+#[test]
+fn lt2_the_service_of_an_instance_is_named_as_the_os_names_it() {
+    let at = if cfg!(windows) { '_' } else { '@' };
+    assert_eq!(
+        Engine::LlamaCpp.service("0f902a3d"),
+        format!("llama.cpp{at}0f902a3d")
+    );
+    assert_eq!(
+        Engine::Strata.service("0f902a3d"),
+        format!("strata{at}0f902a3d")
+    );
+}

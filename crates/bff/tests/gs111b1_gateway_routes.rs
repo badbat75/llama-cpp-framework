@@ -583,15 +583,15 @@ async fn gs111b1_the_join_of_the_gateways_rows_and_the_managers() {
     let rep = app.read().await;
     assert_eq!(rep.status, StatusCode::OK, "{}", rep.body);
     let m1_instances = json!([
-        { "id": "b2b2b2b2", "engine": "llama.cpp", "label": "Chat", "port": 8081,
+        { "id": "b2b2b2b2", "engine": "llama.cpp", "endpoints": null, "service": "llama.cpp@b2b2b2b2", "label": "Chat", "port": 8081,
           "state": "inactive", "health": "unknown", "listed": false, "routed": false, "startable": false, "switching": null },
-        { "id": "a1a1a1a1", "engine": "llama.cpp", "label": null, "port": 8080,
+        { "id": "a1a1a1a1", "engine": "llama.cpp", "endpoints": null, "service": "llama.cpp@a1a1a1a1", "label": null, "port": 8080,
           "state": "failed", "health": "down", "listed": false, "routed": false, "startable": false, "switching": null },
-        { "id": "0f902a3d", "engine": "strata", "label": null, "port": 8580,
+        { "id": "0f902a3d", "engine": "strata", "endpoints": null, "service": "strata@0f902a3d", "label": null, "port": 8580,
           "state": "active", "health": "up", "listed": true, "routed": true, "startable": false, "switching": null },
     ]);
     let m2_instances = json!([
-        { "id": "b2b2b2b2", "engine": "llama.cpp", "label": "Chat", "port": 8081,
+        { "id": "b2b2b2b2", "engine": "llama.cpp", "endpoints": null, "service": "llama.cpp@b2b2b2b2", "label": "Chat", "port": 8081,
           "state": "inactive", "health": "unknown", "listed": false, "routed": false, "startable": false, "switching": null },
     ]);
     // M3 is named only by a row the manager no longer lists, M4 only by a
@@ -601,6 +601,7 @@ async fn gs111b1_the_join_of_the_gateways_rows_and_the_managers() {
         json!({ "paths": [{
             "path": "/v1",
             "endpoints": ENDPOINTS,
+            "answeredByGateway": ["/v1/models"],
             "models": [
                 { "name": "M1", "available": true, "instances": m1_instances },
                 { "name": "M2", "available": false, "instances": m2_instances },
@@ -662,7 +663,12 @@ async fn gs111b1_no_kept_row_is_200_with_no_models() {
     assert_eq!(rep.status, StatusCode::OK, "{}", rep.body);
     assert_eq!(
         rep.json(),
-        json!({ "paths": [{ "path": "/v1", "endpoints": ENDPOINTS, "models": [] }] }),
+        json!({ "paths": [{
+            "path": "/v1",
+            "endpoints": ENDPOINTS,
+            "answeredByGateway": ["/v1/models"],
+            "models": [],
+        }] }),
         "{}",
         rep.body
     );
@@ -768,4 +774,45 @@ async fn gs111b1_a_row_with_an_unknown_state_word_is_left_out_with_its_models() 
         .filter_map(|i| i["id"].as_str())
         .collect();
     assert_eq!(ids, ["a1a1a1a1"], "{}", rep.body);
+}
+
+/// LT2: each instance says its own paths and its service; one name on two engines has two
+/// lists.
+#[tokio::test]
+async fn lt2_each_instance_says_its_paths_and_its_service() {
+    let llama = json!(["/v1/chat/completions", "/v1/completions", "/v1/responses"]);
+    let strata = json!(["/v1/chat/completions", "/v1/responses"]);
+    let mut a = backend("llama.cpp-a1a1a1a1", "running", "up", &[("M", true, true)]);
+    a["models"][0]["endpoints"] = llama.clone();
+    let mut b = backend("strata-0f902a3d", "running", "up", &[("M", true, true)]);
+    b["models"][0]["endpoints"] = strata.clone();
+    let app = app(Gateway::frame(synopsis(&["M"], json!([a, b]))));
+    let rep = app.read().await;
+    assert_eq!(rep.status, StatusCode::OK, "{}", rep.body);
+    let body = rep.json();
+    let instances = &body["paths"][0]["models"][0]["instances"];
+    assert_eq!(instances[0]["endpoints"], llama, "{body}");
+    assert_eq!(instances[0]["service"], "llama.cpp@a1a1a1a1", "{body}");
+    assert_eq!(instances[1]["endpoints"], strata, "{body}");
+    assert_eq!(instances[1]["service"], "strata@0f902a3d", "{body}");
+}
+
+/// LT2: an older gateway sends no `endpoints`, and a value that is no list of texts is no
+/// list: the instance says `null`, never all the paths or none.
+#[tokio::test]
+async fn lt2_a_gateway_that_does_not_say_the_paths_gives_null() {
+    let older = backend("llama.cpp-a1a1a1a1", "running", "up", &[("M", true, true)]);
+    let mut nonsense = backend("llama.cpp-b2b2b2b2", "running", "up", &[("M", true, true)]);
+    nonsense["models"][0]["endpoints"] = json!("/v1/rerank");
+    let app = app(Gateway::frame(synopsis(&["M"], json!([older, nonsense]))));
+    let rep = app.read().await;
+    assert_eq!(rep.status, StatusCode::OK, "{}", rep.body);
+    let body = rep.json();
+    let instances = body["paths"][0]["models"][0]["instances"]
+        .as_array()
+        .expect("instances");
+    assert_eq!(instances.len(), 2, "{body}");
+    for instance in instances {
+        assert_eq!(instance.get("endpoints"), Some(&Value::Null), "{body}");
+    }
 }

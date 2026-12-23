@@ -65,6 +65,10 @@ pub struct Model {
     pub name: String,
     pub profile: String,
     pub tags: Vec<String>,
+    /// What the model is used for, as the source says it.
+    // Read by the synopsis alone, which is not on Windows yet (GW8e).
+    #[cfg_attr(not(unix), allow(dead_code))]
+    pub usage: Option<String>,
 }
 
 /// One instance of the answer.
@@ -121,6 +125,7 @@ impl Answer {
                             name: model.name.clone(),
                             profile: model.profile.clone(),
                             tags: model.tags.clone(),
+                            usage: model.usage.clone(),
                         })
                     })
                     .collect::<Option<Vec<_>>>()?;

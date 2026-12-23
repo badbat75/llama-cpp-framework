@@ -147,6 +147,7 @@ fn model(name: &str, profile: &str) -> GatewayModel {
         name: name.into(),
         profile: profile.into(),
         tags: Vec::new(),
+        usage: Some("text".into()),
     }
 }
 
@@ -705,4 +706,36 @@ pub(crate) fn gw9a_each_engines_tag_record_is_noted_on_its_own_phase() {
     answer(&m);
     answer(&m);
     assert_eq!((noted(&llama), noted(&strata)), (1, 1));
+}
+
+/// LT2: the manager tells each model's use from the render, a stopped engine's too.
+pub(crate) fn lt2_each_model_carries_its_use_phase() {
+    let _root = fresh_root();
+    seed_strata(&shadow(""), POOL, true);
+    seed_llama();
+    std::fs::write(
+        crate::paths::engine_config_dir().join(format!("models@{LLAMA}.ini")),
+        "[*]\nembeddings = 1\n[qwen]\nmodel = /models/qwen.gguf\n",
+    )
+    .expect("the render");
+    let json = pai_core::client::gateway_config_json(&answer(&mgr(&[])));
+    let uses: Vec<(String, serde_json::Value)> = json["backends"]
+        .as_array()
+        .expect("rows")
+        .iter()
+        .map(|row| {
+            (
+                row["name"].as_str().unwrap_or_default().to_string(),
+                row["models"][0]["use"].clone(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        uses,
+        vec![
+            (format!("llama.cpp-{LLAMA}"), "embedding".into()),
+            (format!("strata-{STRATA}"), "text".into()),
+        ],
+        "LT2: {json}"
+    );
 }

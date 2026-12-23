@@ -461,26 +461,19 @@ impl Authority for TokenAuthority {
 /// The SCM service name of instance `id` (`llama.cpp_<id>`), None for an
 /// invalid id.
 pub fn service_name(engine: Engine, id: &str) -> Option<String> {
-    pai_core::paths::valid_instance_id(id).then(|| format!("{}{id}", service_prefix(engine)))
+    pai_core::paths::valid_instance_id(id)
+        .then(|| format!("{}{id}", engine.windows_service_prefix()))
 }
 
 /// The SCM name of every llama.cpp instance's service, before the id.
-const SERVICE_PREFIX: &str = "llama.cpp_";
-
-/// The SCM name of every instance's service of `engine`, before the id: with
-/// [`SERVICE_PREFIX`], the one place that holds the separator.
-const fn service_prefix(engine: Engine) -> &'static str {
-    match engine {
-        Engine::LlamaCpp => SERVICE_PREFIX,
-        Engine::Strata => "strata_",
-    }
-}
+#[cfg(test)]
+const SERVICE_PREFIX: &str = Engine::LlamaCpp.windows_service_prefix();
 
 /// The instance id an SCM service name stands for, None when it is not one
 /// of `engine`'s. Service names compare case-insensitively.
 pub fn instance_of_service(engine: Engine, name: &str) -> Option<String> {
     let lower = name.to_ascii_lowercase();
-    let id = lower.strip_prefix(service_prefix(engine))?;
+    let id = lower.strip_prefix(engine.windows_service_prefix())?;
     pai_core::paths::valid_instance_id(id).then(|| id.to_string())
 }
 
@@ -1030,7 +1023,7 @@ pub fn scm_error(id: &str, code: u32) -> ServiceError {
 pub fn engine_scm_error(engine: Engine, id: &str, code: u32) -> ServiceError {
     ServiceError(format!(
         "{}{id}: {}",
-        service_prefix(engine),
+        engine.windows_service_prefix(),
         win32_error(code)
     ))
 }

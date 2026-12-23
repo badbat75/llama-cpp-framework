@@ -983,3 +983,52 @@ fn gs111_row_of_refuses_an_unknown_prefix_and_an_empty_id() {
         assert_eq!(row_of(name), None, "{name:?}");
     }
 }
+
+/// LT2: who answers which path, row by row; a use not known answers nothing.
+#[test]
+fn lt2_the_paths_of_each_engine_and_use() {
+    use crate::engine::Engine::{LlamaCpp, Strata};
+    let table: [(_, _, &[&str]); 4] = [
+        (
+            LlamaCpp,
+            "text",
+            &["/v1/chat/completions", "/v1/completions", "/v1/responses"],
+        ),
+        (LlamaCpp, "embedding", &["/v1/embeddings"]),
+        (LlamaCpp, "rerank", &["/v1/rerank"]),
+        (Strata, "text", &["/v1/chat/completions", "/v1/responses"]),
+    ];
+    for (engine, usage, paths) in table {
+        assert_eq!(endpoints(engine, usage), Some(paths), "{engine:?} {usage}");
+    }
+    for unknown in ["", "vision", "Text"] {
+        assert_eq!(endpoints(LlamaCpp, unknown), None, "{unknown:?}");
+    }
+}
+
+/// LT2: the use is read from the model's section over `[*]`, in llama.cpp's spellings.
+#[test]
+fn lt2_the_use_of_a_model_is_its_section_over_the_common_one() {
+    let cases = [
+        ("[m]\n", "text"),
+        ("[m]\nembeddings = false\n", "text"),
+        ("[m]\nembeddings = true\n", "embedding"),
+        ("[m]\nembedding = on\n", "embedding"),
+        ("[m]\nLLAMA_ARG_EMBEDDINGS = 1\n", "embedding"),
+        ("[m]\nrerank = enabled\n", "rerank"),
+        ("[m]\nreranking = 1\n", "rerank"),
+        ("[m]\nLLAMA_ARG_RERANKING = true\n", "rerank"),
+        ("[m]\nembeddings = 1\nrerank = 1\n", "rerank"),
+        ("[m]\nembeddings = 1\npooling = rank\n", "rerank"),
+        ("[m]\nembeddings = 1\nLLAMA_ARG_POOLING = rank\n", "rerank"),
+        ("[m]\nembeddings = 1\npooling = mean\n", "embedding"),
+        ("[m]\npooling = rank\n", "text"),
+        ("[*]\nembeddings = 1\n[m]\n", "embedding"),
+        ("[*]\nembeddings = 1\n[m]\nembedding = 0\n", "text"),
+        ("[*]\npooling = rank\n[m]\nembeddings = 1\n", "rerank"),
+        ("[other]\nembeddings = 1\n[m]\n", "text"),
+    ];
+    for (ini, usage) in cases {
+        assert_eq!(model_use(ini, "m"), usage, "{ini:?}");
+    }
+}

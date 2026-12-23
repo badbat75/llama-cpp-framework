@@ -78,6 +78,7 @@ pub fn backend(
                 name: (*name).into(),
                 profile: (*profile).into(),
                 tags: Vec::new(),
+                usage: None,
             })
             .collect(),
     }

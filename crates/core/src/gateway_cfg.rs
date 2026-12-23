@@ -55,6 +55,42 @@ pub fn row_of(name: &str) -> Option<(crate::engine::Engine, &str)> {
     })
 }
 
+/// The use (`text`, `embedding`, `rerank`) the render `models` gives llama.cpp's model
+/// `section`: what its section over `[*]` declares, in llama.cpp's spellings.
+pub fn model_use(models: &str, section: &str) -> &'static str {
+    let mut keys = ini::section_keys(models, "*");
+    keys.extend(ini::section_keys(models, section));
+    let last = |spellings: &[&str]| {
+        keys.iter()
+            .rev()
+            .find(|(key, _)| spellings.contains(&key.as_str()))
+            .map(|(_, value)| value.as_str())
+    };
+    let on = |spellings| last(spellings).and_then(crate::flags::valued_on) == Some(true);
+    let embeddings = on(&["embeddings", "embedding", "LLAMA_ARG_EMBEDDINGS"]);
+    if on(&["rerank", "reranking", "LLAMA_ARG_RERANKING"])
+        || (embeddings && last(&["pooling", "LLAMA_ARG_POOLING"]) == Some("rank"))
+    {
+        "rerank"
+    } else if embeddings {
+        "embedding"
+    } else {
+        "text"
+    }
+}
+
+/// The paths a model of this use answers on this engine; `None` for a use not known.
+pub fn endpoints(engine: crate::engine::Engine, usage: &str) -> Option<&'static [&'static str]> {
+    use crate::engine::Engine::{LlamaCpp, Strata};
+    match (engine, usage) {
+        (LlamaCpp, "text") => Some(&["/v1/chat/completions", "/v1/completions", "/v1/responses"]),
+        (LlamaCpp, "embedding") => Some(&["/v1/embeddings"]),
+        (LlamaCpp, "rerank") => Some(&["/v1/rerank"]),
+        (Strata, "text") => Some(&["/v1/chat/completions", "/v1/responses"]),
+        _ => None,
+    }
+}
+
 /// The one section the file may hold.
 const GATEWAY: &str = "Gateway";
 

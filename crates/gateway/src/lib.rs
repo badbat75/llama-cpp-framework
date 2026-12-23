@@ -582,12 +582,20 @@ impl Shared {
                     }
                     _ => probe::Class::Unknown,
                 };
+                let engine = pai_core::gateway_cfg::row_of(&backend.name).map(|(engine, _)| engine);
                 let models: Vec<serde_json::Value> = backend
                     .models
                     .iter()
                     .map(|model| {
                         let routed = routable.contains(&model.name);
-                        json!({"name": model.name, "listed": routed, "routed": routed})
+                        let paths =
+                            engine
+                                .zip(model.usage.as_deref())
+                                .and_then(|(engine, usage)| {
+                                    pai_core::gateway_cfg::endpoints(engine, usage)
+                                });
+                        json!({"name": model.name, "listed": routed, "routed": routed,
+                               "endpoints": paths})
                     })
                     .collect();
                 json!({
