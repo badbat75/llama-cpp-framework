@@ -562,6 +562,21 @@ remove the configuration and add another, losing its settings.
 - Done when: from the web UI, a configuration's model is changed in one save on both engines, a model its engine cannot serve is refused
   in words, and the instance says a restart is needed.
 
+### 45. The logs in a window of their own (user, 2026-12-23)
+
+Covers: the web UI's logs (step 13d). The user's words: remove the Logs menu, keep the link on the instances; a click opens a new
+window that looks like today's log frame, with no header and no menu, and fits the browser window; following the log can be switched,
+is on by default, and scrolls while the window is open, also when it is not in the foreground.
+
+- Decided (user, 2026-12-23): the logs that belong to no instance open from Settings, the gateway's from Gateway, the manager's and
+  the web service's from System, in the same kind of window; the window keeps one thin bar with the log's name, the filter, Follow and
+  Download.
+- To check in the design: the stream's bounds (2 a session, 8 a bff) against several windows following by default, a session's idle
+  end while a window follows, and a background window, where the browser slows timers and stops animation frames.
+- Brief: `fe/briefs/129-log-window.md`.
+- Done when: no Logs entry in the menu, every log opens in its own window from its instance or its Settings page, fills it at any
+  size, and follows from the start, in the background too.
+
 ### 38. Strata on Windows: our MSI (S10f) (user, 2026-12-17)
 
 S10 designed 2026-12-23 (ARCHITECTURE.md "Strata as the second engine", section (12)): upstream runs natively on Windows; the
