@@ -14,6 +14,7 @@ it. Refresh with `git apply --3way` on a clean checkout of the tag, and update i
 | `0006-qwen4exp-mtp-graph-realloc` | The same fix on `qwen4exp` (Qwen3.8-Flash-Next) | Our port, not published |
 | `0007-hf-oauth-token` | Accepts Hugging Face OAuth access tokens (`hf_oauth_`) in `is_valid_hf_token` | No equivalent |
 | `0008-hip-staged-upload-multirow-pr35322` | Groups the HIP staged upload's small rows into ~1 MiB chunks, so a split-mode tensor load does not hang | Upstream PR #35322, merged 2026-12-22 |
+| `next/0009-nemochonk-graph-realloc` | Stops graph reallocations on `nemochonk`, target and MTP draft; not applied by the build until the bundled release has `nemochonk` | Our patch, not published |
 
 `0002`, `0003` and `0004` were dropped to reduce upkeep, and performance has dropped since. Whether to bring
 them back is open: see "Decide whether to bring back patches 0002 to 0004" in
@@ -160,3 +161,34 @@ Without any fix the load never finished (the issue).
 under `load_all_data`.
 
 **Drop it** at the first bundled release that contains #35322 (merged upstream 2026-12-22, after v1.2.0).
+
+## `next/0009-nemochonk-graph-realloc`
+
+sha256 `ab69cdb950d4f6007feb75d0b31656473792bf96ec2fd01378bb66b1ceffbf27`. Our patch, not published. Applies
+after `0008` on `b13550`. **It does not apply to `v1.2.0`**, which has no `src/models/nemochonk.cpp`, and a build
+stops on a patch that does not apply: so it waits in `next/`, which the build does not read, and moves up here at
+the first bundled release that has `nemochonk`. `0006` needs `git apply -C1` on `b13550`.
+
+**What it does.** A graph with another node count than the planned one replaces the reserved plan with one
+sized for the current ubatch, and each later growth plans again. Two things changed the count:
+
+- `build_indexer_mask` built no mask up to `indexer.top_k` cells. It now always builds it, keeping
+  `min(top_k, cells)` of them.
+- The MTP draft took its state from the target's device rows (catch-up decodes) or from the host (draft
+  decodes), one node apart. It now builds both and selects one, and does the same for the token or embedding
+  input. In `llama-graph.cpp` only `nemochonk` asks for this; other architectures build what they built.
+
+**Measured** (CPU only, a tiny random model with the real layer layout, `draft-mtp` with 2 drafts, partial
+rejections, ubatches of 1 to 512, embedding inputs, a context crossing 2048 cells; the device rows enabled by
+a test-only change, the CPU having no events). After the reserves, re-plans in both contexts: hundreds without
+the patch, 0 with it. Target logits and draft tokens with their probabilities: bit-identical.
+
+**Not measured.** Anything on a GPU: the `ggml_dup` branches (run on CPU by forcing them), the split copies,
+the fused top-k mask with fewer cells than `top_k`, speed, and memory. By the tensor shapes the draft's
+compute buffer may grow by a few MiB (embedding length x draft ubatch per added tensor) and the target's
+reserve not at all. Below `top_k` cells the indexer now runs.
+
+**Confirming it is live.** After the load, requests from an empty context past 2048 tokens log no
+`sched_graph_realloc` line. That line is silent when the backend assignments changed, so also compare the splits.
+
+**Drop it** when the bundled release's `nemochonk` keeps one topology in both places.

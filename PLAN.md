@@ -445,6 +445,11 @@ record: `git log`). Its open items were rechecked against the code on 2026-12-23
 
 Waiting for a start, a measurement or upstream:
 
+- **NemoChonk's graph reallocations** (user, 2026-12-23; 42725 log lines in two days): the patch is written, proven on CPU with a tiny
+  random model and reviewed, in `patches/llama.cpp/next/` because v1.2.0 has no `nemochonk`. Left: the run on the real model against the
+  unpatched build (user's go-ahead): no `sched_graph_realloc` line across 2048 tokens, with an image and with the draft; the same greedy
+  answers; decode, short-prompt prefill, splits per draft decode and VRAM. Then into this node's build, and out of `next/` at the first
+  release that has `nemochonk`.
 - **At the next llama.cpp release, patch 0006 needs one context line refreshed** (`hparams.n_embd_out()` is `n_embd_nextn()` upstream, seen at
   b13550 on 2026-12-23): it was left out of this node's `+pai5+b13550` build for that (user), and is back, refreshed, in `+pai6+b13550`.
 - **At the next llama.cpp or Strata release, first the newest SDKs** (user, 2026-12-23; not in 2.99.8): seen that day CUDA 13.5.1 (here
