@@ -1,36 +1,21 @@
-//! The ROCm runtime package, named by its dist, and the links the engine's
-//! packages hold into it (ARCHITECTURE.md, "One copy of the GPU runtimes for
-//! every engine").
+//! The GPU runtime packages, `private-ai-<sdk>-<dist>`: their payloads, their
+//! texts, the engine's folder links into them and Strata's links into the
+//! ROCm one (ARCHITECTURE.md, "One copy of the GPU runtimes for every
+//! engine").
 
+use crate::common::components::{self, Component};
 use crate::common::licenses;
 pub use crate::common::rocm_package::{package, PACKAGE_PREFIX, REVISION};
-use crate::common::util::{cmd, run};
+use crate::common::util::{self, cmd, run};
 use anyhow::{bail, Context, Result};
 use std::fs;
 use std::path::{Path, PathBuf};
-
-/// The build revision of `llama.cpp-rocm` on the same dist.
-macro_rules! links_revision {
-    () => {
-        "1"
-    };
-}
-
-/// The `.rpm` Release of `llama.cpp-rocm` as links. It starts with a digit:
-/// rpm ranks letters below digits, and the package before the links has a
-/// numeric release.
-pub const LINKS_RPM_RELEASE: &str = concat!("1.pai", links_revision!());
 
 /// The folder of the engine's libraries and runtimes, under a package root.
 const BASE: &str = "usr/lib/private-ai";
 
 /// The libraries of the dist that only the other engine loads.
 const OTHER_ENGINE: [&str; 2] = ["libhiprtc.so.7", "libhiprtc-builtins.so.7"];
-
-/// The version of `llama.cpp-rocm` once it is links into the runtime of `dist`.
-pub fn linked_version(dist: &str) -> String {
-    format!("{dist}+pai{}", links_revision!())
-}
 
 /// The files and links under `dir`, at any depth, not following links.
 fn files_under(dir: &Path) -> Result<Vec<PathBuf>> {
@@ -76,6 +61,112 @@ pub fn build_runtime(rocm_root: &Path, hip: &Path, runtime_root: &Path, dist: &s
     Ok(())
 }
 
+/// The dist folder of an SDK version: NCCL's part of the CUDA one is not in it.
+fn dist_of(sdk_version: &str) -> &str {
+    sdk_version.split('+').next().unwrap_or(sdk_version)
+}
+
+/// The name of the runtime package of `c` at `sdk_version`.
+pub fn package_of(c: Component, sdk_version: &str) -> String {
+    format!("private-ai-{}-{}", c.suffix(), dist_of(sdk_version))
+}
+
+/// The version of that package: its revision, with the NCCL that travels in
+/// the CUDA one.
+pub fn version_of(sdk_version: &str) -> String {
+    match sdk_version.split_once('+') {
+        Some((_, more)) => format!("{REVISION}+{more}"),
+        None => REVISION.to_string(),
+    }
+}
+
+/// Whether `name` is the name of a runtime package.
+pub fn is_package(name: &str) -> bool {
+    Component::RUNTIMES
+        .iter()
+        .any(|c| name.starts_with(&format!("private-ai-{}-", c.suffix())))
+}
+
+/// The licence folder of the runtime package, under a package root.
+pub fn licences(c: Component, sdk_version: &str) -> String {
+    format!(
+        "usr/share/private-ai/licenses/{}-{}",
+        c.suffix(),
+        dist_of(sdk_version)
+    )
+}
+
+/// Turns the split runtime trees of `built` (each with its SDK version) under
+/// `roots` into the runtime packages' payloads, and gives the engine's tree
+/// its folder links and version files. `hip` is the ROCm dist.
+pub fn stage_runtimes(roots: &Path, hip: &Path, built: &[(Component, String)]) -> Result<()> {
+    let llama = components::root(roots, Component::Llama);
+    for (c, sdk_version) in built {
+        let root = components::root(roots, *c);
+        let dist = dist_of(sdk_version);
+        if *c == Component::Rocm {
+            let staged = roots.join("rocm-runtime");
+            build_runtime(&root, hip, &staged, dist)?;
+            util::remove_all(&root)?;
+            fs::rename(&staged, &root)?;
+        } else {
+            let base = root.join(BASE);
+            let into = base.join(c.suffix()).join(dist);
+            fs::create_dir_all(&into)?;
+            fs::rename(base.join("lib"), into.join("lib"))
+                .with_context(|| format!("moving the libraries into {}", into.display()))?;
+        }
+        let links = llama.join(BASE).join("lib");
+        fs::create_dir_all(&links)?;
+        let link = links.join(c.suffix());
+        std::os::unix::fs::symlink(Path::new("..").join(c.suffix()).join(dist), &link)
+            .with_context(|| format!("linking {}", link.display()))?;
+        let versions = llama.join(components::ENGINE_VERSIONS_DIR);
+        fs::create_dir_all(&versions)?;
+        fs::write(versions.join(c.package()), format!("{sdk_version}\n"))?;
+    }
+    Ok(())
+}
+
+/// What a runtime package calls its SDK.
+fn sdk_name(c: Component, sdk_version: &str) -> &'static str {
+    match c {
+        Component::Cuda if sdk_version.contains("+nccl.") => "CUDA and NCCL",
+        Component::Cuda => "CUDA",
+        Component::Vulkan => "Vulkan loader",
+        _ => "ROCm",
+    }
+}
+
+/// The summary and the description line of a runtime package.
+fn words(c: Component, sdk_version: &str) -> (String, String) {
+    let (sdk, dist) = (sdk_name(c, sdk_version), dist_of(sdk_version));
+    if c == Component::Rocm {
+        return (
+            format!("ROCm {dist} runtime and kernels for the Private AI engines"),
+            "The ROCm runtime libraries and kernel files the engines' packages link to."
+                .to_string(),
+        );
+    }
+    (
+        format!("{sdk} {dist} runtime for the Private AI engines"),
+        format!("The {sdk} libraries the engines load."),
+    )
+}
+
+/// The `copyright` of the runtime package of `c` at the SDK's `version`.
+pub fn copyright(c: Component, version: &str, readme: &str) -> String {
+    format!(
+        "{} holds the {} {} libraries the engines load,\n\
+         redistributed unmodified, each under its own licence.\n\
+         The full texts are in /{}:\n\n{readme}",
+        package_of(c, version),
+        sdk_name(c, version),
+        dist_of(version),
+        licences(c, version),
+    )
+}
+
 /// Whether `shipped` is `held` once a copy of `held` (written at `scratch`)
 /// has RUNPATH `$ORIGIN`.
 fn equal_but_for_runpath(shipped: &[u8], held: &Path, scratch: &Path) -> Result<bool> {
@@ -91,27 +182,6 @@ fn equal_but_for_runpath(shipped: &[u8], held: &Path, scratch: &Path) -> Result<
     let equal = patched && fs::read(scratch)? == shipped;
     fs::remove_file(scratch)?;
     Ok(equal)
-}
-
-/// Replaces each file of `package_root` that the runtime of `dist` under
-/// `runtime_root` holds with a link to it, after comparing the two.
-pub fn link(package_root: &Path, runtime_root: &Path, dist: &str) -> Result<()> {
-    let base = package_root.join(BASE);
-    let runtime = runtime_root.join(BASE).join("rocm").join(dist);
-    let scratch = runtime_root.with_extension("runpath");
-    for file in files_under(&base)? {
-        let rel = file.strip_prefix(&base)?;
-        let held = runtime.join(rel);
-        if file.is_symlink() || !held.is_file() {
-            continue;
-        }
-        // Relative, both ends being under the same folder.
-        let mut target: PathBuf = rel.components().skip(1).map(|_| "..").collect();
-        target.extend(["rocm", dist]);
-        target.push(rel);
-        replace_with_link(&file, &held, &target, &scratch, dist)?;
-    }
-    Ok(())
 }
 
 /// Replaces `file` with a link to `target`, where `held` of the runtime of
@@ -225,9 +295,10 @@ pub fn targets_cover(llama: &str, strata: &str) -> Result<()> {
     Ok(())
 }
 
-/// The `.deb` control file of the runtime package of `dist`.
+/// The `.deb` control file of the runtime package of `c`.
 pub fn deb_control(
-    dist: &str,
+    c: Component,
+    sdk_version: &str,
     arch: &str,
     maintainer: &str,
     installed_size: &str,
@@ -238,12 +309,14 @@ pub fn deb_control(
     } else {
         format!("Depends: {depends}\n")
     };
+    let (summary, description) = words(c, sdk_version);
     format!(
-        "Package: {}\nVersion: {REVISION}\nArchitecture: {arch}\nMaintainer: {maintainer}\n\
+        "Package: {}\nVersion: {}\nArchitecture: {arch}\nMaintainer: {maintainer}\n\
          Installed-Size: {installed_size}\n{depends}Section: utils\nPriority: optional\n\
-         Description: ROCm {dist} runtime and kernels for the Private AI engines\n \
-         The ROCm runtime libraries and kernel files the engines' packages link to.\n",
-        package(dist)
+         Description: {summary}\n \
+         {description}\n",
+        package_of(c, sdk_version),
+        version_of(sdk_version),
     )
 }
 
@@ -263,13 +336,17 @@ fn library_stems(root: &Path) -> String {
     stems.into_iter().collect::<Vec<_>>().join("|")
 }
 
-/// The `.spec` of the runtime package of `dist`, whose payload is `root`.
-pub fn rpm_spec(dist: &str, license: &str, root: &Path) -> String {
-    let package = package(dist);
+/// The `.spec` of the runtime package of `c`, whose payload is `root`.
+pub fn rpm_spec(c: Component, sdk_version: &str, license: &str, root: &Path) -> String {
+    let package = package_of(c, sdk_version);
+    let version = version_of(sdk_version);
+    let (summary, description) = words(c, sdk_version);
+    // libcuda is the NVIDIA driver's, which no package provides.
+    let driver = if c == Component::Cuda { "|libcuda" } else { "" };
     let files: String = [
-        format!("{BASE}/rocm/{dist}"),
+        format!("{BASE}/{}/{}", c.suffix(), dist_of(sdk_version)),
         format!("usr/share/doc/{package}"),
-        format!("usr/share/private-ai/licenses/rocm-{dist}"),
+        licences(c, sdk_version),
     ]
     .iter()
     .filter(|dir| root.join(dir).is_dir())
@@ -277,9 +354,9 @@ pub fn rpm_spec(dist: &str, license: &str, root: &Path) -> String {
     .collect();
     format!(
         r#"Name:           {package}
-Version:        {REVISION}
+Version:        {version}
 Release:        1
-Summary:        ROCm {dist} runtime and kernels for the Private AI engines
+Summary:        {summary}
 License:        {license}
 
 %global debug_package %{{nil}}
@@ -288,10 +365,10 @@ License:        {license}
 %global _build_id_links none
 %global _binary_payload w3T0.zstdio
 %global __provides_exclude_from ^/{BASE}/.*$
-%global __requires_exclude ^({libraries})\\.so
+%global __requires_exclude ^({libraries}{driver})\\.so
 
 %description
-The ROCm runtime libraries and kernel files the engines' packages link to.
+{description}
 
 %install
 cp -a "{root}/." "%{{buildroot}}/"

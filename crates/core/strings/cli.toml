@@ -1135,3 +1135,7 @@ switcher-round-panicked = "a round of the engine switcher failed; the next one r
 # The second record of `SetInstanceTurns` was not written and the first could not be put back:
 # {0} is that record, {1} the system's error.
 turns-not-put-back = "`{0}` keeps the new turns, its old text could not be written back: {1}"
+# `xtask package` of the engine on a machine with no patchelf.
+xtask-no-patchelf = "patchelf not found: the engine's packages cannot be given their RUNPATH. Run scripts/00-install-prerequisites.sh (or: sudo apt-get install patchelf)"
+# `xtask install` picked a llama.cpp package whose GPU libraries were packages of their own: {0} is the file.
+xtask-old-engine-package = "{0} still names the llama.cpp-<sdk> GPU packages, so it would be installed with no GPU library. Run cargo run -p xtask -- package llama.cpp first."

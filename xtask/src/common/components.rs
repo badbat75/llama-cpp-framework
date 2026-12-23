@@ -16,11 +16,10 @@
 //!   which ggml-base itself links, so it comes with llama.cpp and not with
 //!   ROCm; and its instance unit `llama.cpp@.service`. Nothing else of the
 //!   framework.
-//! - `rocm`, `cuda`, `vulkan`: the external runtimes and nothing else, the
-//!   engine's (`llama.cpp-<sdk>`). ggml
-//!   loads a backend at start and skips it when its runtime is missing, so
-//!   each is optional, and each is versioned by its SDK: a new llama.cpp on the
-//!   same SDK leaves them as they are.
+//! - `rocm`, `cuda`, `vulkan`: the external runtimes and nothing else, each
+//!   versioned by its SDK, so a new llama.cpp on the same SDK leaves them as
+//!   they are. On Linux their files make the `private-ai-<sdk>-<dist>`
+//!   packages (`rocm_runtime`); on macOS the package is `llama.cpp-<sdk>`.
 
 use crate::common::macos_pkg;
 use crate::common::versions_share::runtime_package;
@@ -309,7 +308,7 @@ pub fn of_product(product: Option<Product>) -> Vec<Component> {
 /// (the patches, the build options, the package's scripts or files), back
 /// to 1 at every new llama.cpp release.
 #[cfg(any(target_os = "linux", test))]
-pub const LLAMA_CPP_REVISION: u32 = 5;
+pub const LLAMA_CPP_REVISION: u32 = 6;
 
 /// The version of the llama.cpp package built from release `llama_build`
 /// (`v1.1.0`): `1:1.1.0+pai<LLAMA_CPP_REVISION>`, with `+<ref>` after the

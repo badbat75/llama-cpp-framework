@@ -545,63 +545,181 @@ fn gw4b_the_gateway_package_is_stale_when_pai_gateway_is_newer() {
     );
 }
 
-#[test]
-fn gs3_the_install_takes_the_runtime_llama_cpp_rocm_links_into() {
-    let tmp = Tmp::new("gs3");
-    let dir = tmp.0.join("dist");
-    std::fs::create_dir_all(&dir).unwrap();
-    let engine = package_at(&dir, "llama.cpp-v1.0.0+pai5-amd64.deb", 1_000);
-    let rocm = package_at(&dir, "llama.cpp-rocm-v10.2.0+pai1-amd64.deb", 1_000);
-    let cli = package_at(&dir, "private-ai-framework-cli-v1.0.0-amd64.deb", 1_000);
-    let pick = |files: &[&PathBuf]| files.iter().map(|p| (*p).clone()).collect::<Vec<_>>();
+const RT: [&str; 3] = [
+    "private-ai-rocm-10.2.0",
+    "private-ai-cuda-13.5.0",
+    "private-ai-vulkan-1.4.363.1",
+];
 
-    // A runtime llama.cpp-rocm needs and dist/ does not hold.
-    let other = package_at(&dir, "private-ai-rocm-10.3.0-v1-amd64.deb", 3_000);
-    let missing = with_runtime(&dir, pick(&[&engine, &rocm]), "-amd64.deb");
-    let err = missing.expect_err("no runtime of 10.2.0 in dist/");
-    assert!(err.to_string().contains("private-ai-rocm-10.2.0"), "{err}");
-
-    package_at(&dir, "private-ai-rocm-10.2.0-v1-amd64.deb", 1_000);
-    let newest = package_at(&dir, "private-ai-rocm-10.2.0-v2-amd64.deb", 2_000);
-    assert_eq!(
-        with_runtime(&dir, pick(&[&engine, &rocm]), "-amd64.deb").unwrap(),
-        pick(&[&engine, &newest, &rocm]),
-        "the newest runtime of its dist, not {}",
-        other.display()
-    );
-    assert_eq!(
-        with_runtime(&dir, pick(&[&cli]), "-amd64.deb").unwrap(),
-        pick(&[&cli]),
-        "no llama.cpp-rocm, no runtime"
-    );
-
-    let code = include_str!("install.rs")
-        .split("\n#[cfg(test)]\n#[path")
-        .next()
+/// A small `llama.cpp` package in `dir` with the engine's relations.
+fn small_engine(dir: &Path, deb: bool) -> PathBuf {
+    let tree = dir.with_extension(if deb { "deb-tree" } else { "rpm-tree" });
+    std::fs::create_dir_all(&tree).unwrap();
+    if deb {
+        std::fs::create_dir_all(tree.join("DEBIAN")).unwrap();
+        std::fs::write(
+            tree.join("DEBIAN/control"),
+            "Package: llama.cpp\nVersion: 1:1.0.0+pai6\nArchitecture: all\n\
+             Maintainer: t <t@example.invalid>\n\
+             Depends: libc6, private-ai-vulkan-1.4.363.1 (>= 1)\n\
+             Recommends: private-ai-rocm-10.2.0 (>= 1), private-ai-cuda-13.5.0 (>= 1+nccl.2.32.6)\n\
+             Description: t\n",
+        )
         .unwrap();
-    let run = code.split("pub fn run(").nth(1).expect("run()");
-    let run = run.split("\nfn ").next().unwrap();
+        let file = dir.join("llama.cpp-v1.0.0+pai6-amd64.deb");
+        run_cmd(
+            cmd("dpkg-deb")
+                .args(["--root-owner-group", "--build"])
+                .arg(&tree)
+                .arg(&file),
+        )
+        .expect("a small llama.cpp .deb");
+        return file;
+    }
+    let file = dir.join("llama.cpp-v1.0.0+pai6-x86_64.rpm");
+    let spec = tree.join("llama.spec");
+    std::fs::write(
+        &spec,
+        "Name: llama.cpp\nEpoch: 1\nVersion: 1.0.0\nRelease: pai6\nSummary: t\nLicense: MIT\n\
+         AutoReqProv: no\nRequires: private-ai-vulkan-1.4.363.1 >= 1\n\
+         Recommends: private-ai-rocm-10.2.0 >= 1\n\
+         Recommends: private-ai-cuda-13.5.0 >= 1+nccl.2.32.6\n\
+         %description\nt\n%files\n",
+    )
+    .unwrap();
+    run_cmd(
+        cmd("rpmbuild")
+            .args(["-bb", "--quiet", "--target", "x86_64"])
+            .args([
+                "--define",
+                &format!("_topdir {}", tree.join("top").display()),
+            ])
+            .args([
+                "--define",
+                &format!("_dbpath {}", tree.join("db").display()),
+            ])
+            .args(["--define", &format!("_rpmdir {}", dir.display())])
+            .args(["--define", "_rpmfilename llama.cpp-v1.0.0+pai6-x86_64.rpm"])
+            .arg(&spec),
+    )
+    .expect("a small llama.cpp .rpm");
+    file
+}
+
+/// Both formats; the rpm only where rpmbuild is installed.
+fn formats() -> Vec<(bool, &'static str)> {
+    let mut all = vec![(true, "-amd64.deb")];
+    if which("rpmbuild").is_some() {
+        all.push((false, "-x86_64.rpm"));
+    }
+    all
+}
+
+#[test]
+fn rt2_install_takes_every_runtime_llama_cpp_names_and_no_old_package() {
+    for (deb, tail) in formats() {
+        let tmp = Tmp::new(&format!("rt2-{deb}"));
+        let dir = tmp.0.join("dist");
+        let engine = small_engine(&dir, deb);
+        let file = |stem: String, secs: u64| package_at(&dir, &format!("{stem}{tail}"), secs);
+        // Left there by earlier builds.
+        for sdk in ["rocm", "cuda", "vulkan"] {
+            file(format!("llama.cpp-{sdk}-v10.2.0+pai1"), 9_000);
+        }
+        file("private-ai-rocm-10.3.0-v1".into(), 9_000);
+        file("private-ai-cuda-13.5.0-v1+nccl.2.32.3".into(), 1_000);
+        let want = [
+            file("private-ai-rocm-10.2.0-v1".into(), 2_000),
+            file("private-ai-cuda-13.5.0-v1+nccl.2.32.6".into(), 2_000),
+            file("private-ai-vulkan-1.4.363.1-v1".into(), 2_000),
+        ];
+        for product in [Some(Product::Llama), None] {
+            let got = from_dist(&dir, product, deb, tail).expect("the set");
+            assert_eq!(got.len(), 4, "{got:?}");
+            let at = got.iter().position(|p| *p == engine).expect("the engine");
+            for runtime in &want {
+                let i = got.iter().position(|p| p == runtime);
+                assert!(i.is_some_and(|i| i < at), "{}: {got:?}", runtime.display());
+            }
+        }
+        assert_eq!(
+            from_dist(&dir, Some(Product::Framework), deb, tail).expect("none"),
+            Vec::<PathBuf>::new()
+        );
+    }
+}
+
+#[test]
+fn rt2_install_stops_naming_a_runtime_dist_does_not_hold() {
+    let tail = "-amd64.deb";
+    for missing in RT {
+        let tmp = Tmp::new(&format!("rt2-missing-{missing}"));
+        let dir = tmp.0.join("dist");
+        small_engine(&dir, true);
+        for package in RT.iter().filter(|p| **p != missing) {
+            package_at(&dir, &format!("{package}-v1{tail}"), 1_000);
+        }
+        let err = from_dist(&dir, None, true, tail).expect_err(missing);
+        assert!(format!("{err:#}").contains(missing), "{err:#}");
+    }
+}
+
+/// The newest llama.cpp in dist/ can still be a `+pai5` one, whose GPU
+/// libraries were in `llama.cpp-<sdk>`: installing it alone would leave the
+/// engine with none.
+#[test]
+fn rt2_install_refuses_an_engine_package_that_names_the_old_runtimes() {
+    let tail = "-amd64.deb";
+    let tmp = Tmp::new("rt2-old-engine");
+    let dir = tmp.0.join("dist");
+    let tree = tmp.0.join("tree");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::create_dir_all(tree.join("DEBIAN")).unwrap();
+    std::fs::write(
+        tree.join("DEBIAN/control"),
+        "Package: llama.cpp\nVersion: 1:1.0.0+pai5\nArchitecture: all\n\
+         Maintainer: t <t@example.invalid>\n\
+         Depends: libc6, llama.cpp-vulkan (= 1.4.363.1)\n\
+         Recommends: llama.cpp-rocm (= 10.2.0), llama.cpp-cuda (= 13.5.0)\n\
+         Description: t\n",
+    )
+    .unwrap();
+    let file = "llama.cpp-v1.0.0+pai5-amd64.deb";
+    run_cmd(
+        cmd("dpkg-deb")
+            .args(["--root-owner-group", "--build"])
+            .arg(&tree)
+            .arg(dir.join(file)),
+    )
+    .expect("a small +pai5 llama.cpp");
+    for sdk in ["rocm", "cuda", "vulkan"] {
+        package_at(&dir, &format!("llama.cpp-{sdk}-v10.2.0+pai5{tail}"), 1_000);
+    }
+    let err = from_dist(&dir, Some(Product::Llama), true, tail)
+        .expect_err("an engine with no GPU library");
+    let text = format!("{err:#}");
     assert!(
-        run.contains("with_runtime("),
-        "run() never adds the runtime"
+        text.contains(file) && text.contains("package llama.cpp"),
+        "{text}"
     );
 }
 
 #[test]
-fn gs3_apt_marks_the_runtime_as_installed_automatically() {
-    let named = |file: &str, name: &str| {
-        let mut p = pkg(file, "1", "");
+fn rt2_apt_takes_all_in_one_transaction_and_marks_the_three_runtimes_automatic() {
+    let named = |name: &str| {
+        let mut p = pkg(&format!("/d/{name}.deb"), "1", "");
         p.name = name.into();
         p
     };
-    let pkgs = [
-        named("/d/rt.deb", "private-ai-rocm-10.2.0"),
-        named("/d/rocm.deb", "llama.cpp-rocm"),
-    ];
+    let pkgs: Vec<Package> = RT.iter().chain(&["llama.cpp"]).map(|n| named(n)).collect();
     let commands = install_commands(&pkgs, true, &|_| false);
     assert_eq!(commands.len(), 2, "{commands:?}");
     assert_eq!(commands[0][..2], ["apt-get", "install"]);
-    assert_eq!(commands[1], ["apt-mark", "auto", "private-ai-rocm-10.2.0"]);
+    for n in RT.iter().chain(&["llama.cpp"]) {
+        assert!(commands[0].contains(&format!("/d/{n}.deb")), "{commands:?}");
+    }
+    assert_eq!(commands[1][..2], ["apt-mark", "auto"]);
+    assert_eq!(commands[1][2..], RT);
 }
 
 #[test]

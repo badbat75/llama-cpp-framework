@@ -10087,7 +10087,7 @@ takes a versioned library only when a link in `bin/` points at it.
 3. CUDA and Vulkan take the same shape (`private-ai-cuda-<dist>`, `private-ai-vulkan-<dist>`): brought forward by the user on
    2026-12-23 as `PLAN.md` step 50, with the `llama.cpp-<sdk>` packages gone. Design below.
 
-### No `llama.cpp-<sdk>` packages: the engine takes its libraries from `private-ai-<sdk>` (`PLAN.md` step 50, user 2026-12-23): designed 2026-12-23, not built
+### No `llama.cpp-<sdk>` packages: the engine takes its libraries from `private-ai-<sdk>` (`PLAN.md` step 50, user 2026-12-23): RT1 and RT2 built 2026-12-23, not installed yet
 
 **Decision.** `llama.cpp-rocm`, `-cuda` and `-vulkan` go. The libraries sit in `private-ai-rocm-<dist>` (as it is, revision 1),
 `private-ai-cuda-<dist>` and `private-ai-vulkan-<dist>`, one folder each. `llama.cpp` ships three folder links that name the runtimes
@@ -10158,7 +10158,7 @@ closes that at the cost of 1 MB: apt and rpm refuse the lone file and change not
 their own vendor's file still gets an engine without that backend; `xtask install` picking from `dist/` refuses that case (RT2), a
 hand-typed command does not.
 
-**For the user to confirm**, since both narrow rulings of his of 2026-12-23: folder links with a new RUNPATH (above), and `Recommends` for ROCm
+**Confirmed by the user on 2026-12-23**, since both narrow earlier rulings of his: folder links with a new RUNPATH (above), and `Recommends` for ROCm
 and CUDA ("each package of links has the shared one as a hard dependency" was said of the packages that go). `Depends` for all three is a
 one-line change: never an engine without its libraries, at 1.5 GB of downloads on every machine.
 
@@ -10211,7 +10211,7 @@ RT1 and RT2 are deployed together: with RT1 alone, an engine at `+pai5` has no l
 | Slice | Files | Tests | Check |
 | --- | --- | --- | --- |
 | RT1: a runtime counts only when its link resolves | `crates/core/src/{versions,bff_cfg}.rs`, `crates/manager/src/manager/service.rs` (`engine_has_rocm`), `crates/bff/src/node.rs`, `crates/app/src/hwmon/sdk.rs` (its two candidate paths, code nothing calls today) | A version file with a dangling link is not listed, with a live one is; `None` keeps today's answer (Windows); a CUDA-only node is not ROCm; Strata's rows unaffected | The crates' tests green. Not deployed |
-| RT2: the packages and `xtask install` | `xtask/src/common/{rocm_runtime,rocm_package,components,versions_share}.rs`, `xtask/src/linux/{package,install}.rs`, their tests. Out: `link`, `linked_version`, `LINKS_RPM_RELEASE`, `runtime_copyright`, the exact-version relations | The payload of each runtime; three links, none for an SDK not built; the relations in both formats, 2.4's names included; the old small packages of 2.99.7 and of 2.99.8 replaced in a scratch root, and back; nothing on Linux named `llama.cpp-<sdk>`, macOS unchanged; `install` takes from `dist/` every `private-ai-<sdk>-*` the picked `llama.cpp` depends on or recommends, stops naming one that is missing, ignores old `llama.cpp-<sdk>` files left there, marks all three automatic | `xtask package llama.cpp`: 4 packages per format. `private-ai-rocm-10.2.0` has the installed one's file list and sha256s (else stop: Strata's bytes would change). `ldd` of the three backends with `LD_LIBRARY_PATH` unset names nothing missing but `libcuda.so.1`, once installed |
+| RT2: the packages and `xtask install` | `xtask/src/common/{rocm_runtime,rocm_package,components,versions_share}.rs`, `xtask/src/linux/{package,install}.rs`, their tests. Out: `link`, `linked_version`, `LINKS_RPM_RELEASE`, `runtime_copyright`, the exact-version relations | The payload of each runtime; three links, none for an SDK not built; the relations in both formats, 2.4's names included; the old small packages of 2.99.7 and of 2.99.8 replaced in a scratch root, and back; nothing on Linux named `llama.cpp-<sdk>`, macOS unchanged; `install` takes from `dist/` every `private-ai-<sdk>-*` the picked `llama.cpp` depends on or recommends, stops naming one that is missing, ignores old `llama.cpp-<sdk>` files left there, refuses a picked `llama.cpp` that still names them (`+pai5` and before: it would be installed with no GPU library), marks all three automatic | `xtask package llama.cpp`: 4 packages per format. `private-ai-rocm-10.2.0` has the installed one's file list and sha256s (else stop: Strata's bytes would change). `ldd` of the three backends with `LD_LIBRARY_PATH` unset names nothing missing but `libcuda.so.1`, once installed |
 | RT3: this node, no code | none | none | Below |
 | RT4: docs | `docs/build-packaging.md`, `docs/build-compiling.md`, `README.md`, `docs/architecture/infrastructure.html`, the `release` skill (its Linux file list, below) | `docs-site --check` | No text names a Linux `llama.cpp-<sdk>` but the upgrade relations |
 
@@ -10223,8 +10223,9 @@ Release list, Linux, per format: `private-ai-framework-{cli,bff,core,gateway}`, 
 `private-ai-vulkan-*` (eight), plus Strata's two. The release notes give the upgrade as one command with every file in it.
 
 **RT3 on the node.** The build tree is at v1.2.0 now, so the engine this node runs needs `xtask build llama.cpp --revision b13550` first (from
-sccache where it hits), then `xtask package`, and one transaction with the framework of RT1. Before: both engines idle, a copy of the four
-`+pai5+b13550`, `-rocm`, `-cuda`, `-vulkan` files and the framework's present. Then:
+sccache where it hits), then `xtask package`, and one transaction with the framework of RT1. The framework's version is raised (2.99.9) and committed before
+anything is packaged: the engine's `Breaks` takes it from the workspace. Before: both engines idle, a copy of the four `+pai5+b13550`,
+`-rocm`, `-cuda`, `-vulkan` files and of 2.99.8's framework files outside the folder being installed from. Then:
 
 1. `dpkg -l` shows no `llama.cpp-<sdk>`; `/usr/lib/private-ai/lib` holds `llvm` and three live links; the same instances run as before.
 2. NemoChonk and the embedding model: a prompt of a few thousand tokens split over both Radeon cards, then `/proc/<pid>/maps`: every ROCm library
@@ -10235,8 +10236,9 @@ sccache where it hits), then `xtask package`, and one transaction with the frame
 **Not visible here:** CUDA. The card is absent, so `libggml-cuda.so` stops at the missing driver and is skipped: that it loads, computes and
 uses NCCL from the new folder waits for an NVIDIA card; `ldd` is the evidence until then.
 
-**Going back:** one `xtask install` of the saved files (`--allow-downgrades` is in it), framework included. Nothing in `/etc` or
-`/var/lib` changes with this step.
+**Going back:** the saved files of 2.99.8, framework included (2.99.9's `-core` needs an engine at `+pai6`), in one
+`apt-get install --allow-downgrades <files>`, with no request in flight. Not with the new `xtask install`: picking from `dist/`, it refuses
+an engine that names `llama.cpp-<sdk>`. Nothing in `/etc` or `/var/lib` changes with this step.
 
 What was run on the real files (2026-12-23, copies in a scratch folder, nothing installed, no engine started): the installed `b13550` libraries
 with the new RUNPATH and the three folder links; `ldd` resolves every ROCm, CUDA and Vulkan library inside the tree, only `libcuda.so.1` missing; with the

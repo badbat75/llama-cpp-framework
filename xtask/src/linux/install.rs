@@ -274,11 +274,11 @@ fn install_commands(pkgs: &[Package], deb: bool, has: &dyn Fn(&str) -> bool) -> 
             ],
             &all,
         )];
-        // A file named to apt counts as asked for by hand: the ROCm runtime
+        // A file named to apt counts as asked for by hand: a GPU runtime
         // is not, so apt's autoremove takes it once nothing needs it.
         let runtimes: Vec<String> = pkgs
             .iter()
-            .filter(|p| p.name.starts_with(rocm_runtime::PACKAGE_PREFIX))
+            .filter(|p| rocm_runtime::is_package(&p.name))
             .map(|p| p.name.clone())
             .collect();
         if !runtimes.is_empty() {
@@ -366,11 +366,7 @@ pub fn run(
 
     let picked = if given.is_empty() {
         let arch = arch_of(deb)?;
-        let found: Vec<PathBuf> = components::newest_in(&out_dir, &format!("-{arch}.{format}"))
-            .into_iter()
-            .filter(|(c, _)| product.is_none_or(|p| c.product() == p))
-            .map(|(_, p)| p)
-            .collect();
+        let found = from_dist(&out_dir, product, deb, &format!("-{arch}.{format}"))?;
         if found.is_empty() {
             bail!(
                 "no {} .{format} for {arch} in {}. Run cargo run -p xtask -- package first.",
@@ -378,7 +374,7 @@ pub fn run(
                 out_dir.display()
             );
         }
-        with_runtime(&out_dir, found, &format!("-{arch}.{format}"))?
+        found
     } else {
         given
     };
@@ -560,25 +556,68 @@ pub fn run_strata(format: Option<&str>, dry_run: bool, backend: Backend) -> Resu
     Ok(())
 }
 
-/// The `picked` package files with the ROCm runtime the picked
-/// `llama.cpp-rocm` links into, taken from `dir`.
-fn with_runtime(dir: &Path, mut picked: Vec<PathBuf>, tail: &str) -> Result<Vec<PathBuf>> {
-    let prefix = format!("{}-v", Component::Rocm.package());
-    let linked = picked.iter().enumerate().find_map(|(at, p)| {
-        let file = name(p);
-        let version = file.strip_prefix(&prefix)?.strip_suffix(tail)?;
-        // A version with no build revision holds its own libraries.
-        let (dist, _) = version.split_once("+pai")?;
-        Some((at, rocm_runtime::package(dist)))
-    });
-    if let Some((at, package)) = linked {
-        let runtime = newest_file_of(dir, &package, tail).with_context(|| {
+/// The package files `install` takes from `dir` when it is given none, empty
+/// when `dir` holds none for `product`.
+fn from_dist(dir: &Path, product: Option<Product>, deb: bool, tail: &str) -> Result<Vec<PathBuf>> {
+    let found: Vec<PathBuf> = components::newest_in(dir, tail)
+        .into_iter()
+        .filter(|(c, _)| !c.is_runtime() && product.is_none_or(|p| c.product() == p))
+        .map(|(_, p)| p)
+        .collect();
+    with_runtime(dir, found, deb, tail)
+}
+
+/// The `picked` package files with the GPU runtimes the picked `llama.cpp`
+/// depends on or recommends, taken from `dir`, ahead of it.
+fn with_runtime(
+    dir: &Path,
+    mut picked: Vec<PathBuf>,
+    deb: bool,
+    tail: &str,
+) -> Result<Vec<PathBuf>> {
+    let engine = picked
+        .iter()
+        .position(|p| components::is_file_of(Component::Llama, &name(p)));
+    let Some(mut at) = engine else {
+        return Ok(picked);
+    };
+    let file = picked[at].clone();
+    let query = |deb_field: &str, rpm_flag: &str| {
+        if deb {
+            output(cmd("dpkg-deb").arg("-f").arg(&file).arg(deb_field))
+        } else {
+            output(cmd("rpm").args(["-qp", rpm_flag]).arg(&file))
+        }
+    };
+    let depends = query("Depends", "--requires")
+        .with_context(|| format!("reading what {} needs", file.display()))?;
+    let recommends = query("Recommends", "--recommends").unwrap_or_default();
+    let named: Vec<&str> = depends
+        .split([',', '\n'])
+        .chain(recommends.split([',', '\n']))
+        .filter_map(|d| d.split_whitespace().next())
+        .collect();
+    // Up to `+pai5` the libraries were in `llama.cpp-<sdk>`: such an engine
+    // would be installed with none.
+    if Component::RUNTIMES
+        .iter()
+        .any(|c| named.contains(&c.package().as_str()))
+    {
+        bail!(
+            "{}",
+            pai_core::strings::fill("xtask-old-engine-package", &[&name(&file)])
+        );
+    }
+    for package in named.into_iter().filter(|d| rocm_runtime::is_package(d)) {
+        let runtime = newest_file_of(dir, package, tail).with_context(|| {
             format!(
-                "no {package} {tail} in {}, which llama.cpp-rocm links into. Run cargo run -p xtask -- package llama.cpp first.",
-                dir.display()
+                "no {package} {tail} in {}, which {} depends on or recommends. Run cargo run -p xtask -- package llama.cpp first.",
+                dir.display(),
+                name(&file)
             )
         })?;
         picked.insert(at, runtime);
+        at += 1;
     }
     Ok(picked)
 }

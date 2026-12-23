@@ -1,11 +1,11 @@
 //! Package phase (cargo run -p xtask -- package): the Linux build as eight .deb
 //! and eight .rpm packages in ./dist/ (common/components.rs says which file goes
-//! where): the framework's command line, web service and core (pai-manager and
-//! its services), and the engine, llama.cpp, with its ROCm, CUDA and Vulkan
-//! runtimes. `xtask package llama` packages the engine and its runtimes
-//! alone, from llama.cpp's build tree; `xtask package framework` the
-//! framework's three alone, from cargo's release dir (the llama.cpp clone only
-//! for its release and licence).
+//! where): the framework's command line, web service, gateway and core
+//! (pai-manager and its services), the engine, llama.cpp, and the ROCm, CUDA
+//! and Vulkan runtimes, `private-ai-<sdk>-<dist>`. `xtask package llama`
+//! packages the engine and the runtimes alone, from llama.cpp's build tree;
+//! `xtask package framework` the framework's alone, from cargo's release dir
+//! (the llama.cpp clone only for its release and licence).
 //! The counterpart of the Windows MSI (windows/package.rs). Requires a successful
 //! build; patchelf, dpkg-dev and rpm come from the prerequisites.
 //!
@@ -29,9 +29,9 @@
 //!                         /usr/lib/private-ai/.kpack), the CUDA libraries, the
 //!                         Vulkan loader. Self-contained: nothing else has to
 //!                         be installed but the GPU drivers.
-//!                         The ROCm files are links into
-//!                         /usr/lib/private-ai/rocm/<dist>/, held by the eighth
-//!                         package, private-ai-rocm-<dist>
+//!                         Each runtime is a package of its own, in
+//!                         /usr/lib/private-ai/<sdk>/<dist>/, which the engine
+//!                         reaches through the folder link lib/<sdk>
 //!                         (common/rocm_runtime.rs).
 //!   /usr/share/private-ai/benchmarks/
 //!                         the benchmark method, read-only: every published
@@ -58,10 +58,10 @@
 //! any more, and take it out (`OLD_CONFIG`). The engine carries its
 //! own version, `1:<release>+pai<N>`, plus `+<ref>` after the counter when
 //! the clone's HEAD sits at a build-number tag (`components::llama_cpp_version`),
-//! and requires nothing of the framework. A runtime carries its
-//! SDK's version and is optional: llama.cpp recommends the one it was built
-//! against and refuses any other, because a backend that cannot resolve a symbol
-//! is skipped at start with nothing but a log line.
+//! and requires nothing of the framework. A runtime's name carries its SDK's
+//! version: llama.cpp depends on the Vulkan one and recommends ROCm's and
+//! CUDA's, and a backend whose runtime is absent is skipped at start with
+//! nothing but a log line.
 //!
 //! No config file is in the package. The server and model profile files
 //! (server@<id>.ini, models.ini, models.ini.disabled) live in
@@ -112,12 +112,11 @@ const LIB_DIR: &str = "usr/lib/private-ai"; // llama.cpp's libraries, the ggml b
 const RT_DIR: &str = "usr/lib/private-ai/lib"; // the bundled GPU runtimes
 const LIBEXEC_DIR: &str = "usr/libexec/private-ai"; // pai-manager, pai-bff, pai-gateway
 /// The RUNPATH of every staged llama.cpp ELF file, by absolute path:
-/// [`LIB_DIR`], [`RT_DIR`] and every directory of the ROCm dist mirrored
-/// under [`RT_DIR`]: the loader searches only what is named here, so the
-/// directory [`rocm_stage_path`] stages a runtime reached through a symlink
-/// of the dist has to be named too (the dist's OpenMP runtime).
-const RUNPATH: &str =
-    "/usr/lib/private-ai:/usr/lib/private-ai/lib:/usr/lib/private-ai/lib/llvm/lib";
+/// [`LIB_DIR`], then under [`RT_DIR`] the engine's own OpenMP runtime and the
+/// folder link into each GPU runtime package.
+const RUNPATH: &str = "/usr/lib/private-ai:/usr/lib/private-ai/lib/llvm/lib:\
+     /usr/lib/private-ai/lib/rocm/lib:/usr/lib/private-ai/lib/cuda/lib:\
+     /usr/lib/private-ai/lib/vulkan/lib";
 
 /// Where a file the build produces is installed, relative to the package
 /// root: an executable of the build's `bin/` (or `pai`) in
@@ -590,7 +589,7 @@ pub fn run(
         }
     }
     if engine && which("patchelf").is_none() {
-        bail!("patchelf not found. Run scripts/00-install-prerequisites.sh (or: sudo apt-get install patchelf).");
+        bail!("{}", pai_core::strings::t("xtask-no-patchelf"));
     }
     if want_deb && which("dpkg-deb").is_none() {
         bail!("dpkg-deb not found: cannot build the .deb (use --rpm for the rpm alone).");
@@ -858,8 +857,7 @@ pub fn run(
         // dists under /mnt/data; a packaged file must find the other llama.cpp
         // libraries and the bundled runtimes. The executables in /usr/bin are not
         // beside them, so $ORIGIN cannot reach them: every llama.cpp ELF gets
-        // RUNPATH (/usr/lib/private-ai, its lib/ with the runtimes and lib/llvm/lib
-        // with libomp, by absolute path). The bundled runtime libraries are left
+        // [`RUNPATH`]. The bundled runtime libraries are left
         // exactly as their vendor built them, and the framework's executables
         // link nothing of llama.cpp and get none (below). LD_LIBRARY_PATH still
         // wins over RUNPATH.
@@ -959,7 +957,7 @@ pub fn run(
             fw_version.clone()
         }
         Component::Llama => engine_version.clone(),
-        Component::Rocm => rocm_runtime::linked_version(&rocm_dist),
+        Component::Rocm => rocm_dist.clone(),
         Component::Cuda => cuda_version.clone(),
         Component::Vulkan => sdk_version(dists.find_vulkan()),
     };
@@ -969,25 +967,13 @@ pub fn run(
         .map(|c| (*c, version_of(*c)))
         .collect();
 
-    // The version of the engine and of each runtime it ships, one file per
-    // package in the folder the web service reads, named after the package and
-    // holding the version this package carries (slice 13). Each file goes to
-    // the package it names (`components::of`), so an engine upgrade rewrites
-    // only `llama.cpp` and a new SDK only its runtime's.
-    for c in present
-        .iter()
-        .filter(|c| **c == Component::Llama || c.is_runtime())
-    {
-        // The versions page names the SDK, not the revision of the links.
-        let shown = if *c == Component::Rocm {
-            rocm_dist.clone()
-        } else {
-            version_of(*c)
-        };
-        let (rel, text) = versions_file(*c, &shown);
-        let dest = components::root(&roots, *c).join(&rel);
+    // The engine's version, in the folder the web service reads; the runtimes'
+    // files there are written with their links, below.
+    if present.contains(&Component::Llama) {
+        let (rel, text) = versions_file(Component::Llama, &engine_version);
+        let dest = components::root(&roots, Component::Llama).join(rel);
         std::fs::create_dir_all(dest.parent().unwrap())?;
-        std::fs::write(&dest, text)?;
+        std::fs::write(dest, text)?;
     }
 
     // The architectures the engine supports, in the engine's share folder, where
@@ -999,23 +985,26 @@ pub fn run(
         )?;
     }
 
-    // ── The ROCm runtime ────────────────────────────────────────────────
-    // llama.cpp-rocm's files move to a package named by the dist and it keeps
-    // links to them. Ahead of the licences: each package lists what it holds.
-    let runtime_root = pkg_work.join("runtime");
-    let runtime_dist = present.contains(&Component::Rocm).then_some(&rocm_dist);
-    if let Some(dist) = runtime_dist {
-        ui::head(format!("Staging {}...", rocm_runtime::package(dist)));
-        let rocm_root = components::root(&roots, Component::Rocm);
-        rocm_runtime::build_runtime(&rocm_root, Path::new(&hip_root), &runtime_root, dist)?;
-        rocm_runtime::link(&rocm_root, &runtime_root, dist)?;
-    }
+    // ── The GPU runtimes ────────────────────────────────────────────────
+    // Each runtime's files move under its dist folder, and the engine gets a
+    // folder link to it. Ahead of the licences: each package lists what it
+    // holds.
+    rocm_runtime::stage_runtimes(&roots, Path::new(&hip_root), &runtimes)?;
 
     // ── Licences ────────────────────────────────────────────────────────
     let mut licence_fields = Vec::new();
     for c in &present {
         let root = components::root(&roots, *c);
-        let dir = root.join(share(&format!("licenses/{}", c.suffix())));
+        // A runtime's package and licence folder are named by its dist too.
+        let (package, licences_dir) = if c.is_runtime() {
+            (
+                rocm_runtime::package_of(*c, &version_of(*c)),
+                rocm_runtime::licences(*c, &version_of(*c)),
+            )
+        } else {
+            (c.package(), share(&format!("licenses/{}", c.suffix())))
+        };
+        let dir = root.join(&licences_dir);
         let entries = licenses::stage_in(
             &dir,
             &licenses::libraries_under(&root.join(LIB_DIR)),
@@ -1033,9 +1022,8 @@ pub fn run(
             licenses::rpm_license(&entries, c.product(), licenses::component_ships_web_ui(*c)),
         ));
 
-        let doc = root.join("usr/share/doc").join(c.package());
+        let doc = root.join("usr/share/doc").join(package);
         std::fs::create_dir_all(&doc)?;
-        let licences_dir = share(&format!("licenses/{}", c.suffix()));
         if *c == Component::Llama {
             // The engine is llama.cpp, under its own licence.
             let mut copyright = format!(
@@ -1054,7 +1042,7 @@ pub fn run(
             let readme = std::fs::read_to_string(dir.join("README.txt"))?;
             std::fs::write(
                 doc.join("copyright"),
-                runtime_copyright(*c, &version_of(*c), &readme),
+                rocm_runtime::copyright(*c, &version_of(*c), &readme),
             )?;
         } else {
             let mut copyright = format!(
@@ -1088,7 +1076,12 @@ pub fn run(
                 set_mode(&p, 0o755)?;
             }
         }
-        for dir in [root.join(RT_DIR), root.join(LIB_DIR).join(".kpack")] {
+        let libraries = if c.is_runtime() {
+            vec![root.join(LIB_DIR)]
+        } else {
+            vec![root.join(RT_DIR), root.join(LIB_DIR).join(".kpack")]
+        };
+        for dir in libraries {
             for p in walk(&dir).into_iter().filter(|p| is_file(p)) {
                 set_mode(
                     &p,
@@ -1135,17 +1128,51 @@ pub fn run(
 
     // The libraries of all the packages, which no package provides to the
     // system or requires from it.
-    let mut library_dirs = private_library_dirs(&roots, &present);
-    if runtime_dist.is_some() {
-        // The linked package holds no file for dpkg-shlibdeps to find.
-        library_dirs.extend(library_dirs_under(&runtime_root.join(LIB_DIR)));
-    }
+    let library_dirs = private_library_dirs(&roots, &present);
     let libraries = library_stems(&roots, &present);
 
     let mut created = Vec::new();
     for c in &present {
         let root = components::root(&roots, *c);
         let version = version_of(*c);
+        let license = &licence_fields
+            .iter()
+            .find(|(l, _)| l == c)
+            .expect("every component has its licences")
+            .1;
+        if c.is_runtime() {
+            let package = rocm_runtime::package_of(*c, &version);
+            let stem = format!("{package}-v{}", rocm_runtime::version_of(&version));
+            if want_deb {
+                let file = out_dir.join(format!("{stem}-{deb_arch}.deb"));
+                ui::head(format!("Building the .deb of {package}..."));
+                let size = output(cmd("du").arg("-sk").arg(&root))
+                    .and_then(|s| s.split_whitespace().next().map(str::to_string))
+                    .unwrap_or_default();
+                // A node may install a runtime without llama.cpp: it names the
+                // system libraries it needs itself.
+                let depends = shlibdeps_depends(&root, &pkg_work, &package, &library_dirs);
+                if depends.is_empty() && *c == Component::Rocm {
+                    bail!("dpkg-shlibdeps gave no answer for {package}");
+                }
+                std::fs::create_dir_all(root.join("DEBIAN"))?;
+                std::fs::write(
+                    root.join("DEBIAN/control"),
+                    rocm_runtime::deb_control(*c, &version, deb_arch, &maintainer, &size, &depends),
+                )?;
+                dpkg_deb(&root, &file)?;
+                util::remove_all(&root.join("DEBIAN"))?;
+                created.push(file);
+            }
+            if want_rpm {
+                let file = out_dir.join(format!("{stem}-{rpm_arch}.rpm"));
+                ui::head(format!("Building the .rpm of {package}..."));
+                let spec = rocm_runtime::rpm_spec(*c, &version, license, &root);
+                rpmbuild(&package, &spec, &pkg_work, &out_dir, &file, rpm_arch)?;
+                created.push(file);
+            }
+            continue;
+        }
         let (summary, description) = texts(*c, &llama_build);
         let fields = Fields {
             component: *c,
@@ -1177,88 +1204,9 @@ pub fn run(
         }
         if want_rpm {
             let file = out_dir.join(format!("{stem}-{rpm_arch}.rpm"));
-            let license = &licence_fields
-                .iter()
-                .find(|(l, _)| l == c)
-                .expect("every component has its licences")
-                .1;
             build_rpm(
                 &root, &pkg_work, &out_dir, &file, &fields, rpm_arch, license, &libraries,
             )?;
-            created.push(file);
-        }
-    }
-
-    if let Some(dist) = runtime_dist {
-        let package = rocm_runtime::package(dist);
-        let root = &runtime_root;
-        let licences = root.join(share(&format!("licenses/rocm-{dist}")));
-        let entries = licenses::stage_in(
-            &licences,
-            &licenses::libraries_under(&root.join(LIB_DIR)),
-            &licenses::Sources {
-                llama_cpp: llama.clone(),
-                rocm: Some(PathBuf::from(&hip_root)),
-                ..Default::default()
-            },
-            Component::Rocm.product(),
-            licenses::component_ships_web_ui(Component::Rocm),
-        )?;
-        let doc = root.join(format!("usr/share/doc/{package}"));
-        std::fs::create_dir_all(&doc)?;
-        let readme = std::fs::read_to_string(licences.join("README.txt"))?;
-        std::fs::write(
-            doc.join("copyright"),
-            format!(
-                "{package} holds the ROCm {dist} libraries the engines load,\n\
-                 redistributed unmodified, each under its own licence.\n\
-                 The full texts are in /{}:\n\n{readme}",
-                share(&format!("licenses/rocm-{dist}")),
-            ),
-        )?;
-        for p in walk(root) {
-            let Ok(m) = std::fs::symlink_metadata(&p) else {
-                continue;
-            };
-            if m.is_dir() {
-                set_mode(&p, 0o755)?;
-            } else if m.is_file() {
-                let library = p.starts_with(root.join(LIB_DIR)) && name_of(&p).contains(".so");
-                set_mode(&p, if library { 0o755 } else { 0o644 })?;
-            }
-        }
-        let stem = format!("{package}-v{}", rocm_runtime::REVISION);
-        if want_deb {
-            let file = out_dir.join(format!("{stem}-{deb_arch}.deb"));
-            ui::head(format!("Building the .deb of {package}..."));
-            let size = output(cmd("du").arg("-sk").arg(root))
-                .and_then(|s| s.split_whitespace().next().map(str::to_string))
-                .unwrap_or_default();
-            // A node may install the runtime without llama.cpp: it names the
-            // system libraries it needs itself.
-            let depends = shlibdeps_depends(root, &pkg_work, &package, &library_dirs);
-            if depends.is_empty() {
-                bail!("dpkg-shlibdeps gave no answer for {package}");
-            }
-            std::fs::create_dir_all(root.join("DEBIAN"))?;
-            std::fs::write(
-                root.join("DEBIAN/control"),
-                rocm_runtime::deb_control(dist, deb_arch, &maintainer, &size, &depends),
-            )?;
-            dpkg_deb(root, &file)?;
-            util::remove_all(&root.join("DEBIAN"))?;
-            created.push(file);
-        }
-        if want_rpm {
-            let file = out_dir.join(format!("{stem}-{rpm_arch}.rpm"));
-            ui::head(format!("Building the .rpm of {package}..."));
-            let license = licenses::rpm_license(
-                &entries,
-                Component::Rocm.product(),
-                licenses::component_ships_web_ui(Component::Rocm),
-            );
-            let spec = rocm_runtime::rpm_spec(dist, &license, root);
-            rpmbuild(&package, &spec, &pkg_work, &out_dir, &file, rpm_arch)?;
             created.push(file);
         }
     }
@@ -1281,49 +1229,17 @@ pub fn run(
     Ok(())
 }
 
-/// llama.cpp's upstream home, the engine's and its runtimes' Homepage (deb)
-/// and URL (rpm).
+/// llama.cpp's upstream home, the engine's Homepage (deb) and URL (rpm).
 const LLAMA_CPP_URL: &str = "https://github.com/ggml-org/llama.cpp";
 
 /// The Homepage of package `c`: the framework's repository (`framework`)
-/// for the framework's packages, llama.cpp's upstream for the engine and
-/// its runtimes.
+/// for the framework's packages, llama.cpp's upstream for the engine.
 fn homepage(c: Component, framework: &str) -> &str {
-    if c == Component::Llama || c.is_runtime() {
+    if c == Component::Llama {
         LLAMA_CPP_URL
     } else {
         framework
     }
-}
-
-/// The `/usr/share/doc/<package>/copyright` of a runtime package: what it
-/// is (the SDK's libraries the llama.cpp engine loads, at the SDK's
-/// `version`), where the licence texts are, and `readme`, the licence
-/// directory's README.txt.
-fn runtime_copyright(c: Component, version: &str, readme: &str) -> String {
-    let sdk = match c {
-        Component::Rocm => "ROCm",
-        Component::Cuda if version.contains("+nccl.") => "CUDA and NCCL",
-        Component::Cuda => "CUDA",
-        _ => "Vulkan SDK",
-    };
-    if let (Component::Rocm, Some((dist, _))) = (c, version.split_once('+')) {
-        return format!(
-            "{} {version} holds links to the ROCm libraries the llama.cpp engine loads,\n\
-             which {} carries with their licence texts.\n\
-             The texts of this package are in /{}:\n\n{readme}",
-            c.package(),
-            rocm_runtime::package(dist),
-            share(&format!("licenses/{}", c.suffix())),
-        );
-    }
-    format!(
-        "{} {version} holds the {sdk} libraries the llama.cpp engine loads,\n\
-         redistributed unmodified, each under its own licence.\n\
-         The full texts are in /{}:\n\n{readme}",
-        c.package(),
-        share(&format!("licenses/{}", c.suffix())),
-    )
 }
 
 /// The short and the long description of a package.
@@ -1352,18 +1268,6 @@ fn texts(c: Component, llama_build: &str) -> (&'static str, String) {
              service user and the texts the framework's programs print.\n"
                 .to_string(),
         ),
-        Component::Rocm => (
-            "ROCm/HIP runtime and kernels for llama.cpp",
-            "The ROCm runtime libraries and kernel files the HIP backend of llama.cpp loads.\n\
-             Only the amdgpu driver has to be installed besides it.\n"
-                .to_string(),
-        ),
-        Component::Cuda => (
-            "CUDA runtime libraries for llama.cpp",
-            "The CUDA and NCCL libraries the CUDA backend of llama.cpp loads. Only the NVIDIA\n\
-             driver has to be installed besides it.\n"
-                .to_string(),
-        ),
         Component::Gateway => (
             "pai-gateway: the OpenAI-compatible gateway of the framework",
             "pai-gateway, the OpenAI-compatible gateway of the framework: one address and one\n\
@@ -1377,12 +1281,8 @@ fn texts(c: Component, llama_build: &str) -> (&'static str, String) {
              on this machine only. A systemd service, started at boot.\n"
                 .to_string(),
         ),
-        Component::Vulkan => (
-            "Vulkan loader for llama.cpp",
-            "The Vulkan loader the Vulkan backend of llama.cpp loads. Only a Vulkan driver has\n\
-             to be installed besides it.\n"
-                .to_string(),
-        ),
+        // A runtime package words itself (`rocm_runtime`).
+        Component::Rocm | Component::Cuda | Component::Vulkan => unreachable!(),
     }
 }
 
@@ -1452,10 +1352,13 @@ fn framework_version() -> String {
 fn deb_relations(f: &Fields) -> (String, String, String) {
     let mut recommends: Vec<String> = Vec::new();
     let mut breaks: Vec<String> = Vec::new();
-    for (c, v) in f.runtimes {
-        recommends.push(format!("{} (= {v})", c.package()));
-        breaks.push(format!("{} (<< {v})", c.package()));
-        breaks.push(format!("{} (>> {v})", c.package()));
+    // The Vulkan runtime is in the Depends ([`depends_line`]).
+    for (c, v) in f.runtimes.iter().filter(|(c, _)| *c != Component::Vulkan) {
+        recommends.push(format!(
+            "{} (>= {})",
+            rocm_runtime::package_of(*c, v),
+            rocm_runtime::version_of(v)
+        ));
     }
     // DS2: the launcher runs `pai web`, and `pai` is the cli package's: a weak
     // dependency, so the web service installs without the command line.
@@ -1487,6 +1390,7 @@ fn deb_relations(f: &Fields) -> (String, String, String) {
     }
     // The distributions' packages that carry the same commands in /usr/bin.
     if f.component == Component::Llama {
+        conflicts.extend(old_runtimes());
         conflicts.push("llama.cpp-tools".into());
     }
     (
@@ -1531,6 +1435,7 @@ fn deb_control(
     if let Some(old) = old_package(f.component) {
         replaces.push(MONOLITH.to_string());
         replaces.push(old.clone());
+        replaces.extend(old_runtimes());
         // Debian Policy 7.6: Provides keeps a dependency on the old name met.
         takeover.push_str(&format!("Provides: {old} (= {})\n", f.version));
     }
@@ -1558,11 +1463,16 @@ fn deb_control(
 /// for the command line, the bff and the core, which those releases did not
 /// have.
 fn old_package(c: Component) -> Option<String> {
-    (!matches!(
-        c,
-        Component::Cli | Component::Bff | Component::Core | Component::Gateway
-    ))
-    .then(|| format!("{MONOLITH}-{}", c.suffix()))
+    (c == Component::Llama).then(|| format!("{MONOLITH}-{}", c.suffix()))
+}
+
+/// The GPU library packages the engine takes out: its own `llama.cpp-<sdk>`
+/// and the ones of 2.4 that those took over.
+fn old_runtimes() -> Vec<String> {
+    Component::RUNTIMES
+        .iter()
+        .flat_map(|c| [c.package(), format!("{MONOLITH}-{}", c.suffix())])
+        .collect()
 }
 
 /// A version as rpm spells it: (Epoch, Version, Release). The engine's
@@ -1589,32 +1499,12 @@ fn evr_text((epoch, version, release): (Option<&str>, &str, &str)) -> String {
     )
 }
 
-/// A `llama.cpp-rocm` version as rpm spells it.
-fn rocm_evr(version: &str) -> (Option<&str>, &str, &str) {
-    let (epoch, dist, release) = evr(version);
-    match version.contains('+') {
-        true => (epoch, dist, rocm_runtime::LINKS_RPM_RELEASE),
-        false => (epoch, dist, release),
-    }
-}
-
-/// The version of runtime `c` as an rpm relation names it: ROCm's build
-/// revision is its release; the `+` of another SDK's version is part of it.
-fn runtime_value(c: Component, version: &str) -> String {
-    if c == Component::Rocm && version.contains('+') {
-        evr_text(rocm_evr(version))
-    } else {
-        version.to_string()
-    }
-}
-
 /// A package's version as rpm spells it: (Epoch, Version, Release). Only the
-/// engine carries an epoch, and only it and the ROCm links a build revision;
-/// every other package has no epoch and Release [`RPM_RELEASE`].
+/// engine carries an epoch and a build revision; every other package has no
+/// epoch and Release [`RPM_RELEASE`].
 fn rpm_evr<'a>(f: &Fields<'a>) -> (Option<&'a str>, &'a str, &'a str) {
     match f.component {
         Component::Llama => evr(f.version),
-        Component::Rocm => rocm_evr(f.version),
         _ => (None, f.version, RPM_RELEASE),
     }
 }
@@ -1622,18 +1512,13 @@ fn rpm_evr<'a>(f: &Fields<'a>) -> (Option<&'a str>, &'a str, &'a str) {
 /// The `.rpm` relations, one tag per line.
 fn rpm_relations(f: &Fields) -> String {
     let mut lines = Vec::new();
-    // The old package of this component: a runtime is versioned by its SDK and
-    // built locally, so no last version under the old name is known; its own
-    // version, inclusive, takes the old package of the same SDK or an older one.
     if let Some(old) = old_package(f.component) {
         lines.push(format!("Obsoletes:      {MONOLITH} <= {MONOLITH_LAST}"));
-        if f.component.is_runtime() {
-            let version = runtime_value(f.component, f.version);
-            lines.push(format!("Obsoletes:      {old} <= {version}"));
-        } else {
-            lines.push(format!("Obsoletes:      {old} < {OLD_SPLIT_BEFORE}"));
-        }
+        lines.push(format!("Obsoletes:      {old} < {OLD_SPLIT_BEFORE}"));
         lines.push(format!("Provides:       {old} = {}", evr_text(rpm_evr(f))));
+        for runtime in old_runtimes() {
+            lines.push(format!("Obsoletes:      {runtime}"));
+        }
     }
     if f.component == Component::Core {
         // GR3: the desktop tool's package goes with the core, rpm's way
@@ -1653,18 +1538,17 @@ fn rpm_relations(f: &Fields) -> String {
     if f.component == Component::Bff {
         lines.push(format!("Recommends:     {}", Component::Cli.package()));
     }
-    if let Some(dist) = linked_dist(f) {
-        lines.push(format!(
-            "Requires:       {} >= {}",
-            rocm_runtime::package(dist),
-            rocm_runtime::REVISION
-        ));
-    }
     for (c, v) in f.runtimes {
-        let v = runtime_value(*c, v);
-        lines.push(format!("Recommends:     {} = {v}", c.package()));
-        lines.push(format!("Conflicts:      {} < {v}", c.package()));
-        lines.push(format!("Conflicts:      {} > {v}", c.package()));
+        let tag = if *c == Component::Vulkan {
+            "Requires:  "
+        } else {
+            "Recommends:"
+        };
+        lines.push(format!(
+            "{tag}     {} >= {}",
+            rocm_runtime::package_of(*c, v),
+            rocm_runtime::version_of(v)
+        ));
     }
     if f.component == Component::Llama {
         lines.push("Conflicts:      llama-cpp".into());
@@ -1772,7 +1656,7 @@ fn build_deb(
     let package = f.component.package();
     ui::head(format!("Building the .deb of {package}..."));
     let scanned = shlibdeps_depends(root, pkg_work, &package, library_dirs);
-    if scanned.is_empty() && !f.component.is_runtime() {
+    if scanned.is_empty() {
         ui::warn("dpkg-shlibdeps gave no answer; using the fixed Depends list");
     }
     let depends = depends_line(f, &scanned);
@@ -1816,19 +1700,19 @@ fn depends_line(f: &Fields, scanned: &str) -> String {
     let mut parts: Vec<String> = Vec::new();
     if !scanned.is_empty() {
         parts.push(scanned.to_string());
-    } else if !f.component.is_runtime() {
-        // A runtime asks for nothing it does not bring along; the packages that
-        // hold our programs need the system's C and C++ libraries at the least.
+    } else {
+        // The packages that hold our programs need the system's C and C++
+        // libraries at the least.
         parts.push("libc6, libstdc++6, libgcc-s1, libssl3t64 | libssl3".into());
     }
     for c in exact_requires(f) {
         parts.push(format!("{} (= {})", c.package(), f.version));
     }
-    if let Some(dist) = linked_dist(f) {
+    for (c, v) in f.runtimes.iter().filter(|(c, _)| *c == Component::Vulkan) {
         parts.push(format!(
             "{} (>= {})",
-            rocm_runtime::package(dist),
-            rocm_runtime::REVISION
+            rocm_runtime::package_of(*c, v),
+            rocm_runtime::version_of(v)
         ));
     }
     if let Some(min) = f.depends_on_llama {
@@ -1839,16 +1723,6 @@ fn depends_line(f: &Fields, scanned: &str) -> String {
         parts.push(scripts.to_string());
     }
     parts.join(", ")
-}
-
-/// The dist whose runtime this package is links into: None for every package
-/// but a `llama.cpp-rocm` at a build revision (without one it holds its own
-/// libraries).
-fn linked_dist<'a>(f: &Fields<'a>) -> Option<&'a str> {
-    (f.component == Component::Rocm)
-        .then(|| f.version.split_once("+pai"))
-        .flatten()
-        .map(|(dist, _)| dist)
 }
 
 /// The framework packages this one requires at exactly its own version: the
