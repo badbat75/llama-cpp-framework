@@ -510,8 +510,10 @@ stream route is served since a3d7fbf0), and the runs on real Windows and macOS m
 manager runs and configures a Strata instance beside the llama.cpp ones.
 
 - To check (seen 2026-12-23): Strata's process has neither `HSA_USERPTR_FOR_PAGED_MEM` nor `HSA_SVM_FOR_PAGED_MEM`, which GT1 sets to 0
-  for llama.cpp on HIP. Whether Strata needs them, and whether they explain the ~3.5 s before the first token on some conversation
-  switches, is a measurement, not known.
+  for llama.cpp on HIP; whether Strata needs them is not measured. The delay at a conversation switch is Strata's own
+  `conversation cache: parked/restored` (strata.log, 2026-12-23, 0.2.38+pai3): with two conversations of ~10,000 tokens each switch
+  waits 1.0 to 1.5 s for one conversation's snapshot and 27 to 92 ms for the other's at a similar size; a first park of 1.04 GB took
+  3.3 s. Why one buffer is slow is not known; next measurement: the same six switches with both variables at 0.
 - **NM, the NemoChonk web UI** (user, 2026-12-20; the build, the core, the import side and the first start closed
   2026-12-21: v0.2.36.1, NM1-NM3 8aa649bc, the instance 609b1812 created by `pai strata import` from the official
   Ultra and Vision packs with the card's parameters; the user asked Swift stopped, the instance loaded Ultra +
@@ -768,7 +770,8 @@ carrying its own.
   2026-12-23 (Strata, the embedder on one and two cards and NemoChonk each ran with every ROCm library, the hipBLASLt kernels and
   RCCL's `.kpack` read from one shared folder through links; Strata on Swift loads no RCCL); GS3 built (package
   `private-ai-rocm-<dist>`, `llama.cpp-rocm` +pai1 its links: 892 MB to 51 KB, `llama.cpp` +pai5 without the stale libraries); GS4 built
-  (`strata-hip` +pai3: 7885 links into the runtime, .deb 945 to 250 MB), its load on the GPUs next; then GS5 the docs. CUDA waits for the first strata-cuda build, Windows and macOS repeat nothing.
+  (`strata-hip` +pai3: 7885 links into the runtime, .deb 945 to 250 MB), loaded on both cards from
+  the shared copy: 32,502 tokens read at 3,230 t/s, no kernel fault; next GS5 the docs. CUDA waits for the first strata-cuda build, Windows and macOS repeat nothing.
 - Done when: no GPU library file is installed twice on this node, both engines load a model from the shared copy, and the
   packages' sizes before and after are in `docs/build-packaging.md`.
 
