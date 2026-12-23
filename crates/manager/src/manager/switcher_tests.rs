@@ -77,11 +77,12 @@ impl Fake {
 }
 
 #[derive(Default)]
-struct Busy(BTreeSet<String>);
+/// The engines processing, and those not asked.
+struct Busy(BTreeSet<String>, BTreeSet<String>);
 
 impl Slots for Busy {
-    fn is_processing(&self, name: &str) -> bool {
-        self.0.contains(name)
+    fn is_processing(&self, name: &str) -> Option<bool> {
+        (!self.1.contains(name)).then(|| self.0.contains(name))
     }
 }
 
@@ -150,6 +151,7 @@ impl Rig {
                 .collect(),
             in_flight: flying.iter().map(|(n, c)| ((*n).into(), *c)).collect(),
             queued: 0,
+            idle: BTreeMap::new(),
         };
         if session == "g" {
             self.reported = report.epoch;
@@ -192,6 +194,7 @@ impl Rig {
             }],
             in_flight: BTreeMap::new(),
             queued: 0,
+            idle: BTreeMap::new(),
         };
         self.send(t, report)
     }
@@ -448,6 +451,7 @@ fn gw6b_closing_stops_only_on_the_epoch_it_raised() {
         }],
         in_flight: BTreeMap::new(),
         queued: 0,
+        idle: BTreeMap::new(),
     };
     for (t, (row, epoch)) in (122..).zip([("an old epoch", new - 1), ("never answered", new + 5)]) {
         r.send(t, report(epoch));
@@ -578,6 +582,7 @@ fn gw6b_a_queued_request_is_work_for_every_member() {
             }],
             in_flight: BTreeMap::new(),
             queued,
+            idle: BTreeMap::new(),
         };
         let answer = r.send(t, report);
         r.epochs.insert("g".into(), answer.epoch);
@@ -1221,6 +1226,7 @@ fn sw2_the_default_figures_are_the_settings_defaults() {
     };
     let expected = Figures {
         stay: secs(of("switchStay")),
+        idle: secs(of("switchIdle")),
         cooling: secs(of("switchCooling")),
         close: secs(of("switchClose")),
         stop: secs(of("switchStop")),
@@ -1354,4 +1360,279 @@ fn sw2_retry_after_is_the_figure_where_no_timer_ends_the_refusal() {
             retry_after: 7,
         }
     );
+}
+
+#[test]
+fn sw2_a_restore_under_way_follows_a_changed_stop_limit() {
+    let mut r = stopping_two();
+    // The switch gives up at 462, and the restore counts from there.
+    r.run(123, 470, &[]);
+    r.figures(|f| f.stop = secs(500));
+    r.run(471, 900, &[]);
+    r.node.set("a", UnitState::Inactive);
+    r.run(901, 902, &[]);
+    assert_eq!(r.calls()[2..], ["start a"], "past 340 s, under 500 s");
+    r.run(903, 965, &[]);
+    r.node.set("d", UnitState::Inactive);
+    r.run(966, 975, &[]);
+    assert_eq!(r.calls()[2..], ["start a"], "past 500 s");
+}
+
+// SW4: the idle time
+
+impl Rig {
+    /// No stay, so that only the idle time holds a switch back.
+    fn idle_of(seconds: u64) -> Self {
+        let mut r = Rig::pair();
+        r.figures(|f| {
+            f.stay = Duration::ZERO;
+            f.idle = secs(seconds);
+        });
+        r
+    }
+
+    /// One report of `g` with the ages the gateway gives, then one step.
+    fn aged(&mut self, t: u64, wanted: &[&str], idle: &[(&str, u64)]) {
+        self.report_aged("g", t, wanted, idle);
+        self.step(t);
+    }
+
+    fn report_aged(&mut self, session: &str, t: u64, wanted: &[&str], idle: &[(&str, u64)]) {
+        let report = Report {
+            session: session.into(),
+            epoch: self.epochs.get(session).copied().unwrap_or(0),
+            wanted: wanted
+                .iter()
+                .map(|p| Want {
+                    profile: (*p).into(),
+                    key_id: None,
+                })
+                .collect(),
+            in_flight: BTreeMap::new(),
+            queued: 0,
+            idle: idle.iter().map(|(n, s)| ((*n).into(), *s)).collect(),
+        };
+        if session == "g" {
+            self.reported = report.epoch;
+        }
+        let answer = self.send(t, report);
+        self.epochs.insert(session.into(), answer.epoch);
+    }
+
+    /// No close at second `t - 1`, and one at second `t`, `big` wanted all along.
+    fn assert_closes_at(&mut self, from: u64, t: u64, why: &str) {
+        self.run(from, t - 1, &["big"]);
+        assert!(self.peek(t - 1).closed.is_empty(), "{why}: before {t}");
+        self.run(t, t, &["big"]);
+        assert_eq!(self.peek(t).closed, ["a"], "{why}: at {t}");
+    }
+}
+
+#[test]
+fn sw4_the_idle_figure_is_the_setting_in_seconds() {
+    let values = pai_core::gateway_cfg::SWITCH_KEYS.map(|key| match key.member {
+        "switchIdle" => 60,
+        _ => key.default,
+    });
+    assert_eq!(Figures::of(values).idle, secs(60));
+}
+
+#[test]
+fn sw4_an_idle_time_of_zero_switches_at_once() {
+    let mut r = Rig::idle_of(0);
+    r.aged(0, &["big"], &[("a", 0)]);
+    assert_eq!(r.peek(0).closed, ["a"]);
+}
+
+#[test]
+fn sw4_no_switch_before_the_idle_time_and_one_after() {
+    let mut r = Rig::idle_of(60);
+    r.assert_closes_at(0, 60, "from the first sight of active");
+    // The close asks only that the engine is still idle, not for the time again.
+    r.figures(|f| {
+        f.stay = Duration::ZERO;
+        f.idle = secs(600);
+    });
+    // The report of 61 still has the epoch of before the close.
+    r.run(61, 62, &["big"]);
+    assert_eq!(r.calls(), ["stop a"]);
+}
+
+#[test]
+fn sw4_slots_are_asked_while_the_idle_clock_runs() {
+    let mut r = Rig::idle_of(60);
+    r.run(0, 29, &["big"]);
+    let members = r.node.members.clone();
+    assert_eq!(r.sw.probes(at(30), &members), ["a"], "during the clock");
+    // A direct client's request, seen by one look and gone at the next.
+    r.slots.0.insert("a".into());
+    r.run(30, 30, &["big"]);
+    r.slots.0.clear();
+    r.assert_closes_at(31, 90, "60 s after the request seen at 30");
+}
+
+#[test]
+fn sw4_no_slots_are_asked_with_nothing_wanted() {
+    let mut r = Rig::idle_of(60);
+    r.run(0, 30, &[]);
+    let members = r.node.members.clone();
+    assert_eq!(r.sw.probes(at(30), &members), [""; 0]);
+    assert_eq!(r.sw.probes(at(90), &members), [""; 0]);
+}
+
+#[test]
+fn sw4_at_zero_the_looks_at_slots_are_those_of_the_stay_alone() {
+    let mut r = Rig::pair();
+    r.figures(|f| f.idle = Duration::ZERO);
+    r.run(0, 119, &["big"]);
+    let members = r.node.members.clone();
+    assert_eq!(r.sw.probes(at(119), &members), [""; 0], "before the stay");
+    assert_eq!(r.sw.probes(at(120), &members), ["a"], "at the stay");
+}
+
+#[test]
+fn sw4_a_request_in_flight_in_a_report_restarts_the_clock() {
+    for (row, wanted) in [("big wanted", &["big"][..]), ("nothing wanted", &[])] {
+        let mut r = Rig::idle_of(60);
+        r.run(0, 39, wanted);
+        r.sync(40, "g", wanted, &[("a", 1)]);
+        r.step(40);
+        r.run(41, 49, wanted);
+        r.assert_closes_at(50, 100, row);
+    }
+}
+
+#[test]
+fn sw4_a_want_the_engine_serves_restarts_the_clock() {
+    let mut r = Rig::idle_of(60);
+    r.run(0, 39, &["big"]);
+    r.run(40, 40, &["big", "small"]);
+    r.assert_closes_at(41, 100, "after a want for `small`");
+}
+
+#[test]
+fn sw4_busy_slots_restart_the_clock() {
+    // Seen by the round that would have closed.
+    let mut r = Rig::idle_of(60);
+    r.run(0, 59, &["big"]);
+    r.slots.0.insert("a".into());
+    r.run(60, 60, &["big"]);
+    r.slots.0.clear();
+    r.assert_closes_at(61, 120, "slots while idle");
+
+    // Seen by the round that would have stopped.
+    let mut r = Rig::idle_of(60);
+    r.assert_closes_at(0, 60, "first");
+    r.slots.0.insert("a".into());
+    r.run(61, 62, &["big"]);
+    r.slots.0.clear();
+    assert!(r.calls().is_empty(), "reopened");
+    r.assert_closes_at(63, 122, "slots while closing");
+}
+
+#[test]
+fn sw4_the_age_of_the_last_request_alone_restarts_the_clock() {
+    // A request that ended between two reports: seen at 70, ended at 60.
+    let mut r = Rig::idle_of(60);
+    r.run(0, 69, &[]);
+    r.aged(70, &["big"], &[("a", 10)]);
+    r.assert_closes_at(71, 120, "ended at 60");
+
+    // A short request each 20 s, the last at second 180.
+    let mut r = Rig::idle_of(60);
+    for t in 0..=239 {
+        let age = if t < 180 { t % 20 } else { t - 180 };
+        r.aged(t, &["big"], &[("a", age)]);
+    }
+    assert!(r.peek(239).closed.is_empty(), "under 60 s after the last");
+    assert!(r.calls().is_empty(), "never stopped");
+    r.aged(240, &["big"], &[("a", 60)]);
+    assert_eq!(r.peek(240).closed, ["a"], "60 s after the last");
+}
+
+#[test]
+fn sw4_an_old_request_does_not_shorten_the_time_since_first_seen_active() {
+    let mut r = Rig::idle_of(60);
+    for t in 0..=59 {
+        r.aged(t, &["big"], &[("a", 3600)]);
+    }
+    assert!(r.peek(59).closed.is_empty());
+    r.aged(60, &["big"], &[("a", 3600)]);
+    assert_eq!(r.peek(60).closed, ["a"]);
+}
+
+#[test]
+fn sw4_a_queued_request_holds_the_moment_and_does_not_restart_the_clock() {
+    let mut r = Rig::idle_of(60);
+    let queued = |r: &mut Rig, t: u64| {
+        let report = Report {
+            session: "g".into(),
+            epoch: 0,
+            wanted: vec![Want {
+                profile: "big".into(),
+                key_id: None,
+            }],
+            in_flight: BTreeMap::new(),
+            queued: 1,
+            idle: BTreeMap::new(),
+        };
+        r.send(t, report);
+        r.step(t);
+    };
+    r.run(0, 39, &["big"]);
+    queued(&mut r, 40);
+    r.run(41, 59, &["big"]);
+    queued(&mut r, 60);
+    queued(&mut r, 61);
+    assert!(r.peek(61).closed.is_empty(), "queued holds it");
+    r.run(62, 62, &["big"]);
+    assert_eq!(r.peek(62).closed, ["a"], "at once, the 60 s long past");
+}
+
+#[test]
+fn sw4_an_engine_not_asked_blocks_the_switch_and_keeps_its_clock() {
+    // During the clock, then at the round that would have closed.
+    let mut r = Rig::idle_of(60);
+    r.run(0, 29, &["big"]);
+    r.slots.1.insert("a".into());
+    r.run(30, 30, &["big"]);
+    r.slots.1.clear();
+    r.run(31, 59, &["big"]);
+    r.slots.1.insert("a".into());
+    r.run(60, 60, &["big"]);
+    assert!(r.peek(60).closed.is_empty(), "not asked: busy");
+    r.slots.1.clear();
+    r.run(61, 61, &["big"]);
+    assert_eq!(r.peek(61).closed, ["a"], "the clock was not restarted");
+
+    // At the round that would have stopped.
+    r.slots.1.insert("a".into());
+    r.run(62, 63, &["big"]);
+    assert!(r.calls().is_empty(), "not asked: not stopped");
+    assert!(r.peek(63).closed.is_empty(), "reopened");
+    r.slots.1.clear();
+    r.run(64, 64, &["big"]);
+    assert_eq!(r.peek(64).closed, ["a"], "at once, the 60 s long past");
+}
+
+#[test]
+fn sw4_of_two_sessions_ages_the_newest_end_wins() {
+    for (row, first, second) in [("newest first", 10, 30), ("newest last", 30, 10)] {
+        let mut r = Rig::idle_of(60);
+        r.run(0, 69, &[]);
+        r.report_aged("g", 70, &["big"], &[("a", first)]);
+        r.report_aged("h", 70, &[], &[("a", second)]);
+        r.step(70);
+        r.assert_closes_at(71, 120, row);
+    }
+}
+
+#[test]
+fn sw4_work_in_a_report_that_no_round_saw_restarts_the_clock() {
+    let mut r = Rig::idle_of(60);
+    r.run(0, 39, &["big"]);
+    // The next report, before any step, no longer shows it.
+    r.sync(40, "g", &["big"], &[("a", 1)]);
+    r.sync(40, "g", &["big"], &[]);
+    r.assert_closes_at(41, 100, "seen by the report alone");
 }

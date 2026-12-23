@@ -631,3 +631,47 @@ async fn gw7a1_a_sync_that_hangs_reopens_a_closed_backend_once_the_answer_is_sta
     assert_eq!(manager.syncs(), 1, "the call is still hanging");
     drop(release);
 }
+
+// ── SW4: the age of each backend's last request ─────────────────────
+
+/// The `idle` age a report gives for `name`, `after` from now.
+fn idle_age(gateway: &Gateway, name: &str, after: u64) -> Option<u64> {
+    let text = gateway.sync_report_at(Instant::now() + Duration::from_secs(after));
+    let report: Value = serde_json::from_str(&text).expect("JSON");
+    report["idle"][name].as_u64()
+}
+
+#[tokio::test]
+async fn sw4_the_report_ages_each_backends_last_request_from_its_end() {
+    let release = Arc::new(Notify::new());
+    let gated = Script::Gated {
+        release: release.clone(),
+        status: 200,
+        body: b"{}".to_vec(),
+    };
+    let up = Upstream::start(&["alpha"], gated).await;
+    let other = Upstream::start(&["beta"], json_answer("{}")).await;
+    let beta: &[(&str, &str)] = &[("beta", "p2")];
+    let rig = rig(&[(A, &up, ALPHA), (B, &other, beta)], None).await;
+
+    let held = ask_later(&rig);
+    up.wait_hits(1).await;
+    // The one wait that tells the end of a request from its start.
+    let admitted = Instant::now();
+    until("a second in flight", WAIT, || {
+        admitted.elapsed() >= Duration::from_millis(1100)
+    })
+    .await;
+    release.notify_one();
+    assert_eq!(held.await.unwrap().unwrap().all().await, b"{}");
+    until("the request leaves the count", WAIT, || {
+        in_flight(&report(&rig.gateway), A) == 0
+    })
+    .await;
+
+    assert_eq!(idle_age(&rig.gateway, A, 0), Some(0), "since its end");
+    let later = idle_age(&rig.gateway, A, 100).expect("an age");
+    assert!((100..=101).contains(&later), "whole seconds: {later}");
+    assert_eq!(idle_age(&rig.gateway, A, 10_000), Some(3600), "up to 3600");
+    assert_eq!(idle_age(&rig.gateway, B, 100), None, "it served nothing");
+}

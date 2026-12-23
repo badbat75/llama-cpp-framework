@@ -16,6 +16,14 @@ use crate::{hold, log, Limits, Shared};
 /// The pace while something is closed or wanted.
 const CLOSED_PACE: Duration = Duration::from_secs(1);
 
+/// The highest `SwitchIdle`.
+fn idle_most() -> u64 {
+    SWITCH_KEYS
+        .iter()
+        .find(|key| key.member == "switchIdle")
+        .map_or(u64::MAX, |key| u64::from(key.highest))
+}
+
 /// What rules a held request now.
 #[derive(Clone, Copy)]
 pub(crate) struct Figures {
@@ -192,13 +200,20 @@ impl Answered {
 }
 
 impl Shared {
-    pub(crate) fn sync_report(&self) -> String {
+    pub(crate) fn sync_report(&self, now: Instant) -> String {
         let table = self.lock();
         let in_flight: BTreeMap<&String, usize> = table
             .load
             .iter()
             .map(|(name, load)| (name, load.in_flight()))
             .filter(|(_, count)| *count > 0)
+            .collect();
+        // No age past the longest idle time that can be set says more.
+        let most = idle_most();
+        let idle: BTreeMap<&String, u64> = table
+            .load
+            .iter()
+            .filter_map(|(name, load)| Some((name, load.idle_secs(now)?.min(most))))
             .collect();
         json!({
             "session": self.session,
@@ -210,6 +225,7 @@ impl Shared {
                 .collect::<Vec<_>>(),
             "in_flight": in_flight,
             "queued": self.waiting.load(Ordering::SeqCst),
+            "idle": idle,
         })
         .to_string()
     }

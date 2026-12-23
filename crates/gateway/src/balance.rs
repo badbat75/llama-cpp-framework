@@ -20,12 +20,19 @@ use crate::{Shared, Table};
 pub(crate) struct Load {
     in_flight: usize,
     last_served: u64,
+    /// When a request last left it.
+    last_ended: Option<Instant>,
 }
 
 impl Load {
     /// The requests this gateway has in flight at the backend now.
     pub(crate) fn in_flight(&self) -> usize {
         self.in_flight
+    }
+
+    /// Whole seconds from the end of the last request to `now`; `None` before the first.
+    pub(crate) fn idle_secs(&self, now: Instant) -> Option<u64> {
+        Some(now.saturating_duration_since(self.last_ended?).as_secs())
     }
 }
 
@@ -43,6 +50,7 @@ impl Drop for Slot {
         let mut table = self.shared.lock();
         if let Some(load) = table.load.get_mut(&self.backend) {
             load.in_flight = load.in_flight.saturating_sub(1);
+            load.last_ended = Some(Instant::now());
         }
         if let Some(key) = self.conversation {
             table.affinity.release(key, Instant::now());

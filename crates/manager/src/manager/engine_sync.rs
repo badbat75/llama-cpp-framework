@@ -98,12 +98,12 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Node for Snapshot<'_, S, A, R
     }
 }
 
-/// The `/slots` answers of one round; a member not probed counts as processing.
+/// The `/slots` answers of one round.
 struct Probed(BTreeMap<String, bool>);
 
 impl Slots for Probed {
-    fn is_processing(&self, name: &str) -> bool {
-        self.0.get(name).copied().unwrap_or(true)
+    fn is_processing(&self, name: &str) -> Option<bool> {
+        self.0.get(name).copied()
     }
 }
 
@@ -111,13 +111,15 @@ impl Slots for Probed {
 struct EngineSlots<'a, S: ServiceControl, A: Authority, R: Resolver>(&'a Manager<S, A, R>);
 
 impl<S: ServiceControl, A: Authority, R: Resolver> Slots for EngineSlots<'_, S, A, R> {
-    fn is_processing(&self, name: &str) -> bool {
-        self.0
+    fn is_processing(&self, name: &str) -> Option<bool> {
+        let busy = self
+            .0
             .gateway_backends()
             .ok()
             .and_then(|rows| rows.into_iter().find(|row| row.name == name))
             .and_then(|row| row.address.parse().ok())
-            .is_some_and(slots_busy)
+            .is_some_and(slots_busy);
+        Some(busy)
     }
 }
 
@@ -234,8 +236,9 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         let mut probed = BTreeMap::new();
         if !probes.is_empty() {
             for name in probes {
-                let busy = slots.is_processing(&name);
-                probed.insert(name, busy);
+                if let Some(busy) = slots.is_processing(&name) {
+                    probed.insert(name, busy);
+                }
             }
             let Ok(again) = read() else {
                 return;
@@ -411,12 +414,21 @@ fn parse_report(text: &str) -> Option<Report> {
         Value::Null => 0,
         queued => queued.as_u64()?,
     };
+    let idle = match &value["idle"] {
+        Value::Null => BTreeMap::new(),
+        idle => idle
+            .as_object()?
+            .iter()
+            .map(|(name, age)| Some((name.clone(), age.as_u64()?)))
+            .collect::<Option<_>>()?,
+    };
     Some(Report {
         session: session.to_string(),
         epoch: value["epoch"].as_u64()?,
         wanted: wanted.collect::<Option<_>>()?,
         in_flight: in_flight.collect::<Option<_>>()?,
         queued,
+        idle,
     })
 }
 

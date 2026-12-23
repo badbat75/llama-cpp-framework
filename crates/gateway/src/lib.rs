@@ -280,7 +280,12 @@ impl Gateway {
 
     /// The next `EngineSync` report, as JSON text.
     pub fn sync_report(&self) -> String {
-        self.shared.sync_report()
+        self.sync_report_at(Instant::now())
+    }
+
+    /// The report as at `now`, the instant the age of a backend's last request is told at.
+    pub fn sync_report_at(&self, now: Instant) -> String {
+        self.shared.sync_report(now)
     }
 
     /// Applies what one `EngineSync` call gave at `now`.

@@ -151,9 +151,9 @@ struct Asked {
 }
 
 impl Slots for Asked {
-    fn is_processing(&self, name: &str) -> bool {
+    fn is_processing(&self, name: &str) -> Option<bool> {
         self.names.lock().unwrap().push(name.to_string());
-        self.busy.contains(name)
+        Some(self.busy.contains(name))
     }
 }
 
@@ -169,9 +169,9 @@ impl Asked {
 struct During<F: Fn()>(F);
 
 impl<F: Fn()> Slots for During<F> {
-    fn is_processing(&self, _name: &str) -> bool {
+    fn is_processing(&self, _name: &str) -> Option<bool> {
         (self.0)();
-        false
+        Some(false)
     }
 }
 
@@ -1572,6 +1572,7 @@ fn sw2_each_line_of_gateway_ini_is_its_own_figure() {
     let secs = Duration::from_secs;
     let expected = super::super::switcher::Figures {
         stay: secs(11),
+        idle: secs(12),
         cooling: secs(31),
         close: secs(14),
         stop: secs(415),
@@ -1587,13 +1588,13 @@ fn sw2_a_changed_stay_rules_the_next_round() {
     isolated("sw2_a_changed_stay_rules_the_next_round", || {
         let _root = root();
         let r = pair();
-        gateway_ini("SwitchStay = 500\nSwitchIdle = 3600\n");
+        gateway_ini("SwitchStay = 500\n");
         r.round();
         r.advance(200);
         r.sync(&[BIG]);
         r.round();
         assert_eq!(r.sync(&[BIG])["closed"], json!([]), "200 s of 500");
-        gateway_ini("SwitchStay = 100\nSwitchIdle = 3600\n");
+        gateway_ini("SwitchStay = 100\n");
         r.round();
         assert_eq!(r.sync(&[BIG])["closed"], json!([name(A)]), "200 s of 100");
     });
@@ -1677,4 +1678,41 @@ fn sw3_the_answer_gives_the_gateway_its_four_figures() {
         let refused = json!({"close": 12, "wait": 900, "held": 40, "retry_after": 45});
         assert_eq!(r.sync(&[])["hold"], refused, "a line past its range");
     });
+}
+
+// ── SW4: the age of each backend's last request ─────────────────────
+
+fn with_idle(idle: Option<Value>) -> String {
+    let mut text: Value = serde_json::from_str(&report("g", 0, &[], json!({}))).expect("a report");
+    if let Some(idle) = idle {
+        text["idle"] = idle;
+    }
+    text.to_string()
+}
+
+#[test]
+fn sw4_the_report_gives_each_backends_idle_age() {
+    let report = super::parse_report(&with_idle(Some(json!({A: 12, B: 0})))).expect("taken");
+    let ages: Vec<(&str, u64)> = report.idle.iter().map(|(n, s)| (n.as_str(), *s)).collect();
+    assert_eq!(ages, [(A, 12), (B, 0)]);
+}
+
+#[test]
+fn sw4_a_report_with_no_idle_is_taken() {
+    let report = super::parse_report(&with_idle(None)).expect("an older gateway");
+    assert!(report.idle.is_empty());
+}
+
+#[test]
+fn sw4_a_nonsense_idle_is_refused_whole() {
+    for bad in [
+        json!([1]),
+        json!("1"),
+        json!({A: -1}),
+        json!({A: "1"}),
+        json!({A: 1.5}),
+    ] {
+        let report = super::parse_report(&with_idle(Some(bad.clone())));
+        assert!(report.is_none(), "{bad} is refused");
+    }
 }

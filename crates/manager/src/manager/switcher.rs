@@ -45,7 +45,8 @@ pub trait Node {
 
 /// The `/slots` seam: whether an instance is processing a request.
 pub trait Slots {
-    fn is_processing(&self, name: &str) -> bool;
+    /// `None`: the engine was not asked.
+    fn is_processing(&self, name: &str) -> Option<bool>;
 }
 
 #[derive(Debug, Clone)]
@@ -62,6 +63,8 @@ pub struct Report {
     pub in_flight: BTreeMap<String, u64>,
     /// The requests waiting for a place: their model is unknown.
     pub queued: u64,
+    /// Whole seconds since the last request of a backend ended.
+    pub idle: BTreeMap<String, u64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -83,6 +86,8 @@ pub struct Answer {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Figures {
     pub stay: Duration,
+    /// How long an engine has had no work before a switch may stop it.
+    pub idle: Duration,
     pub cooling: Duration,
     pub close: Duration,
     pub stop: Duration,
@@ -94,10 +99,11 @@ pub struct Figures {
 impl Figures {
     /// The manager's figures among the values of [`SWITCH_KEYS`], in the table's order.
     pub fn of(values: [u32; SWITCH_KEYS.len()]) -> Self {
-        let [stay, _idle, cooling, close, stop, start, _wait, _held, retry_after] =
+        let [stay, idle, cooling, close, stop, start, _wait, _held, retry_after] =
             values.map(u64::from);
         Figures {
             stay: Duration::from_secs(stay),
+            idle: Duration::from_secs(idle),
             cooling: Duration::from_secs(cooling),
             close: Duration::from_secs(close),
             stop: Duration::from_secs(stop),
@@ -243,6 +249,8 @@ pub struct Switcher {
     wants: BTreeMap<String, Wanted>,
     /// When each active member was first seen so.
     active_since: BTreeMap<String, Duration>,
+    /// The last work seen at a member, or the end of its last answer as a report tells it.
+    worked: BTreeMap<String, Duration>,
     /// When each target that failed did so: it is not started before the pause has passed.
     cooling: BTreeMap<String, Duration>,
     records: Vec<Record>,
@@ -354,6 +362,50 @@ impl Switcher {
         };
         self.sessions.insert(report.session.clone(), session);
         self.end_wants();
+        let Some(members) = members else {
+            return;
+        };
+        self.see_work(now, members);
+        for (name, age) in &report.idle {
+            if find(members, name).is_some() {
+                self.worked_at(name, now.saturating_sub(Duration::from_secs(*age)));
+            }
+        }
+    }
+
+    /// Restarts the idle clock of each member the reports show work at; a queued request,
+    /// whose model is unknown, restarts none.
+    fn see_work(&mut self, now: Duration, members: &[Member]) {
+        for m in members {
+            if self.has_work(now, m) {
+                self.worked_at(&m.name, now);
+            }
+        }
+    }
+
+    /// The clock never goes back.
+    fn worked_at(&mut self, name: &str, when: Duration) {
+        let last = self.worked.entry(name.to_string()).or_default();
+        *last = (*last).max(when);
+    }
+
+    /// Whether any of `members` is processing a request, one not asked counted so; each
+    /// seen processing restarts its clock.
+    fn processing<'a>(
+        &mut self,
+        now: Duration,
+        slots: &dyn Slots,
+        members: impl Iterator<Item = &'a Member>,
+    ) -> bool {
+        let mut any = false;
+        for m in members {
+            let busy = slots.is_processing(&m.name);
+            if busy == Some(true) {
+                self.worked_at(&m.name, now);
+            }
+            any |= busy.unwrap_or(true);
+        }
+        any
     }
 
     fn expire_sessions(&mut self, now: Duration) {
@@ -467,7 +519,7 @@ impl Switcher {
     /// could stop, once the reports show no work there.
     pub fn probes(&self, now: Duration, members: &[Member]) -> Vec<String> {
         let targets = match &self.phase {
-            Phase::Idle => self.candidates(now, members),
+            Phase::Idle => self.watched(now, members),
             Phase::Closing(switch, _) => find(members, &switch.target)
                 .filter(|target| {
                     self.confirmed(now) && others_up(members, target).all(|m| self.quiet(now, m))
@@ -493,9 +545,14 @@ impl Switcher {
     /// Whether the reports show no work at `member`: nothing in flight there, nothing
     /// queued, and no want it serves.
     fn quiet(&self, now: Duration, member: &Member) -> bool {
+        self.live(now).all(|s| s.queued == 0) && !self.has_work(now, member)
+    }
+
+    /// A request in flight at `member`, or a want it serves.
+    fn has_work(&self, now: Duration, member: &Member) -> bool {
         self.live(now)
-            .all(|s| s.queued == 0 && s.in_flight.get(&member.name).is_none_or(|n| *n == 0))
-            && !self.wants.keys().any(|p| member.serves(p))
+            .any(|s| s.in_flight.get(&member.name).is_some_and(|n| *n > 0))
+            || self.wants.keys().any(|p| member.serves(p))
     }
 
     /// Whether every live session has seen the current close.
@@ -563,33 +620,55 @@ impl Switcher {
         self.cooling.retain(|_, failed| *failed + pause > now);
         let active = |name: &str| find(members, name).is_some_and(|m| m.state == UnitState::Active);
         self.active_since.retain(|name, _| active(name));
+        self.worked.retain(|name, _| active(name));
         for m in members.iter().filter(|m| m.state == UnitState::Active) {
             self.active_since.entry(m.name.clone()).or_insert(now);
         }
+        self.see_work(now, members);
     }
 
     /// Whether a switch to `target` may begin now, its members' `/slots` apart.
     fn can_begin(&self, now: Duration, members: &[Member], target: &Member) -> bool {
-        let stayed = |m: &Member| {
-            self.active_since
-                .get(&m.name)
-                .is_some_and(|since| now.saturating_sub(*since) >= self.figures.stay)
+        // The stay counts from the first sight of active, the idle time from the latest
+        // of that and the last work.
+        let rested = |m: &Member| {
+            self.active_since.get(&m.name).is_some_and(|since| {
+                let quiet_since = self.worked.get(&m.name).map_or(*since, |w| *since.max(w));
+                now.saturating_sub(*since) >= self.figures.stay
+                    && now.saturating_sub(quiet_since) >= self.figures.idle
+            })
         };
+        self.could_begin(now, members, target)
+            && others_up(members, target).all(|m| rested(m) && self.quiet(now, m))
+    }
+
+    /// [`Self::can_begin`], however long the others have run or been without work.
+    fn could_begin(&self, now: Duration, members: &[Member], target: &Member) -> bool {
         target.may_start()
             && target.is_down()
             && self.cooling_left(now, &target.name).is_none()
-            && others_up(members, target).all(|m| {
-                m.state == UnitState::Active
-                    && !m.rekeying
-                    && !m.blocks()
-                    && stayed(m)
-                    && self.quiet(now, m)
-            })
+            && others_up(members, target)
+                .all(|m| m.state == UnitState::Active && !m.rekeying && !m.blocks())
+    }
+
+    /// The targets whose others have their `/slots` looked at with no switch under way.
+    /// With an idle time, a request seen there restarts the clock, so they are looked at
+    /// while it runs too.
+    fn watched<'a>(&self, now: Duration, members: &'a [Member]) -> Vec<&'a Member> {
+        match self.figures.idle.is_zero() {
+            true => self.candidates(now, members, Self::can_begin),
+            false => self.candidates(now, members, Self::could_begin),
+        }
     }
 
     /// The targets a switch could begin with: the profile wanted longest first; of its
     /// instances the one that stops fewest, then the lowest id.
-    fn candidates<'a>(&self, now: Duration, members: &'a [Member]) -> Vec<&'a Member> {
+    fn candidates<'a>(
+        &self,
+        now: Duration,
+        members: &'a [Member],
+        fits: fn(&Self, Duration, &[Member], &Member) -> bool,
+    ) -> Vec<&'a Member> {
         let mut wants: Vec<_> = self
             .wants
             .iter()
@@ -608,7 +687,7 @@ impl Switcher {
                     true => Vec::new(),
                     false => members
                         .iter()
-                        .filter(|m| m.serves(profile) && self.can_begin(now, members, m))
+                        .filter(|m| m.serves(profile) && fits(self, now, members, m))
                         .collect(),
                 };
                 targets.sort_by_key(|m| (others_up(members, m).count(), &m.name));
@@ -624,10 +703,15 @@ impl Switcher {
         slots: &dyn Slots,
         members: &[Member],
     ) -> Phase {
+        if !self.figures.idle.is_zero() {
+            let watched = self.watched(now, members);
+            let others = watched.iter().flat_map(|t| others_up(members, t));
+            self.processing(now, slots, others);
+        }
         let target = self
-            .candidates(now, members)
+            .candidates(now, members, Self::can_begin)
             .into_iter()
-            .find(|target| !others_up(members, target).any(|m| slots.is_processing(&m.name)));
+            .find(|target| !self.processing(now, slots, others_up(members, target)));
         let Some(target) = target else {
             return Phase::Idle;
         };
@@ -678,7 +762,7 @@ impl Switcher {
                 false => Phase::Idle,
             };
         }
-        if others.iter().any(|m| slots.is_processing(&m.name)) {
+        if self.processing(now, slots, others.iter().copied()) {
             return Phase::Idle;
         }
         switch.members = others.iter().map(|m| m.name.clone()).collect();

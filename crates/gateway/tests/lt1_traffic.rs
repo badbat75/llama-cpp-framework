@@ -137,10 +137,12 @@ async fn start(
             if !own {
                 return Ok(node);
             }
+            // `{"error":"not-ready"}` before the first pull has no `available`.
             if let Some(routes) = node.routes().await {
-                let available = routes["available"].as_array().cloned().unwrap_or_default();
-                if listed.iter().all(|name| available.contains(&json!(name))) {
-                    return Ok(node);
+                if let Some(available) = routes["available"].as_array() {
+                    if listed.iter().all(|name| available.contains(&json!(name))) {
+                        return Ok(node);
+                    }
                 }
             }
         }
