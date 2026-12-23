@@ -196,3 +196,4 @@ the isolated e2e phases, `PAI_TEST_ISOLATED_BOUND_MS`) is in `crates/README.md` 
 - Never `fs::copy` a sparse GGUF fixture: the copy writes it in full and trips the M4 write bound. Write a second one with `write_gguf_kv`.
 - fakeBff's `modelInfo` option cannot answer per model: wrap `globalThis.fetch` with `vi.stubGlobal` after `fakeBff()`.
 - Hash `crates/<crate>/{src,tests}` before and after an independent rerun: a mid-run edit by another agent then shows.
+- When a stream or poll becomes on by default, first make every old fetch wrapper answer its route apart, or the request-count pins go red for the wrong reason.

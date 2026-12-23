@@ -188,6 +188,28 @@ pub fn series_values(sample: &Sample) -> Vec<(String, u64)> {
     values
 }
 
+/// Whether `name` is in the grammar of the series' names, held or not: `cpu`,
+/// `ram`, `cpu-temp`, `ram-temp`, or `vram:`, `gpu:`, `gpu-temp:`,
+/// `vram-temp:` and a PCI address as sysfs prints it.
+pub fn valid_series(name: &str) -> bool {
+    match name.split_once(':') {
+        None => matches!(name, "cpu" | "ram" | "cpu-temp" | "ram-temp"),
+        Some((kind, pci)) => {
+            matches!(kind, "vram" | "gpu" | "gpu-temp" | "vram-temp") && valid_pci(pci)
+        }
+    }
+}
+
+/// A PCI address as sysfs prints it, `0000:03:00.0`.
+fn valid_pci(pci: &str) -> bool {
+    pci.len() == "0000:00:00.0".len()
+        && pci.bytes().enumerate().all(|(i, b)| match i {
+            4 | 7 => b == b':',
+            10 => b == b'.',
+            _ => matches!(b, b'0'..=b'9' | b'a'..=b'f'),
+        })
+}
+
 /// A history tier: a step and the buckets of its ring.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Tier {
@@ -221,8 +243,9 @@ pub const TIERS: [Tier; 5] = [
     },
 ];
 
-/// At most this many series: cpu, ram and one per card.
-pub const MAX_SERIES: usize = 2 + crate::host::MAX_GPU_ROWS;
+/// At most this many series: cpu, ram and their temperatures, and per card its
+/// VRAM, busy and two temperatures.
+pub const MAX_SERIES: usize = 4 + 4 * crate::host::MAX_GPU_ROWS;
 
 /// One bucket: count 0 is a gap (the other fields are 0 then).
 #[derive(Debug, Clone, Copy, PartialEq)]

@@ -161,8 +161,8 @@ runtime (axum).
 | `GET /api/logs/{log}` | `{"lines": [{"time": "<UTC text>"\|null, "text"}], "cursor", "truncated"}`: the newest 500 lines of a log, `{log}` one of `instance/<id>`, `gateway`, `manager`, `web`, for a signed-in user, read through the observer on Linux and from the instance's log files on Windows ([below](#the-logs-and-the-nodes-metrics)) |
 | `GET /api/logs/{log}/download` | The same log's newest 10 000 lines, at most 5 MiB of text, as a `text/plain` attachment that is never cached ([below](#the-logs-and-the-nodes-metrics)) |
 | `GET /api/logs/{log}/stream` | The log followed as server-sent events: `lines` batched over 250 ms, `gap`, `restarted` (Windows) and a heartbeat comment; 4 streams a session and 12 a bff ([below](#the-logs-and-the-nodes-metrics)) |
-| `GET /api/node/metrics` | `{"readAt", "gpus", "ram", "ramReason", "cpu", "cpuReason"}`: the observer's newest sample, polled, bound 2 s; 503 `metrics-unavailable` on Windows ([below](#the-logs-and-the-nodes-metrics)) |
-| `GET /api/node/metrics/history?range=<r>` | `{"range", "step", "series": [{"name", "points"}]}`, `range` one of `1h`, `4h`, `24h`, `7d`, `30d`, bound 10 s; 503 `metrics-unavailable` on Windows ([below](#the-logs-and-the-nodes-metrics)) |
+| `GET /api/node/metrics` | `{"readAt", "gpus", "ram", "ramReason", "cpu", "cpuReason", "cpuTempC", "cpuTempReason", "ramTempC", "ramTempReason"}`: the observer's newest sample, polled, bound 2 s; 503 `metrics-unavailable` on Windows ([below](#the-logs-and-the-nodes-metrics)) |
+| `GET /api/node/metrics/history?range=<r>` | `{"range", "step", "series": [{"name", "points"}]}`, `range` one of `5m`, `1h`, `4h`, `24h`, `7d`, `30d`, bound 10 s; 503 `metrics-unavailable` on Windows ([below](#the-logs-and-the-nodes-metrics)) |
 | `POST /api/downloads` | `{"repo", "file", "sidecars", "name"}` in: 202 `{"job"}` once the manager started a Hugging Face download, for a signed-in user, under the write's 15 s ([below](#downloads)) |
 | `GET /api/strata/scan?profile=<id>` | The manager's scan of a llama.cpp model profile's GGUF files as `{"builds", "problems", "catalog"}` (`catalog`: the titles of the builds Strata can prepare, in its order, `[]` when its scan names none; core's `ScanAnswer`, its multi-word fields in camelCase: `canStart`, `optionalMissing`), for a signed-in user, as that user; 401 `session-required` with no session (before the query is read); 400 `model-profiles-malformed` for a missing or malformed `profile`; 422 `no-model-profile-named` and the keyed refusals with their key (S8d5, [below](#strata-prepare)) |
 | `POST /api/strata/prepare` | `{"profile", "build", "mtp", "vision", "instanceProfile"?}` in: 202 `{"job"}` once the manager started the Strata prepare as a download job, for a signed-in user, under the write's 15 s; 400 `downloads-malformed` for a body of another shape ([below](#strata-prepare)) |
@@ -664,17 +664,29 @@ The file errors: both files missing 404 `log-unknown`, a file that cannot be rea
 
 - **The live sample**, `GET /api/node/metrics` (`peeked`, polled): the observer's newest sample,
   `{"readAt", "gpus": [{"pci", "totalMib", "usedMib"} or {"pci", "reason"}], "ram": {"totalMib",
-  "usedMib"}|null, "ramReason", "cpu": {"busyPermille"}|null, "cpuReason"}`, `readAt` the sample's
+  "usedMib"}|null, "ramReason", "cpu": {"busyPermille"}|null, "cpuReason", "cpuTempC",
+  "cpuTempReason", "ramTempC", "ramTempReason"}`, each `gpus` row also carrying `busyPermille`,
+  `busyReason`, `tempC`, `tempReason`, `vramTempC`, `vramTempReason`, `readAt` the sample's
   UTC text, a source that was not read `null` beside its reason key (`ram-read-failed`,
-  `cpu-read-failed`, `cpu-no-baseline` on the first sample of a run). Before the first sample every
-  value is `null` and `gpus` is `[]`. A card is named by `pci`, which the page joins with
+  `cpu-read-failed`, `cpu-no-baseline` on the first sample of a run). In each sensor pair (busy per
+  mille, temperatures in whole degrees Celsius) one is a number or a reason key and the other `null`:
+  `busy-no-source`, `temperature-no-source`, `busy-read-failed`, `temperature-read-failed`,
+  `card-idle` (the card sleeps or is left to sleep), `sensor-pending` (no read has finished yet, or
+  an observer from before the sensors). Before the first sample every value is `null` and `gpus` is
+  `[]`. A card is named by `pci`, which the page joins with
   `GET /api/node`'s rows. Bound 2 s, one frame.
-- **The history**, `GET /api/node/metrics/history?range=<r>` (`current`, choosing a range is the
-  user's act): `{"range", "step", "series": [{"name", "points": [{"t", "min", "avg", "max"} or
-  null]}]}`, the series `cpu`, `ram` and `vram:<pci>`, `step` the tier's seconds, a `null` point a
+- **The history**, `GET /api/node/metrics/history?range=<r>[&series=<name>][&poll=1]` (`current`,
+  choosing a range is the user's act; with exactly `poll=1` `peeked`, so a refresh by itself keeps no
+  session alive): `{"range", "step", "series": [{"name", "points": [{"t", "min", "avg", "max"} or
+  null]}]}`, the series `cpu`, `ram`, `cpu-temp`, `ram-temp`, and per card `vram:<pci>`,
+  `gpu:<pci>` (busy per mille), `gpu-temp:<pci>`, `vram-temp:<pci>`, `step` the tier's seconds, a `null` point a
   bucket with no sample, the figures as the observer wrote them. The query holds exactly one
-  `range=`, one of `1h`, `4h`, `24h`, `7d`, `30d`, matched as it came (no percent-decoding), else
-  400 `metrics-bad-range` with the observer not asked. Bound 10 s, at most 16 frames and 8 MiB of
+  `range=`, one of `5m` (the finest tier's last 60 buckets, the last one still filling), `1h`, `4h`,
+  `24h`, `7d`, `30d`, matched as it came (no percent-decoding), else
+  400 `metrics-bad-range` with the observer not asked. `series=`, at most once, answers that series
+  alone (an empty list when none is held): one of the names above, `<pci>` as the live rows print it,
+  `%3A` read as `:` and nothing else decoded, else 400 `metrics-bad-series` with the observer not
+  asked. Bound 10 s, at most 16 frames and 8 MiB of
   frames.
 
 The failures: 401 `session-required` first; 503 `metrics-unavailable` when the connect fails or the
@@ -682,9 +694,9 @@ The failures: 401 `session-required` first; 503 `metrics-unavailable` when the c
 `session-not-administrator`, ending the session, when the observer refuses the user; 502
 `client-other` for any other error frame, an unreadable frame, a close before `done`, or a frame past
 the caps (a second frame for the live sample). On Windows both routes check the session, then answer
-503 `metrics-unavailable` without connecting (the range is not judged there). The error keys of
+503 `metrics-unavailable` without connecting (the query is not judged there). The error keys of
 these routes (`log-unknown`, `log-unavailable`, `log-bad-cursor`, `log-streams-full`,
-`metrics-unavailable`, `metrics-bad-range`) are wire keys only: neither `checks.rs` nor the strings
+`metrics-unavailable`, `metrics-bad-range`, `metrics-bad-series`) are wire keys only: neither `checks.rs` nor the strings
 files hold them.
 
 ## The session

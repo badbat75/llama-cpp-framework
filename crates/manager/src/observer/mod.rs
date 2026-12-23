@@ -8,7 +8,7 @@
 use pai_core::{
     client::pipe::{read_frame, write_frame, FrameError, MAX_FRAME},
     log_view::display_lines,
-    node_sample::TIERS,
+    node_sample::{valid_series, TIERS},
     paths::valid_instance_id,
 };
 use serde_json::{json, Value};
@@ -17,12 +17,17 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 pub mod sampler;
+pub mod sensors; // GM2: the sensors' seams
 
 #[cfg(target_os = "linux")]
 pub mod store; // M4: the observer's SQLite store (rusqlite is a Linux-only dependency)
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(all(test, target_os = "linux"))]
+#[path = "gm2_tests.rs"]
+mod gm2_tests;
 
 #[cfg(target_os = "linux")]
 pub mod runtime; // LV2c: the runtime around the pure core (socket, peer uid, journal children)
@@ -227,18 +232,30 @@ fn valid_cursor(cursor: &str) -> bool {
 
 /// The observer's requests, externally tagged in the frame's body.
 enum Request {
-    Tail { log: Log, lines: usize },
-    Follow { log: Log, after: Option<String> },
+    Tail {
+        log: Log,
+        lines: usize,
+    },
+    Follow {
+        log: Log,
+        after: Option<String>,
+    },
     // The node's live sample: the newest one, or null before the first step.
     Live,
-    // The history of one tier (index into `TIERS`).
-    History { tier: usize },
+    // The history of one tier (index into `TIERS`), its newest `last`
+    // buckets, of every series or of `series` alone.
+    History {
+        tier: usize,
+        last: usize,
+        series: Option<String>,
+    },
 }
 
 /// The request a frame's body holds, with the principal the bff vouches for.
 /// A `Live` or `History` body whose arguments do not parse (a `principal`
-/// that is no string, a `History` whose `range` is outside the tiers' five
-/// retentions, or a body that is no object naming them) is the metrics
+/// that is no string, a `History` whose `range` is neither `5m` nor one of the
+/// tiers' five retentions or whose `series` is outside the series' names, or a
+/// body that is no object naming them) is the metrics
 /// refusal ([`ObserverError::MetricsBadRequest`]), answered before any
 /// membership check (ARCHITECTURE.md, "The wire"); a body that is no JSON
 /// object of the known tags, a `log` the observer does not serve, a
@@ -254,24 +271,36 @@ fn parse_request(body: &[u8]) -> Result<(Request, String), ObserverError> {
             .ok_or(ObserverError::MetricsBadRequest)?;
         return Ok((Request::Live, principal.to_string()));
     }
-    // A `History` body: the principal a string and the range one of the
-    // tiers' retentions in `TIERS` order, matched exactly; anything else the
-    // metrics refusal, before any membership check (ARCHITECTURE.md, "The
-    // wire").
+    // A `History` body: the principal a string, the range `5m` or one of the
+    // tiers' retentions in `TIERS` order, matched exactly, and the series
+    // absent, null or a series' name; anything else the metrics refusal,
+    // before any membership check (ARCHITECTURE.md, "The wire").
     if let Some(h) = v.get("History") {
         let principal = h
             .get("principal")
             .and_then(Value::as_str)
             .ok_or(ObserverError::MetricsBadRequest)?;
-        let tier = match h.get("range").and_then(Value::as_str) {
-            Some("1h") => 0,
-            Some("4h") => 1,
-            Some("24h") => 2,
-            Some("7d") => 3,
-            Some("30d") => 4,
+        let (tier, last) = match h.get("range").and_then(Value::as_str) {
+            // The last 5 minutes of the finest tier.
+            Some("5m") => (0, (300 / TIERS[0].step_s) as usize),
+            Some("1h") => (0, TIERS[0].buckets),
+            Some("4h") => (1, TIERS[1].buckets),
+            Some("24h") => (2, TIERS[2].buckets),
+            Some("7d") => (3, TIERS[3].buckets),
+            Some("30d") => (4, TIERS[4].buckets),
             _ => return Err(ObserverError::MetricsBadRequest),
         };
-        return Ok((Request::History { tier }, principal.to_string()));
+        let series = match h.get("series") {
+            None | Some(Value::Null) => None,
+            Some(name) => Some(
+                name.as_str()
+                    .filter(|name| valid_series(name))
+                    .ok_or(ObserverError::MetricsBadRequest)?
+                    .to_string(),
+            ),
+        };
+        let request = Request::History { tier, last, series };
+        return Ok((request, principal.to_string()));
     }
     let tail = v.get("Tail").is_some();
     let args = v
@@ -430,7 +459,9 @@ pub fn serve_connection<S: Read + Write>(
             serve_follow(stream, &log, after.as_deref(), &principal, deps)
         }
         Request::Live => serve_live(stream, deps),
-        Request::History { tier } => serve_history(stream, tier, deps),
+        Request::History { tier, last, series } => {
+            serve_history(stream, tier, last, series.as_deref(), deps)
+        }
     }
 }
 
@@ -696,11 +727,17 @@ fn serve_live<S: Write>(stream: &mut S, deps: &Deps) -> Result<(), ObserverError
     write_frame(stream, deps.sampler.live().to_string().as_bytes()).map_err(ObserverError::Io)
 }
 
-/// The `History` answer: the tier's buckets of every series, in name order,
-/// in frames of at most [`MAX_FRAME`] bytes each, a series whole in one
+/// The `History` answer: the tier's newest `last` buckets of every series, in
+/// name order, or of `only` alone (none when it is not held), in frames of at most [`MAX_FRAME`] bytes each, a series whole in one
 /// frame, the last frame carrying `done`, then the connection ends
 /// (ARCHITECTURE.md, "The wire").
-fn serve_history<S: Write>(stream: &mut S, tier: usize, deps: &Deps) -> Result<(), ObserverError> {
+fn serve_history<S: Write>(
+    stream: &mut S,
+    tier: usize,
+    last: usize,
+    only: Option<&str>,
+    deps: &Deps,
+) -> Result<(), ObserverError> {
     let now = deps.sampler.history_now();
     // The sampler's lock is shared with the 1 s step and `Live`, so it is
     // held for the plain copy alone; the JSON is built after it is released.
@@ -708,7 +745,12 @@ fn serve_history<S: Write>(stream: &mut S, tier: usize, deps: &Deps) -> Result<(
         let rows: Vec<(String, Vec<pai_core::node_sample::Bucket>)> = h
             .series_names()
             .iter()
-            .map(|name| (name.clone(), h.buckets(name, tier, now)))
+            .filter(|name| only.is_none_or(|only| only == name.as_str()))
+            .map(|name| {
+                let mut buckets = h.buckets(name, tier, now);
+                buckets.drain(..buckets.len().saturating_sub(last));
+                (name.clone(), buckets)
+            })
             .collect();
         (TIERS[tier].step_s, rows)
     });

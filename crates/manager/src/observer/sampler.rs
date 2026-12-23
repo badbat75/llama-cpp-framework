@@ -1,6 +1,7 @@
 //! M2: the observer's 1 s sampler and its `Live` answer (ARCHITECTURE.md
 //! "Always running, and the node's metrics").
 
+use super::sensors::{Clock, SensorReader, Sensors, Standing};
 use pai_core::node_sample::{sample, series_values, CpuTimes, History, Sample};
 use serde_json::{json, Value};
 use std::path::Path;
@@ -26,7 +27,7 @@ pub fn next_deadline(prev: Instant, now: Instant) -> Instant {
 }
 
 struct State {
-    newest: Option<(u64, Sample)>,
+    newest: Option<(u64, Sample, Standing)>,
     /// The wall second of the last step (0 for a stamp before the epoch).
     wall: Option<u64>,
     history: History,
@@ -41,6 +42,8 @@ pub struct Sampler {
     /// `with_history()` never wait on one.
     cpu: Mutex<Option<CpuTimes>>,
     reader: Reader,
+    /// Held by the stepping thread alone; no read runs under it.
+    sensors: Mutex<Sensors>,
 }
 
 /// The mutex after a panic inside it: the data stands as it was, so one panic
@@ -56,8 +59,23 @@ impl Sampler {
         Self::with_reader(root, reader)
     }
 
+    /// A sampler over the root, reading with `reader` and the sensors with
+    /// `sensors`, paced on `clock`.
+    pub fn with_sensors(
+        root: PathBuf,
+        reader: Reader,
+        sensors: SensorReader,
+        clock: Clock,
+    ) -> Self {
+        Self::build(root, reader, Sensors::new(sensors, clock))
+    }
+
     /// A sampler over the root, reading with `reader`.
     pub fn with_reader(root: PathBuf, reader: Reader) -> Self {
+        Self::build(root, reader, Sensors::system())
+    }
+
+    fn build(root: PathBuf, reader: Reader, sensors: Sensors) -> Self {
         Sampler {
             root,
             state: Mutex::new(State {
@@ -67,6 +85,7 @@ impl Sampler {
             }),
             cpu: Mutex::new(None),
             reader,
+            sensors: Mutex::new(sensors),
         }
     }
 
@@ -99,16 +118,20 @@ impl Sampler {
         let mut prev = lock(&self.cpu);
         let sample = (self.reader)(&self.root, &mut prev);
         drop(prev);
+        let pcis = sample.gpus.iter().map(|card| card.pci.as_str());
+        let standing = lock(&self.sensors).step(&self.root, pcis);
         let stamp = wall.duration_since(SystemTime::UNIX_EPOCH).ok();
         let mut state = lock(&self.state);
         if let Some(secs) = stamp {
-            for (series, value) in series_values(&sample) {
+            let mut values = series_values(&sample);
+            values.extend(sensor_values(&sample, &standing));
+            for (series, value) in values {
                 state.history.add(&series, secs.as_secs(), value);
             }
         }
         let secs = stamp.map_or(0, |d| d.as_secs());
         state.wall = Some(secs);
-        state.newest = Some((secs, sample));
+        state.newest = Some((secs, sample, standing));
     }
 
     /// The wall second the history is keyed by: the last step's, or the
@@ -129,7 +152,7 @@ impl Sampler {
         let sample = state
             .newest
             .as_ref()
-            .map(|(time, sample)| live_sample(*time, sample));
+            .map(|(time, sample, standing)| live_sample(*time, sample, standing));
         json!({ "sample": sample, "done": true })
     }
 
@@ -147,20 +170,54 @@ impl Sampler {
     }
 }
 
+/// The series of the readings that stand: `gpu:`, `gpu-temp:` and
+/// `vram-temp:<pci>`, `cpu-temp` and `ram-temp`. A reason carries no series.
+fn sensor_values(sample: &Sample, standing: &Standing) -> Vec<(String, u64)> {
+    let mut values = Vec::new();
+    let mut add = |series: String, value: Result<u32, &str>| {
+        if let Ok(value) = value {
+            values.push((series, u64::from(value)));
+        }
+    };
+    add("cpu-temp".to_string(), standing.cpu);
+    add("ram-temp".to_string(), standing.ram);
+    for (card, reading) in sample.gpus.iter().zip(&standing.cards) {
+        add(format!("gpu:{}", card.pci), reading.busy);
+        add(format!("gpu-temp:{}", card.pci), reading.temp);
+        add(format!("vram-temp:{}", card.pci), reading.vram_temp);
+    }
+    values
+}
+
+/// A sensor's figure under `name`, or its reason key.
+fn figure(name: &str, value: Result<u32, &str>) -> Value {
+    match value {
+        Ok(value) => json!({ name: value }),
+        Err(reason) => json!({ "reason": reason }),
+    }
+}
+
 /// One sample in the wire shape: `time` the wall seconds since the epoch,
 /// the cards in M1's bus order, and each source its figures or its reason
 /// key (ARCHITECTURE.md, "The wire").
-fn live_sample(time: u64, sample: &Sample) -> Value {
+fn live_sample(time: u64, sample: &Sample, standing: &Standing) -> Value {
     let gpus: Vec<Value> = sample
         .gpus
         .iter()
-        .map(|card| match &card.memory {
-            Ok(memory) => json!({
-                "pci": card.pci,
-                "total_mib": memory.total_mib,
-                "used_mib": memory.used_mib,
-            }),
-            Err(reason) => json!({ "pci": card.pci, "reason": reason }),
+        .zip(&standing.cards)
+        .map(|(card, reading)| {
+            let mut row = match &card.memory {
+                Ok(memory) => json!({
+                    "pci": card.pci,
+                    "total_mib": memory.total_mib,
+                    "used_mib": memory.used_mib,
+                }),
+                Err(reason) => json!({ "pci": card.pci, "reason": reason }),
+            };
+            row["busy"] = figure("permille", reading.busy);
+            row["temp"] = figure("celsius", reading.temp);
+            row["vram_temp"] = figure("celsius", reading.vram_temp);
+            row
         })
         .collect();
     let ram = match sample.ram {
@@ -171,5 +228,12 @@ fn live_sample(time: u64, sample: &Sample) -> Value {
         Ok(permille) => json!({ "busy_permille": permille }),
         Err(reason) => json!({ "reason": reason }),
     };
-    json!({ "time": time, "gpus": gpus, "ram": ram, "cpu": cpu })
+    json!({
+        "time": time,
+        "gpus": gpus,
+        "ram": ram,
+        "cpu": cpu,
+        "cpu_temp": figure("celsius", standing.cpu),
+        "ram_temp": figure("celsius", standing.ram),
+    })
 }

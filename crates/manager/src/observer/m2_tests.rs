@@ -84,8 +84,19 @@ fn m2_live_after_two_steps_is_the_second_sample() {
     tree(root.path(), SECOND);
     sampler.step(at(1001));
     let st = live(&sampler, &FakeMembers::always(), &live_req());
+    let mut frames = st.frames();
+    // The sensor readings arrive from their own threads: gm2_tests pins them.
+    let sample = frames[0]["sample"].as_object_mut().expect("a sample");
+    sample.remove("cpu_temp");
+    sample.remove("ram_temp");
+    for card in sample["gpus"].as_array_mut().expect("gpus") {
+        let card = card.as_object_mut().expect("a card");
+        for key in ["busy", "temp", "vram_temp"] {
+            card.remove(key);
+        }
+    }
     assert_eq!(
-        st.frames(),
+        frames,
         vec![json!({"sample": {
             "time": 1001,
             "gpus": [{"pci": "0000:03:00.0", "total_mib": 1024, "used_mib": 1}],

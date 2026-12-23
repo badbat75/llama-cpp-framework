@@ -7,14 +7,18 @@
 //! The Live route is opened with `peeked` (a poll is no sign of a user at the
 //! keyboard, the idle deadline does not move) and asks
 //! `{"Live": {"principal": <user>}}`: the newest sample in the page's camel
-//! case, `{readAt, gpus, ram, ramReason, cpu, cpuReason}`, `readAt` the UTC
+//! case, `{readAt, gpus, ram, ramReason, cpu, cpuReason, cpuTempC,
+//! cpuTempReason, ramTempC, ramTempReason}`, `readAt` the UTC
 //! text of the sample's `time` ([`crate::node::utc_text`]) or `null` before
 //! the first sample, a source whose read failed a `null` value beside its
 //! reason key, the cards named by `pci` as the page joins them with
-//! `/api/node`'s rows. The History route is opened with `current` (choosing a
-//! range is the user's act), asks `{"History": {"principal", "range"}}`,
-//! `range` one of the five tiers' retentions judged here (another is 400
-//! `metrics-bad-range` with the observer untouched), and joins the observer's
+//! `/api/node`'s rows, each with its busy and temperatures. The History route
+//! is opened with `current` (choosing a range is the user's act), or `peeked`
+//! with `poll=1` (a refresh by itself), asks
+//! `{"History": {"principal", "range", "series"?}}`, `range` `5m` or one of
+//! the five tiers' retentions and `series` one series' name, both judged here
+//! (400 `metrics-bad-range` and `metrics-bad-series`, the observer
+//! untouched), and joins the observer's
 //! frames into `{range, step, series: [{name, points}]}`, a bucket whose
 //! count is 0 a `null` point, its figures passed through as the observer
 //! wrote them.
@@ -32,7 +36,8 @@
 //! own file reader, `ARCHITECTURE.md` M5 "Windows") both routes answer 503
 //! `metrics-unavailable` without connecting, the session gate standing.
 
-use crate::session::Sessions;
+use crate::session::{Identity, Sessions};
+use axum::http::HeaderMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -53,6 +58,20 @@ pub fn bounds(observer_timeout: Duration) -> (Duration, Duration) {
         observer_timeout.min(LIVE_BOUND),
         observer_timeout.min(HISTORY_BOUND),
     )
+}
+
+/// The session of a History read: `peeked` when the query holds `poll=1`, a
+/// refresh by itself that keeps no session alive, else `current`.
+fn history_session(
+    sessions: &Sessions,
+    headers: &HeaderMap,
+    query: Option<&str>,
+) -> Option<(String, Identity)> {
+    if query.is_some_and(|query| query.split('&').any(|pair| pair == "poll=1")) {
+        sessions.peeked(headers)
+    } else {
+        sessions.current(headers)
+    }
 }
 
 /// The node's metrics routes over the observer at `observer`, each answer
@@ -85,6 +104,8 @@ mod observer_routes {
     use axum::extract::RawQuery;
     use axum::http::{HeaderMap, StatusCode};
     use axum::response::{IntoResponse, Response};
+    use pai_core::node_sample::valid_series;
+    use pai_core::node_sensors::SENSOR_PENDING;
     use serde_json::{json, Value};
     use std::path::{Path, PathBuf};
     use std::sync::Arc;
@@ -96,9 +117,9 @@ mod observer_routes {
     const MAX_LIVE_FRAMES: usize = 1;
 
     /// The ranges the observer holds (ARCHITECTURE.md, M5 "The wire"): the
-    /// tiers' retentions, no free `from`/`to`, so no answer is ever larger
+    /// last 5 minutes and the tiers' retentions, no free `from`/`to`, so no answer is ever larger
     /// than one tier.
-    const RANGES: [&str; 5] = ["1h", "4h", "24h", "7d", "30d"];
+    const RANGES: [&str; 6] = ["5m", "1h", "4h", "24h", "7d", "30d"];
 
     /// The metrics routes over the observer at `observer`, each given its
     /// bound, [`super::bounds`]'s share of the router's observer bound.
@@ -156,9 +177,9 @@ mod observer_routes {
     }
 
     /// `GET /api/node/metrics/history?range=<r>`: the tier's buckets. Opened
-    /// with `current` (choosing a range is the user's act), the range judged
-    /// here before the observer is connected, the observer asked as the
-    /// signed-in user.
+    /// with `current` (choosing a range is the user's act), with `peeked` when
+    /// the query holds `poll=1`; the range and the series judged here before
+    /// the observer is connected, the observer asked as the signed-in user.
     async fn history_read(
         sessions: Arc<Sessions>,
         observer: PathBuf,
@@ -166,26 +187,35 @@ mod observer_routes {
         query: Option<String>,
         headers: HeaderMap,
     ) -> Response {
-        let Some((session, identity)) = sessions.current(&headers) else {
+        let Some((session, identity)) =
+            super::history_session(&sessions, &headers, query.as_deref())
+        else {
             return session::error(StatusCode::UNAUTHORIZED, "session-required", &[]);
         };
         let Some(range) = range_of(query.as_deref()) else {
             return session::error(StatusCode::BAD_REQUEST, "metrics-bad-range", &[]);
         };
+        let Ok(series) = series_of(query.as_deref()) else {
+            return session::error(StatusCode::BAD_REQUEST, "metrics-bad-series", &[]);
+        };
+        let mut request = json!({ "History": { "principal": identity.user, "range": range } });
+        if let Some(series) = series {
+            request["History"]["series"] = json!(series);
+        }
         ask_observer(
             &sessions,
             &session,
             &observer,
             bound,
             MAX_FRAMES,
-            &json!({ "History": { "principal": identity.user, "range": range } }),
+            &request,
             |frames| history_answer(range, frames),
         )
         .await
     }
 
     /// The `range` of the query: the one `range=` pair's value, when there is
-    /// exactly one and it is one of the five tiers' retentions. The raw query
+    /// exactly one and it is one of [`RANGES`]. The raw query
     /// is matched as it came (as the download's `discard` is,
     /// [`crate::downloads`]): no percent-decoding, so `1h%20` is no `1h`.
     fn range_of(query: Option<&str>) -> Option<&'static str> {
@@ -200,6 +230,25 @@ mod observer_routes {
         }
         let value = found?;
         RANGES.iter().copied().find(|range| *range == value)
+    }
+
+    /// The `series` of the query: `None` with no `series=` pair, the pair's
+    /// value when there is one and it is a series' name, else an error. `%3A`
+    /// is read as `:`, what `encodeURIComponent` writes; nothing else is
+    /// decoded.
+    fn series_of(query: Option<&str>) -> Result<Option<String>, ()> {
+        let mut values = query
+            .unwrap_or_default()
+            .split('&')
+            .filter_map(|pair| pair.strip_prefix("series="));
+        let Some(value) = values.next() else {
+            return Ok(None);
+        };
+        let name = value.replace("%3A", ":");
+        if values.next().is_some() || !valid_series(&name) {
+            return Err(());
+        }
+        Ok(Some(name))
     }
 
     /// One request to the observer and the failure mapping the design fixes:
@@ -274,6 +323,10 @@ mod observer_routes {
                 "ramReason": Value::Null,
                 "cpu": Value::Null,
                 "cpuReason": Value::Null,
+                "cpuTempC": Value::Null,
+                "cpuTempReason": Value::Null,
+                "ramTempC": Value::Null,
+                "ramTempReason": Value::Null,
             });
         }
         let read_at = sample
@@ -292,6 +345,8 @@ mod observer_routes {
         );
         let (cpu, cpu_reason) =
             source_body(sample.get("cpu"), &[("busy_permille", "busyPermille")]);
+        let (cpu_temp, cpu_temp_reason) = sensor_body(sample.get("cpu_temp"), "celsius");
+        let (ram_temp, ram_temp_reason) = sensor_body(sample.get("ram_temp"), "celsius");
         json!({
             "readAt": read_at,
             "gpus": gpus,
@@ -299,20 +354,46 @@ mod observer_routes {
             "ramReason": ram_reason,
             "cpu": cpu,
             "cpuReason": cpu_reason,
+            "cpuTempC": cpu_temp,
+            "cpuTempReason": cpu_temp_reason,
+            "ramTempC": ram_temp,
+            "ramTempReason": ram_temp_reason,
         })
     }
 
     /// One card: its figures in the page's camel case, or its reason key as
-    /// the observer answered it.
+    /// the observer answered it, and in both cases its sensors.
     fn gpu_body(card: &Value) -> Value {
         let pci = card.get("pci").cloned().unwrap_or(Value::Null);
-        match card.get("reason").and_then(Value::as_str) {
+        let mut body = match card.get("reason").and_then(Value::as_str) {
             Some(reason) => json!({ "pci": pci, "reason": reason }),
             None => json!({
                 "pci": pci,
                 "totalMib": card.get("total_mib").cloned().unwrap_or(Value::Null),
                 "usedMib": card.get("used_mib").cloned().unwrap_or(Value::Null),
             }),
+        };
+        for (source, figure, name, reason_name) in [
+            ("busy", "permille", "busyPermille", "busyReason"),
+            ("temp", "celsius", "tempC", "tempReason"),
+            ("vram_temp", "celsius", "vramTempC", "vramTempReason"),
+        ] {
+            let (value, reason) = sensor_body(card.get(source), figure);
+            body[name] = value;
+            body[reason_name] = reason;
+        }
+        body
+    }
+
+    /// One sensor's figure and reason, one of them `null`. A sample with
+    /// neither (an observer from before the sensors) reads as not yet read.
+    fn sensor_body(source: Option<&Value>, figure: &str) -> (Value, Value) {
+        if let Some(reason) = source.and_then(|source| source.get("reason")) {
+            return (Value::Null, reason.clone());
+        }
+        match source.and_then(|source| source.get(figure)) {
+            Some(value) => (value.clone(), Value::Null),
+            None => (Value::Null, json!(SENSOR_PENDING)),
         }
     }
 
@@ -406,13 +487,14 @@ mod observer_routes {
 #[cfg(not(unix))]
 mod no_observer_routes {
     use crate::session::{self, Sessions};
+    use axum::extract::RawQuery;
     use axum::http::{HeaderMap, StatusCode};
     use std::path::PathBuf;
     use std::sync::Arc;
     use std::time::Duration;
 
-    /// The metrics routes: the session gate and the 503, `peeked` for the
-    /// polled route and `current` for the chosen range's, as the served side's.
+    /// The metrics routes: the session gate and the 503, the sessions opened as
+    /// the served side's.
     pub(crate) fn routes(
         sessions: Arc<Sessions>,
         observer: PathBuf,
@@ -433,10 +515,10 @@ mod no_observer_routes {
         };
         let history = {
             let sessions = sessions.clone();
-            move |headers: HeaderMap| {
+            move |RawQuery(query): RawQuery, headers: HeaderMap| {
                 let sessions = sessions.clone();
                 async move {
-                    if sessions.current(&headers).is_none() {
+                    if super::history_session(&sessions, &headers, query.as_deref()).is_none() {
                         return session::error(StatusCode::UNAUTHORIZED, "session-required", &[]);
                     }
                     session::error(StatusCode::SERVICE_UNAVAILABLE, "metrics-unavailable", &[])

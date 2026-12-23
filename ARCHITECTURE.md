@@ -6099,7 +6099,7 @@ All behind the session and the `Host` guard; `{log}` is `instance/{id}`, `gatewa
   route's refusal) or when the observer refuses the principal (403, the session ended), so a Follow left on in an idle
   tab ends with the session. The page closes its stream while the tab is hidden and reopens it with
   `Last-Event-ID` (`fe/DESIGN.md` section 6), until step 45's W2 keeps it open.
-- **Limits**: 2 streams per session (a third is 429 `log-streams-full`), 8 per bff (4 and 12 with step 45); each stream's buffer 1 000 lines, a
+- **Limits**: 4 streams per session (a fifth is 429 `log-streams-full`), 12 per bff (2 and 8 before LW-S); each stream's buffer 1 000 lines, a
   slow browser past it gets `gap`. One upstream `Follow` per stream (each principal checked by the observer on its own
   connection).
 - **The filter is the page's**, over the lines it holds: no server-side `--grep` (a client pattern in the reader's argv,
@@ -6117,7 +6117,7 @@ All behind the session and the `Host` guard; `{log}` is `instance/{id}`, `gatewa
 - **The gateway's log, Linux.** No 404 and no manager call: a gateway never installed reads an empty journal. Whether the
   page lists it is the web UI's, from `GET /api/gateway`'s `installed`.
 
-### Log windows: a followed log keeps the session (`PLAN.md` step 45, user 2026-12-23): designed
+### Log windows: a followed log keeps the session (`PLAN.md` step 45, user 2026-12-23): LW-S built (d4a30470), W1 and W2 designed
 
 Each log opens in a browser window of its own that follows by default, in the background too (client:
 `fe/briefs/129-log-window.md`). The user, against the designer's advice: "if a log is open in tail, the session should
@@ -6174,18 +6174,22 @@ is the time limit on an unattended one. User's choice (2026-12-23).
   behind `restarted`; the old run's lines after the cursor are only in the download. The page ignores `restarted` today: W2 shows
   it as `gap`. Reading `.previous.log` from the offset waits until someone needs it. Both files gone: 404 `log-unknown`.
 
-**A stop of the bff must end the streams (missing today).** Both serve loops stop with axum's graceful shutdown, which waits for
-every open answer (`axum::serve`, `with_graceful_shutdown`), and a stream has no end: with a window following, `systemctl stop` or
-an upgrade would wait systemd's 90 s and be killed, and Windows' stop would time out. So `serve.rs` layers each socket's own stop
+**A stop of the bff ends the streams (built).** Both serve loops stop with axum's graceful shutdown, which waits for
+every open answer (`axum::serve`, `with_graceful_shutdown`), and a stream has no end: before, with a log followed, `systemctl stop` or
+an upgrade waited systemd's 90 s and was killed. So `serve.rs` layers each socket's own stop
 flag on the router as an extension, `logs.rs` hands it to `SseStream`, and a raised flag ends the stream at once; every
 other open request keeps its grace. A router with no flag (the tests') never ends a stream by it.
+A client that has stopped reading never sees the flag, hyper not polling a body while its write buffer is full, so a stop returns at most
+20 s after it was asked (`serve.rs` `STOP_GRACE`), cutting whatever is still open, a slow ordinary answer included. Accepted: when a re-read of the
+network closes one address and the service goes on, no such bound applies, and that client's connection, with its place among the 12, stays
+until TCP gives up.
 
 **The page and its assets need nothing new.** The window is `/` with a fragment, same origin: the `Host` guard, the CSP
 (it restricts no `window.open`), `X-Frame-Options` and the `SameSite=Strict` cookie hold as they are, no
 `Cross-Origin-Opener-Policy` is sent that would cut the handle, and the bytes of `/` and `/assets/*` carry no log and no session.
 
 **Slices.**
-1. **LW-S (bff)**: `crates/bff/src/logs.rs`, `serve.rs`; tests `tests/lv5_stream.rs`, `tests/bind_serve.rs`; `crates/bff/README.md`. Done when:
+1. **LW-S (bff), built (d4a30470)**: `crates/bff/src/logs.rs`, `serve.rs`; tests `tests/lv5_stream.rs`, `tests/bind_serve.rs`; `crates/bff/README.md`. Done when:
    (a) a session's 4th stream is 200, its 5th 429, a closed one frees a place; (b) the 12th of the bff is 200, the 13th 429 for any
    session, the observer not connected for a refused one; (c) with a stream open, a raised stop ends its body and `serve_set` (and `serve`)
    returns within 5 s, no batch or heartbeat needed; (d) at the same stop a slower ordinary request still gets its whole answer;
@@ -6246,7 +6250,7 @@ models folder. The manager has no log verb, no follower and no sampler.
 
 | Crossing | Authenticated by | An attacker there can | Fails closed |
 | --- | --- | --- | --- |
-| Browser to bff | the session (a `pai` member), the `Host` guard | with a session: read the four masked logs, 2 streams (4 with step 45); with step 45 a followed window keeps the session, so an unattended browser stays an administrator | 401; a dead session ends the stream |
+| Browser to bff | the session (a `pai` member), the `Host` guard | with a session: read the four masked logs, 4 streams; with step 45's W2 a followed window keeps the session, so an unattended browser stays an administrator | 401; a dead session ends the stream |
 | bff to observer | socket mode 0660 group `private-ai-bff`, then `SO_PEERCRED` uid | as the bff: name any current `pai` member, read the four masked logs; no other unit, path or option | peer closed; `not-authorized` for a non-member; 16 connections |
 | Observer to the journal | its account in `systemd-journal` | a compromised observer reads the whole system journal, with no network, no device, no write, its only peer the bff | a child past 5 s killed; caps |
 | bff to the files (Windows) | its service SID, read only | what every local user already reads | read refused: 503 |
@@ -6430,7 +6434,7 @@ The observer is its own enabled service that stays up when the manager stops (no
 the newest sample (not a 1 s SSE stream now); the history is SQLite in the observer's state directory (not memory only);
 VRAM, RAM and CPU load are sampled now (13d's whole set later; GPU busy and the temperatures: step 46, below).
 
-### GPU use, temperatures and the 5-minute charts (`PLAN.md` step 46, user 2026-12-23): designed (GM1 to GM4)
+### GPU use, temperatures and the 5-minute charts (`PLAN.md` step 46, user 2026-12-23): GM1 to GM3 built, GM4 open
 
 The user: on the node page also the GPU's use and the temperatures of CPU, GPU, RAM and VRAM "if reading them does not
 hold up the computing"; no history there; in each section charts that update every 5 s and keep the last 5 minutes; a
@@ -6451,7 +6455,7 @@ Kernel facts below are read in Linux v7.0 (`https://github.com/torvalds/linux/bl
 
 Labels, never indexes or `hwmonN` numbers, name a sensor. hwmon answers millidegrees; the reading is whole degrees
 Celsius, rounded, and a value of 0 or less or above 150 is a failed read (preference: some chips answer a floor for a
-sensor that is not there). Nothing is loaded, written or configured by us: a sensor the kernel does not show is absent.
+sensor that is not there). Of several modules or packages a bad one is skipped while another reads well. Nothing is loaded, written or configured by us: a sensor the kernel does not show is absent.
 
 **A missing reading is `null` with a reason, never 0**: `busy-no-source` and `temperature-no-source` (no driver file or
 sensor for it: a virtual machine, NVIDIA, an integrated GPU's VRAM), `busy-read-failed` and `temperature-read-failed`,
@@ -6482,20 +6486,24 @@ VRAM would come with it. Rejected: `nvidia-smi`, a child at each sample.
 - **A slow read holds up nothing.** The 1 s loop never reads a sensor: it starts, for each source that is due and has no
   read in flight, a short thread (one per amdgpu card, one for the CPU, one for the RAM modules, whose bus is slow), and
   takes each source's last finished reading. A stuck card so costs its own readings only, and one thread. A reading
-  stands for at most 20 s, then its value is the `*-read-failed` reason. A thread that cannot start, or panics, is a
-  failed read.
+  stands for at most 20 s, then its value is the `*-read-failed` reason; so does a first read still open after 20 s. A
+  thread that cannot start, or panics, is a failed read. The threads count in the unit's `TasksMax=64`: 16 connections of 3
+  tasks leave room for this node's 5.
 - **A sleeping card is never woken, and an unused one is let sleep.** Two traps. Older kernels resume the card on such a
   read (v6.8 `amdgpu_hwmon_get_sensor_generic`: `pm_runtime_get_sync`); v7.0 refuses with `EPERM` instead. And on every
   kernel each read restarts the 5 s autosuspend delay (`pm_runtime_put_autosuspend` marks the card busy; the delay:
   `amdgpu_drv.c`), so a read every 5 s would keep an idle card awake for ever. The rule, from the card's `power/` files,
   which do not touch it:
-  - `runtime_status` neither `active` nor `unsupported`: no read, `card-idle`.
+  - `runtime_status` neither `active` nor `unsupported`, or unreadable: no read, `card-idle`, and the last reading is
+    dropped at once. No such file: the card cannot sleep, a read every 5 s.
   - held awake by someone else (`unsupported`, or `runtime_usage` above 0; an engine holds it: `kfd_process.c`): a read
     every 5 s.
   - otherwise (nobody holds it, or the kernel has no `runtime_usage`, a file of `CONFIG_PM_ADVANCED_DEBUG`): a read every
     15 s, longer than the delay, so the card falls asleep in between and stays so; with `autosuspend_delay_ms` above
     10 000, no read, `card-idle`.
-  An `EPERM` from a sensor file is `card-idle` too.
+  An `EPERM` from a sensor file is `card-idle` too. The rule is judged each second by the sampler and once more by the
+  reading thread just before it opens a sensor. What is left: a card that falls asleep between that look and the read,
+  which only a kernel older than the refusal would wake, once.
 
 #### (3) The last 5 minutes: the observer keeps them, already
 
@@ -6521,13 +6529,15 @@ reason folds nothing, a gap. New series beside `cpu`, `ram` and `vram:<pci>`:
 - **`GET /api/node/metrics`** (`peeked`): each `gpus` row, those with a memory `reason` included, gains `busyPermille`,
   `busyReason`, `tempC`, `tempReason`, `vramTempC`, `vramTempReason`; the body gains `cpuTempC`, `cpuTempReason`,
   `ramTempC`, `ramTempReason`. In each pair one is a number or a key and the other `null`; before the first sample every
-  one of the body's four is `null`. Every field of today stays.
+  one of the body's four is `null`. A sample without the new fields (an older observer) reads as `sensor-pending`. Every
+  field of before stays.
 - **Observer `History`**: `range` also `"5m"`; an optional `"series": "<name>"` answers that series alone, an empty list
   when none is held; a name outside the grammar is `metrics-bad-request`.
 - **`GET /api/node/metrics/history?range=<r>[&series=<name>][&poll=1]`**: `r` also `5m` (`step` 5, 60 points, the last one
   the bucket still filling); `series` at most once, one of `cpu`, `ram`, `cpu-temp`, `ram-temp`, or `vram:`, `gpu:`,
   `gpu-temp:`, `vram-temp:` with a PCI address `0000:03:00.0`, `%3A` read as `:` (what `encodeURIComponent` writes), else
-  400 `metrics-bad-series` with the observer not asked. With exactly `poll=1` the session is `peeked`, so a page or a
+  400 `metrics-bad-series` with the observer not asked. With a pair that is exactly `poll=1`, whatever other `poll=` stands beside it (the reading that
+  renews less), the session is `peeked`, so a page or a
   window that refreshes by itself never keeps a session alive (step 45's exception is for a followed log only); without
   it `current`, the user's act. The answer's shape is unchanged.
 
@@ -6545,23 +6555,23 @@ the same.
 temperatures there.
 
 **Trust boundaries**: unchanged. The new files are world-readable sysfs, read by an account with no device; no new peer,
-right or path from a caller (`series` is judged by a fixed grammar and only looked up). A `pai` member polling cannot
+right or path from a caller (`series` is judged by a fixed grammar, one function of `pai-core` that the bff and the observer both ask, and only looked up). A `pai` member polling cannot
 raise the sampling rate, since a request never causes a read of the card.
 
 #### (6) Slices
 
-1. **GM1, the readers** (`crates/core/src/node_sensors.rs`, new; `lib.rs`): over a root, a card's busy and two
+1. **GM1, the readers (built)** (`crates/core/src/node_sensors.rs`, new; `lib.rs`): over a root, a card's busy and two
    temperatures, the CPU's, the RAM modules', and the card's pace (5 s, 15 s, none) from its `power/` files. Done when, on
    fixture trees: junction wins over edge, edge alone answers, no `mem` label is `temperature-no-source`; Tdie wins over
    Tctl; two `coretemp` packages give the hottest, a `Core 0` label is not read; two `spd5118` give the hottest; 0,
    -55000, text and busy 101 are failed reads; each row of the pace rule of (2) holds, and a `suspended` card's sensor
    files are not opened (a FIFO in their place does not block).
-2. **GM2, the observer samples them** (`observer/sensors.rs`, new; `observer/sampler.rs`, `manager.rs`,
+2. **GM2, the observer samples them (built)** (`observer/sensors.rs`, new; `observer/sampler.rs`, `manager.rs`,
    `core/src/node_sample.rs` for the series and `MAX_SERIES`). Done when, with an injected reader and clock: a reader
    blocked on one card leaves the next `Live` samples and the other card's readings fresh, starts no second read of it,
    and turns into the failed reason after 20 s; reads fall at 5 s and 15 s; `Live` carries the fields of (4); a second
    with a reason folds nothing; a store written before the change opens with its rows kept and takes the new series.
-3. **GM3, the wire** (`observer/mod.rs`; `crates/bff/src/metrics.rs`; `crates/bff/README.md` by docs). Done when: `5m`
+3. **GM3, the wire (built)** (`observer/mod.rs`; `crates/bff/src/metrics.rs`; `crates/bff/README.md` by docs). Done when: `5m`
    answers 60 buckets of 5 s ending with the current one; `series` filters, and a bad one is 400 without a connection;
    `poll=1` leaves the idle deadline where it was and its absence moves it; the live body has the new fields and today's
    unchanged; the `cfg(not(unix))` routes still type-check.

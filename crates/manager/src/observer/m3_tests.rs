@@ -414,3 +414,105 @@ fn m3b_a_series_name_with_a_quote_or_backslash_reads_back_as_written() {
         .collect();
     assert_eq!(names, ["cpu", "ram", "vram:0000:\"a\\b"]);
 }
+
+fn req_series(range: &str, series: Value) -> Value {
+    json!({"History": {"principal": "alice", "range": range, "series": series}})
+}
+
+/// The series of an answer that is one frame.
+fn one_frame(st: &Duplex) -> Vec<Value> {
+    let frames = st.frames();
+    assert_eq!(frames.len(), 1, "{frames:?}");
+    assert_eq!(frames[0]["done"], true, "{frames:?}");
+    frames[0]["series"].as_array().expect("series").clone()
+}
+
+/// GM3: `5m` is the finest tier's last 60 buckets, 5 s apart, ending with the
+/// one still filling.
+#[test]
+fn gm3_5m_is_the_last_60_buckets_of_5s_ending_with_the_one_still_filling() {
+    let sampler = seeded(1, 80);
+    for extra in [1, 2] {
+        sampler.step(SystemTime::UNIX_EPOCH + Duration::from_secs(NOW + extra));
+    }
+    let st = ask(&sampler, &FakeMembers::always(), &req(json!("5m")));
+    let series = one_frame(&st);
+    assert_eq!(st.frames()[0]["step"], 5);
+    assert_eq!(series.len(), 3, "cpu, ram and the card: {series:?}");
+    for row in &series {
+        let buckets = row["buckets"].as_array().expect("buckets");
+        let starts: Vec<u64> = buckets.iter().map(|b| b[0].as_u64().unwrap()).collect();
+        let expected: Vec<u64> = (0..60).map(|i| NOW - (59 - i) * 5).collect();
+        assert_eq!(starts, expected, "{}", row["name"]);
+        assert_eq!(buckets[59][4], 3, "the filling bucket: {}", row["name"]);
+        assert_eq!(buckets[58][4], 1, "{}", row["name"]);
+    }
+}
+
+/// GM3: `series` answers that series alone, its buckets unchanged.
+#[test]
+fn gm3_a_series_is_answered_alone() {
+    let sampler = seeded(1, 3);
+    let all = ask(&sampler, &FakeMembers::always(), &req(json!("1h")));
+    let all = one_frame(&all);
+    for name in ["cpu", "ram", "vram:0000:00:00.0"] {
+        let st = ask(
+            &sampler,
+            &FakeMembers::always(),
+            &req_series("1h", json!(name)),
+        );
+        let held = all.iter().find(|row| row["name"] == name).expect(name);
+        assert_eq!(one_frame(&st), vec![held.clone()], "{name}");
+    }
+}
+
+/// GM3: a name of the grammar that is not held is an empty list.
+#[test]
+fn gm3_a_series_not_held_is_an_empty_list() {
+    let sampler = seeded(1, 3);
+    for name in [
+        "cpu-temp",
+        "ram-temp",
+        "vram:0000:0a:00.0",
+        "gpu:0000:0a:00.0",
+        "gpu-temp:0000:0a:00.0",
+        "vram-temp:0000:0a:00.0",
+    ] {
+        let st = ask(
+            &sampler,
+            &FakeMembers::always(),
+            &req_series("1h", json!(name)),
+        );
+        assert_eq!(one_frame(&st), Vec::<Value>::new(), "{name}");
+    }
+}
+
+/// GM3: a name outside the grammar is `metrics-bad-request`, and nobody is
+/// asked. The observer reads no percent-encoding.
+#[test]
+fn gm3_a_series_outside_the_grammar_is_metrics_bad_request() {
+    let sampler = seeded(1, 3);
+    for name in [
+        json!(""),
+        json!("disk"),
+        json!("CPU"),
+        json!("cpu "),
+        json!("gpu"),
+        json!("gpu:"),
+        json!("vram:03:00.0"),
+        json!("vram:0000:03:00.0x"),
+        json!("vram%3A0000%3A03%3A00.0"),
+        json!("cpu-temp:0000:03:00.0"),
+        json!(1),
+        json!(["cpu"]),
+    ] {
+        let m = FakeMembers::always();
+        let st = ask(&sampler, &m, &req_series("1h", name.clone()));
+        assert_eq!(
+            st.frames(),
+            vec![json!({"error": "metrics-bad-request"})],
+            "{name}"
+        );
+        assert!(m.asked.borrow().is_empty(), "{name}");
+    }
+}

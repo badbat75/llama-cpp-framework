@@ -393,11 +393,23 @@ fn full_sample() -> Value {
     json!({
         "time": 1_700_000_000u64,
         "gpus": [
-            { "pci": "0000:03:00.0", "total_mib": 32768, "used_mib": 1024 },
-            { "pci": "0000:0b:00.0", "reason": "memory-no-source" },
+            {
+                "pci": "0000:03:00.0", "total_mib": 32768, "used_mib": 1024,
+                "busy": { "permille": 870 },
+                "temp": { "celsius": 61 },
+                "vram_temp": { "reason": "temperature-no-source" },
+            },
+            {
+                "pci": "0000:0b:00.0", "reason": "memory-no-source",
+                "busy": { "reason": "busy-no-source" },
+                "temp": { "reason": "card-idle" },
+                "vram_temp": { "celsius": 40 },
+            },
         ],
         "ram": { "total_mib": 65536, "used_mib": 4096 },
         "cpu": { "busy_permille": 250 },
+        "cpu_temp": { "celsius": 55 },
+        "ram_temp": { "reason": "sensor-pending" },
     })
 }
 
@@ -661,13 +673,25 @@ async fn m5_live_passes_the_newest_sample_through() {
         json!({
             "readAt": "2023-11-14T22:13:20Z",
             "gpus": [
-                { "pci": "0000:03:00.0", "totalMib": 32768, "usedMib": 1024 },
-                { "pci": "0000:0b:00.0", "reason": "memory-no-source" },
+                {
+                    "pci": "0000:03:00.0", "totalMib": 32768, "usedMib": 1024,
+                    "busyPermille": 870, "busyReason": null,
+                    "tempC": 61, "tempReason": null,
+                    "vramTempC": null, "vramTempReason": "temperature-no-source",
+                },
+                {
+                    "pci": "0000:0b:00.0", "reason": "memory-no-source",
+                    "busyPermille": null, "busyReason": "busy-no-source",
+                    "tempC": null, "tempReason": "card-idle",
+                    "vramTempC": 40, "vramTempReason": null,
+                },
             ],
             "ram": { "totalMib": 65536, "usedMib": 4096 },
             "ramReason": null,
             "cpu": { "busyPermille": 250 },
             "cpuReason": null,
+            "cpuTempC": 55, "cpuTempReason": null,
+            "ramTempC": null, "ramTempReason": "sensor-pending",
         })
     );
 }
@@ -686,6 +710,8 @@ async fn m5_live_before_the_first_sample_answers_null_readat() {
             "readAt": null, "gpus": [],
             "ram": null, "ramReason": null,
             "cpu": null, "cpuReason": null,
+            "cpuTempC": null, "cpuTempReason": null,
+            "ramTempC": null, "ramTempReason": null,
         })
     );
 }
@@ -914,4 +940,124 @@ async fn m5b_a_percent_encoded_range_is_400() {
         .await
         .assert_error(StatusCode::BAD_REQUEST, "metrics-bad-range");
     app.obs.assert_not_connected("encoded range");
+}
+
+// ── GM3: the 5 minutes, one series, the refresh that is no user's act ────
+
+#[tokio::test]
+async fn gm3_5m_is_asked_of_the_observer_and_answered() {
+    let app = app(Observer::listening(Play::Frames(vec![history_frame(
+        5,
+        &["ram"],
+        true,
+    )])));
+    let cookie = app.sign_in().await;
+    let rep = app.get(&hist("5m"), Some(&cookie)).await;
+    assert_eq!(rep.status, StatusCode::OK, "{}", rep.body);
+    assert_eq!(rep.json()["range"], "5m");
+    assert_eq!(rep.json()["step"], 5);
+    assert_eq!(
+        app.obs.requests_wait(1),
+        vec![json!({ "History": { "principal": "alice", "range": "5m" } })]
+    );
+}
+
+#[tokio::test]
+async fn gm3_a_series_is_asked_of_the_observer_with_the_colon_read_back() {
+    let pci = "0000:03:00.0";
+    let mut cases: Vec<(String, String)> = ["cpu", "ram", "cpu-temp", "ram-temp"]
+        .iter()
+        .map(|name| (name.to_string(), name.to_string()))
+        .collect();
+    for kind in ["vram", "gpu", "gpu-temp", "vram-temp"] {
+        let name = format!("{kind}:{pci}");
+        cases.push((name.clone(), name.clone()));
+        cases.push((name.replace(':', "%3A"), name));
+    }
+    for (written, name) in cases {
+        let app = app(Observer::listening(Play::Frames(vec![history_frame(
+            5,
+            &[name.as_str()],
+            true,
+        )])));
+        let cookie = app.sign_in().await;
+        let uri = format!("{}&series={written}&poll=1", hist("1h"));
+        let rep = app.get(&uri, Some(&cookie)).await;
+        assert_eq!(rep.status, StatusCode::OK, "{written}: {}", rep.body);
+        assert_eq!(
+            app.obs.requests_wait(1),
+            vec![json!({ "History": {
+                "principal": "alice", "range": "1h", "series": name,
+            } })],
+            "{written}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn gm3_a_bad_series_is_400_metrics_bad_series_and_the_observer_is_untouched() {
+    let app = app(Observer::listening(Play::Frames(vec![history_frame(
+        5,
+        &["ram"],
+        true,
+    )])));
+    let cookie = app.sign_in().await;
+    for series in [
+        "series=",
+        "series=disk",
+        "series=CPU",
+        "series=cpu%20",
+        "series=gpu",
+        "series=gpu:",
+        "series=vram:03:00.0",
+        "series=vram:0000:03:00.0x",
+        "series=vram%253A0000%253A03%253A00.0",
+        "series=cpu-temp:0000:03:00.0",
+        "series=cpu&series=ram",
+        "series=cpu&series=cpu",
+    ] {
+        app.get(&format!("{}&{series}", hist("1h")), Some(&cookie))
+            .await
+            .assert_error(StatusCode::BAD_REQUEST, "metrics-bad-series");
+    }
+    app.obs.assert_not_connected("bad series");
+}
+
+/// `poll=1`: a page that refreshes by itself keeps no session alive.
+#[tokio::test]
+async fn gm3_a_history_refresh_with_poll_1_does_not_move_the_idle_deadline() {
+    let app = app(Observer::listening(Play::Frames(vec![history_frame(
+        5,
+        &["ram"],
+        true,
+    )])));
+    let cookie = app.sign_in().await;
+    let uri = format!("{}&poll=1", hist("1h"));
+    app.clock.advance(SHORT);
+    assert_eq!(app.get(&uri, Some(&cookie)).await.status, StatusCode::OK);
+    app.clock.advance(SHORT);
+    app.get(&uri, Some(&cookie))
+        .await
+        .assert_error(StatusCode::UNAUTHORIZED, "session-required");
+}
+
+#[tokio::test]
+async fn gm3_only_exactly_poll_1_is_a_refresh() {
+    for poll in ["poll=0", "poll=11", "poll=true"] {
+        let app = app(Observer::listening(Play::Frames(vec![history_frame(
+            5,
+            &["ram"],
+            true,
+        )])));
+        let cookie = app.sign_in().await;
+        let uri = format!("{}&{poll}", hist("1h"));
+        for _ in 0..2 {
+            app.clock.advance(SHORT);
+            assert_eq!(
+                app.get(&uri, Some(&cookie)).await.status,
+                StatusCode::OK,
+                "{poll}"
+            );
+        }
+    }
 }

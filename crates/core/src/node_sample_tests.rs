@@ -337,7 +337,7 @@ fn m1_the_tiers_are_13ds_defaults() {
         vec![3600, 4 * 3600, 24 * 3600, 7 * 86400, 30 * 86400],
         "1 h, 4 h, 24 h, 7 d, 30 d"
     );
-    assert_eq!(MAX_SERIES, 2 + 32);
+    assert_eq!(MAX_SERIES, 4 + 4 * 32);
 }
 
 /// M1: samples in one 5 s bucket give its min, average, max and count; a
