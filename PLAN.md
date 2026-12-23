@@ -163,11 +163,10 @@ The Settings menu (Network, System, Gateway) and every slice listed here before 
 Open work, by area (each small; take them as one slice per area, a designer brief first where the user sees it):
 
 - **NS6w** (user, 2026-12-11): save the models folder on Windows. The architect designs the access check per instance account (each instance its own `NT SERVICE\llama.cpp_<id>`, the manager LocalSystem, so no single account to probe as) and a write into a folder those accounts may modify without a planted junction redirecting a SYSTEM write or delete; then the manager, the bff's `readOnly` dropped, the field shown on Windows, checked in Windows CI. Then **NS8** (not designed in this file).
-- **BL leftovers**: BL4d (one connection cap shared by every socket of a set, the bff's interface read and binds off its single-thread runtime with `spawn_blocking`, one log line per address that keeps failing to open, one derivation of the gateway's address list, the bff's and the gateway's twin serve-set code moved into pai-core, a test seam pinning that a gateway socket ending on its own fails the service, the gateway awaiting the sockets a follow closed); BL3d and BLs6 are Windows only, type-checked, a Stop during the up-to-30 s wait is refused (worth a line in the docs), checked only on a real machine (`installer/TEST-PLAN.md`).
+- **BL leftovers**: a socket closed by a follow whose grace runs out calls `gateway.begin_shutdown()` for the whole gateway (`crates/gateway/src/listener.rs`), so requests cancelled later on the live sockets are logged as "shutdown" (`line.rs`); BL3d and BLs6 are Windows only, type-checked, a Stop during the up-to-30 s wait is refused (worth a line in the docs), checked only on a real machine (`installer/TEST-PLAN.md`).
 - **66a, 66e**: the flaky 66a BC.3 test awaiting its description; a test of the gateway's network failure.
 - **Devices (DV)**: DV1's live check; the write-time startup count in `pai server set` counts the pool on every backend, macOS-specific only in consequence; the test helper `render_bound` copied into three test modules could be one shared helper or `render_instance` made `pub(crate)`.
 - **Failed starts (BLs)**: BLs1's live check.
-- **Logs and metrics (LV, M)**: the node page's GPU "GiB free" is the probe's stale moment, which needs a PCI address on `/api/node/devices` rows (the architect's question, then the user's); the drawn views in docs/architecture need the observer and the bff-to-observer arrows; ARCHITECTURE.md still says the `log-*` keys are in `checks.rs` and the strings files, M5 names `bff/src/node.rs` for routes in `metrics.rs`, and the text on `metrics-unavailable` and `metrics-bad-range` is stale (the architect's).
 - **Gateway (GQ, SL)**: GQ2c's leftover (an unreadable gateway.ini shows installed with no row and no reason, decide a reason); GQ1a's `first_byte_ms` counts from the request's start, the wait included, to note in the docs (GQ6); SL1's read-back test should move the clock between the draw and the click so it tells which answer reset the timer, and its "15 failed read-backs" message counts one too many.
 - **Tests**: flaky NodeGateway64 "64 LO.1" (suspect a leaked SettingsGateway poll timer from another file; try `--no-isolate --maxWorkers=1` on the pair); about 40 `document.activeElement` checks right after a `findBy` of an error message (BindChoice*, Downloads48a, SaveAlertClean, ServerSave, SettingsGatewayLimits68, SettingsGatewayKeys61b and others) need a per-case look.
 
@@ -474,8 +473,6 @@ Windows CI 51170694143 green on 32e5b8b7, macOS CI 51192866430 green on 6d61e602
 **Left from the 2.99.6 list:**
 
 - CM7g's short Save-bar alert at 320 px when the refusal names a marked field.
-- LM6, the node page's live GPU memory rows: open as brief 79 (`fe/briefs/79-node-gpu-memory.md`, NM.1 to
-  NM.12).
 - Also on the list and kept above this step (step 13f and step 19): LV7 part C (the log screen's Follow),
   the node page items, the 'Usage memory used' wording.
 - GW5e's leftovers, the real Hugging Face check and the runs on real Windows and macOS machines (below).

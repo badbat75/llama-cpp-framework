@@ -5389,8 +5389,21 @@ observer (`/api/node/metrics` and its history, "Always running, and the node's m
   deferred the same way.
 - **Security.** The reader takes the path from its own walk of `/sys/bus/pci/devices` (a kernel tree no user can write), reads 0444
   files with a 64-byte cap, and no outside text reaches the path; tests read a fixture root, never the real `/sys`.
-- Tying an engine device to a host card ("ROCm1 is 0000:07:00.0") is not designed: each engine would say it in its own way (for
-  llama.cpp, the backends' `device_id`, which `--list-devices` does not print).
+- Tying an engine device to a host card ("ROCm1 is 0000:07:00.0"): the ruling below.
+
+**Ruling (architect, 2026-12-23): no `pci` on the `/api/node/devices` rows now.** The node page needs none: brief 79 (4a5dceb1)
+joins `/api/node`'s `pci` with `/api/node/metrics`' `pci`, two host reads, and shows a probe figure only when no card has a live
+one, dated by `probedAt`. "GiB free" is left on the placement rows (`GpuSplit.tsx` and `StrataPlacement.tsx`, `memoryOf`), dated too.
+- **The key would be right**, and the only one: two equal cards share a name, HIP does not number in bus order, `ROCm0` and
+  `Vulkan1` can be one card. A name or an ordinal is never the join. Two rows of one card carry the same `pci`: never sum them.
+- **Its cost is the filler.** `--list-devices` prints no address and the user refused a patch for it (above), so the manager would
+  run a child that loads each GPU runtime and asks it (`pai-app` `hwmon/sdk.rs` has the code, uncalled; the manager cannot link it).
+- **If the user wants it live on the placement rows**, one slice: that child moved to `pai-core` and run by the manager beside its
+  probe; `DeviceInfo.pci`, the full sysfs form `0000:03:00.0`, else `""` on D-Bus and `null` on the pipe and the route, a new
+  `PROTOCOL`; `null` for a whole backend unless its ids and names equal the probe's, and always on Windows. The page takes the live
+  figure only when `pci` matches a card with a reading AND the totals are equal (an iGPU's engine total counts GTT, sysfs its
+  carve-out); a `null`, a CUDA card (`memory-no-source`), a 503 keep the probe's dated figure. Files: `sdk.rs`, `client.rs`,
+  `client/{dbus,pipe}.rs`, manager `service.rs`, `dbus.rs`, `pipe.rs`, bff `node.rs`, `GpuSplit.tsx`, `StrataPlacement.tsx`.
 
 ## BLs: a start that fails at once is reported as failed (`PLAN.md`, seen live 2026-12-11): built on Linux (BLs1 c3ea70a4 to BLs5e 07a47105, BLs4r 584ab6c2, 2026-12-11); BLs6 (Windows) designed, not built
 
@@ -5727,8 +5740,8 @@ All behind the session and the `Host` guard; `{log}` is `instance/{id}`, `gatewa
   as the signed-in user (`InstancesAs`, its failures mapped as `GET /api/instances` maps them), the observer then not
   connected; 403 `session-not-administrator` ending the session on `not-authorized`; 502 `client-other` for any other
   error frame, an unreadable frame, or a close before the `done` frame; the observer's detail never in the body;
-  `log-bad-cursor` 400 on the stream only. The keys are raw wire keys of the bff, in neither `checks.rs`'s list nor the
-  strings files.
+  `log-bad-cursor` 400 on the stream only. The keys are raw wire keys of the bff (`logs.rs`, `logs_file.rs`), in neither
+  `checks.rs`'s list nor `cli.toml`; the web UI words two of them, `api-log-unavailable` and `api-log-unknown` in `en_US.json`.
 - **Where and how long.** The socket path is a constant in the bff, never a `bff.ini` key; the bound is 10 s for the whole
   answer, connect to `done` (the observer kills a tail child at 5 s and answers its partial; a 5 s bound in the bff would
   race that kill), and 10 s to a stream's first frame, which the opening heartbeat meets.
@@ -5937,7 +5950,10 @@ request without changing these two.
 
 Failures as the log routes: 503 `metrics-unavailable` when the connect fails or no `done` frame came within the bound
 (2 s for `Live`, 10 s for `History`); 403 `session-not-administrator` ending the session on `not-authorized`; 502
-`client-other` otherwise. The keys are raw wire keys, as the log routes'.
+`client-other` otherwise, a close before `done` included. `metrics-bad-range` is answered before the observer is connected: no
+`range`, two of them, or a value that is none of the five. Both keys are raw wire keys of `metrics.rs`, in neither `checks.rs`'s list nor
+a strings file under their own name: the node page words the first as `node-usage-unavailable` and treats the second as any
+failed read (`fe/src/node.ts`).
 
 **What changes on the existing routes and the manager.** The manager's node read carries no reading since M7 (1528e692): `GET /api/node` has no `memory`, `memoryReason` or
 `memoryReadAt`; `NodeInfo`'s D-Bus signature is `(s name, s version, s kernel, s vulkan, a(sssssbss) gpus)` and the pipe has
