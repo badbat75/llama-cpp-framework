@@ -12,6 +12,7 @@ use axum::http::header::USER_AGENT;
 use axum::http::request::Parts;
 use axum::response::Response;
 
+use crate::hold::Wait;
 use crate::metrics::{self, Timings, Usage};
 use crate::router;
 use crate::{log, Shared};
@@ -48,6 +49,10 @@ pub(crate) struct RequestLine {
     pub retried: Option<bool>,
     /// The time waiting for a place (GQ1a); present only when the request waited.
     pub queued_ms: Option<u128>,
+    /// The wait of a request held for an engine, while it lasts.
+    pub wait: Option<Wait>,
+    /// The time held for an engine (GW7b2), once the wait ended.
+    waited_ms: Option<u128>,
     pub stream: Option<bool>,
     pub first_byte_ms: Option<u128>,
     pub prompt_tokens: Option<u64>,
@@ -87,6 +92,8 @@ impl RequestLine {
             backend: None,
             retried: None,
             queued_ms: None,
+            wait: None,
+            waited_ms: None,
             stream: None,
             first_byte_ms: None,
             prompt_tokens: None,
@@ -96,6 +103,13 @@ impl RequestLine {
             status: None,
             finished: false,
             outcome: None,
+        }
+    }
+
+    /// The request waits for an engine no longer.
+    pub fn end_wait(&mut self) {
+        if let Some(wait) = self.wait.take() {
+            self.waited_ms = Some(wait.since.elapsed().as_millis());
         }
     }
 
@@ -109,6 +123,7 @@ impl RequestLine {
 
 impl Drop for RequestLine {
     fn drop(&mut self) {
+        self.end_wait();
         let outcome = match (self.outcome, self.finished) {
             (Some(outcome), _) => outcome,
             (None, false)
@@ -143,6 +158,7 @@ impl Drop for RequestLine {
             backend: self.backend.as_deref(),
             retried: self.retried,
             queued_ms: self.queued_ms,
+            waited_ms: self.waited_ms,
             stream: self.stream,
             first_byte_ms: self.first_byte_ms,
             prompt_tokens: self.prompt_tokens,
@@ -152,8 +168,11 @@ impl Drop for RequestLine {
         // The scrape itself is no traffic: it feeds no series, or the collector's
         // own requests would count in what they scrape.
         if self.route != router::METRICS_ROUTE {
+            // Without the switch's wait, which is not the engine's speed.
+            let waited = self.waited_ms.unwrap_or(0);
             let first_byte = if self.stream == Some(true) {
-                self.first_byte_ms.map(|ms| ms as f64 / 1000.0)
+                self.first_byte_ms
+                    .map(|ms| ms.saturating_sub(waited) as f64 / 1000.0)
             } else {
                 None
             };

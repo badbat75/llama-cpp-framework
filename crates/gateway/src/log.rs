@@ -89,6 +89,7 @@ pub struct Request<'a> {
     pub backend: Option<&'a str>,
     pub retried: Option<bool>,
     pub queued_ms: Option<u128>,
+    pub waited_ms: Option<u128>,
     pub stream: Option<bool>,
     pub first_byte_ms: Option<u128>,
     pub prompt_tokens: Option<u64>,
@@ -127,6 +128,9 @@ pub fn request(fields: &Request) -> String {
     }
     if let Some(ms) = fields.queued_ms {
         out.insert("queued_ms".into(), json!(ms));
+    }
+    if let Some(ms) = fields.waited_ms {
+        out.insert("waited_ms".into(), json!(ms));
     }
     if let Some(stream) = fields.stream {
         out.insert("stream".into(), json!(stream));

@@ -360,6 +360,7 @@ async fn connect(
         };
         // It has a place and a backend: held no longer.
         *hold = None;
+        line.end_wait();
         line.backend = Some(chosen.name.clone());
         line.retried = Some(!tried.is_empty());
         let request = upstream_request(parts, body).ok_or(Refused::Failed)?;

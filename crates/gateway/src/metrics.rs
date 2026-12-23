@@ -46,6 +46,8 @@ const IN_FLIGHT: &str = "in_flight";
 const BACKEND_UP: &str = "backend_up";
 const FAILOVERS: &str = "failovers_total";
 const QUEUED: &str = "queued";
+const WAITING: &str = "waiting";
+const SWITCH_WAIT: &str = "switch_wait_seconds";
 const CONFIG_AGE: &str = "config_age_seconds";
 const BUILD_INFO: &str = "build_info";
 
@@ -85,6 +87,10 @@ enum Feed {
     ConfigAge,
     /// The requests waiting for a place.
     Queued,
+    /// The requests held for an engine, by model.
+    Waiting,
+    /// The time the requests were held, by model.
+    SwitchWait,
     /// The gateway's version.
     BuildInfo,
 }
@@ -212,6 +218,18 @@ const FAMILIES: &[Family] = &[
         feed: Feed::Queued,
     },
     Family {
+        name: WAITING,
+        kind: Kind::Gauge,
+        help: "Requests held while the engines switch.",
+        feed: Feed::Waiting,
+    },
+    Family {
+        name: SWITCH_WAIT,
+        kind: Kind::Histogram,
+        help: "Time a held request waited for its engine.",
+        feed: Feed::SwitchWait,
+    },
+    Family {
         name: CONFIG_AGE,
         kind: Kind::Gauge,
         help: "Seconds since the source's answer was installed.",
@@ -292,6 +310,10 @@ struct State {
     models: BTreeMap<(String, String), Models>,
     /// `failovers_total`, by model.
     failovers: BTreeMap<String, u64>,
+    /// `waiting`, by model.
+    waiting: BTreeMap<String, u64>,
+    /// `switch_wait_seconds`, by model.
+    switch_wait: BTreeMap<String, Histogram>,
 }
 
 /// The labels of one `requests_total` sample.
@@ -334,6 +356,31 @@ impl Histogram {
 }
 
 impl Registry {
+    /// Counts one more request held for `model`, and returns the label it is
+    /// counted under, bounded as in [`Registry::record`].
+    pub(crate) fn wait_started(&self, answer: Option<&Answer>, model: Option<&str>) -> String {
+        let label = model
+            .filter(|model| holds_model(answer, model))
+            .unwrap_or_default()
+            .to_string();
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        *state.waiting.entry(label.clone()).or_insert(0) += 1;
+        label
+    }
+
+    /// One request held under `label` waits no longer, after `seconds`; `None`
+    /// for one that was not held after all.
+    pub(crate) fn wait_ended(&self, label: &str, seconds: Option<f64>) {
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(count) = state.waiting.get_mut(label) {
+            *count = count.saturating_sub(1);
+        }
+        if let Some(seconds) = seconds {
+            let hist = state.switch_wait.entry(label.to_string()).or_default();
+            hist.observe(seconds);
+        }
+    }
+
     /// Feeds one ended request. A model or a backend the source's answer does not
     /// hold becomes an empty label, and a route that is no relay route an empty
     /// one, so a client cannot create a series (ARCHITECTURE.md, "Metrics",
@@ -532,7 +579,8 @@ fn text(shared: &Shared) -> String {
                         Which::FirstByte => &models.first_byte,
                         Which::Request => &models.request,
                     };
-                    histogram(&mut out, family.name, model, backend, hist);
+                    let labels = [("model", model.as_str()), ("backend", backend)];
+                    histogram(&mut out, family.name, &labels, hist);
                 }
             }
             Feed::InFlight => {
@@ -601,6 +649,16 @@ fn text(shared: &Shared) -> String {
                     shared.waiting.load(Ordering::SeqCst) as f64,
                 );
             }
+            Feed::Waiting => {
+                for (model, count) in &state.waiting {
+                    sample(&mut out, family.name, &[("model", model)], *count as f64);
+                }
+            }
+            Feed::SwitchWait => {
+                for (model, hist) in &state.switch_wait {
+                    histogram(&mut out, family.name, &[("model", model)], hist);
+                }
+            }
             Feed::BuildInfo => {
                 sample(
                     &mut out,
@@ -616,33 +674,19 @@ fn text(shared: &Shared) -> String {
 
 /// One histogram's samples: the buckets in order, ending at `+Inf`, then the sum
 /// and the count of the same series.
-fn histogram(out: &mut String, family: &str, model: &str, backend: &str, hist: &Histogram) {
+fn histogram(out: &mut String, family: &str, labels: &[(&str, &str)], hist: &Histogram) {
     let bucket = format!("{family}_bucket");
-    for (at, bound) in BUCKETS.iter().enumerate() {
-        let le = num(*bound);
-        sample(
-            out,
-            &bucket,
-            &[("model", model), ("backend", backend), ("le", &le)],
-            hist.counts[at] as f64,
-        );
+    let bounds = BUCKETS.iter().map(|bound| num(*bound));
+    for (le, count) in bounds.chain(["+Inf".to_string()]).zip(hist.counts) {
+        let mut with_le = labels.to_vec();
+        with_le.push(("le", &le));
+        sample(out, &bucket, &with_le, count as f64);
     }
-    sample(
-        out,
-        &bucket,
-        &[("model", model), ("backend", backend), ("le", "+Inf")],
-        hist.counts[BUCKETS.len()] as f64,
-    );
-    sample(
-        out,
-        &format!("{family}_sum"),
-        &[("model", model), ("backend", backend)],
-        hist.sum,
-    );
+    sample(out, &format!("{family}_sum"), labels, hist.sum);
     sample(
         out,
         &format!("{family}_count"),
-        &[("model", model), ("backend", backend)],
+        labels,
         hist.counts[BUCKETS.len()] as f64,
     );
 }

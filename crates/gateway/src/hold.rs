@@ -40,8 +40,33 @@ pub(crate) struct Held {
     waiting: Arc<Waiting>,
 }
 
+/// A held request's wait, in the `waiting` gauge from its start and in
+/// `switch_wait_seconds` once it is dropped, however the request ends.
+pub(crate) struct Wait {
+    shared: Arc<Shared>,
+    /// The gauge's and the histogram's `model`.
+    label: String,
+    pub since: Instant,
+    /// Cleared for a request that was not held after all.
+    observed: bool,
+}
+
+impl Wait {
+    /// A request refused as one too many was not held: it is not observed.
+    pub(crate) fn forget(mut self) {
+        self.observed = false;
+    }
+}
+
+impl Drop for Wait {
+    fn drop(&mut self) {
+        let seconds = self.observed.then(|| self.since.elapsed().as_secs_f64());
+        self.shared.lock().metrics.wait_ended(&self.label, seconds);
+    }
+}
+
 impl Held {
-    fn new(shared: &Arc<Shared>, profile: String, line: &RequestLine) -> Held {
+    fn new(shared: &Arc<Shared>, profile: String, line: &mut RequestLine) -> Held {
         line.waiting.held.store(true, Ordering::SeqCst);
         let mut table = shared.lock();
         let came_silent = table
@@ -57,6 +82,15 @@ impl Held {
             waiting: line.waiting.clone(),
         };
         shared.holding.fetch_add(1, Ordering::SeqCst);
+        let label = table
+            .metrics
+            .wait_started(table.answer.as_deref(), line.model.as_deref());
+        line.wait = Some(Wait {
+            shared: shared.clone(),
+            label,
+            since: Instant::now(),
+            observed: true,
+        });
         let new = table.want(&held.want);
         drop(table);
         if new {
@@ -163,6 +197,9 @@ pub(crate) async fn wait(
             } else {
                 if hold.slot.is_none() {
                     let Ok(slot) = shared.held_slots.clone().try_acquire_owned() else {
+                        if let Some(wait) = line.wait.take() {
+                            wait.forget();
+                        }
                         return Some(too_many());
                     };
                     hold.slot = Some(slot);
