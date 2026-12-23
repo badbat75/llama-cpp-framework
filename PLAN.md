@@ -189,7 +189,6 @@ Done when each category's keys are read and saved from its page, each save check
 Covers: R8. Built, installed and running on this Linux node; on Windows it has run only in CI with the minimal
 engine (the design: `ARCHITECTURE.md`; what was decided and done: `git log` of this file). Left:
 
-- Linux: a user outside `pai` refused by polkit, in a real session.
 - Windows, on a real machine: the services, the pipe and an instance started under the SCM on the GPU (LocalService
   the fallback if GPU compute fails from session 0): with step 9.
 - The 240 s save budget and the stop timeouts set from a first measured save.
