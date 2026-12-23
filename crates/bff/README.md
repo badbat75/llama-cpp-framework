@@ -756,11 +756,15 @@ counter. Under `PRIVATE_AI_DATA_ROOT` `connect` dials nothing, so a test never a
 - **`GET` and `DELETE /api/session`** answer 401 `{"key": "session-required", "args": []}` with no
   cookie, an unknown id or an expired one. `DELETE` ends the session (a replayed id is refused) and
   clears the cookie (`Max-Age=0`); the user's other sessions stay.
-- **A session ends after 30 minutes without a request that uses it**; each use moves the deadline,
+- **A session ends after the idle limit without a request that uses it**: 30 minutes by default,
+  `[Bff] SessionIdle` of `bff.ini` in whole minutes, 15 to 1440, read at each judgement of a session
+  (no restart). A shorter limit ends the sessions already idle past it, a longer one revives none, a
+  refused line means 30 (one note in the journal per change), a file that cannot be read keeps the
+  last figure. Each use moves the deadline,
   apart from the five reads a page polls (`GET /api/version`, `GET /api/node`, `GET /api/instances`,
   `GET /api/instances/{id}/boot` and `GET /api/downloads`): those read the session as a gate and leave the deadline where it
   was (`Sessions::peek` in `crates/bff/src/session.rs`), so a page kept open by those calls alone
-  signs itself out at the 30 minutes.
+  signs itself out at the limit.
 - **In memory only**: a restart of the bff signs everyone out. The lockout reads the client's
   address from the connection (`serve.rs` serves `into_make_service_with_connect_info`).
 - The time comes from a clock handed to `router_with_session` (`Instant::now` in the service), so

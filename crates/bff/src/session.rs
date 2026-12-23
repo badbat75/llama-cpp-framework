@@ -7,6 +7,7 @@ use axum::extract::rejection::BytesRejection;
 use axum::extract::{ConnectInfo, State};
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
+use pai_core::bff_cfg;
 use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, Mutex};
@@ -47,8 +48,59 @@ pub type Clock = std::sync::Arc<dyn Fn() -> std::time::Instant + Send + Sync>;
 /// The session cookie's name.
 const COOKIE: &str = "pai_session";
 
-/// A session ends after this long without a request that uses it.
-const IDLE: Duration = Duration::from_secs(30 * 60);
+/// A session ends after this long without a request that uses it: the idle
+/// limit of the moment.
+pub(crate) type IdleLimit = Arc<dyn Fn() -> Duration + Send + Sync>;
+
+fn minutes(n: u32) -> Duration {
+    Duration::from_secs(u64::from(n) * 60)
+}
+
+/// The default limit, whatever any file says.
+pub(crate) fn fixed_idle() -> IdleLimit {
+    Arc::new(|| minutes(bff_cfg::SESSION_IDLE))
+}
+
+/// The idle limit `bff.ini` at `path` gives, read at each call. A line that is
+/// refused gives the default, with one note in the journal each time the line
+/// changes; a file that cannot be read keeps the last figure.
+pub(crate) fn bff_ini_idle(path: std::path::PathBuf) -> IdleLimit {
+    // The last figure, and the refused value already noted.
+    let last = Mutex::new((minutes(bff_cfg::SESSION_IDLE), None::<String>));
+    Arc::new(move || {
+        let text = std::fs::read_to_string(&path);
+        let mut last = last.lock().unwrap_or_else(|e| e.into_inner());
+        let Ok(text) = text else {
+            return last.0;
+        };
+        match bff_cfg::session_idle(&text) {
+            Ok(n) => *last = (minutes(n), None),
+            Err(value) => {
+                if last.1.as_ref() != Some(&value) {
+                    eprintln!(
+                        "{}",
+                        pai_core::strings::fill(
+                            "not-whole-number-in-range",
+                            &[
+                                &"SessionIdle",
+                                &value,
+                                &bff_cfg::SESSION_IDLE_MIN,
+                                &bff_cfg::SESSION_IDLE_MAX,
+                            ],
+                        )
+                    );
+                }
+                *last = (minutes(bff_cfg::SESSION_IDLE), Some(value));
+            }
+        }
+        last.0
+    })
+}
+
+/// Whether a session last used at `used` has been idle past `limit` at `now`.
+fn expired(used: Instant, now: Instant, limit: Duration) -> bool {
+    now.saturating_duration_since(used) > limit
+}
 
 /// This many failed sign-ins, or this many 403 refusals, for one user from
 /// one client address within [`WINDOW`] keep that pair's next sign-in out
@@ -84,6 +136,8 @@ const MAX_USER_BYTES: usize = 256;
 pub(crate) struct Sessions {
     auth: Arc<dyn Authenticator>,
     clock: Clock,
+    /// The idle limit of the moment, asked before `state` is locked.
+    idle: IdleLimit,
     /// How long one sign-in is given, [`SIGN_IN_TIMEOUT`] in the service.
     sign_in_timeout: Duration,
     /// One permit per check that may run at once.
@@ -95,6 +149,8 @@ pub(crate) struct Sessions {
 struct Store {
     /// By session id: who, and when the session was last used.
     sessions: HashMap<String, (Identity, Instant)>,
+    /// The idle limit the sessions were last judged by.
+    idle: Option<Duration>,
     /// By (user name in lowercase, client address): the recent failures and
     /// refusals, the end of the lock they caused and the sign-ins still
     /// being checked.
@@ -273,14 +329,28 @@ impl Sessions {
         self.state.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    /// The store, the time and the idle limit to judge a session by. The limit
+    /// is read before the lock. When it has changed, the sessions already past
+    /// the old one are dropped first, so a longer one revives none.
+    fn judging(&self) -> (std::sync::MutexGuard<'_, Store>, Instant, Duration) {
+        let idle = (self.idle)();
+        let now = (self.clock)();
+        let mut store = self.store();
+        if let Some(old) = store.idle.replace(idle).filter(|old| *old != idle) {
+            store
+                .sessions
+                .retain(|_, (_, used)| !expired(*used, now, old));
+        }
+        (store, now, idle)
+    }
+
     /// The identity of the session the request's cookie names, its idle
     /// deadline moved; an expired session is removed.
     pub(crate) fn current(&self, headers: &HeaderMap) -> Option<(String, Identity)> {
         let id = cookie_value(headers)?;
-        let now = (self.clock)();
-        let mut store = self.store();
+        let (mut store, now, idle) = self.judging();
         let (identity, used) = store.sessions.get_mut(&id)?;
-        if now.saturating_duration_since(*used) > IDLE {
+        if expired(*used, now, idle) {
             store.sessions.remove(&id);
             return None;
         }
@@ -305,10 +375,9 @@ impl Sessions {
     /// where it was here too, so reading the id costs a poll nothing.
     pub(crate) fn peeked(&self, headers: &HeaderMap) -> Option<(String, Identity)> {
         let id = cookie_value(headers)?;
-        let now = (self.clock)();
-        let mut store = self.store();
+        let (mut store, now, idle) = self.judging();
         let (identity, used) = store.sessions.get(&id).cloned()?;
-        if now.saturating_duration_since(used) > IDLE {
+        if expired(used, now, idle) {
             store.sessions.remove(&id);
             return None;
         }
@@ -320,11 +389,10 @@ impl Sessions {
     /// the check moves nothing. An expired session is removed, as in
     /// [`Sessions::peeked`].
     pub(crate) fn alive(&self, id: &str) -> bool {
-        let now = (self.clock)();
-        let mut store = self.store();
+        let (mut store, now, idle) = self.judging();
         let used = store.sessions.get(id).map(|(_, used)| *used);
         match used {
-            Some(used) if now.saturating_duration_since(used) <= IDLE => true,
+            Some(used) if !expired(used, now, idle) => true,
             Some(_) => {
                 store.sessions.remove(id);
                 false
@@ -341,21 +409,36 @@ impl Sessions {
     }
 }
 
-/// No session yet, signing in through `auth` and reading the time from
-/// `clock`, one sign-in given [`SIGN_IN_TIMEOUT`].
-pub(crate) fn sessions(auth: Arc<dyn Authenticator>, clock: Clock) -> Arc<Sessions> {
-    sessions_with(auth, clock, SIGN_IN_TIMEOUT)
+/// No session yet, signing in through `auth`, reading the time from `clock`
+/// and the idle limit from `idle`, one sign-in given [`SIGN_IN_TIMEOUT`].
+pub(crate) fn sessions_with_idle(
+    auth: Arc<dyn Authenticator>,
+    clock: Clock,
+    idle: IdleLimit,
+) -> Arc<Sessions> {
+    build(auth, clock, SIGN_IN_TIMEOUT, idle)
 }
 
-/// The same with `sign_in_timeout` as the bound on one sign-in.
+/// The same with `sign_in_timeout` as the bound on one sign-in and the default
+/// idle limit.
 fn sessions_with(
     auth: Arc<dyn Authenticator>,
     clock: Clock,
     sign_in_timeout: Duration,
 ) -> Arc<Sessions> {
+    build(auth, clock, sign_in_timeout, fixed_idle())
+}
+
+fn build(
+    auth: Arc<dyn Authenticator>,
+    clock: Clock,
+    sign_in_timeout: Duration,
+    idle: IdleLimit,
+) -> Arc<Sessions> {
     Arc::new(Sessions {
         auth,
         clock,
+        idle,
         sign_in_timeout,
         permits: Arc::new(tokio::sync::Semaphore::new(CHECKS)),
         state: Mutex::new(Store::default()),
@@ -471,9 +554,8 @@ async fn sign_in(
                 return error(StatusCode::SERVICE_UNAVAILABLE, "session-unavailable", &[]);
             }
             let id: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
-            let now = (s.clock)();
             let body = identity_json(&identity);
-            let mut store = s.store();
+            let (mut store, now, idle) = s.judging();
             if let Some(attempts) = store.attempts.get_mut(&key) {
                 // A right password ends the pair's counters, the refusals
                 // included: whoever holds it has nothing to guess. The
@@ -484,7 +566,7 @@ async fn sign_in(
             }
             store
                 .sessions
-                .retain(|_, (_, used)| now.saturating_duration_since(*used) <= IDLE);
+                .retain(|_, (_, used)| !expired(*used, now, idle));
             store.sessions.insert(id.clone(), (identity, now));
             drop(store);
             (

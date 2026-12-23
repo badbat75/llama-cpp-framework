@@ -191,3 +191,141 @@ fn si3_upn_and_domain_names_are_untouched() {
     assert_eq!(account_name(r"CORP\alice", Some("PC")), r"CORP\alice");
     assert_eq!(account_name("alice", Some("PC")), "alice");
 }
+
+// ST1: the idle limit is read at each judgement of a session.
+
+/// A clock and an idle limit the test moves, and the store over them.
+struct Idle {
+    s: Arc<Sessions>,
+    now: Arc<Mutex<Instant>>,
+    minutes: Arc<AtomicUsize>,
+    release: Sender<bool>,
+}
+
+fn minutes(n: u64) -> Duration {
+    Duration::from_secs(n * 60)
+}
+
+impl Idle {
+    fn new(figure: usize) -> Idle {
+        let (release, rx) = channel();
+        let gate = Arc::new(Gate {
+            entered: AtomicUsize::new(0),
+            release: Mutex::new(rx),
+        });
+        let now = Arc::new(Mutex::new(Instant::now()));
+        let clock: Clock = {
+            let now = now.clone();
+            Arc::new(move || *now.lock().unwrap_or_else(|e| e.into_inner()))
+        };
+        let figure = Arc::new(AtomicUsize::new(figure));
+        let idle: IdleLimit = {
+            let figure = figure.clone();
+            Arc::new(move || minutes(figure.load(Ordering::SeqCst) as u64))
+        };
+        Idle {
+            s: sessions_with_idle(gate, clock, idle),
+            now,
+            minutes: figure,
+            release,
+        }
+    }
+
+    fn set(&self, figure: usize) {
+        self.minutes.store(figure, Ordering::SeqCst);
+    }
+
+    fn advance(&self, by: Duration) {
+        *self.now.lock().unwrap_or_else(|e| e.into_inner()) += by;
+    }
+
+    /// Signs `user` in: the session's id and the headers that carry it.
+    async fn sign_in(&self, user: &str) -> (String, HeaderMap) {
+        self.release.send(true).expect("the gate is open");
+        let reply = post(self.s.clone(), user, "correct horse").await;
+        assert_eq!(reply.status(), StatusCode::OK);
+        let set = reply.headers()[header::SET_COOKIE]
+            .to_str()
+            .expect("cookie")
+            .to_string();
+        let pair = set.split(';').next().expect("a pair").to_string();
+        let id = pair.split_once('=').expect("name=value").1.to_string();
+        let mut headers = HeaderMap::new();
+        headers.insert(header::COOKIE, pair.parse().expect("header"));
+        (id, headers)
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn st1_a_shortened_limit_ends_a_session_already_idle_past_it() {
+    let t = Idle::new(30);
+    let (_, current) = t.sign_in("alice").await;
+    let (_, peeked) = t.sign_in("bob").await;
+    let (alive, _) = t.sign_in("carol").await;
+    t.advance(minutes(16));
+    t.set(15);
+    assert!(t.s.current(&current).is_none(), "current");
+    assert!(t.s.peeked(&peeked).is_none(), "peeked");
+    assert!(!t.s.alive(&alive), "alive");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn st1_the_sweep_at_a_sign_in_uses_the_limit_of_the_moment() {
+    let t = Idle::new(30);
+    t.sign_in("alice").await;
+    t.advance(minutes(16));
+    t.set(15);
+    t.sign_in("bob").await;
+    assert_eq!(t.s.store().sessions.len(), 1, "alice was idle past 15");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn st1_a_lengthened_limit_keeps_a_live_session() {
+    let t = Idle::new(30);
+    let (_, headers) = t.sign_in("alice").await;
+    t.advance(minutes(20));
+    t.set(60);
+    // Something is asked after the change while the session is still live.
+    assert!(!t.s.alive("unknown"));
+    t.advance(minutes(25));
+    assert!(t.s.current(&headers).is_some(), "idle 45 of 60 minutes");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn st1_a_lengthened_limit_does_not_revive_an_expired_session() {
+    let t = Idle::new(15);
+    let (_, current) = t.sign_in("alice").await;
+    let (_, peeked) = t.sign_in("bob").await;
+    let (alive, _) = t.sign_in("carol").await;
+    t.advance(minutes(20));
+    t.set(60);
+    assert!(t.s.current(&current).is_none(), "current");
+    assert!(t.s.peeked(&peeked).is_none(), "peeked");
+    assert!(!t.s.alive(&alive), "alive");
+}
+
+#[test]
+fn st1_the_file_is_read_at_each_call_and_a_bad_line_is_30() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = dir.path().join("bff.ini");
+    std::fs::write(&path, "[Bff]\nSessionIdle = 15\n").expect("seed");
+    let idle = bff_ini_idle(path.clone());
+    assert_eq!(idle(), minutes(15), "the line");
+    std::fs::write(&path, "[Bff]\nSessionIdle = 60\n").expect("rewrite");
+    assert_eq!(idle(), minutes(60), "the changed line, no restart");
+    std::fs::write(&path, "[Bff]\nSessionIdle = never\n").expect("bad");
+    assert_eq!(idle(), minutes(30), "a bad line");
+}
+
+#[test]
+fn st1_a_missing_or_unreadable_file_keeps_the_last_figure() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = dir.path().join("bff.ini");
+    std::fs::write(&path, "[Bff]\nSessionIdle = 45\n").expect("seed");
+    let idle = bff_ini_idle(path.clone());
+    assert_eq!(idle(), minutes(45), "the line");
+    std::fs::remove_file(&path).expect("remove");
+    assert_eq!(idle(), minutes(45), "missing");
+    std::fs::create_dir(&path).expect("a directory where the file was");
+    assert_eq!(idle(), minutes(45), "unreadable");
+}

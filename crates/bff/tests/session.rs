@@ -2394,3 +2394,33 @@ async fn the_address_is_free_once_its_checks_end() {
         tokio::time::sleep(Duration::from_millis(1)).await;
     }
 }
+
+/// ST1: the service's session obeys `[Bff] SessionIdle` of its file, with no
+/// restart.
+#[tokio::test]
+async fn st1_a_session_ends_at_the_limit_bff_ini_gives() {
+    hermetic::redirect();
+    let dir = tempfile::tempdir().expect("tempdir");
+    let bff_ini = dir.path().join("bff.ini");
+    std::fs::write(&bff_ini, "[Bff]\nSessionIdle = 15\n").expect("seed");
+    let clock = FakeClock::new();
+    let connect: pai_bff::Connect = Arc::new(|_| Err(ClientError::Unavailable));
+    let router = pai_bff::router_with_session_and_bff_ini(
+        connect,
+        Duration::from_millis(200),
+        Arc::new(FakeAuth::new(accounts())),
+        clock.clock(),
+        REVISION_KEY,
+        bff_ini,
+    );
+    let cookie = alice_cookie(&router).await;
+    clock.advance(Duration::from_secs(14 * 60));
+    let r = get_session(&router, Some(&cookie)).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    clock.advance(Duration::from_secs(16 * 60));
+    get_session(&router, Some(&cookie)).await.assert_error(
+        StatusCode::UNAUTHORIZED,
+        "session-required",
+        json!([]),
+    );
+}

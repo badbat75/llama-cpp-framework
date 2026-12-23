@@ -278,6 +278,30 @@ pub fn hf_client_id(text: &str) -> Result<Option<String>, String> {
     }
 }
 
+/// The session's idle limit in minutes (`[Bff] SessionIdle`): the default and
+/// the range.
+pub const SESSION_IDLE: u32 = 30;
+pub const SESSION_IDLE_MIN: u32 = 15;
+pub const SESSION_IDLE_MAX: u32 = 1440;
+
+/// The `[Bff] SessionIdle` of an INI text, `Err` with the value as written
+/// when it is refused (the caller then takes [`SESSION_IDLE`]).
+pub fn session_idle(text: &str) -> Result<u32, String> {
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let value = crate::ini::parse_sections(text)
+        .into_iter()
+        .filter(|s| s.id.eq_ignore_ascii_case("Bff"))
+        .find_map(|s| s.keys.get("SessionIdle").cloned());
+    match value {
+        None => Ok(SESSION_IDLE),
+        Some(v) if v.is_empty() => Ok(SESSION_IDLE),
+        Some(v) => match v.parse() {
+            Ok(n) if (SESSION_IDLE_MIN..=SESSION_IDLE_MAX).contains(&n) => Ok(n),
+            _ => Err(v),
+        },
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -684,5 +708,27 @@ mod tests {
             listen_set_over("[Bff]\nBind = localhost\nPort = 0\n", &loopback_machine()),
             Err("0".to_string()),
         );
+    }
+
+    /// ST1: `[Bff] SessionIdle`, whole minutes: no line or a blank one is the
+    /// default, a number from 15 to 1440 is itself, anything else is refused
+    /// with the value as written.
+    #[test]
+    fn st1_session_idle_reads_the_line() {
+        let cases: [(&str, Result<u32, &str>); 10] = [
+            ("[Bff]\nPort = 1\n", Ok(30)),
+            ("[Bff]\nSessionIdle =\n", Ok(30)),
+            ("[Bff]\nSessionIdle = 15\n", Ok(15)),
+            ("[Bff]\nSessionIdle = 1440\n", Ok(1440)),
+            ("\u{feff}[Bff]\nSessionIdle = 45\n", Ok(45)),
+            ("[Other]\nSessionIdle = 45\n", Ok(30)),
+            ("[Bff]\nSessionIdle = 14\n", Err("14")),
+            ("[Bff]\nSessionIdle = 1441\n", Err("1441")),
+            ("[Bff]\nSessionIdle = 0\n", Err("0")),
+            ("[Bff]\nSessionIdle = never\n", Err("never")),
+        ];
+        for (text, want) in cases {
+            assert_eq!(session_idle(text), want.map_err(str::to_string), "{text:?}");
+        }
     }
 }

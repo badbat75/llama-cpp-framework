@@ -172,6 +172,7 @@ fn system_service(
     let connect: Connect = std::sync::Arc::new(system_connect);
     let clock: session::Clock = std::sync::Arc::new(std::time::Instant::now);
     let bff_cfg = pai_core::bff_cfg::config_path();
+    let session_ini = bff_cfg.clone();
     // A malformed `[Hf] ClientId` is set, and refused as malformed at the press.
     let client_id: hf_account::ClientIdOf = std::sync::Arc::new(move || {
         let bff_ini = std::fs::read_to_string(&bff_cfg).unwrap_or_default();
@@ -211,6 +212,7 @@ fn system_service(
         OBSERVER_TIMEOUT,
         StreamTuning::production(),
         std::path::PathBuf::from(GATEWAY_SOCKET),
+        session::bff_ini_idle(session_ini),
     );
     Ok((router, account))
 }
@@ -309,6 +311,37 @@ pub fn router_with_session(
     router_with_session_and_write_timeout(connect, timeout, timeout, auth, clock, key)
 }
 
+/// [`router_with_session`] whose session's idle limit is the `[Bff]
+/// SessionIdle` of the file `bff_ini`, read at each judgement of a session.
+pub fn router_with_session_and_bff_ini(
+    connect: Connect,
+    timeout: std::time::Duration,
+    auth: std::sync::Arc<dyn session::Authenticator>,
+    clock: session::Clock,
+    key: [u8; 16],
+    bff_ini: std::path::PathBuf,
+) -> axum::Router {
+    let hf = hf::state(hf::runner(), clock.clone(), hf::none());
+    router_with_policy(
+        connect,
+        timeout,
+        timeout,
+        auth,
+        clock,
+        key,
+        origin::HostPolicy::loopback(),
+        crate::node::shipped_versions_dirs(),
+        std::path::PathBuf::from("/"),
+        hf,
+        None,
+        std::path::PathBuf::from(OBSERVER_SOCKET),
+        OBSERVER_TIMEOUT,
+        StreamTuning::production(),
+        std::path::PathBuf::from(GATEWAY_SOCKET),
+        session::bff_ini_idle(bff_ini),
+    )
+}
+
 /// The router with the Hugging Face account routes (`GET`/`DELETE
 /// /api/hf/account`, ARCHITECTURE.md "(9) M5", slice M5c), listing through
 /// `fetch` with the record's token, and revoking and refreshing through `post`.
@@ -357,6 +390,7 @@ pub fn router_with_hf_account(
         OBSERVER_TIMEOUT,
         StreamTuning::production(),
         std::path::PathBuf::from(GATEWAY_SOCKET),
+        session::fixed_idle(),
     );
     (router, account)
 }
@@ -391,6 +425,7 @@ pub fn router_with_session_and_hf(
         OBSERVER_TIMEOUT,
         StreamTuning::production(),
         std::path::PathBuf::from(GATEWAY_SOCKET),
+        session::fixed_idle(),
     )
 }
 
@@ -448,6 +483,7 @@ pub fn router_with_session_and_roots(
         OBSERVER_TIMEOUT,
         StreamTuning::production(),
         std::path::PathBuf::from(GATEWAY_SOCKET),
+        session::fixed_idle(),
     )
 }
 
@@ -485,6 +521,7 @@ pub fn router_with_session_and_write_timeout(
         OBSERVER_TIMEOUT,
         StreamTuning::production(),
         std::path::PathBuf::from(GATEWAY_SOCKET),
+        session::fixed_idle(),
     )
 }
 
@@ -510,9 +547,10 @@ fn router_with_policy(
     observer_timeout: std::time::Duration,
     tuning: StreamTuning,
     gateway: std::path::PathBuf,
+    idle: session::IdleLimit,
 ) -> axum::Router {
     use axum::extract::{Path, RawQuery};
-    let sessions = session::sessions(auth, clock.clone());
+    let sessions = session::sessions_with_idle(auth, clock.clone(), idle);
     // The account routes, when the router has an account (M5c). The listing
     // state comes from the caller, shared by the picker's route and the model
     // profile save's check of a `hf-file`, so the two read one cache.
@@ -853,6 +891,7 @@ pub fn router_with_session_and_hosts(
         OBSERVER_TIMEOUT,
         StreamTuning::production(),
         std::path::PathBuf::from(GATEWAY_SOCKET),
+        session::fixed_idle(),
     )
 }
 
@@ -889,6 +928,7 @@ pub fn router_with_session_and_host_source(
         OBSERVER_TIMEOUT,
         StreamTuning::production(),
         std::path::PathBuf::from(GATEWAY_SOCKET),
+        session::fixed_idle(),
     )
 }
 
@@ -923,6 +963,7 @@ pub fn router_with_observer(
         observer_timeout,
         StreamTuning::production(),
         std::path::PathBuf::from(GATEWAY_SOCKET),
+        session::fixed_idle(),
     )
 }
 
@@ -954,6 +995,7 @@ pub fn router_with_gateway(
         OBSERVER_TIMEOUT,
         StreamTuning::production(),
         gateway,
+        session::fixed_idle(),
     )
 }
 
@@ -986,6 +1028,7 @@ pub fn router_with_gateway_and_observer(
         OBSERVER_TIMEOUT,
         StreamTuning::production(),
         gateway,
+        session::fixed_idle(),
     )
 }
 
@@ -1042,6 +1085,7 @@ pub fn router_with_stream(
         observer_timeout,
         tuning,
         std::path::PathBuf::from(GATEWAY_SOCKET),
+        session::fixed_idle(),
     )
 }
 
