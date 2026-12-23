@@ -23,11 +23,17 @@ pub mod sensors; // GM2: the sensors' seams
 mod history; // SH4: the reads of the store's speeds
 
 #[cfg(target_os = "linux")]
-pub mod speeds; // SH3: the gateway's journal lines, folded into the store
+mod engine_lines; // SH11b: what the engines' own journal lines say
+
+#[cfg(target_os = "linux")]
+pub mod speeds; // SH3: the engines' and the gateway's journal lines, folded into the store
 
 #[cfg(all(test, target_os = "linux"))]
 #[path = "sh10_tests.rs"]
 mod sh10_tests;
+#[cfg(all(test, target_os = "linux"))]
+#[path = "sh11b_tests.rs"]
+mod sh11b_tests;
 #[cfg(all(test, target_os = "linux"))]
 #[path = "sh3_tests.rs"]
 mod sh3_tests;

@@ -29,6 +29,33 @@ const fn step(step_s: u64, steps: u64) -> Step {
     Step { step_s, steps }
 }
 
+/// What llama.cpp's router prints for a child, before the served name.
+pub const LLAMA_SPAWN: &str = "spawning server instance with name=";
+/// Between the served name and the port on that line.
+pub const LLAMA_SPAWN_PORT: &str = " on port ";
+/// What a slot's line says before its task's number.
+pub const LLAMA_TASK: &str = "| task ";
+/// The time and tokens of an answer's reading.
+pub const LLAMA_PROMPT: &str = "prompt eval time = ";
+/// The time and tokens of an answer's writing.
+pub const LLAMA_EVAL: &str = "eval time = ";
+/// The end of an answer, before the tokens the slot holds.
+pub const LLAMA_STOP: &str = "stop processing: n_tokens = ";
+/// The router's form of a child's line, its port first.
+pub const LLAMA_FORWARD: &str = "[%5d] %s";
+
+/// The fixed texts of llama.cpp's log that the speeds are read from, as its
+/// server's source writes them (`ARCHITECTURE.md` (11)(f)1).
+pub const LLAMA_SPEED_TEXTS: &[&str] = &[
+    LLAMA_SPAWN,
+    LLAMA_SPAWN_PORT,
+    LLAMA_TASK,
+    LLAMA_PROMPT,
+    LLAMA_EVAL,
+    LLAMA_STOP,
+    LLAMA_FORWARD,
+];
+
 /// Past these an answer's figures are no engine's: no such request exists.
 const TOKENS_MAX: u64 = 10_000_000;
 const TIME_MAX_MS: f64 = 86_400_000.0;

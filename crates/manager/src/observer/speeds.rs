@@ -1,8 +1,12 @@
 //! SH3 (ARCHITECTURE.md, "The history of the engines' speeds, and the live
-//! charts"): the gateway's journal lines, read after a cursor on a thread of
-//! their own and folded into sums; the committer writes them with the cursor in
-//! the transaction of its minute (`store.rs`). No request's text is kept.
+//! charts"): the engines' and the gateway's journal lines, read after a cursor
+//! on a thread of their own and folded into sums; the committer writes them
+//! with the cursor in the transaction of its minute (`store.rs`). An answer
+//! counts from one source: its engine's lines when the instance's newest run
+//! speaks for itself (`engine_lines.rs`), else the gateway's line. No
+//! request's text is kept.
 
+use super::engine_lines::{self, Runs};
 use super::runtime::BoundedLines;
 use super::store::{self, Outcome};
 use pai_core::speeds::{spread, Answer, Sums, TIERS};
@@ -21,6 +25,8 @@ const READ_EVERY: Duration = Duration::from_secs(60);
 const PICKUP: Duration = Duration::from_secs(1);
 /// The most series held, in a batch and in the store.
 pub const SERIES_MAX: usize = 128;
+/// The gateway's unit, whose lines are its requests'.
+const GATEWAY_UNIT: &str = "private-ai-gateway.service";
 /// The most characters of a served name.
 pub const NAME_MAX_CHARS: usize = 128;
 
@@ -77,17 +83,25 @@ impl Values {
 }
 
 /// What one read found: the series by (configuration, instance), read after
-/// `from` and ending at `to`.
+/// `from` and ending at `to`, and the engines' runs as they are there.
 pub(super) struct Batch {
     pub from: Option<Position>,
     pub to: Position,
     pub series: HashMap<(String, String), Series>,
+    pub runs: Runs,
+}
+
+/// What the store holds beside the sums: how far they go, and the runs there.
+#[derive(Debug, Clone, Default)]
+pub(super) struct Saved {
+    pub position: Option<Position>,
+    pub runs: Runs,
 }
 
 #[derive(Default)]
 struct State {
-    /// The position the store holds, as last seen.
-    saved: Option<Position>,
+    /// What the store holds, as last seen.
+    saved: Saved,
     batch: Option<Batch>,
     /// One line for a streak of failed reads.
     streak: store::StreakLog,
@@ -100,7 +114,7 @@ impl Feed {
     /// The feed over the store in `dir`, at the position saved there.
     pub fn new(dir: &Path) -> Self {
         Feed(Mutex::new(State {
-            saved: store::speed_position(dir),
+            saved: store::speed_saved(dir),
             batch: None,
             streak: store::StreakLog::new(),
         }))
@@ -117,8 +131,8 @@ impl Feed {
         self.state().batch.take()
     }
 
-    /// The position the store holds after a commit.
-    pub(super) fn set_saved(&self, saved: Option<Position>) {
+    /// What the store holds after a commit.
+    pub(super) fn set_saved(&self, saved: Saved) {
         self.state().saved = saved;
     }
 }
@@ -136,7 +150,10 @@ pub fn start(reader: JournalReader, feed: Arc<Feed>) {
 
 /// One minute's read at the wall time `now_s`.
 pub fn read(reader: &JournalReader, feed: &Feed, now_s: u64) {
-    let from = feed.state().saved.clone();
+    let Saved {
+        position: from,
+        runs,
+    } = feed.state().saved.clone();
     // A saved time past now is a clock set ahead and since corrected: it
     // counts as now, or every line would be skipped until the clock passed it.
     let now_us = now_s.saturating_mul(1_000_000);
@@ -149,6 +166,7 @@ pub fn read(reader: &JournalReader, feed: &Feed, now_s: u64) {
             from,
             to,
             series: HashMap::new(),
+            runs,
         });
         return;
     }
@@ -158,10 +176,10 @@ pub fn read(reader: &JournalReader, feed: &Feed, now_s: u64) {
         Some(p) if super::valid_cursor(&p.cursor) => format!("--after-cursor={}", p.cursor),
         Some(p) => since(p),
     };
-    let mut read = run(reader, &start, from.clone(), now_s);
+    let mut read = run(reader, &start, from.clone(), runs.clone(), now_s);
     // A cursor journalctl refuses: the saved time stands in for it.
     if let (Err(_), Some(p)) = (&read, &from) {
-        read = run(reader, &since(p), from.clone(), now_s);
+        read = run(reader, &since(p), from.clone(), runs, now_s);
     }
     let mut state = feed.state();
     match read {
@@ -191,16 +209,21 @@ fn run(
     reader: &JournalReader,
     start: &str,
     from: Option<Position>,
+    runs: Runs,
     now_s: u64,
 ) -> Result<Option<Batch>, String> {
     let child = Command::new(&reader.program)
         .args(&reader.prefix)
+        // The identifiers, not the units: naming units with a pattern lists
+        // every unit of the journal. The unit of a line says whose it is.
         .args([
-            "-u",
-            "private-ai-gateway.service",
+            "SYSLOG_IDENTIFIER=pai-manager",
+            "SYSLOG_IDENTIFIER=pai-gateway",
+            // Without it a long message, a launch line's, reads as null.
+            "--all",
             "-o",
             "json",
-            "--output-fields=MESSAGE",
+            "--output-fields=MESSAGE,_SYSTEMD_UNIT,_SYSTEMD_INVOCATION_ID",
             "--no-pager",
             "-q",
             start,
@@ -215,7 +238,7 @@ fn run(
     let (tx, rx) = mpsc::channel();
     let at = Instant::now();
     std::thread::spawn(move || {
-        let _ = tx.send(fold(stdout, from, now_s, max_entries, line_max));
+        let _ = tx.send(fold(stdout, from, runs, now_s, max_entries, line_max));
     });
     let folded = rx.recv_timeout(reader.kill_after).ok();
     // A child whose output ended on its own is waited for, so its exit
@@ -243,11 +266,12 @@ fn run(
     Ok(folded.and_then(|(batch, _)| batch))
 }
 
-/// The lines of `stdout` later than `from` and not later than now, at most
+/// The lines of `stdout` from `from` on and not later than now, at most
 /// `max_entries` of them; true when that bound ended the read.
 fn fold(
     stdout: ChildStdout,
     from: Option<Position>,
+    mut runs: Runs,
     now_s: u64,
     max_entries: usize,
     line_max: usize,
@@ -275,8 +299,16 @@ fn fold(
             continue;
         };
         // The journal does not always honour a cursor, so the time decides;
-        // a line of the future is never the position.
-        if at_us <= after_us || at_us > now_us || !super::valid_cursor(cursor) {
+        // a line of the future is never the position. The lines of an
+        // engine's answer can share their time, so at the saved time only the
+        // saved line and a gateway's line, an answer by itself, are left out.
+        // A journal that lacks the saved line and gives back a whole answer of
+        // that very microsecond would count it twice: accepted as negligible.
+        let unit = entry["_SYSTEMD_UNIT"].as_str();
+        let read = from.as_ref().is_some_and(|p| p.cursor == cursor)
+            || at_us < after_us
+            || (at_us == after_us && unit == Some(GATEWAY_UNIT));
+        if read || at_us > now_us || !super::valid_cursor(cursor) {
             continue;
         }
         taken += 1;
@@ -285,16 +317,55 @@ fn fold(
             cursor: cursor.to_string(),
             at_us: at_max,
         });
-        if let Some(message) = entry["MESSAGE"].as_str() {
-            add(&mut series, message, at_us, now_s);
+        // The unit, never the identifier, says whose a line is: any local
+        // program can choose the second.
+        let (Some(unit), Some(message)) = (unit, entry["MESSAGE"].as_str()) else {
+            continue;
+        };
+        if unit == GATEWAY_UNIT {
+            add(&mut series, &runs, message, at_us, now_s);
+        } else if let Some(instance) = engine_lines::instance_of(unit) {
+            let id = entry["_SYSTEMD_INVOCATION_ID"].as_str().unwrap_or("");
+            if let Some(e) = runs.line(instance, id, at_us, message) {
+                let key = (e.config, e.instance);
+                count(
+                    &mut series,
+                    key,
+                    e.engine,
+                    &e.name,
+                    e.values,
+                    &e.answer,
+                    now_s,
+                );
+            }
         }
     }
-    let batch = to.map(|to| Batch { from, to, series });
+    runs.prune(now_s);
+    let batch = to.map(|to| Batch {
+        from,
+        to,
+        series,
+        runs,
+    });
     (batch, taken >= max_entries)
 }
 
-/// One message into the batch, when it is the line of a good answer.
-fn add(all: &mut HashMap<(String, String), Series>, message: &str, end_us: u64, now_s: u64) {
+/// Whether `text` may be stored as a name or a version.
+pub(super) fn valid_said(text: &str) -> bool {
+    !text.is_empty()
+        && text.chars().count() <= NAME_MAX_CHARS
+        && !text.chars().any(char::is_control)
+}
+
+/// One message of the gateway into the batch, when it is the line of a good
+/// answer of an instance that does not report its own.
+fn add(
+    all: &mut HashMap<(String, String), Series>,
+    runs: &Runs,
+    message: &str,
+    end_us: u64,
+    now_s: u64,
+) {
     let Ok(m) = serde_json::from_str::<Value>(message) else {
         return;
     };
@@ -319,6 +390,7 @@ fn add(all: &mut HashMap<(String, String), Series>, message: &str, end_us: u64, 
         || !pai_core::paths::valid_instance_id(instance)
         || name.chars().count() > NAME_MAX_CHARS
         || name.chars().any(char::is_control)
+        || runs.speaks(engine, instance)
     {
         return;
     }
@@ -331,8 +403,31 @@ fn add(all: &mut HashMap<(String, String), Series>, message: &str, end_us: u64, 
         predicted_n: m["predicted_n"].as_u64(),
         predicted_ms: m["predicted_ms"].as_f64(),
     };
-    let end_s = end_us / 1_000_000;
+    let said = Values {
+        engine_version: m["engine_version"]
+            .as_str()
+            .filter(|v| valid_said(v))
+            .map(str::to_string),
+        settings: m["settings"]
+            .as_str()
+            .filter(|s| pai_core::ids::is_generated_id(s))
+            .map(str::to_string),
+    };
     let key = (config.to_string(), instance.to_string());
+    count(all, key, engine, name, said, &answer, now_s);
+}
+
+/// One good answer into its series of the batch.
+fn count(
+    all: &mut HashMap<(String, String), Series>,
+    key: (String, String),
+    engine: &'static str,
+    name: &str,
+    said: Values,
+    answer: &Answer,
+    now_s: u64,
+) {
+    let end_s = answer.end_us / 1_000_000;
     // The bound holds within a batch too: the most silent series gives way.
     if all.len() >= SERIES_MAX && !all.contains_key(&key) {
         let silent = all.iter().min_by_key(|(_, s)| s.last_s);
@@ -346,20 +441,6 @@ fn add(all: &mut HashMap<(String, String), Series>, message: &str, end_us: u64, 
     });
     series.engine = engine;
     series.name = name.to_string();
-    let said = Values {
-        engine_version: m["engine_version"]
-            .as_str()
-            .filter(|v| {
-                !v.is_empty()
-                    && v.chars().count() <= NAME_MAX_CHARS
-                    && !v.chars().any(char::is_control)
-            })
-            .map(str::to_string),
-        settings: m["settings"]
-            .as_str()
-            .filter(|s| pai_core::ids::is_generated_id(s))
-            .map(str::to_string),
-    };
     let named = said.settings.is_some();
     if said != Values::default() {
         let before = series.values.last().map(|(_, v, _)| v.clone());
@@ -370,13 +451,13 @@ fn add(all: &mut HashMap<(String, String), Series>, message: &str, end_us: u64, 
     }
     if let Some((_, _, sums)) = series.values.last_mut().filter(|_| named) {
         // The answer whole, as its steps add up to it.
-        for step in spread(&answer, TIERS[TIERS.len() - 1].step_s).into_values() {
+        for step in spread(answer, TIERS[TIERS.len() - 1].step_s).into_values() {
             *sums += step;
         }
     }
     series.first_s = series.first_s.min(end_s);
     series.last_s = series.last_s.max(end_s);
-    fold_answer(&mut series.sums, &answer, now_s);
+    fold_answer(&mut series.sums, answer, now_s);
 }
 
 /// `answer` into `sums`, by (tier, start of the step): each tier's steps that

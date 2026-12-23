@@ -121,3 +121,36 @@ fn sh3_an_answer_without_timings_is_untimed_at_its_end() {
     };
     assert_eq!(got.into_iter().collect::<Vec<_>>(), [(T + 10, untimed)]);
 }
+
+/// Lines of llama.cpp's `server-context.cpp`, `server-models.cpp` and
+/// `server-common.h` that hold what the parser looks for.
+const LLAMA_SOURCE: &str = r#"
+SLT_INF(*this, "stop processing: n_tokens = %d, truncated = %d\n", prompt.n_tokens(), truncated);
+"prompt eval time = %10.2f ms / %5d tokens (%8.2f ms per token, %8.2f tokens per second)\n",
+"       eval time = %10.2f ms / %5d tokens (%8.2f ms per token, %8.2f tokens per second)\n",
+void print_timings() const {
+#define SLT_INF(slot, fmt, ...) LOG_INF("slot %12.*s: id %2d | task %d | " fmt, 12, __func__, (slot).id, ((slot).task ? (slot).task->id : -1), __VA_ARGS__)
+LOG("[%5d] %s", c.port, line.c_str()); // forward log
+SRV_INF("spawning server instance with name=%s on port %d\n", inst.meta.name.c_str(), inst.meta.port);
+"#;
+
+#[test]
+fn sh11b_the_texts_the_parser_needs_are_one_list_found_in_the_source() {
+    for need in [
+        "stop processing: n_tokens = ",
+        "prompt eval time = ",
+        "eval time = ",
+        "spawning server instance with name=",
+        " on port ",
+        "| task ",
+        "[%5d] %s",
+    ] {
+        assert!(
+            LLAMA_SPEED_TEXTS.iter().any(|t| t.contains(need)),
+            "not listed: {need:?} in {LLAMA_SPEED_TEXTS:?}"
+        );
+    }
+    for text in LLAMA_SPEED_TEXTS {
+        assert!(LLAMA_SOURCE.contains(text), "not in the source: {text:?}");
+    }
+}

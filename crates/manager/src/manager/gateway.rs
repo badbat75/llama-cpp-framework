@@ -502,10 +502,10 @@ fn settings_hash(model: &BTreeMap<String, String>, server: &str) -> String {
 
 /// One `model <configuration> <settings> <served name>` line of `serves@` and
 /// `applied`, the name last since it may hold spaces.
-struct Named {
-    config: Option<String>,
-    settings: Option<String>,
-    name: String,
+pub(super) struct Named {
+    pub(super) config: Option<String>,
+    pub(super) settings: Option<String>,
+    pub(super) name: String,
 }
 
 fn model_line(config: &str, settings: &str, name: &str) -> String {
@@ -513,7 +513,7 @@ fn model_line(config: &str, settings: &str, name: &str) -> String {
 }
 
 /// The `model` lines of `text`, each value taken only in its own form.
-fn named_models(text: &str) -> Vec<Named> {
+pub(super) fn named_models(text: &str) -> Vec<Named> {
     let id = |value: &str| pai_core::ids::is_generated_id(value).then(|| value.to_string());
     text.lines()
         .filter_map(|line| {

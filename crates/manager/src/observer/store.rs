@@ -7,8 +7,9 @@
 //! holds another schema, or whose data pages fail the store's check is set
 //! aside as `metrics.db.bad` and replaced.
 
+use super::engine_lines::{Run, Runs};
 use super::sampler::Sampler;
-use super::speeds::{Batch, Feed, Position, Values, SERIES_MAX};
+use super::speeds::{Batch, Feed, Position, Saved, Values, SERIES_MAX};
 use pai_core::node_sample::{Bucket, History, TIERS};
 use pai_core::speeds::{Step, Sums, TIERS as SPEED_TIERS};
 use rusqlite::{params, Connection, ErrorCode, OpenFlags, OptionalExtension, Transaction};
@@ -88,7 +89,7 @@ const TABLE_HELD: &str = "CREATE TABLE buckets (\
 
 /// The speeds' tables (SH3; DATA-MODEL.md 3.2), each as SQLite holds its
 /// creating statement, which the check of an existing store compares against.
-const SPEED_TABLES: [(&str, &str); 5] = [
+const SPEED_TABLES: [(&str, &str); 6] = [
     (
         "speed_series",
         "CREATE TABLE speed_series (id INTEGER PRIMARY KEY, config TEXT NOT NULL, \
@@ -120,6 +121,11 @@ const SPEED_TABLES: [(&str, &str); 5] = [
          gen_tokens REAL NOT NULL, gen_s REAL NOT NULL, gen_ctx REAL NOT NULL, \
          answers INTEGER NOT NULL, PRIMARY KEY (series, at)) WITHOUT ROWID",
     ),
+    (
+        "speed_runs",
+        "CREATE TABLE speed_runs (run TEXT PRIMARY KEY, instance TEXT NOT NULL, \
+         engine TEXT NOT NULL, last INTEGER NOT NULL, state TEXT NOT NULL)",
+    ),
 ];
 
 /// How long a mark is kept; the newest before it stays, as the value to
@@ -138,17 +144,52 @@ pub fn oldest_start(tier: &Step, now_s: u64) -> u64 {
     (now_s / tier.step_s).saturating_sub(tier.steps - 1) * tier.step_s
 }
 
-/// The position the speeds of the store in `dir` go up to; None with no store,
-/// one to be set aside, or one that does not read.
-pub(super) fn speed_position(dir: &Path) -> Option<Position> {
+/// What the speeds of the store in `dir` go up to and the runs there; nothing
+/// with no store, one to be set aside, or one that does not read.
+pub(super) fn speed_saved(dir: &Path) -> Saved {
+    read_saved(dir).unwrap_or_default()
+}
+
+fn read_saved(dir: &Path) -> Option<Saved> {
     let conn =
         Connection::open_with_flags(dir.join(FILE), OpenFlags::SQLITE_OPEN_READ_WRITE).ok()?;
     conn.busy_timeout(Duration::from_millis(BUSY_TIMEOUT_MS))
         .ok()?;
     match store_state(&conn, &mut OpenStats::default()) {
-        StoreState::Good => position(&conn).ok().flatten(),
+        StoreState::Good => saved(&conn).ok(),
         StoreState::Replace | StoreState::Failed(_) => None,
     }
+}
+
+/// The position and the runs `conn` holds. With no position there are no
+/// runs: the journal is read again from the start.
+fn saved(conn: &Connection) -> rusqlite::Result<Saved> {
+    let Some(position) = position(conn)? else {
+        return Ok(Saved::default());
+    };
+    let mut runs = Runs::default();
+    // A store of an earlier observer has no such table.
+    let held: bool = conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE name = 'speed_runs')",
+        [],
+        |r| r.get(0),
+    )?;
+    if held {
+        let mut stmt = conn.prepare("SELECT run, instance, engine, last, state FROM speed_runs")?;
+        let mut rows = stmt.query([])?;
+        while let Some(r) = rows.next()? {
+            let engine: String = r.get(2)?;
+            let state: String = r.get(4)?;
+            let last = r.get::<_, i64>(3)? as u64;
+            if let Some(run) = Run::stored(r.get(1)?, &engine, last, &state) {
+                runs.0.insert(r.get(0)?, run);
+            }
+        }
+    }
+    Ok(Saved {
+        position: Some(position),
+        runs,
+    })
 }
 
 fn position(conn: &Connection) -> rusqlite::Result<Option<Position>> {
@@ -167,8 +208,8 @@ fn position(conn: &Connection) -> rusqlite::Result<Option<Position>> {
 
 /// The speeds' part of the transaction `tx`: the batch added when it was read
 /// after the position the store holds, so no line counts twice and a lost
-/// store is read again; then the bounds. Answers the position now held.
-fn insert_speeds(tx: &Transaction, speeds: &SpeedsCommit) -> rusqlite::Result<Option<Position>> {
+/// store is read again; then the bounds. Answers what is now held.
+fn insert_speeds(tx: &Transaction, speeds: &SpeedsCommit) -> rusqlite::Result<Saved> {
     for (name, held) in SPEED_TABLES {
         tx.execute_batch(&held.replacen(
             &format!("CREATE TABLE {name}"),
@@ -199,6 +240,13 @@ fn insert_speeds(tx: &Transaction, speeds: &SpeedsCommit) -> rusqlite::Result<Op
             )?;
             add_sums(tx, id, &series.sums)?;
             insert_marks(tx, id, &series.values)?;
+        }
+        tx.execute("DELETE FROM speed_runs", [])?;
+        for (id, run) in &batch.runs.0 {
+            tx.execute(
+                "INSERT INTO speed_runs VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![id, run.instance, run.engine, run.last_s as i64, run.state()],
+            )?;
         }
         tx.execute(
             "INSERT OR REPLACE INTO speed_cursor (id, cursor, at) VALUES (1, ?1, ?2)",
@@ -244,7 +292,7 @@ fn insert_speeds(tx: &Transaction, speeds: &SpeedsCommit) -> rusqlite::Result<Op
          WHERE m.series = speed_spans.series AND m.at = speed_spans.at)",
         [],
     )?;
-    position(tx)
+    saved(tx)
 }
 
 /// Adds `sums` to the rows of the series `id`, by (tier, start of the step).
@@ -410,7 +458,7 @@ fn insert_rows(
     rows: &[Row],
     fresh: bool,
     speeds: Option<&SpeedsCommit>,
-) -> rusqlite::Result<Option<Position>> {
+) -> rusqlite::Result<Saved> {
     let tx = conn.transaction()?;
     tx.execute_batch(TABLE)?;
     if fresh {
@@ -438,12 +486,12 @@ fn insert_rows(
             ])?;
         }
     }
-    let position = match speeds {
+    let saved = match speeds {
         Some(speeds) => insert_speeds(&tx, speeds)?,
-        None => None,
+        None => Saved::default(),
     };
     tx.commit()?;
-    Ok(position)
+    Ok(saved)
 }
 
 /// The opens and `PRAGMA quick_check` runs a store's open path makes: the
@@ -959,9 +1007,9 @@ impl Committer {
             }
         };
         match insert_rows(&mut conn, rows, fresh, speeds) {
-            Ok(position) => {
+            Ok(saved) => {
                 self.held = Some(Held { conn, ident });
-                self.saved(position);
+                self.saved(saved);
                 Ok(())
             }
             Err(e) if is_bad_store(&e) => {
@@ -974,12 +1022,12 @@ impl Committer {
                 let mut reopened = open_store(&self.dir, &mut self.stats)?;
                 let reopened_ident = file_ident(&path)?;
                 match insert_rows(&mut reopened, rows, fresh, speeds) {
-                    Ok(position) => {
+                    Ok(saved) => {
                         self.held = Some(Held {
                             conn: reopened,
                             ident: reopened_ident,
                         });
-                        self.saved(position);
+                        self.saved(saved);
                         Ok(())
                     }
                     Err(e) => {
@@ -995,10 +1043,10 @@ impl Committer {
         }
     }
 
-    /// Tells the feed the position the store holds after a commit.
-    fn saved(&self, position: Option<Position>) {
+    /// Tells the feed what the store holds after a commit.
+    fn saved(&self, saved: Saved) {
         if let Some(feed) = &self.speeds {
-            feed.set_saved(position);
+            feed.set_saved(saved);
         }
     }
 }

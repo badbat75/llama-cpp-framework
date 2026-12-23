@@ -195,6 +195,8 @@ mod gw6a_exclusive_group;
 // config carries each Strata instance. One isolated phase per test in `s7a_gateway_strata.rs`.
 mod s7a_gateway_strata;
 mod s7b_journal;
+// SH11a: the launch line. One isolated phase per test.
+mod sh11a_launch_line;
 // SH7: the rows' engine version and settings. One isolated phase per test.
 mod sh7_gateway_marks;
 // S7m2 of the Strata engine (ARCHITECTURE.md "Strata as the second engine", (8)): the draws and
@@ -10088,5 +10090,50 @@ fn sh7_a_strata_instance_launched_before_the_upgrade() {
     isolated(
         "tests::sh7_a_strata_instance_launched_before_the_upgrade",
         crate::tests::sh7_gateway_marks::sh7_a_strata_instance_launched_before_the_upgrade_phase,
+    );
+}
+
+#[test]
+fn sh11a_the_line_holds_what_applied_holds() {
+    isolated(
+        "tests::sh11a_the_line_holds_what_applied_holds",
+        crate::tests::sh11a_launch_line::sh11a_the_line_holds_what_applied_holds_phase,
+    );
+}
+
+#[test]
+fn sh11a_a_strata_launch_says_its_line() {
+    isolated(
+        "tests::sh11a_a_strata_launch_says_its_line",
+        crate::tests::sh11a_launch_line::sh11a_a_strata_launch_says_its_line_phase,
+    );
+}
+
+#[test]
+fn sh11a_a_pair_that_moved_gives_no_models() {
+    isolated(
+        "tests::sh11a_a_pair_that_moved_gives_no_models",
+        crate::tests::sh11a_launch_line::sh11a_a_pair_that_moved_gives_no_models_phase,
+    );
+}
+
+#[test]
+fn sh11a_an_unwritable_applied_still_gives_the_line() {
+    isolated(
+        "tests::sh11a_an_unwritable_applied_still_gives_the_line",
+        crate::tests::sh11a_launch_line::sh11a_an_unwritable_applied_still_gives_the_line_phase,
+    );
+}
+
+#[test]
+fn sh11a_the_line_is_printed_before_the_engine_runs() {
+    crate::tests::sh11a_launch_line::sh11a_the_line_is_printed_before_the_engine_runs();
+}
+
+#[test]
+fn sh11a_a_failed_print_still_writes_applied() {
+    isolated(
+        "tests::sh11a_a_failed_print_still_writes_applied",
+        crate::tests::sh11a_launch_line::sh11a_a_failed_print_still_writes_applied_phase,
     );
 }

@@ -1017,7 +1017,8 @@ fn strata_ready(
     // What this launch starts with, for the gateway's row of the instance; a failure is one line
     // in the unit's journal, never a reason to refuse the launch.
     let digest = strata_cfg::inputs_digest(&inputs);
-    if let Err(e) = service::write_strata_applied(id, &digest, &host, port, &model_line) {
+    let out = &mut std::io::stdout();
+    if let Err(e) = service::announce_strata_applied(id, &digest, &host, port, &model_line, out) {
         eprintln!(
             "{}",
             strings::fill("manager-strata-applied-failed", &[&id, &e.to_string()])
@@ -1580,7 +1581,7 @@ fn run(args: &[String]) -> Result<i32, (i32, String)> {
     // A failure is one line in the instance's log, never a reason to refuse
     // the launch.
     if launch.is_ok() {
-        if let Err(e) = service::write_applied(&id) {
+        if let Err(e) = service::announce_applied(&id, &mut std::io::stdout()) {
             eprintln!(
                 "{}",
                 strings::fill("manager-applied-failed", &[&id, &e.to_string()])

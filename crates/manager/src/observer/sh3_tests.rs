@@ -24,17 +24,23 @@ pub(super) const I2: &str = "strata-22222222";
 
 const FAKE: &str = r#"dir=$1; shift
 printf '%s\n' "$*" >> "$dir/argv"
+# As journalctl does: in JSON a long MESSAGE is null unless --all is given.
+entries=$dir/entries
+case " $* " in *" --all "*) ;; *)
+  entries=$dir/capped
+  sed -E '/.{4096}/s/"MESSAGE":"([^"\\]|\\.)*"/"MESSAGE":null/' "$dir/entries" > "$entries";;
+esac
 after=
 for a in "$@"; do case "$a" in --after-cursor=*) after=${a#--after-cursor=};; esac; done
-if [ -f "$dir/fail" ]; then cat "$dir/entries"; exit 1; fi
-if [ -f "$dir/block" ]; then cat "$dir/entries"; : > "$dir/started"; exec sleep 120; fi
-if [ -n "$after" ] && [ -f "$dir/vacuumed" ] && ! grep -q "\"__CURSOR\":\"$after\"" "$dir/entries"; then
-  cat "$dir/entries"
+if [ -f "$dir/fail" ]; then cat "$entries"; exit 1; fi
+if [ -f "$dir/block" ]; then cat "$entries"; : > "$dir/started"; exec sleep 120; fi
+if [ -n "$after" ] && [ -f "$dir/vacuumed" ] && ! grep -q "\"__CURSOR\":\"$after\"" "$entries"; then
+  cat "$entries"
 elif [ -n "$after" ]; then
-  grep -q "\"__CURSOR\":\"$after\"" "$dir/entries" || exit 1
-  sed -n "/\"__CURSOR\":\"$after\"/,\$p" "$dir/entries" | sed 1d
+  grep -q "\"__CURSOR\":\"$after\"" "$entries" || exit 1
+  sed -n "/\"__CURSOR\":\"$after\"/,\$p" "$entries" | sed 1d
 else
-  cat "$dir/entries"
+  cat "$entries"
 fi
 "#;
 
@@ -71,7 +77,7 @@ pub(super) fn reading(config: &str, tokens: u64, secs: u64) -> Value {
 /// One journal entry as `journalctl -o json` prints it.
 fn entry(cursor: &str, at_s: u64, message: &str) -> String {
     json!({"__CURSOR": cursor, "__REALTIME_TIMESTAMP": (at_s * 1_000_000).to_string(),
-        "MESSAGE": message})
+        "_SYSTEMD_UNIT": "private-ai-gateway.service", "MESSAGE": message})
     .to_string()
 }
 
@@ -192,7 +198,7 @@ impl Node {
 
     /// `(start, [prompt_tokens, prompt_s, gen_tokens, gen_s])` of one tier,
     /// every series of `config` added, rounded to a thousandth.
-    fn steps(&self, config: &str, tier: u32) -> Vec<(u64, [f64; 4])> {
+    pub(super) fn steps(&self, config: &str, tier: u32) -> Vec<(u64, [f64; 4])> {
         let sql = format!(
             "SELECT start, SUM(prompt_tokens), SUM(prompt_s), SUM(gen_tokens), SUM(gen_s) \
              FROM speeds JOIN speed_series ON speed_series.id = speeds.series \
@@ -214,14 +220,14 @@ impl Node {
     }
 
     /// The day's `[prompt_tokens, prompt_s, gen_tokens, gen_s]` of `config`.
-    fn day(&self, config: &str) -> [f64; 4] {
+    pub(super) fn day(&self, config: &str) -> [f64; 4] {
         self.steps(config, 5)
             .first()
             .map_or([0.0; 4], |(_, sums)| *sums)
     }
 
     /// `(answers, untimed)` of the day, every series.
-    fn counts(&self) -> (i64, i64) {
+    pub(super) fn counts(&self) -> (i64, i64) {
         self.query(
             "SELECT TOTAL(answers), TOTAL(untimed) FROM speeds WHERE tier = 5",
             |r| Ok((r.get::<_, f64>(0)? as i64, r.get::<_, f64>(1)? as i64)),
@@ -232,7 +238,7 @@ impl Node {
     }
 
     /// `(config, instance, engine, name)` of every series.
-    fn series(&self) -> Vec<[String; 4]> {
+    pub(super) fn series(&self) -> Vec<[String; 4]> {
         self.query(
             "SELECT config, instance, engine, name FROM speed_series ORDER BY config, instance",
             |r| Ok([r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?]),
@@ -276,11 +282,12 @@ fn sh3_the_first_read_asks_the_gateways_last_thirty_days() {
     let mut argv: Vec<&str> = runs[0].split(' ').collect();
     argv.sort_unstable();
     let mut want = [
-        "-u",
-        "private-ai-gateway.service",
+        "SYSLOG_IDENTIFIER=pai-manager",
+        "SYSLOG_IDENTIFIER=pai-gateway",
+        "--all",
         "-o",
         "json",
-        "--output-fields=MESSAGE",
+        "--output-fields=MESSAGE,_SYSTEMD_UNIT,_SYSTEMD_INVOCATION_ID",
         "--no-pager",
         "-q",
         "--since=-30d",

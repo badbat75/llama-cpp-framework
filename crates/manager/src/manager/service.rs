@@ -12,7 +12,7 @@
 //! itself, and runs the action without asking polkit, whose subject is the
 //! caller and not the user.
 
-use super::gateway::{engine_version, served_profiles, serves_text, ServedProfiles};
+use super::gateway::{engine_version, named_models, served_profiles, serves_text, ServedProfiles};
 use crate::server_cfg::ServerConfig;
 use pai_core::checks::FETCH_KEYS;
 use pai_core::engine::Engine;
@@ -13533,6 +13533,66 @@ pub fn write_applied(id: &str) -> std::io::Result<()> {
     write_applied_in(&crate::paths::engine_config_dir(), id)
 }
 
+/// [`write_applied`], and the launch line of `ARCHITECTURE.md` (11)(a) to `out`.
+pub fn announce_applied(id: &str, out: &mut dyn std::io::Write) -> std::io::Result<()> {
+    let dir = crate::paths::engine_config_dir();
+    let models =
+        pair_digest_in(&dir, id).map_or_else(String::new, |digest| served_lines(&dir, id, &digest));
+    let render = crate::paths::instance_models_in(&dir, id)
+        .and_then(|path| std::fs::read_to_string(path).ok())
+        .unwrap_or_default();
+    say_launch(out, Engine::LlamaCpp, &models, |name| {
+        pai_core::gateway_cfg::model_use(&render, name)
+    });
+    write_applied_in(&dir, id)
+}
+
+/// [`write_strata_applied`], and the launch line of `ARCHITECTURE.md` (11)(a) to `out`.
+pub fn announce_strata_applied(
+    id: &str,
+    digest: &str,
+    host: &str,
+    port: u16,
+    model_line: &str,
+    out: &mut dyn std::io::Write,
+) -> std::io::Result<()> {
+    say_launch(out, Engine::Strata, model_line, |_| "text");
+    write_strata_applied(id, digest, host, port, model_line)
+}
+
+/// The launch line: what the speeds' history needs to name the lines of this
+/// run of the engine. A line that cannot be written is no reason to refuse a
+/// launch.
+fn say_launch(
+    out: &mut dyn std::io::Write,
+    engine: Engine,
+    models: &str,
+    usage: impl Fn(&str) -> &'static str,
+) {
+    let models: Vec<serde_json::Value> = named_models(models)
+        .into_iter()
+        .map(|m| {
+            serde_json::json!({"config": m.config, "settings": m.settings, "use": usage(&m.name),
+                "name": m.name})
+        })
+        .collect();
+    let mut line = serde_json::json!({"event": "launch", "models": models});
+    if let Some(version) = engine_version(engine) {
+        line["version"] = version.into();
+    }
+    let _ = writeln!(out, "{line}").and_then(|()| out.flush());
+}
+
+/// The `model` lines of `serves@<id>.txt` when it names the pair `digest`,
+/// else nothing.
+fn served_lines(dir: &std::path::Path, id: &str, digest: &str) -> String {
+    let serves = std::fs::read_to_string(serves_file(dir, id)).unwrap_or_default();
+    serves
+        .split_once('\n')
+        .filter(|(first, _)| *first == digest)
+        .map_or_else(String::new, |(_, lines)| lines.to_string())
+}
+
 /// [`write_applied`] reading the pair from the config folder `dir`.
 fn write_applied_in(dir: &std::path::Path, id: &str) -> std::io::Result<()> {
     let (file, digest) = applied_file(id)
@@ -13540,12 +13600,7 @@ fn write_applied_in(dir: &std::path::Path, id: &str) -> std::io::Result<()> {
         .ok_or_else(|| std::io::Error::from(std::io::ErrorKind::NotFound))?;
     // What names this launch in the speeds' history: the engine's version, and
     // the models of the pair when `serves@` is of this very pair.
-    let serves = std::fs::read_to_string(serves_file(dir, id)).unwrap_or_default();
-    let models = serves
-        .split_once('\n')
-        .filter(|(first, _)| *first == digest)
-        .map_or("", |(_, lines)| lines);
-    let names = named(Engine::LlamaCpp, models);
+    let names = named(Engine::LlamaCpp, &served_lines(dir, id, &digest));
     let text = match launched_address(dir, id) {
         Some((host, port)) => applied_text(&digest, &host, &port) + &names,
         None => {
