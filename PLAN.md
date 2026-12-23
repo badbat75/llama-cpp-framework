@@ -449,9 +449,11 @@ Waiting for a start, a measurement or upstream:
   and taken off again (the user: only if nothing gets worse): the same answers token by token (51 requests), 0 `sched_graph_realloc` lines
   against 2014 a pass, prefill of a 98.8k prompt 1603 t/s against 1070-1096, but decode slower, by 1.4 % in a growing conversation, 3 % past
   95k tokens and about 6 % in long, short and image answers; VRAM 29 to 117 MiB less on the second card (figures:
-  `patches/llama.cpp/README.md`). Raw results: `~/.cache/private-ai/nemo-realloc/live-2026-12-23` on this machine. Left: which of
-  the patch's two parts costs the decode and which gives the prefill, a version that keeps the second alone, then a second live run (user's
-  go-ahead). Into this node's build only then, and out of `next/` at the first release that has `nemochonk`.
+  `patches/llama.cpp/README.md`). Raw results: `~/.cache/private-ai/nemo-realloc/live-2026-12-23` on this machine. Found by
+  reading and on CPU the same evening: the prefill comes from the always built mask, whose indexer, computed also up to `top_k` cells, costs the
+  6 %; the 3 % past it is unexplained. Candidate: `variant-C/0009-candidate.patch` beside the raw results, the indexer built but not computed up
+  to `top_k`, the same answers and no re-plan on CPU; up to 320 MiB more per GPU to check. Left: its review, then a second live run of about 3
+  minutes a side (user's go-ahead; it empties NemoChonk's cached conversations). Into this node's build only then, and out of `next/` at the first release that has `nemochonk`.
 - **At the next llama.cpp release, patch 0006 needs one context line refreshed** (`hparams.n_embd_out()` is `n_embd_nextn()` upstream, seen at
   b13550 on 2026-12-23): it was left out of this node's `+pai5+b13550` build for that (user), and is back, refreshed, in `+pai6+b13550`.
 - **At the next llama.cpp or Strata release, first the newest SDKs** (user, 2026-12-23; not in 2.99.8): seen that day CUDA 13.5.1 (here
