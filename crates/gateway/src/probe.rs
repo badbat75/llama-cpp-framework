@@ -85,6 +85,8 @@ pub struct Health {
     pub address: SocketAddr,
     verdict: Verdict,
     failures: u8,
+    /// A probe got a bad answer: not one that only ran out of time.
+    bad: bool,
     generation: u64,
     /// Made since the last probe took it: a row new or reset is probed at once.
     fresh: bool,
@@ -96,7 +98,10 @@ pub enum Outcome {
     Listed(BTreeMap<String, Rank>),
     /// A Strata backend's listing with no row.
     Empty,
+    /// An answer that is no listing, or a connection that failed.
     Failed,
+    /// No answer within the probe's bound.
+    TimedOut,
     Refused,
 }
 
@@ -107,6 +112,7 @@ impl Health {
             address,
             verdict: Verdict::Unknown,
             failures: 0,
+            bad: false,
             generation,
             fresh: true,
         }
@@ -133,6 +139,12 @@ impl Health {
             Verdict::Up(_) => Class::Up,
             Verdict::Down | Verdict::Empty => Class::Down,
         }
+    }
+
+    /// Whether there is no verdict on the backend yet: no probe has answered,
+    /// well or badly, and not two have run out of time.
+    pub fn unprobed(&self) -> bool {
+        self.verdict == Verdict::Unknown && !self.bad
     }
 
     /// Whether the backend's last answer was an empty Strata listing.
@@ -162,7 +174,8 @@ impl Health {
                 self.verdict = Verdict::Empty;
                 self.failures = 0;
             }
-            Outcome::Failed => {
+            Outcome::Failed | Outcome::TimedOut => {
+                self.bad |= outcome == Outcome::Failed;
                 self.failures = self.failures.saturating_add(1);
                 if self.failures >= FAILURES_TO_DOWN {
                     self.verdict = Verdict::Down;
@@ -186,7 +199,7 @@ impl Health {
 /// whether the backend is a Strata one.
 pub async fn probe_once(address: SocketAddr, bound: Duration, strata: bool) -> Outcome {
     match tokio::time::timeout(bound, client::get(address, LISTING_PATH, MAX_PROBE_BYTES)).await {
-        Err(_) => Outcome::Failed,
+        Err(_) => Outcome::TimedOut,
         Ok(Err(client::Error::ConnectRefused)) => Outcome::Refused,
         Ok(Err(_)) => Outcome::Failed,
         Ok(Ok((200, body))) if strata && no_row(&body) => Outcome::Empty,

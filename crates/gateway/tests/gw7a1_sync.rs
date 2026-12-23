@@ -80,10 +80,13 @@ fn same_config(rig: &Rig, members: &[(&str, &Upstream)]) -> GatewayConfig {
     config(&[&rig.key], rows)
 }
 
-fn assert_closed(got: (u16, String)) {
-    let (status, text) = got;
-    assert_eq!(status, 503, "no new request to a closed backend: {text}");
-    assert!(text.contains("model_unavailable"), "{text}");
+/// GW7a2: a request only a closed backend could serve is held, not refused; it
+/// leaves again here.
+async fn assert_closed(rig: &Rig) {
+    let request = ask_later(rig);
+    until("the request is held", WAIT, || rig.gateway.held() == 1).await;
+    request.abort();
+    until("the held request left", WAIT, || rig.gateway.held() == 0).await;
 }
 
 fn event_lines(log: &Memory) -> usize {
@@ -166,7 +169,7 @@ async fn gw7a1_a_closed_backend_gets_no_new_request_and_its_epoch_comes_with_the
         1,
         "admitted before the close: still counted: {closing}"
     );
-    assert_closed(ask(&rig).await);
+    assert_closed(&rig).await;
     assert_eq!(up.hits(), 1);
     let auth = rig.bearer();
     let listed = send(
@@ -211,13 +214,13 @@ async fn gw7a1_a_reopened_backend_gets_nothing_before_a_pull_started_after_the_a
     let rig = rig(&[(A, &up, ALPHA)], None).await;
     let same = same_config(&rig, &[(A, &up)]);
     rig.gateway.apply_sync(answer(3, &[A]), Instant::now());
-    assert_closed(ask(&rig).await);
+    assert_closed(&rig).await;
 
     rig.gateway.pull(&Overtaken {
         gateway: rig.gateway.clone(),
         config: same.clone(),
     });
-    assert_closed(ask(&rig).await);
+    assert_closed(&rig).await;
     assert_eq!(
         up.hits(),
         0,
@@ -264,7 +267,7 @@ async fn gw7a1_closed_binds_the_dead_engines_fallback() {
     let rig = rig(&[(DEAD, &up, ALPHA)], None).await;
     assert_eq!(ask(&rig).await.0, 200, "the fallback, while open");
     rig.gateway.apply_sync(answer(1, &[DEAD]), Instant::now());
-    assert_closed(ask(&rig).await);
+    assert_closed(&rig).await;
     assert_eq!(up.hits(), 1);
 }
 
@@ -285,7 +288,7 @@ async fn gw7a1_a_malformed_answer_changes_nothing() {
     ] {
         rig.gateway.apply_sync(Ok(text.to_string()), now);
         assert_eq!(report(&rig.gateway)["epoch"], json!(3), "{text}");
-        assert_closed(ask(&rig).await);
+        assert_closed(&rig).await;
     }
     assert_eq!(up.hits(), 0);
 }
@@ -300,7 +303,7 @@ async fn gw7a1_fifteen_seconds_with_no_answer_reopen_a_closed_backend() {
     rig.gateway.apply_sync(answer(3, &[A]), t0);
     rig.gateway.apply_sync(gone(), at(1));
     rig.gateway.apply_sync(gone(), at(14));
-    assert_closed(ask(&rig).await);
+    assert_closed(&rig).await;
     // A malformed answer is no answer: it does not start the 15 s again.
     rig.gateway.apply_sync(Ok("nope".into()), at(14));
     rig.gateway.apply_sync(gone(), at(17));
@@ -440,7 +443,7 @@ async fn gw7a1_a_raised_epoch_is_reported_at_once_and_a_closed_backend_each_seco
         || manager.syncs() >= 3,
     )
     .await;
-    assert_closed(ask(&rig).await);
+    assert_closed(&rig).await;
 
     let pulls = manager.pulls();
     *manager.answer.lock().unwrap() = answer(7, &[]).unwrap();
@@ -595,7 +598,7 @@ async fn gw7a1_a_sync_that_hangs_reopens_a_closed_backend_once_the_answer_is_sta
         .checked_sub(Duration::from_secs(16))
         .expect("an instant 16 s back");
     rig.gateway.apply_sync(answer(1, &[A]), stale);
-    assert_closed(ask(&rig).await);
+    assert_closed(&rig).await;
 
     let (_stop, stopped) = oneshot::channel::<()>();
     let cadence = Cadence {

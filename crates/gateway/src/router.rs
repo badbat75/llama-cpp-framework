@@ -198,7 +198,9 @@ fn head_len(parts: &Parts) -> usize {
 
 /// `GET /v1/models`: each listed name once, sorted, in the design's fields.
 fn models(shared: &Shared) -> Response {
-    let names: BTreeSet<String> = shared.listed();
+    let mut names: BTreeSet<String> = shared.listed();
+    // A name does not vanish while its instance is on its way up or down (GW7a2).
+    shared.add_held_names(&mut names);
     let data: Vec<Value> = names
         .iter()
         .map(|name| json!({"id": name, "object": "model", "created": 0, "owned_by": "private-ai"}))

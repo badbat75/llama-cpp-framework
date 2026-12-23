@@ -85,6 +85,9 @@ pub fn json_answer(body: &str) -> Script {
     }
 }
 
+/// A listing that makes the upstream read a probe and never answer it.
+pub const SILENT: &str = "silent";
+
 /// A scripted upstream on a loopback ephemeral port. Dropping it, or `stop`, closes
 /// its listener: a later connect is refused.
 pub struct Upstream {
@@ -287,6 +290,10 @@ async fn serve_conn(
     };
     if request.path == "/v1/models" {
         let body = listing.lock().unwrap().clone().into_bytes();
+        if body == SILENT.as_bytes() {
+            wait_eof(&mut socket).await;
+            return;
+        }
         let head = head_bytes(
             200,
             &[("Content-Type".into(), "application/json".into())],

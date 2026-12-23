@@ -21,8 +21,8 @@ use tokio::net::TcpStream;
 
 const WAIT: Duration = Duration::from_secs(10);
 
-/// `InFlight` 1 and `QueueLength` 0: a cap of 1 + 0 + 32 connections.
-const CAP: usize = 33;
+/// `InFlight` 1 and `QueueLength` 0: a cap of 1 + 0 + 16 held + 32 connections.
+const CAP: usize = 49;
 
 fn free_port() -> u16 {
     TcpListener::bind("127.0.0.1:0")

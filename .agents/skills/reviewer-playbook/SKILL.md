@@ -49,3 +49,4 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
 - A file in a folder the instance's account owns: `O_NOFOLLOW` still blocks on a FIFO; a root reader or writer needs `O_NONBLOCK` and a regular-file check too.
 - A record split from its forms: trace a hand edit of a form and a stale twin section through both the next start and the next unrelated save.
 - Probe masking with compact JSON; count idle accept loops' places on a shared semaphore; in Windows code check that a system program runs by absolute path and that both sides of a final-path compare drop `\\?\`.
+- A "skip if not loopback" guard is checked against every `Bind` choice (an instance may listen on one LAN address only). A held or waiting request: each rule that answers only those already waiting needs a test with a request that arrives after the answer.

@@ -34,12 +34,13 @@ fn gq2b_queue_wait_is_read_in_seconds() {
     assert_eq!(limits.queue_wait, Duration::from_secs(7));
 }
 
-/// The connections cap is in_flight + queue_length + 32 (GQ1, GQ2a): 5 + 9 + 32.
+/// The connections cap is in_flight + queue_length + 16 held (GW7a2) + 32 (GQ1,
+/// GQ2a): 5 + 9 + 16 + 32.
 #[test]
-fn gq2b_connections_are_in_flight_plus_queue_length_plus_32() {
+fn gq2b_connections_are_in_flight_plus_queue_length_plus_16_held_plus_32() {
     let limits =
         limits_from(&parse("[Gateway]\nInFlight = 5\nQueueLength = 9\n").expect("the file parses"));
-    assert_eq!(limits.connections, 5 + 9 + 32);
+    assert_eq!(limits.connections, 5 + 9 + 16 + 32);
 }
 
 /// GW5c: the design's sticky idle time is one hour, so nothing changes unasked,

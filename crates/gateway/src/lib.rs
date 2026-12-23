@@ -14,6 +14,7 @@ mod client;
 #[cfg(test)]
 #[path = "gw5_review_tests.rs"]
 mod gw5_review_tests; // GW5 review
+mod hold;
 mod keepalive;
 #[cfg(test)]
 #[path = "keepalive_tests.rs"]
@@ -34,7 +35,7 @@ mod sync;
 #[path = "synopsis_tests.rs"]
 mod synopsis_tests; // GS111g1
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::hash::{BuildHasher, RandomState};
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
@@ -78,6 +79,16 @@ pub struct Limits {
     /// The TCP keepalive set on every accepted socket and on the backend's
     /// (GQ7a); `None` is the switch off, whatever the three figures say.
     pub keepalive: Option<Keepalive>,
+    /// How many requests may be held for an engine switch without a place (GW7a2);
+    /// one more is answered 429.
+    pub held: usize,
+    /// The longest a request is held, from its arrival.
+    pub hold: Duration,
+    /// How long a request held by a close keeps its place.
+    pub close_grace: Duration,
+    /// How long with no good `EngineSync` answer before nothing stays closed and
+    /// nothing held; the longest a request arriving then is held.
+    pub manager_silence: Duration,
 }
 
 impl Limits {
@@ -91,9 +102,9 @@ impl Limits {
         first_byte: Duration::from_secs(3600),
         header_timeout: Duration::from_secs(30),
         max_head: 64 * 1024,
-        // in_flight + queue_length + 32: the routes that take no place, like
-        // GET /v1/models and /health, get the 32 (GQ1).
-        connections: 32 + 256 + 32,
+        // in_flight + queue_length + held + 32: the routes that take no place,
+        // like GET /v1/models and /health, get the 32 (GQ1).
+        connections: 32 + 256 + 16 + 32,
         stop_grace: Duration::from_secs(5),
         stall: Duration::from_secs(30),
         affinity_ttl: Duration::from_secs(3600),
@@ -102,6 +113,10 @@ impl Limits {
             interval: Duration::from_secs(10),
             count: 3,
         }),
+        held: 16,
+        hold: Duration::from_secs(15 * 60),
+        close_grace: Duration::from_secs(5),
+        manager_silence: Duration::from_secs(15),
     };
 }
 
@@ -139,6 +154,14 @@ pub(crate) struct Shared {
     queue: Arc<tokio::sync::Semaphore>,
     /// The requests waiting for a place now.
     waiting: AtomicUsize,
+    /// The places of the held requests that gave their place back (hold.rs).
+    held_slots: Arc<tokio::sync::Semaphore>,
+    /// The requests held for an engine now.
+    holding: AtomicUsize,
+    /// Told at each change a held request is judged by: a pull, a probe, a sync.
+    changed: tokio::sync::watch::Sender<()>,
+    /// Asks the driver for a sync at once: a profile is newly wanted, or no longer.
+    sync_asked: tokio::sync::Notify,
     /// The conversation key's hash state (GW5): per-process random, used where
     /// there is no table lock, so the scan of a body never blocks `choose`, the
     /// metrics and the probes.
@@ -171,8 +194,10 @@ struct Table {
     installed: Option<Instant>,
     /// The sticky table of the conversations (GW5, read and written by `choose`).
     affinity: Affinity,
-    /// What the manager's last `EngineSync` answers closed (sync.rs).
+    /// What the manager's last `EngineSync` answers said (sync.rs).
     gate: sync::Gate,
+    /// The held requests by the profile and key id they want (hold.rs).
+    wants: BTreeMap<(String, Option<String>), usize>,
 }
 
 impl Gateway {
@@ -188,6 +213,10 @@ impl Gateway {
                 places: Arc::new(tokio::sync::Semaphore::new(Limits::DESIGN.in_flight)),
                 queue: Arc::new(tokio::sync::Semaphore::new(Limits::DESIGN.queue_length)),
                 waiting: AtomicUsize::new(0),
+                held_slots: Arc::new(tokio::sync::Semaphore::new(Limits::DESIGN.held)),
+                holding: AtomicUsize::new(0),
+                changed: tokio::sync::watch::Sender::new(()),
+                sync_asked: tokio::sync::Notify::new(),
                 keyer,
                 table: Mutex::new(Table::default()),
                 source_note: Mutex::new(None),
@@ -204,6 +233,7 @@ impl Gateway {
         shared.limits = limits;
         shared.places = Arc::new(tokio::sync::Semaphore::new(limits.in_flight));
         shared.queue = Arc::new(tokio::sync::Semaphore::new(limits.queue_length));
+        shared.held_slots = Arc::new(tokio::sync::Semaphore::new(limits.held));
         // GW5c: the sticky table idles out at the limits' TTL, the file's
         // `AffinityTtl`; the table is empty here, so rebuilding it loses none.
         shared
@@ -217,6 +247,12 @@ impl Gateway {
     /// The requests waiting for a place now (GQ1a's seam for the tests).
     pub fn queued(&self) -> usize {
         self.shared.waiting.load(Ordering::SeqCst)
+    }
+
+    /// The requests held for an engine now, those of a close included (GW7a2's
+    /// seam for the tests).
+    pub fn held(&self) -> usize {
+        self.shared.holding.load(Ordering::SeqCst)
     }
 
     /// The next `EngineSync` report, as JSON text.
@@ -388,6 +424,7 @@ impl Shared {
         table.installed = Some(Instant::now());
         table.gate.pulled(seq);
         drop(table);
+        self.changed.send_replace(());
         *self.source_note.lock().unwrap_or_else(|e| e.into_inner()) = None;
         if mode_changed {
             self.log.line(&log::auth_mode(open));
@@ -477,6 +514,7 @@ impl Shared {
         }
         let transition = health.apply(outcome);
         drop(table);
+        self.changed.send_replace(());
         if let Some(up) = transition {
             self.log.line(&log::backend(name, up));
         }
@@ -554,6 +592,24 @@ impl Shared {
 }
 
 impl Table {
+    /// Counts one more held request of `want`; whether its profile is newly wanted.
+    fn want(&mut self, want: &(String, Option<String>)) -> bool {
+        let new = !self.wants.keys().any(|(profile, _)| *profile == want.0);
+        *self.wants.entry(want.clone()).or_default() += 1;
+        new
+    }
+
+    /// One held request of `want` less; whether its profile is no longer wanted.
+    fn unwant(&mut self, want: &(String, Option<String>)) -> bool {
+        if let Some(count) = self.wants.get_mut(want) {
+            *count -= 1;
+            if *count == 0 {
+                self.wants.remove(want);
+            }
+        }
+        !self.wants.keys().any(|(profile, _)| *profile == want.0)
+    }
+
     /// Whether a running backend's last answer at its address was an empty Strata
     /// listing.
     fn answers_empty(&self, backend: &Backend) -> bool {

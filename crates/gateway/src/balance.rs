@@ -6,13 +6,14 @@
 //! starts its engine again. What a backend has in
 //! flight is counted by a [`Slot`], released when it is dropped.
 
+use std::collections::BTreeSet;
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Instant;
 
 use crate::affinity::ConversationKey;
-use crate::state::Backend;
-use crate::Shared;
+use crate::state::{Answer, Backend, BackendState};
+use crate::{Shared, Table};
 
 /// What this gateway has in flight at one backend, and when it last chose it.
 #[derive(Default)]
@@ -77,9 +78,137 @@ pub(crate) enum Choice {
     NoneUp,
     /// Every backend that serves it has been tried.
     NoneLeft,
+    /// Only an engine that is not serving could answer: the request is held.
+    Hold,
+}
+
+/// Where a request for a name stands (ARCHITECTURE.md "Switching engines", "In the
+/// gateway"): the first of the five rules that applies.
+pub(crate) enum Stance {
+    /// A backend can be chosen now.
+    Go,
+    /// A running backend that is not closed is down, or up without the name.
+    Down,
+    /// Closed, not probed yet, on its way up or down, or startable: the request
+    /// wants `profile`, the first such row's by name.
+    Hold { profile: String, closed: bool },
+    /// No backend that could serve it.
+    NotListed,
+}
+
+impl Table {
+    /// The backends that could be chosen for `model` now, by name, each with the
+    /// profile it serves it under.
+    fn serving<'a>(
+        &self,
+        answer: &'a Answer,
+        model: &str,
+        tried: &[String],
+    ) -> Vec<(&'a Backend, &'a str)> {
+        let under = |backend: &'a Backend| {
+            let profile = backend.models.iter().find(|m| m.name == model)?;
+            Some((backend, profile.profile.as_str()))
+        };
+        let mut serving: Vec<(&Backend, &str)> = answer
+            .backends
+            .iter()
+            .filter(|backend| {
+                !self.gate.blocks(&backend.name) && self.routable(backend).contains(model)
+            })
+            .filter_map(under)
+            .collect();
+        // The fallback: only with no healthy backend, and never one already tried.
+        if serving.is_empty() {
+            serving = answer
+                .backends
+                .iter()
+                .filter(|backend| {
+                    !self.gate.blocks(&backend.name)
+                        && self.answers_empty(backend)
+                        && !tried.contains(&backend.name)
+                })
+                .filter_map(under)
+                .collect();
+        }
+        serving.sort_by(|a, b| a.0.name.cmp(&b.0.name));
+        serving
+    }
+
+    pub(crate) fn stance(&self, answer: &Answer, model: &str) -> Stance {
+        if !self.serving(answer, model, &[]).is_empty() {
+            return Stance::Go;
+        }
+        let unprobed = |backend: &Backend| {
+            self.health
+                .get(&backend.name)
+                .is_none_or(|health| health.address != backend.address || health.unprobed())
+        };
+        let mut held: Vec<(&str, &str, bool)> = Vec::new();
+        for backend in &answer.backends {
+            let Some(row) = backend.models.iter().find(|m| m.name == model) else {
+                continue;
+            };
+            let closed = self.gate.blocks(&backend.name);
+            let waits = closed
+                || match backend.state {
+                    BackendState::Running if unprobed(backend) => true,
+                    BackendState::Running => return Stance::Down,
+                    BackendState::Starting | BackendState::Stopping => true,
+                    BackendState::Stopped | BackendState::Failed => backend.startable,
+                };
+            if waits {
+                held.push((&backend.name, &row.profile, closed));
+            }
+        }
+        match held.iter().min_by_key(|(name, ..)| *name) {
+            Some((_, profile, _)) => Stance::Hold {
+                profile: (*profile).to_string(),
+                closed: held.iter().any(|(.., closed)| *closed),
+            },
+            None => Stance::NotListed,
+        }
+    }
+
+    /// Whether a backend can be chosen now for a name it serves under `profile`.
+    pub(crate) fn serves_now(&self, profile: &str) -> bool {
+        let Some(answer) = &self.answer else {
+            return false;
+        };
+        answer
+            .backends
+            .iter()
+            .flat_map(|backend| &backend.models)
+            .filter(|model| model.profile == profile)
+            .any(|model| !self.serving(answer, &model.name, &[]).is_empty())
+    }
 }
 
 impl Shared {
+    /// Where a request for `model` stands now.
+    pub(crate) fn stance(&self, model: &str) -> Stance {
+        let table = self.lock();
+        match &table.answer {
+            Some(answer) => table.stance(answer, model),
+            None => Stance::NotListed,
+        }
+    }
+
+    /// Adds to `names` those a request would be held for now. A name already in
+    /// it is not judged again.
+    pub(crate) fn add_held_names(&self, names: &mut BTreeSet<String>) {
+        let table = self.lock();
+        let Some(answer) = &table.answer else {
+            return;
+        };
+        for model in answer.backends.iter().flat_map(|backend| &backend.models) {
+            if !names.contains(&model.name)
+                && matches!(table.stance(answer, &model.name), Stance::Hold { .. })
+            {
+                names.insert(model.name.clone());
+            }
+        }
+    }
+
     /// A slot at `backend` again, for an answer already in hand.
     pub(crate) fn occupy(self: &Arc<Self>, backend: &str) -> Slot {
         let mut table = self.lock();
@@ -108,44 +237,13 @@ impl Shared {
         let Some(answer) = table.answer.clone() else {
             return Choice::NotListed;
         };
-        let listed = answer.backends.iter().any(|backend| {
-            backend.state == crate::state::BackendState::Running
-                && backend.models.iter().any(|m| m.name == model)
-        });
-        let mut serving: Vec<(&Backend, &str)> = answer
-            .backends
-            .iter()
-            .filter(|backend| {
-                !table.gate.blocks(&backend.name) && table.routable(backend).contains(model)
-            })
-            .filter_map(|backend| {
-                let profile = backend.models.iter().find(|m| m.name == model)?;
-                Some((backend, profile.profile.as_str()))
-            })
-            .collect();
-        // The fallback: only with no healthy backend, and never one already tried.
-        if serving.is_empty() {
-            serving = answer
-                .backends
-                .iter()
-                .filter(|backend| {
-                    !table.gate.blocks(&backend.name)
-                        && table.answers_empty(backend)
-                        && !tried.contains(&backend.name)
-                })
-                .filter_map(|backend| {
-                    let profile = backend.models.iter().find(|m| m.name == model)?;
-                    Some((backend, profile.profile.as_str()))
-                })
-                .collect();
-        }
-        serving.sort_by(|a, b| a.0.name.cmp(&b.0.name));
+        let serving = table.serving(&answer, model, tried);
         // One name on two profiles is one profile's: the first backend by name decides.
         let Some(&(_, first)) = serving.first() else {
-            return if listed {
-                Choice::NoneUp
-            } else {
-                Choice::NotListed
+            return match table.stance(&answer, model) {
+                Stance::Hold { .. } => Choice::Hold,
+                Stance::NotListed => Choice::NotListed,
+                Stance::Go | Stance::Down => Choice::NoneUp,
             };
         };
         let group = profile.unwrap_or(first);

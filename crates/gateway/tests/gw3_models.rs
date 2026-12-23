@@ -264,6 +264,10 @@ async fn gw3_a_probe_past_the_bound_is_a_failed_probe() {
     tokio::time::timeout(Duration::from_secs(10), gw.probe_round())
         .await
         .expect("the probe round did not return within its bound");
+    // GW7a2: one timeout leaves a row not probed yet, so still listed; the
+    // second takes it out.
+    assert_eq!(listed(&gw, &key).await, ["m", "omega"]);
+    gw.probe_round().await;
     assert_eq!(listed(&gw, &key).await, ["omega"]);
 }
 
@@ -379,10 +383,9 @@ async fn gw3_an_address_change_resets_the_health_at_once() {
         )],
     )));
     gw.pull(&source);
-    assert!(
-        listed(&gw, &key).await.is_empty(),
-        "the old address's health survived the move"
-    );
+    // GW7a2: not probed at its new address yet, so listed (a request for it
+    // is held, gw7a2_hold.rs).
+    assert_eq!(listed(&gw, &key).await, ["alpha"]);
 }
 
 #[tokio::test]
@@ -427,7 +430,7 @@ async fn gw3_a_row_that_leaves_running_is_not_listed_at_once() {
         vec![backend(
             "llama.cpp-00000001",
             addr,
-            "stopping",
+            "stopped",
             &[("alpha", "p1")],
         )],
     )));
@@ -617,10 +620,10 @@ async fn gw3_a_redirect_is_a_failed_probe_and_is_not_followed() {
     assert_eq!(target_stub.hits(), 0, "the redirect was followed");
 }
 
-/// GW6a: a stopped instance marked startable is still a stopped one: not probed,
-/// and nothing is relayed to it.
+/// GW6a, GW7a2: a stopped instance marked startable is not probed, and its
+/// request is held with nothing sent to it.
 #[tokio::test]
-async fn gw6a_a_stopped_startable_instance_is_not_probed_and_gets_no_relay() {
+async fn gw6a_a_stopped_startable_instance_is_not_probed_and_holds_its_request() {
     let key = drawn("0000000a", 0xa1);
     let (addr, stub) = backend_on_loopback(listing(&["alpha"])).await;
     let (gw, _log) = new_gateway();
@@ -635,13 +638,14 @@ async fn gw6a_a_stopped_startable_instance_is_not_probed_and_gets_no_relay() {
         .header("content-type", "application/json")
         .body(axum::body::Body::from(r#"{"model":"alpha","messages":[]}"#))
         .expect("a request");
-    let response = tower::ServiceExt::oneshot(gw.router(), request)
-        .await
-        .expect("an answer");
-    let status = response.status();
-    assert!(
-        status == StatusCode::NOT_FOUND || status == StatusCode::SERVICE_UNAVAILABLE,
-        "{status}"
-    );
+    let answer = tokio::spawn(tower::ServiceExt::oneshot(gw.router(), request));
+    tokio::time::timeout(Duration::from_secs(3), async {
+        while gw.held() != 1 {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .expect("the request was not held");
+    answer.abort();
     assert_eq!(stub.hits(), 0, "a stopped instance was reached");
 }

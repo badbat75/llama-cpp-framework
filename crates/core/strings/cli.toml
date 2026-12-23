@@ -697,6 +697,13 @@ gateway-model-not-found = "no instance of this node serves this model"
 gateway-model-unavailable = "the model is served here, but no instance of it is up now: try again shortly"
 gateway-upstream-failed = "no answer came back from an instance: nothing was sent"
 gateway-upstream-timeout = "the instance sent nothing in time"
+# The hold of a request while the engines are switched (GW7a2, ARCHITECTURE.md
+# "Switching engines").
+gateway-too-many-waiting = "too many requests are waiting for an engine already: try again later"
+gateway-engine-busy = "the engine that serves this model could not start in time, the running one being busy: try again later"
+gateway-engine-failed = "the engines could not be switched: try again later"
+gateway-engine-cooling = "the engine that serves this model failed to start a moment ago: try again later"
+gateway-engine-not-startable = "the model is served here, but no request can start its engine now"
 
 # The gateway's bootstrap file and its service (GW3b, ARCHITECTURE.md "The gateway
 # (R11", "Bootstrap"): a refused file names its section or key, never its value.
@@ -1114,3 +1121,6 @@ exclusive-group-boot = "the instance `{0}` already starts at boot in the group `
 # The manager's engine switcher (ARCHITECTURE.md "Switching engines"): the notice of a round that
 # failed inside the manager; the next round runs.
 switcher-round-panicked = "a round of the engine switcher failed; the next one runs"
+# The second record of `SetInstanceTurns` was not written and the first could not be put back:
+# {0} is that record, {1} the system's error.
+turns-not-put-back = "`{0}` keeps the new turns, its old text could not be written back: {1}"

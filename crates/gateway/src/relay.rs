@@ -26,6 +26,7 @@ use tokio::time::{Instant, Sleep};
 use crate::affinity::ConversationKey;
 use crate::balance::{Choice, Slot};
 use crate::client::{self, Reply};
+use crate::hold::{self, Held};
 use crate::line::RequestLine;
 use crate::metrics::{Timings, Usage};
 use crate::probe::Outcome;
@@ -155,6 +156,8 @@ async fn read_body(mut body: Body, limit: usize) -> Result<Bytes, ReadError> {
 enum Refused {
     NotListed,
     NoneUp,
+    /// Only an engine that is not serving could answer.
+    Hold,
     /// No connection gave an answer.
     Failed,
     Timeout,
@@ -209,8 +212,35 @@ pub(crate) async fn forward(
         parts.uri.path(),
         &bytes,
     );
-    match connect(shared, &mut line, &head.model, parts, &bytes, conversation).await {
-        Ok((reply, slot)) => answer(line, reply, slot, permit, limits.first_byte),
+    let mut place = Some(permit);
+    let mut held = None;
+    let connected = loop {
+        let connected = connect(
+            shared,
+            &mut line,
+            &head.model,
+            parts,
+            &bytes,
+            conversation,
+            &mut held,
+        )
+        .await;
+        if !matches!(connected, Err(Refused::Hold)) {
+            break connected;
+        }
+        let model = &head.model;
+        if let Some(refused) = hold::wait(shared, &mut line, model, &mut place, &mut held).await {
+            return line.send(refused);
+        }
+    };
+    match connected {
+        // A backend is chosen only with a place: the first one, or `wait`'s.
+        Ok((reply, slot)) => match place {
+            Some(permit) => answer(line, reply, slot, permit, limits.first_byte),
+            None => upstream_failed(line),
+        },
+        // `connect` answered `Hold` above.
+        Err(Refused::Hold) => upstream_failed(line),
         Err(Refused::NotListed) => line.send(refusal(
             StatusCode::NOT_FOUND,
             "not_found_error",
@@ -249,6 +279,7 @@ async fn connect(
     parts: &Parts,
     body: &Bytes,
     conversation: Option<ConversationKey>,
+    hold: &mut Option<Held>,
 ) -> Result<(Reply, Slot), Refused> {
     let limits = shared.limits;
     let mut tried: Vec<String> = Vec::new();
@@ -257,10 +288,13 @@ async fn connect(
     loop {
         let chosen = match shared.choose(model, &tried, profile.as_deref(), conversation) {
             Choice::Chosen(chosen) => chosen,
+            Choice::Hold if tried.is_empty() => return Err(Refused::Hold),
             Choice::NotListed if tried.is_empty() => return Err(Refused::NotListed),
             Choice::NoneUp if tried.is_empty() => return Err(Refused::NoneUp),
             _ => return give_up(shared, line, held),
         };
+        // It has a place and a backend: held no longer.
+        *hold = None;
         line.backend = Some(chosen.name.clone());
         line.retried = Some(!tried.is_empty());
         let request = upstream_request(parts, body).ok_or(Refused::Failed)?;

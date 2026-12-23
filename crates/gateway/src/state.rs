@@ -74,7 +74,6 @@ pub struct Backend {
     pub state: BackendState,
     pub models: Vec<Model>,
     /// The manager's word that a request may start it.
-    #[cfg_attr(not(unix), allow(dead_code))]
     pub startable: bool,
 }
 
