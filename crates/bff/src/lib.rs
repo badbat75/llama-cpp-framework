@@ -649,6 +649,8 @@ fn router_with_policy(
             )
         }
     };
+    // One count of streams for the logs and the gateway's traffic.
+    let stream_slots = logs::StreamSlots::new();
     router_with(connect.clone(), timeout, sessions.clone(), os_root)
         .merge(session::routes(sessions.clone()))
         .route(
@@ -735,6 +737,7 @@ fn router_with_policy(
             timeout,
             sessions.clone(),
             gateway,
+            stream_slots.clone(),
         ))
         .merge(log_routes(
             connect.clone(),
@@ -743,6 +746,7 @@ fn router_with_policy(
             observer,
             observer_timeout,
             tuning,
+            stream_slots,
         ))
         .merge(node::routes(
             connect,
@@ -782,6 +786,7 @@ fn log_routes(
     observer: std::path::PathBuf,
     observer_timeout: std::time::Duration,
     tuning: StreamTuning,
+    slots: std::sync::Arc<logs::StreamSlots>,
 ) -> axum::Router {
     #[cfg(unix)]
     {
@@ -792,6 +797,7 @@ fn log_routes(
             observer,
             observer_timeout,
             tuning,
+            slots,
         )
     }
     #[cfg(windows)]
@@ -799,7 +805,7 @@ fn log_routes(
         // The file reader reads the log files itself; the observer's socket
         // path is unix-only and unused here.
         let _ = observer;
-        logs::file_routes(connect, timeout, sessions, observer_timeout, tuning)
+        logs::file_routes(connect, timeout, sessions, observer_timeout, tuning, slots)
     }
     #[cfg(not(any(unix, windows)))]
     {
@@ -810,6 +816,7 @@ fn log_routes(
             observer,
             observer_timeout,
             tuning,
+            slots,
         );
         axum::Router::new()
     }
@@ -944,6 +951,38 @@ pub fn router_with_gateway(
         hf,
         None,
         std::path::PathBuf::from(OBSERVER_SOCKET),
+        OBSERVER_TIMEOUT,
+        StreamTuning::production(),
+        gateway,
+    )
+}
+
+/// The router with both sockets given: the observer's (the log streams) and the
+/// gateway's admin socket (`GET /api/gateway/traffic`), for the tests of what
+/// the two share.
+pub fn router_with_gateway_and_observer(
+    connect: Connect,
+    timeout: std::time::Duration,
+    auth: std::sync::Arc<dyn session::Authenticator>,
+    clock: session::Clock,
+    key: [u8; 16],
+    gateway: std::path::PathBuf,
+    observer: std::path::PathBuf,
+) -> axum::Router {
+    let hf = hf::state(hf::runner(), clock.clone(), hf::none());
+    router_with_policy(
+        connect,
+        timeout,
+        timeout,
+        auth,
+        clock,
+        key,
+        origin::HostPolicy::loopback(),
+        crate::node::shipped_versions_dirs(),
+        std::path::PathBuf::from("/"),
+        hf,
+        None,
+        observer,
         OBSERVER_TIMEOUT,
         StreamTuning::production(),
         gateway,

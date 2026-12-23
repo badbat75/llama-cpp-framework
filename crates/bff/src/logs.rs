@@ -50,7 +50,8 @@
 //! each observer `{"heartbeat": true}` frame (an SSE comment when it lives,
 //! the end of the stream when it is gone), and the caps hold 4 streams per
 //! session and 12 per bff (a fifth and a thirteenth 429 `log-streams-full`
-//! before the observer is connected). A dropped stream closes its upstream and
+//! before the observer is connected), the session's 4 counted together with
+//! the gateway's traffic streams ([`StreamSlots`]). A dropped stream closes its upstream and
 //! frees its slot. The stop of the socket the request came in on ends the
 //! stream too ([`Stopping`]).
 
@@ -110,11 +111,14 @@ const NOT_AUTHORIZED: &str = "not-authorized";
 #[cfg(unix)]
 const BAD_CURSOR: &str = "log-bad-cursor";
 
-/// The streams one session may hold and the bff may hold (ARCHITECTURE.md,
-/// LV "The bff: routes, follow, download"): a stream past either is 429
-/// `log-streams-full`.
+/// The streams one session may hold, the log's and the gateway's traffic
+/// counted together, and those of each kind the bff may hold (ARCHITECTURE.md,
+/// LV "The bff: routes, follow, download" and "The live traffic of each
+/// path"): a stream past either is 429.
 const SESSION_STREAMS: usize = 4;
 const BFF_STREAMS: usize = 12;
+#[cfg(unix)]
+const BFF_TRAFFIC_STREAMS: usize = 8;
 
 /// The frames one stream's queue holds between the reader and the SSE writer:
 /// bounded, so a slow browser backs the queue up to the observer's own write,
@@ -141,13 +145,14 @@ pub(crate) fn routes(
     observer: PathBuf,
     observer_timeout: Duration,
     tuning: StreamTuning,
+    slots: Arc<StreamSlots>,
 ) -> axum::Router {
     let read = {
         let (connect, sessions) = (connect.clone(), sessions.clone());
         let link = Arc::new(ObserverLink {
             path: observer,
             timeout: observer_timeout,
-            slots: StreamSlots::new(),
+            slots,
             tuning,
         });
         move |Path(rest): Path<String>,
@@ -178,38 +183,54 @@ struct ObserverLink {
     tuning: StreamTuning,
 }
 
+/// What a stream slot is for: each kind has its own count over the bff.
+#[derive(Clone, Copy)]
+pub(crate) enum Kind {
+    Log,
+    #[cfg(unix)]
+    Traffic,
+}
+
 /// The stream slots of one router: how many streams each session holds and
-/// how many the bff holds, in memory only (a restart frees them all).
-struct StreamSlots {
+/// how many the bff holds of each kind, in memory only (a restart frees them
+/// all).
+pub(crate) struct StreamSlots {
     state: std::sync::Mutex<SlotState>,
 }
 
 #[derive(Default)]
 struct SlotState {
     per_session: std::collections::HashMap<String, usize>,
-    total: usize,
+    /// By [`Kind`].
+    totals: [usize; 2],
 }
 
 impl StreamSlots {
-    fn new() -> Arc<Self> {
+    pub(crate) fn new() -> Arc<Self> {
         Arc::new(StreamSlots {
             state: std::sync::Mutex::new(SlotState::default()),
         })
     }
 
     /// One slot for the session, `None` when either cap is full: the stream
-    /// is refused before the observer is connected.
-    fn take(slots: &Arc<Self>, session: &str) -> Option<StreamPermit> {
+    /// is refused before its upstream is connected.
+    pub(crate) fn take(slots: &Arc<Self>, session: &str, kind: Kind) -> Option<StreamPermit> {
+        let cap = match kind {
+            Kind::Log => BFF_STREAMS,
+            #[cfg(unix)]
+            Kind::Traffic => BFF_TRAFFIC_STREAMS,
+        };
         let mut state = slots.state.lock().unwrap_or_else(|e| e.into_inner());
-        if state.total >= BFF_STREAMS
+        if state.totals[kind as usize] >= cap
             || state.per_session.get(session).copied().unwrap_or(0) >= SESSION_STREAMS
         {
             return None;
         }
         *state.per_session.entry(session.to_string()).or_insert(0) += 1;
-        state.total += 1;
+        state.totals[kind as usize] += 1;
         Some(StreamPermit {
             slots: slots.clone(),
+            kind,
             session: session.to_string(),
             held: true,
         })
@@ -217,8 +238,9 @@ impl StreamSlots {
 }
 
 /// One held stream slot, dropped with the stream, which frees it.
-struct StreamPermit {
+pub(crate) struct StreamPermit {
     slots: Arc<StreamSlots>,
+    kind: Kind,
     session: String,
     /// False once the slot was given back, so `Drop` does not give it a
     /// second time.
@@ -232,7 +254,8 @@ impl Drop for StreamPermit {
         }
         self.held = false;
         let mut state = self.slots.state.lock().unwrap_or_else(|e| e.into_inner());
-        state.total = state.total.saturating_sub(1);
+        let total = &mut state.totals[self.kind as usize];
+        *total = total.saturating_sub(1);
         if let Some(used) = state.per_session.get_mut(&self.session) {
             *used = used.saturating_sub(1);
             if *used == 0 {
@@ -425,7 +448,7 @@ async fn stream_log(
     };
     // The caps, before any upstream connect: the refused stream touches
     // nothing.
-    let Some(permit) = StreamSlots::take(&link.slots, &session) else {
+    let Some(permit) = StreamSlots::take(&link.slots, &session, Kind::Log) else {
         return session::error(StatusCode::TOO_MANY_REQUESTS, "log-streams-full", &[]);
     };
     let request = json!({
@@ -568,14 +591,9 @@ fn parse_frame(body: &[u8]) -> ObserverFrame {
     ObserverFrame::Lines(lines, frame.get("cursor").cloned().unwrap_or(Value::Null))
 }
 
-/// The reader of one follow connection: connect, the request, then the frames
-/// parsed and pushed into the stream's queue. The first frame is bounded by
-/// `bound`, the connect to the first frame (the design's "Where and how long"
-/// on the follow's answer); after it the reader runs until the queue's
-/// receiver is gone or the observer closes, polling every [`READER_POLL`] so
-/// a dropped stream closes its upstream. A frame the queue is full of waits
-/// here: the observer blocks on its own write, the design's bound on a slow
-/// bff.
+/// The reader of one follow connection: the frames parsed and pushed into the
+/// stream's queue. A frame the queue is full of waits here: the observer
+/// blocks on its own write, the design's bound on a slow bff.
 #[cfg(unix)]
 fn follow_reader(
     path: &std::path::Path,
@@ -583,61 +601,95 @@ fn follow_reader(
     request: &Value,
     tx: Sender<ObserverFrame>,
 ) {
+    let end = read_frames(
+        path,
+        bound,
+        request,
+        || !tx.is_closed(),
+        |body| {
+            let mut frame = parse_frame(&body);
+            loop {
+                match tx.try_send(frame) {
+                    Ok(()) => return true,
+                    Err(mpsc::error::TrySendError::Full(full)) => {
+                        frame = full;
+                        std::thread::sleep(READER_POLL);
+                    }
+                    Err(mpsc::error::TrySendError::Closed(_)) => return false,
+                }
+            }
+        },
+    );
+    match end {
+        Some(Broken::Failed) => terminal(&tx, ObserverFrame::Failed),
+        Some(Broken::Unreadable) => terminal(&tx, ObserverFrame::Unreadable),
+        None => {}
+    }
+}
+
+/// Why a followed connection gave no more frames.
+#[cfg(unix)]
+pub(crate) enum Broken {
+    /// The connect, the write or the read failed, or a bound passed.
+    Failed,
+    /// A frame the framing cannot read, or a close of the connection.
+    Unreadable,
+}
+
+/// One followed connection: connect, the request, then each frame's body
+/// handed to `keep`. The first frame is bounded by `bound`, the connect to the
+/// first frame (the design's "Where and how long" on the follow's answer);
+/// after it the reader runs until `wanted` or `keep` says no (`None`) or the
+/// other side closes, polling every [`READER_POLL`] so a dropped stream closes
+/// its upstream.
+#[cfg(unix)]
+pub(crate) fn read_frames(
+    path: &std::path::Path,
+    bound: Duration,
+    request: &Value,
+    wanted: impl Fn() -> bool,
+    mut keep: impl FnMut(Vec<u8>) -> bool,
+) -> Option<Broken> {
     let mut stream = match UnixStream::connect(path) {
         Ok(stream) => stream,
-        Err(_) => return terminal(&tx, ObserverFrame::Failed),
+        Err(_) => return Some(Broken::Failed),
     };
     if write_frame(&mut stream, request.to_string().as_bytes()).is_err() {
-        return terminal(&tx, ObserverFrame::Failed);
+        return Some(Broken::Failed);
     }
     let deadline = Instant::now() + bound;
-    let mut pending: Option<ObserverFrame> = None;
     let mut first = true;
     loop {
-        if tx.is_closed() {
-            return;
-        }
-        if let Some(frame) = pending.take() {
-            match tx.try_send(frame) {
-                Ok(()) => {}
-                Err(mpsc::error::TrySendError::Full(frame)) => {
-                    pending = Some(frame);
-                    std::thread::sleep(READER_POLL);
-                    continue;
-                }
-                Err(mpsc::error::TrySendError::Closed(_)) => return,
-            }
-        }
         // Wait for the frame's FIRST byte under the short poll, checking the
         // stream is still wanted between polls and keeping the first frame's
         // bound; the byte is held, so a timeout cannot lose it.
         let mut lead = [0u8; 1];
         loop {
-            if tx.is_closed() {
-                return;
+            if !wanted() {
+                return None;
             }
             if stream.set_read_timeout(Some(READER_POLL)).is_err() {
-                return terminal(&tx, ObserverFrame::Failed);
+                return Some(Broken::Failed);
             }
             match stream.read(&mut lead) {
                 // A close before the frame starts: the stream ends, the first
                 // frame answers 502.
-                Ok(0) => return terminal(&tx, ObserverFrame::Unreadable),
+                Ok(0) => return Some(Broken::Unreadable),
                 // The buffer holds one byte, so this is the frame's first byte.
                 Ok(_) => break,
                 Err(e) if e.kind() == ErrorKind::Interrupted => {}
                 Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {
                     if first && Instant::now() >= deadline {
-                        return terminal(&tx, ObserverFrame::Failed);
+                        return Some(Broken::Failed);
                     }
                 }
-                Err(_) => return terminal(&tx, ObserverFrame::Unreadable),
+                Err(_) => return Some(Broken::Unreadable),
             }
         }
         // The first byte is in hand: read the rest of the frame under the
         // stream's bound, so a frame arriving in pieces is read whole.
         if stream.set_read_timeout(Some(bound)).is_err() {
-            return terminal(&tx, ObserverFrame::Failed);
+            return Some(Broken::Failed);
         }
         let mut reader = Prepending {
             prefix: &lead,
@@ -646,18 +698,20 @@ fn follow_reader(
         };
         match read_frame(&mut reader) {
             Ok(Some(body)) => {
-                pending = Some(parse_frame(&body));
+                if !keep(body) {
+                    return None;
+                }
                 first = false;
             }
             // The rest of the frame did not arrive within the bound, or the
             // frame cannot be read: the stream ends.
-            Ok(None) => return terminal(&tx, ObserverFrame::Unreadable),
+            Ok(None) => return Some(Broken::Unreadable),
             Err(FrameError::Io(e))
                 if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) =>
             {
-                return terminal(&tx, ObserverFrame::Failed);
+                return Some(Broken::Failed);
             }
-            Err(_) => return terminal(&tx, ObserverFrame::Unreadable),
+            Err(_) => return Some(Broken::Unreadable),
         }
     }
 }
@@ -1229,12 +1283,13 @@ pub(crate) fn file_routes(
     sessions: Arc<Sessions>,
     bound: Duration,
     tuning: StreamTuning,
+    slots: Arc<StreamSlots>,
 ) -> axum::Router {
     let read = {
         let (connect, sessions) = (connect.clone(), sessions.clone());
         let link = Arc::new(FileLink {
             bound,
-            slots: StreamSlots::new(),
+            slots,
             tuning,
         });
         move |Path(rest): Path<String>,
@@ -1397,7 +1452,7 @@ async fn stream_files(
         Err(()) => return session::error(StatusCode::BAD_REQUEST, "log-bad-cursor", &[]),
     };
     // The caps, before any file is read: the refused stream touches nothing.
-    let Some(permit) = StreamSlots::take(&link.slots, &session) else {
+    let Some(permit) = StreamSlots::take(&link.slots, &session, Kind::Log) else {
         return session::error(StatusCode::TOO_MANY_REQUESTS, "log-streams-full", &[]);
     };
     let (previous, current) = files;
