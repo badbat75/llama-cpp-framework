@@ -648,7 +648,12 @@ without a request that uses it (`IDLE` in `crates/bff/src/session.rs`), the only
   (SH11); what is built stays in use until then.
 - SH11 designed 2026-12-23 (ARCHITECTURE.md, the same section, (11)): the observer reads the engines' own journals. Slices: SH11a the launch
   line and SH11b llama.cpp's history (installed together); SH11c the notice of a changed format; SH11d Strata's patch, parser and package;
-  SH11e the live charts from the observer; SH11f the gateway's live points removed; SH11g the page's texts. SH6 is dropped with SH11f. Waits for the user's yes.
+  SH11e the live charts from the observer; SH11f the gateway's live points removed; SH11g the page's texts. SH6 is dropped with SH11f. Approved by the user (2026-12-23),
+  Strata's patch in our package included; offering that patch upstream needs his own yes. Requests sent to a port, our tests and benchmarks too, count.
+- Where they are shown (the designer's advice, approved by the user 2026-12-23): the speeds leave the traffic window for a "Speeds" section of
+  the node page, above System, and each instance page shows its own rows; the traffic tree keeps its window, opened from the Overview beside the node's name and
+  from Settings > Gateway. The node page does not keep the session alive. Slices: PL1 the Overview's link (now); PL2 the node page and the traffic
+  window, PL3 the instance pages, both with SH11e (brief 138, which holds SH11g's texts).
 - Built and reviewed 2026-12-23: SH1 to SH5, SH7, SH8a and SH8b. Installed 21:37 from
   81468c95 with the engines left running; the first 28 real answers of NemoChonk are in metrics.db with the journal's own sums. Left: the user
   sees them in the live charts and in the history window; at an engine's next start, that its `applied` has a `version` line (its account must be able to read the engine's
