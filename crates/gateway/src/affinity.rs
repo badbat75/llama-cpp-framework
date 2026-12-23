@@ -287,7 +287,7 @@ fn role_is_user(body: &[u8], from: usize, to: usize) -> bool {
 /// (GW5 review): the `messages` array runs to the end of the body and can be
 /// unterminated past the first user message, which `conversation_start` then
 /// walks element by element.
-fn object_value(
+pub(crate) fn object_value(
     body: &[u8],
     from: usize,
     to: usize,

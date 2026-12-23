@@ -1,7 +1,7 @@
 //! The relay (ARCHITECTURE.md, "The relay"): the body read whole under its bounds,
 //! the model named in it, the backend chosen, one retry before any byte reached the
 //! client, and the answer streamed back as it arrives. The body goes up byte for
-//! byte; only the headers the design lists go either way.
+//! byte (but for a `model` that asks for a tag); only the headers the design lists go either way.
 
 use std::future::Future;
 use std::pin::Pin;
@@ -24,8 +24,8 @@ use serde_json::Value;
 use tokio::sync::OwnedSemaphorePermit;
 use tokio::time::{Instant, Sleep};
 
-use crate::affinity::ConversationKey;
-use crate::balance::{Choice, Slot};
+use crate::affinity::{self, ConversationKey};
+use crate::balance::{Choice, Slot, Tagged};
 use crate::client::{self, Reply};
 use crate::comments;
 use crate::hold::{self, Held};
@@ -40,6 +40,9 @@ const SNIFF_BYTES: usize = 1024 * 1024;
 
 /// The routes whose held stream is kept alive with comments (GW7b1).
 const KEPT_ROUTES: &[&str] = &["/v1/chat/completions", "/v1/completions", "/v1/responses"];
+
+/// A `model` that starts with this asks for a tag, not a name.
+const TAG_PREFIX: &str = "tag:";
 
 /// What the relay reads of a request's body: the model it names and whether it
 /// asks for a stream.
@@ -203,11 +206,36 @@ pub(crate) async fn forward(
         }
         Ok(Ok(bytes)) => bytes,
     };
-    let Ok(head) = serde_json::from_slice::<Head>(&bytes) else {
+    let mut bytes = bytes;
+    let Ok(mut head) = serde_json::from_slice::<Head>(&bytes) else {
         return line.send(invalid_body());
     };
     line.stream = Some(head.stream);
     line.model = Some(head.model.clone());
+    // GW9c (ARCHITECTURE.md, "Tags on model profiles", (6)): a tag is turned into
+    // one served name here, once, and from here on the request is for that name.
+    if let Some(tag) = head.model.strip_prefix(TAG_PREFIX) {
+        // The name is written over the value of a `model` key as the body spells
+        // it: an escaped key is not found.
+        let span = affinity::object_value(&bytes, 0, bytes.len(), "model", true);
+        let Some((start, end)) = span else {
+            return line.send(invalid_body());
+        };
+        let name = match shared.resolve(tag) {
+            Tagged::Name(name) => name,
+            Tagged::NoneUp => return respond(line, Err(Refused::NoneUp), None, limits.first_byte),
+            Tagged::NotListed => {
+                return respond(line, Err(Refused::NotListed), None, limits.first_byte)
+            }
+        };
+        let value = Value::from(name.as_str()).to_string();
+        bytes = [&bytes[..start], value.as_bytes(), &bytes[end..]]
+            .concat()
+            .into();
+        line.tag = Some(tag.to_string());
+        line.model = Some(name.clone());
+        head.model = name;
+    }
     // GW5 (ARCHITECTURE.md, "The conversation's key"): the conversation the body
     // starts, keyed on the API key's id (blank when the node holds no key); the
     // key itself never reaches the log.
@@ -227,6 +255,11 @@ pub(crate) async fn forward(
         &mut None,
     )
     .await;
+    // A tag never holds: an engine closed since it was resolved is one not up.
+    let connected = match connected {
+        Err(Refused::Hold) if line.tag.is_some() => Err(Refused::NoneUp),
+        other => other,
+    };
     if !matches!(connected, Err(Refused::Hold)) {
         return respond(line, connected, Some(permit), limits.first_byte);
     }

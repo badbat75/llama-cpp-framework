@@ -1734,7 +1734,7 @@ pub(crate) fn gw9a_a_saved_tag_list_changes_the_next_answer_phase() {
 
 /// The lines the configuration reads logged.
 #[derive(Clone, Default)]
-struct Lines(std::sync::Arc<std::sync::Mutex<Vec<String>>>);
+pub(super) struct Lines(pub(super) std::sync::Arc<std::sync::Mutex<Vec<String>>>);
 
 impl crate::manager::service::ActionLog for Lines {
     fn record(&self, line: &str) {

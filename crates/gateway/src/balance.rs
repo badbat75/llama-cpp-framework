@@ -82,6 +82,27 @@ pub(crate) enum Choice {
     Hold,
 }
 
+/// What a tag asked for resolves to.
+pub(crate) enum Tagged {
+    /// The served name the request goes on with.
+    Name(String),
+    /// Names carry the tag, none can be served now.
+    NoneUp,
+    /// No name a request could find carries it.
+    NotListed,
+}
+
+/// Every row of each name, the backends by name.
+fn rows_by_name(answer: &Answer) -> HashMap<&str, Vec<&Model>> {
+    let mut backends: Vec<&Backend> = answer.backends.iter().collect();
+    backends.sort_by(|a, b| a.name.cmp(&b.name));
+    let mut rows: HashMap<&str, Vec<&Model>> = HashMap::new();
+    for model in backends.into_iter().flat_map(|backend| &backend.models) {
+        rows.entry(&model.name).or_default().push(model);
+    }
+    rows
+}
+
 /// Where a request for a name stands (ARCHITECTURE.md "Switching engines", "In the
 /// gateway"): the first of the five rules that applies.
 pub(crate) enum Stance {
@@ -132,6 +153,27 @@ impl Table {
         }
         serving.sort_by(|a, b| a.0.name.cmp(&b.0.name));
         serving
+    }
+
+    /// The tags of `name`, whose rows are `rows`: those of the profile the
+    /// balance would serve it under now, else of the one a held request would
+    /// want, else of the first row. The balance is asked only for a name whose
+    /// rows disagree, so a long list stays one pass.
+    fn tags_under<'a>(&self, answer: &Answer, name: &str, rows: &[&'a Model]) -> &'a [String] {
+        let mut row = rows.first();
+        if rows.iter().any(|other| other.tags != rows[0].tags) {
+            let profile = match self.serving(answer, name, &[]).first() {
+                Some(&(_, profile)) => Some(profile.to_string()),
+                None => match self.stance(answer, name) {
+                    Stance::Hold { profile, .. } => Some(profile),
+                    _ => None,
+                },
+            };
+            if let Some(profile) = profile {
+                row = rows.iter().find(|model| model.profile == profile);
+            }
+        }
+        row.map_or(&[], |model| &model.tags)
     }
 
     pub(crate) fn stance(&self, answer: &Answer, model: &str) -> Stance {
@@ -193,42 +235,67 @@ impl Shared {
         }
     }
 
-    /// Each of `names` with the tags it is listed with: those of the profile the
-    /// balance would serve it under now, else of the one a held request would
-    /// want, else of the first row by backend name that has it. The balance is
-    /// asked only for a name whose rows disagree, so a long list stays one pass.
+    /// Each of `names` with the tags it is listed with ([`Table::tags_under`]).
     pub(crate) fn tagged(&self, names: BTreeSet<String>) -> Vec<(String, Vec<String>)> {
         let table = self.lock();
         let Some(answer) = &table.answer else {
             return names.into_iter().map(|name| (name, Vec::new())).collect();
         };
-        let mut backends: Vec<&Backend> = answer.backends.iter().collect();
-        backends.sort_by(|a, b| a.name.cmp(&b.name));
-        let mut rows: HashMap<&str, Vec<&Model>> = HashMap::new();
-        for model in backends.into_iter().flat_map(|backend| &backend.models) {
-            rows.entry(&model.name).or_default().push(model);
-        }
+        let rows = rows_by_name(answer);
         names
             .into_iter()
             .map(|name| {
                 let rows = rows.get(name.as_str()).map_or(&[][..], Vec::as_slice);
-                let mut row = rows.first();
-                if rows.iter().any(|other| other.tags != rows[0].tags) {
-                    let profile = match table.serving(answer, &name, &[]).first() {
-                        Some(&(_, profile)) => Some(profile.to_string()),
-                        None => match table.stance(answer, &name) {
-                            Stance::Hold { profile, .. } => Some(profile),
-                            _ => None,
-                        },
-                    };
-                    if let Some(profile) = profile {
-                        row = rows.iter().find(|model| model.profile == profile);
-                    }
-                }
-                let tags = row.map(|model| model.tags.clone()).unwrap_or_default();
+                let tags = table.tags_under(answer, &name, rows).to_vec();
                 (name, tags)
             })
             .collect()
+    }
+
+    /// The one name a request for `tag` goes on with, among those a backend can
+    /// serve now: the readiest, a backend that lists nothing last, then the first
+    /// by name. It holds and wants nothing.
+    pub(crate) fn resolve(&self, tag: &str) -> Tagged {
+        let table = self.lock();
+        let Some(answer) = &table.answer else {
+            return Tagged::NotListed;
+        };
+        let carries = |tags: &[String]| tags.iter().any(|held| held == tag);
+        let mut best = None;
+        let mut known = false;
+        for (name, rows) in rows_by_name(answer) {
+            if !rows.iter().any(|row| carries(&row.tags))
+                || !carries(table.tags_under(answer, name, &rows))
+            {
+                continue;
+            }
+            let serving = table.serving(answer, name, &[]);
+            let Some(&(_, first)) = serving.first() else {
+                known |= !matches!(table.stance(answer, name), Stance::NotListed);
+                continue;
+            };
+            let rank = serving
+                .iter()
+                .filter(|(_, profile)| *profile == first)
+                .filter_map(|(backend, _)| {
+                    table
+                        .health
+                        .get(&backend.name)?
+                        .listed()?
+                        .get(name)
+                        .copied()
+                })
+                .min();
+            let candidate = (rank.is_none(), rank, name);
+            if best.is_none_or(|held| candidate < held) {
+                best = Some(candidate);
+            }
+        }
+        match best {
+            Some((.., name)) => Tagged::Name(name.to_string()),
+            None if known => Tagged::NoneUp,
+            None => Tagged::NotListed,
+        }
     }
 
     /// Adds to `names` those a request would be held for now. A name already in

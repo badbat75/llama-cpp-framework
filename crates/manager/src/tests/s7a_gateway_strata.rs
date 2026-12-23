@@ -7,6 +7,7 @@
 //! through `isolated` (the `#[test]`s of `mod.rs`). Every fixture is written as the
 //! files the manager reads.
 
+use super::gw2d_gateway_config::Lines;
 use crate::manager::service::fakes::{
     FakeAuthority, FakeGroup, FakePasswords, FakeResolver, FakeService,
 };
@@ -674,4 +675,34 @@ pub(crate) fn gw9a_each_engines_rows_carry_their_own_tags_phase() {
         ["chat"],
         "GW9a: llama.cpp"
     );
+}
+
+/// GW9a review: the note's onset is kept per engine's record, so one that fails
+/// as the other recovers is still noted.
+pub(crate) fn gw9a_each_engines_tag_record_is_noted_on_its_own_phase() {
+    let _root = fresh_root();
+    seed_strata(&shadow(""), POOL, true);
+    seed_llama();
+    let llama = crate::paths::engine_config_dir().join("model-tags.ini");
+    let strata = strata_dir().join("model-tags.ini");
+    let lines = Lines::default();
+    let m = mgr(&[STRATA, LLAMA]).with_notes(lines.clone());
+    let noted = |file: &std::path::Path| {
+        let file = file.display().to_string();
+        let lines = lines.0.lock().unwrap();
+        lines.iter().filter(|line| line.contains(&file)).count()
+    };
+
+    // A folder in a record's place cannot be read.
+    std::fs::create_dir(&llama).expect("llama.cpp's record unreadable");
+    answer(&m);
+    answer(&m);
+    assert_eq!((noted(&llama), noted(&strata)), (1, 0), "GW9a control");
+
+    // In one step llama.cpp's reads again and Strata's stops reading.
+    std::fs::remove_dir(&llama).expect("llama.cpp's record back");
+    std::fs::create_dir(&strata).expect("Strata's record unreadable");
+    answer(&m);
+    answer(&m);
+    assert_eq!((noted(&llama), noted(&strata)), (1, 1));
 }

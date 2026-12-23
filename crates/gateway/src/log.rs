@@ -86,6 +86,7 @@ pub struct Request<'a> {
     pub key: Option<&'a str>,
     pub client: Option<&'a str>,
     pub model: Option<&'a str>,
+    pub tag: Option<&'a str>,
     pub backend: Option<&'a str>,
     pub retried: Option<bool>,
     pub queued_ms: Option<u128>,
@@ -119,6 +120,9 @@ pub fn request(fields: &Request) -> String {
     }
     if let Some(model) = fields.model {
         out.insert("model".into(), json!(value(model)));
+    }
+    if let Some(tag) = fields.tag {
+        out.insert("tag".into(), json!(value(tag)));
     }
     if let Some(backend) = fields.backend {
         out.insert("backend".into(), json!(value(backend)));

@@ -45,6 +45,8 @@ pub(crate) struct RequestLine {
     pub waiting: Arc<Waiting>,
     pub key: Option<String>,
     pub model: Option<String>,
+    /// The tag asked for, once one was resolved to `model`.
+    pub tag: Option<String>,
     pub backend: Option<String>,
     pub retried: Option<bool>,
     /// The time waiting for a place (GQ1a); present only when the request waited.
@@ -89,6 +91,7 @@ impl RequestLine {
             waiting: Arc::default(),
             key: None,
             model: None,
+            tag: None,
             backend: None,
             retried: None,
             queued_ms: None,
@@ -155,6 +158,7 @@ impl Drop for RequestLine {
             key: self.key.as_deref(),
             client: self.client.as_deref(),
             model: self.model.as_deref(),
+            tag: self.tag.as_deref(),
             backend: self.backend.as_deref(),
             retried: self.retried,
             queued_ms: self.queued_ms,

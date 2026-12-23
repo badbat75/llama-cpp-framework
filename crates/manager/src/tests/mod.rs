@@ -3069,6 +3069,14 @@ fn gw9a_each_engines_rows_carry_their_own_tags() {
     );
 }
 
+#[test]
+fn gw9a_each_engines_tag_record_is_noted_on_its_own() {
+    isolated(
+        "tests::gw9a_each_engines_tag_record_is_noted_on_its_own",
+        crate::tests::s7a_gateway_strata::gw9a_each_engines_tag_record_is_noted_on_its_own_phase,
+    );
+}
+
 // GW2b2 (ARCHITECTURE.md "The gateway (R11"): one isolated phase per test in `gw2d_gateway_config.rs`.
 #[test]
 fn gw2d_the_config_answers_each_instance_with_its_row() {

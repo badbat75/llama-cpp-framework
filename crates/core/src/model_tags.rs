@@ -11,8 +11,13 @@ use crate::ini::{self, text};
 /// section of that id wins, and the list is read as [`checks::tags_list`]
 /// reads it (a hand-written bad list is shown as read).
 pub fn tags_of(record: &str, id: &str) -> Vec<String> {
-    ini::parse_sections(record)
-        .into_iter()
+    tags_in(&ini::parse_sections(record), id)
+}
+
+/// [`tags_of`] on a record already parsed.
+pub fn tags_in(sections: &[ini::Section], id: &str) -> Vec<String> {
+    sections
+        .iter()
         .find(|section| section.id.eq_ignore_ascii_case(id))
         .and_then(|section| section.keys.get("Tags").map(|raw| checks::tags_list(raw)))
         .unwrap_or_default()

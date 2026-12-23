@@ -30,7 +30,8 @@ pub(super) struct Notes {
     corrupt_record: bool,
     answer_bounded: bool,
     strata_record_unreadable: bool,
-    model_tags_unreadable: bool,
+    /// One per engine's tag record, llama.cpp's first.
+    model_tags_unreadable: [bool; 2],
 }
 
 /// The state a unit's service-manager state answers as in the design.
@@ -98,16 +99,22 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     /// answer, logged once when it begins.
     fn join_model_tags(&self, rows: &mut [GatewayBackend]) {
         let strata = row_name(Engine::Strata, "");
-        let mut failed = None;
-        let mut read = |engine| {
+        let mut notes = self.gateway_notes.lock().unwrap_or_else(|e| e.into_inner());
+        let [llama_noted, strata_noted] = &mut notes.model_tags_unreadable;
+        let read = |engine, noted: &mut bool| {
             let file = super::service::tags_file_in(&self.dirs(), engine);
-            read_record(&file).unwrap_or_else(|e| {
-                failed = Some((file, e));
-                String::new()
-            })
+            let record = read_record(&file);
+            if let (Err(error), false) = (&record, *noted) {
+                self.notes.record(&crate::strings::fill(
+                    "gateway-model-tags-unreadable",
+                    &[&file.display(), error],
+                ));
+            }
+            *noted = record.is_err();
+            pai_core::ini::parse_sections(&record.unwrap_or_default())
         };
-        let llama_record = read(Engine::LlamaCpp);
-        let strata_record = read(Engine::Strata);
+        let llama_record = read(Engine::LlamaCpp, llama_noted);
+        let strata_record = read(Engine::Strata, strata_noted);
         for row in rows {
             let record = if row.name.starts_with(&strata) {
                 &strata_record
@@ -115,19 +122,9 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                 &llama_record
             };
             for model in &mut row.models {
-                model.tags = pai_core::model_tags::tags_of(record, &model.profile);
+                model.tags = pai_core::model_tags::tags_in(record, &model.profile);
             }
         }
-        let mut notes = self.gateway_notes.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some((file, error)) = &failed {
-            if !notes.model_tags_unreadable {
-                self.notes.record(&crate::strings::fill(
-                    "gateway-model-tags-unreadable",
-                    &[&file.display(), error],
-                ));
-            }
-        }
-        notes.model_tags_unreadable = failed.is_some();
     }
 
     /// The key hashes, and whether the node is keyless: `true` only when the

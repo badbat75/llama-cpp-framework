@@ -2111,7 +2111,7 @@ the node setting, else the default folder.
 The requirement: a model profile carries tags, shown as chips with suggestions as instance tags are (fe
 brief 15), for (1) labels and a filter on the web Models page, (2) routing: the gateway and the
 director pick a model by tag, (3) the model list the API offers to clients. (1) is built; (2), the
-gateway's half, and (3) are designed in (6) below and not built (GW9; the gateway carries no tags today).
+gateway's half, and (3) are in (6) below, built 2026-12-23 (GW9).
 
 **(1) Where the tags live: decided, a side record.** Options weighed: (a) llama.cpp's native `tags`
 preset key (`--tags`, "informational, not used for routing", `common/arg.cpp`; a reload unloads a
@@ -2153,7 +2153,7 @@ llama-server's argv or a shell.
 **(5) Suggestions: one vocabulary** (user, 2026-11-22). The instance, server profile and model profile
 tag fields all suggest the union of the three, from reads the fe already makes; no backend.
 
-**(6) The gateway: routing by tag, and the tags in the client's list** (GW9, designed 2026-12-23 on the gateway as it stands; not built; the slices are in "The gateway").
+**(6) The gateway: routing by tag, and the tags in the client's list** (GW9, designed and built 2026-12-23; the slices are in "The gateway").
 
 - **Where the gateway learns the tags**: the manager's `GatewayConfig` answer, pulled each 5 s, whose `models` rows gain `tags`, read from the record by the row's profile id. Not the instances
   (llama-server never sees a tag) and not `EngineSync` (it carries wants and verdicts only). So a tag saved on the page routes within 5 s, with no restart, for both engines.
@@ -2175,6 +2175,10 @@ tag fields all suggest the union of the three, from reads the fe already makes; 
   - Within a running llama.cpp instance the model is still loaded by the instance when it is not (autoload), as for a name: with no tagged model loaded this can unload an idle one past `--models-max`.
   - **Nothing to serve**: no instance has a name with the tag that a request by that name would find (an unknown tag, an empty one, or only on stopped instances without the start mark): 404 `model_not_found`. Some has, but none can serve now
     (stopped and startable, on its way up or down, closed for a switch, not probed yet, down): 503 `model_unavailable`. If the chosen backend closes between the two judgements it is the same 503, never a hold. No new code and no new text.
+  - **Rulings** (GW9c). The tag is resolved once: the one retry stays with the resolved name.
+  - An engine that closes between the choice and the send is answered 503 `model_unavailable`, never held.
+  - An escaped `model` key is 400 `invalid_body` only when a tag is asked.
+  - A tag is matched exactly, case and spaces included.
 - **The names on the wire**: the backend receives the real served name, written over the value of `model` in its span; every other byte of the body stays. It must be real: llama-server's router refuses a name it does not
   serve, Strata may (`--strict-model`), and llama-server's embeddings and rerank answers echo the request's `model` (`server-common.cpp`, `format_embeddings_response_oaicompat`). **The client reads back the name the engine
   writes**, exactly as if it had asked by name, streams included: the answer is relayed untouched, and the client learns which model answered.
@@ -3682,7 +3686,7 @@ killed when it runs over. The manager's lib suite went from 7 min 39 s to 4.1 s.
 A phase that fails intermittently alone is a timing defect of that phase, to be fixed in its own right.
 Isolation removes only the interference between phases.
 
-## The gateway (R11, `PLAN.md` step 10 item 14 "The router"): GW1 to GW5 and GW4m built (bf02f17b to f3f33e59, 2026-12-03 to 12), enabled and running on this node since 2026-12-10; GQ1 to GQ5 and GQ7 built; the routing synopsis GS111 built 2026-12-18; GW6, GW7, GW10, and on Windows GW8a, GW8b and GW8d's owner check, built 2026-12-23; the rest of GW8 and GW9 designed, not built
+## The gateway (R11, `PLAN.md` step 10 item 14 "The router"): GW1 to GW5 and GW4m built (bf02f17b to f3f33e59, 2026-12-03 to 12), enabled and running on this node since 2026-12-10; GQ1 to GQ5 and GQ7 built; the routing synopsis GS111 built 2026-12-18; GW6, GW7, GW10, and on Windows GW8a, GW8b and GW8d's owner check, built 2026-12-23; and GW9 (tags) the same day; the rest of GW8 designed, not built
 
 One OpenAI-compatible endpoint: a client holds one address and one API key, names a model, and the gateway
 sends the request to a backend that serves it. "Router" below means llama-server's own router mode, which every
@@ -4323,7 +4327,7 @@ Waiting until asked: a set per direction (B); keepalive on the bff's listener an
 
 One JSON line per request when it ends, the refused ones included, written by a guard's `Drop`:
 `{"event":"request","client","user_agent","key","route","model","backend","retried","queued_ms","waited_ms","status","stream","outcome","ms","first_byte_ms","prompt_tokens","completion_tokens"}`;
-`key` the id (absent while the node has no key), `tag` the tag asked for when one was resolved (GW9c, not built), `queued_ms` the time waiting for a place (present only when the request waited), `waited_ms` the time held for an engine (GW7b2; which instance was started is in the manager's action log), `outcome` `done`, `refused`, `wait-timeout` (the switch's wait, or the wait for a place), `client-closed` (499 when no status was sent), `upstream-error` or `shutdown`, unknown fields absent.
+`key` the id (absent while the node has no key), `tag` the tag asked for when one was resolved (GW9c), `queued_ms` the time waiting for a place (present only when the request waited), `waited_ms` the time held for an engine (GW7b2; which instance was started is in the manager's action log), `outcome` `done`, `refused`, `wait-timeout` (the switch's wait, or the wait for a place), `client-closed` (499 when no status was sent), `upstream-error` or `shutdown`, unknown fields absent.
 
 - Never the prompt, the reply, a key or a rejected key's text. `user_agent`, `model`, `route` cut at 256 characters; a 401 has no `model`, a 404 `model_not_found` names the requested one (cut). A client gone while its body is read is `client-closed`, 499, not a 400.
 - Tokens from `usage` or `timings`: a JSON answer copied up to 1 MiB, in a stream the last `data:` event holding one, at most 1 MiB. Larger: absent.
@@ -4669,7 +4673,7 @@ Built: GW1 to GW5h and GW4m (above). Open, every one doable before the director:
   - (i) A unmarked while it runs: B is 503 `engine_not_startable`, and A is not touched;
   - (j) llama.cpp reinstalled with a request for B held: nothing is switched meanwhile, and one of the two is up afterwards.
 - **GW8, Windows** (designed 2026-12-23): GW8a to GW8h in "The gateway on Windows (GW8)".
-- **GW9, tags** ("Tags on model profiles", (6); designed 2026-12-23, trusted proxies taken out). In order, each safe to deploy alone:
+- **GW9, tags** ("Tags on model profiles", (6); designed and built 2026-12-23, trusted proxies taken out):
   - **GW9a, the tags in the manager's answer.** `crates/core/src/client.rs` (`GatewayModel.tags`, written always, absent read as `[]`; `Default` for the literals; the comment on `options`), `crates/manager/src/manager/gateway.rs` (joined in
     `gateway_config`, each engine's record through `service.rs` `read_model_tags`; a flag in `Notes`), one text in `cli.toml`. Done when: a tagged profile's rows carry its tags on both engines and both transports, an untagged one `[]`;
     two Shadows of one profile carry the same; a save of tags changes the next answer and its `revision`; an unreadable record gives `[]` everywhere, the keys and rows still there, and one log line until it reads again; a reply with no `tags`
