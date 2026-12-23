@@ -92,7 +92,7 @@ No run in bench.db is on v0.9.0 or later. What was checked among the out-of-tree
 
 ### 42. The order of work (user, 2026-12-23)
 
-Close 13f, 10 and 49, in this order, then 51 (added by the user the same day); 2.99.8, 35 and 50 are closed (2026-12-23). Every
+Close 13f, 10 and 49, in this order, then 51 and 52 (added by the user the same day); 2.99.8, 35 and 50 are closed (2026-12-23). Every
 other step waits for the user. Remove this section when the list is done.
 
 ### 13f. A Settings menu for PAI's own components (user, 2026-12-04)
@@ -592,6 +592,16 @@ configurabili nei settaggi del gateway". Today they are constants (`crates/manag
   SW1, SW4 needs SW2.
 - Done when: each figure the design makes a setting is read and changed in Settings > Gateway and from `pai`, a wrong value is refused with
   a clear text, and a changed stay is seen to rule a switch on this node.
+
+### 52. The web UI's session timeout as a setting (user, 2026-12-23)
+
+Covers: R11. The user's words: "il timeout della sessione autenticata anche deve essere configurabile". Today a session ends after 30 minutes
+without a request that uses it (`IDLE` in `crates/bff/src/session.rs`), the only limit it has; a followed log keeps it alive (user, step 45).
+
+- The default stays 30 minutes. The architect designs it first: the key in `bff.ini`, its range, whether a change needs a restart of the
+  web service (which signs everybody out), and how open sessions take it.
+- Done when: the timeout is read and changed in the Settings menu and from `pai`, a wrong value is refused with a clear text, and a
+  shortened one is seen to end an idle session on this node.
 
 ### 38. Strata on Windows: our MSI (S10f) (user, 2026-12-17)
 
