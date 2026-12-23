@@ -168,8 +168,11 @@ function ModelItem({ model }: { model: RouteModel }) {
             : t('gateway-routes-unavailable')}
         </span>
       </div>
-      <p className="gateway-routes-by muted">{t('gateway-routes-served-by')}</p>
-      <ul role="list">
+      <ul
+        className="gateway-routes-instances"
+        role="list"
+        aria-label={t('gateway-routes-served-by')}
+      >
         {model.instances.map((i) => (
           <InstanceLine key={i.id} item={i} />
         ))}
@@ -181,7 +184,7 @@ function ModelItem({ model }: { model: RouteModel }) {
 function PathBlock({ item }: { item: RoutePath }) {
   return (
     <>
-      <h3>
+      <h3 className="gateway-routes-path">
         <span className="mono">{item.path}</span>
       </h3>
       <p className="gateway-routes-endpoints">
@@ -189,7 +192,9 @@ function PathBlock({ item }: { item: RoutePath }) {
         {item.endpoints.map((e, i) => (
           <span key={e}>
             {i > 0 && ', '}
-            <code>{e}</code>
+            <code>
+              {e.startsWith(`${item.path}/`) ? e.slice(item.path.length) : e}
+            </code>
           </span>
         ))}
       </p>
@@ -296,7 +301,7 @@ function LiveRoutes({
   const [updated, setUpdated] = useState<Date | null>(null)
   const [liveOn, setLiveOn] = useState(true)
   const [said, setSaid] = useState('')
-  const { stale, good, failed } = useStaleState()
+  const { stale, good, failed, forget } = useStaleState()
   // The callbacks change with every render of the page; the poll runs from
   // the Switch, the hold and the section's arrival, not from them.
   const callbacks = useRef({ onSignedOut, onNotInstalled })
@@ -554,7 +559,10 @@ function LiveRoutes({
             role="switch"
             checked={liveOn}
             onChange={(e) => {
-              if (e.target.checked) baseline.current = null
+              if (e.target.checked) {
+                baseline.current = null
+                forget()
+              }
               setLiveOn(e.target.checked)
             }}
           />
@@ -580,7 +588,7 @@ function Empty({ whole = false }: { whole?: boolean }) {
       className="gateway-routes-empty"
     >
       {t('gateway-routes-empty')}{' '}
-      <a href="#/profiles/instance">{t('nav-instance-profiles')}</a>
+      <a href="#/profiles/instance">{t('gateway-routes-empty-link')}</a>
     </p>
   )
 }

@@ -1879,6 +1879,11 @@ export const EN: Record<string, string> = {
   'gateway-routes-not-answering': 'Not answering the gateway.',
   'gateway-routes-not-listed':
     'Does not offer this name yet: restart the instance to apply it.',
+  // Brief 124 (GS124.4, GS124.7b).
+  'settings-gateway-client-url': 'Client base URL',
+  'gateway-routes-empty-link': 'Add a configuration to an instance profile',
+  'settings-gateway-file-unreadable':
+    'The manager could not read {0} on the server, so the address and limits cannot be shown or changed here. A running gateway keeps the ones it started with, but it cannot start again until the file can be read. Correct the file, then reload this page.',
   'gateway-routes-empty':
     'No model is offered yet: no instance serves a configuration.',
   'gateway-routes-off': 'The gateway is not running, so it offers no model.',
@@ -2376,7 +2381,8 @@ export const EN: Record<string, string> = {
   'logs-picker': 'Choose a log',
   'logs-loading': 'Reading the log…',
   'logs-lines': 'Lines of the {0} log',
-  'logs-empty': 'This log has no lines yet.',
+  'logs-empty':
+    'This log has no lines yet. Turn Follow on to see new ones as they are written.',
   'logs-truncated':
     'Older lines could not be read in time: the log starts later than it should here.',
   'logs-failed': 'The log could not be read.',
@@ -2395,6 +2401,23 @@ export const EN: Record<string, string> = {
   'logs-download-filter-note':
     'Download log saves the whole log, up to 10 000 lines or 5 MiB, not only the lines shown.',
   'logs-download-failed': 'The log could not be downloaded. Try again.',
+  // Brief 71 part C (LG.21 to LG.33): Follow.
+  'logs-dropped':
+    'Older lines are no longer shown here. Download log has the whole log.',
+  'api-log-streams-full':
+    'Two logs are already followed in this session, in other tabs or windows. Turn Follow off there, then try again.',
+  'logs-follow': 'Follow',
+  'logs-follow-on': 'On',
+  'logs-follow-off': 'Off',
+  'logs-follow-started': 'Following: new lines appear at the end.',
+  'logs-follow-stopped': 'Not following.',
+  'logs-follow-lost':
+    'Following stopped: the connection was lost. Turn Follow on to try again.',
+  'logs-follow-failed': 'Following could not start. Try again.',
+  'logs-gap':
+    'Some lines were skipped here because the page fell behind. Download log has them.',
+  'logs-jump': 'Jump to newest',
+  'logs-jump-count': '{0} new',
   'instance-show-log': 'Show log',
   // Brief 77 (fe/briefs/77-gateway-keepalive.md), slice KA2a: the keepalive
   // fields of Settings > Gateway, the words of section 5 as the strings file

@@ -82,6 +82,29 @@ pub(crate) fn gq2c_no_row_while_not_installed_phase() {
     assert!(doc["settings"].get("gateway").is_none(), "GQ2c: {doc}");
 }
 
+/// A `gateway.ini` that is not UTF-8 (brief 124 GS124.8): the gateway stays
+/// installed, there is no row, and `gateway.listen` says why.
+pub(crate) fn gq2c_an_unreadable_file_answers_no_row_and_says_why_phase() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    let config = crate::paths::system_config_dir();
+    std::fs::create_dir_all(&config).expect("the system config folder");
+    std::fs::write(config.join("gateway.ini"), [0xff, 0xfe, 0x00]).expect("seed gateway.ini");
+    let reply = mgr()
+        .node_settings(&Caller(DESKTOP.into()))
+        .expect("answered");
+    assert!(reply.gateway.installed, "GS124.8: installed");
+    assert_eq!(reply.gateway_row, None, "GS124.8: no row");
+    let listen = reply
+        .settings
+        .iter()
+        .find(|r| r.name == "gateway.listen")
+        .expect("the listen row");
+    let reason = listen.reason.as_ref().expect("GS124.8: a reason");
+    assert_eq!(reason.key, "node-file-unreadable");
+    assert_eq!(reason.args, ["gateway.ini"]);
+}
+
 /// The JSON a manager answers carries the row under `settings.gateway` with the
 /// revision the save judges (what both transports send).
 pub(crate) fn gq2c_the_answer_json_carries_the_row_phase() {

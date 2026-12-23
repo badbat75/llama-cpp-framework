@@ -114,6 +114,12 @@ const DEFAULT_ID = 'default'
 // tile have to break the name inside them.
 const LONG_LABEL =
   'QWEN327BTHIRTYCHARACTERSTILELABEL0123456789012345678901234567890'
+// Marks the body when the log box stands at its end, a moment after a change.
+const LOG_AT_END = `new Promise((done) => setTimeout(done, 200)).then(() => {
+  const box = document.querySelector('.logs-box')
+  if (box.scrollHeight - box.scrollTop - box.clientHeight <= 1)
+    document.body.dataset.logAtEnd = ''
+})`
 // The label stub.py `list=many` gives the `default` row: a plain one with
 // spaces, the shape a name has when it is read.
 const OWNED_LABEL = 'Coding assistant'
@@ -5942,10 +5948,28 @@ const STATES = [
       { selector: '#gateway-routes-title', text: S['gateway-routes-title'], count: 1 },
       { selector: '#gateway-routes h3', text: '/v1', count: 1 },
       { selector: '#gateway-routes .gateway-routes-endpoints code', count: 6 },
+      // 124 GS124.2: each model's instances list is named, with no visible label.
+      { selector: '#gateway-routes ul.gateway-routes-instances[aria-label]', count: 2 },
+      { selector: '#gateway-routes .gateway-routes-by', absent: true },
       { selector: '#gateway-routes ul.gateway-routes > li', count: 2 },
       { selector: '#gateway-routes .gateway-routes-available', text: S['gateway-routes-available'], count: 2 },
       { selector: '#gateway-routes a[href="#/instances/0f902a3d"]', count: 1 },
       { selector: '#gateway-routes .gateway-routes-reason', absent: true },
+    ],
+  },
+  {
+    name: 'settings-gateway-unreadable',
+    // 124 GS124.7b: a gateway.ini the manager cannot read: the Notice in the place of Address and limits, the rest of the page as it is.
+    set: 'session=admin&settings=gwunreadable&gwkeys=empty&gwroutes=two',
+    hash: '#/settings/gateway',
+    probe: 'gateway-routes',
+    opens: [{ wait: '#gateway-routes ul.gateway-routes > li' }],
+    expect: [
+      { selector: '#settings-gateway-file-unreadable', text: S['settings-gateway-file-unreadable'].replace('{0}', 'gateway.ini') },
+      { selector: '#settings-gateway-switch', count: 1 },
+      { selector: '#gateway-routes ul.gateway-routes', count: 1 },
+      { selector: '#gateway-settings-save', absent: true },
+      { selector: '#settings-gateway-client-url', absent: true },
     ],
   },
   {
@@ -5987,7 +6011,7 @@ const STATES = [
       // 111b GS111.13b: the empty path's Message is a class, not the one id of the page.
       { selector: '#gateway-routes .gateway-routes-empty', text: S['gateway-routes-empty'] },
       { selector: '#gateway-routes .gateway-routes-empty[id]', absent: true },
-      { selector: '#gateway-routes a[href="#/profiles/instance"]', text: S['nav-instance-profiles'], count: 1 },
+      { selector: '#gateway-routes a[href="#/profiles/instance"]', text: S['gateway-routes-empty-link'], count: 1 },
       { selector: '#gateway-routes ul.gateway-routes', absent: true },
     ],
   },
@@ -6946,6 +6970,111 @@ const STATES = [
         text: S['instance-show-log'],
       },
     ],
+  },
+  {
+    // Brief 71 LG.21 to LG.23: following, the switch On and the new lines at
+    // the box's end (`logstream=lines`, the stream held open).
+    name: 'logs-follow',
+    set: 'session=admin&logs=lines&logstream=lines',
+    hash: '#/logs/instance/default',
+    opens: [
+      { click: '#logs-follow', then: '#logs-follow:checked' },
+      // Six lines of the tail, three of the stream.
+      { wait: '.log-line >> nth=8' },
+      { wait: `.logs-status:has-text("${S['logs-follow-started']}")` },
+    ],
+    expect: [{ selector: '#logs-follow' }, { selector: '.log-line' }],
+  },
+  {
+    // Brief 71 LG.24, LG.25: the box scrolled up before the lines arrive
+    // (`logstream=late`): Jump to newest under the box, with its count.
+    name: 'logs-follow-jump',
+    set: 'session=admin&logs=many&logstream=late',
+    hash: '#/logs/instance/default',
+    opens: [
+      { click: '#logs-follow', then: '.logs-status:not(:empty)' },
+      { script: "document.querySelector('.logs-box').scrollTop = 0" },
+      { wait: `.logs-box + button:has-text("${S['logs-jump']}")` },
+      { wait: `.logs-box + button:has-text("${S['logs-jump-count'].replace('{0}', '3')}")` },
+    ],
+    expect: [{ selector: '#logs-follow' }, { selector: '.log-line' }],
+  },
+  {
+    // Brief 71 LG.26: the row of skipped lines.
+    name: 'logs-follow-gap',
+    set: 'session=admin&logs=lines&logstream=gap',
+    hash: '#/logs/instance/default',
+    opens: [
+      { click: '#logs-follow', then: '.log-gap' },
+      { wait: `.log-gap:has-text("${S['logs-gap']}")` },
+    ],
+    expect: [{ selector: '#logs-follow' }, { selector: '.log-line' }],
+  },
+  {
+    // Brief 71 LG.31: a stream that ends, and ends again after the reopen:
+    // Follow Off, the alert.
+    name: 'logs-follow-lost',
+    set: 'session=admin&logs=lines&logstream=lost',
+    hash: '#/logs/instance/default',
+    opens: [
+      { click: '#logs-follow', then: '.logs-alert:not(:empty)' },
+      { wait: `.logs-alert:has-text("${S['logs-follow-lost']}")` },
+      { wait: '#logs-follow:not(:checked)' },
+    ],
+    expect: [{ selector: '#logs-follow' }, { selector: '.log-line' }],
+  },
+  {
+    // Brief 71 LG.28: the session's two streams are taken (429).
+    name: 'logs-follow-full',
+    set: 'session=admin&logs=lines&logstream=429',
+    hash: '#/logs/instance/default',
+    opens: [
+      { click: '#logs-follow', then: '.logs-alert:not(:empty)' },
+      { wait: `.logs-alert:has-text("${S['api-log-streams-full']}")` },
+    ],
+    expect: [{ selector: '#logs-follow' }, { selector: '.log-line' }],
+  },
+  {
+    // Brief 71 LG.24: the reader at the end without having scrolled stays
+    // there when the lines wrap anew (a late font).
+    name: 'logs-follow-end-rewrap',
+    set: 'session=admin&logs=many',
+    hash: '#/logs/instance/default',
+    opens: [
+      { wait: '.log-line' },
+      { script: "document.documentElement.style.fontSize = '150%'" },
+      { script: LOG_AT_END },
+      { wait: 'body[data-log-at-end]' },
+    ],
+    expect: [{ selector: '.logs-box' }],
+  },
+  {
+    // Brief 71 LG.24: the same when the filter is cleared.
+    name: 'logs-follow-end-filter',
+    set: 'session=admin&logs=many',
+    hash: '#/logs/instance/default',
+    opens: [
+      { fill: '#logs-filter', value: 'offloaded', then: '.logs-status:not(:empty)' },
+      // The browser clamps the short list's scroll before it is cleared.
+      { sleep: 200 },
+      { fill: '#logs-filter', value: '', then: '.log-line >> nth=83' },
+      { script: LOG_AT_END },
+      { wait: 'body[data-log-at-end]' },
+    ],
+    expect: [{ selector: '.logs-box' }],
+  },
+  {
+    // Brief 71 LG.24: the same when the box changes size (a window resize).
+    name: 'logs-follow-end-resize',
+    set: 'session=admin&logs=many',
+    hash: '#/logs/instance/default',
+    opens: [
+      { wait: '.log-line' },
+      { script: "document.querySelector('.logs-box').style.height = '12rem'" },
+      { script: LOG_AT_END },
+      { wait: 'body[data-log-at-end]' },
+    ],
+    expect: [{ selector: '.logs-box' }],
   },
 ]
 
@@ -9593,6 +9722,17 @@ async function gatewayRoutes(page) {
       if (r.height < 24 || r.width < 24)
         found.push(`gateway-routes: a link is ${Math.round(r.width)} x ${Math.round(r.height)} px (111 GS111.7)`)
     }
+    // 124 GS124.3: 24 px from the live line to the first path heading, while
+    // neither region between them holds a line.
+    const live = section.querySelector('.gateway-routes-live')
+    const h3 = section.querySelector('h3')
+    const quiet = [...section.querySelectorAll('.stale-state, #gateway-routes-status')]
+      .every((el) => el.textContent === '')
+    if (live !== null && h3 !== null && quiet) {
+      const gap = h3.getBoundingClientRect().top - live.getBoundingClientRect().bottom
+      if (Math.abs(gap - 24) > 1)
+        found.push(`gateway-routes: ${Math.round(gap)} px above the path heading, not 24 (124 GS124.3)`)
+    }
     return found
   })
 }
@@ -11276,7 +11416,7 @@ async function load(page, state, base) {
   const wanted = size && size.width === 320 && state.narrowHeight ? state.narrowHeight : HEIGHT
   if (size && size.height !== wanted) await page.setViewportSize({ width: size.width, height: wanted })
   for (const q of [
-    'session=admin&list=one&tags=few&load=fast&node=ok&hf=none&hffiles=ok&hfsearch=ok&files=few&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&edevice=keep&failure=none&settings=ok&settingsput=none&ifaces=ok&gatewayput=none&names=ok&pname=short&unfitname=short&conflict=0&moved=0&main=file&projector=rows&draft=file&ple=0&mtp=0&draftput=none&draftlist=none&spec=default&specput=0&allreduce=default&ifname=none&downloads=none&linked=none&origin=none&dlpost=accept&dlread=none&restart2=0&gwkeys=two&gwroutes=two&gwlive=none&stale=off&gwopen=no&gwrow=default&ram=ok&metrics=live&gqput=none&logs=lines&history=ok&shadows=none&ename=ok&rfail=0&strataactive=0&copygone=0&inst=active&iprofile=default&key=withheld&pool=short&placement=default&removable=0&unfit=0&disabled=none&enable=ok&engines=one&instengine=llama.cpp&strpack=set&stratacfg=none&stratasplit=none&stratashape=none&scan=ready&arch=known&modelpool=rows&discard=ok&copy=none&sharedfile=none&stratamodels=none&strbuilds=one&twoforms=off&dput=off',
+    'session=admin&list=one&tags=few&load=fast&node=ok&hf=none&hffiles=ok&hfsearch=ok&files=few&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&edevice=keep&failure=none&settings=ok&settingsput=none&ifaces=ok&gatewayput=none&names=ok&pname=short&unfitname=short&conflict=0&moved=0&main=file&projector=rows&draft=file&ple=0&mtp=0&draftput=none&draftlist=none&spec=default&specput=0&allreduce=default&ifname=none&downloads=none&linked=none&origin=none&dlpost=accept&dlread=none&restart2=0&gwkeys=two&gwroutes=two&gwlive=none&stale=off&gwopen=no&gwrow=default&ram=ok&metrics=live&gqput=none&logs=lines&logstream=lines&history=ok&shadows=none&ename=ok&rfail=0&strataactive=0&copygone=0&inst=active&iprofile=default&key=withheld&pool=short&placement=default&removable=0&unfit=0&disabled=none&enable=ok&engines=one&instengine=llama.cpp&strpack=set&stratacfg=none&stratasplit=none&stratashape=none&scan=ready&arch=known&modelpool=rows&discard=ok&copy=none&sharedfile=none&stratamodels=none&strbuilds=one&twoforms=off&dput=off',
     state.set,
   ]) {
     const res = await fetch(`${base}/__set?${q}`)

@@ -412,7 +412,8 @@ STATE = {
     # manager refuses: no effective value and its reason), `modelsdir` (a
     # models folder the manager refuses: the default shown, the reason
     # noted), `gwactive` (a running gateway on a non-loopback address), `gwv6long`
-    # (the gateway on a long IPv6 address, brief 60), `down`
+    # (the gateway on a long IPv6 address, brief 60), `gwunreadable`
+    # (a gateway.ini the manager cannot read, brief 124), `down`
     # (503) or `failed` (500). Brief 57 WA.12: `weblocal` (the web UI at its
     # default, 127.0.0.1:23601: value null), `webpinned` (brief 64 LO.10: the
     # same address written as an explicit line, value 127.0.0.1:23601), `webv6`
@@ -505,8 +506,15 @@ STATE = {
     # default) answers LOG_LINES, `truncated` the same lines with the flag on,
     # `empty` no lines, `404` the 404 log-unknown, `unavailable` the 503
     # log-unavailable, `failed` the 502 client-other, and `held` keeps the read
-    # open for HOLD_S, for the loading state.
+    # open for HOLD_S, for the loading state. `many` answers LOG_LINES over
+    # and over, so the box scrolls.
     "logs": "lines",
+    # Brief 71 part C: GET /api/logs/<log>/stream. `lines` (the default) sends
+    # one `lines` event and holds the stream open, `late` the same after 2 s
+    # (time to scroll up first), `gap` a `gap` event before it, `held` the
+    # heartbeat alone, `429` the 429 log-streams-full, `lost` closes the
+    # stream at once, every time.
+    "logstream": "lines",
 }
 
 # Brief 71 (LV7U): the lines GET /api/logs/ answers (`logs=lines` and
@@ -614,6 +622,7 @@ def settings_shaped(mode):
         "refused": SETTINGS_REFUSED,
         "modelsdir": SETTINGS_MODELS_DIR,
         "gwactive": SETTINGS_GATEWAY_ACTIVE,
+        "gwunreadable": SETTINGS_GATEWAY_UNREADABLE,
         "gwlocal": SETTINGS_GATEWAY_LOCAL_ACTIVE,
         "gwfailed": SETTINGS_GATEWAY_FAILED,
         "gwactivating": SETTINGS_GATEWAY_ACTIVATING,
@@ -1669,7 +1678,11 @@ SETTINGS = {
 }
 SETTINGS_NO_GATEWAY = {
     **SETTINGS,
-    "settings": {**SETTINGS["settings"], "gateway.listen": {"value": None, "effective": None, "reason": None}},
+    # As the manager answers it (brief 124 GS124.7a): no `gateway` row.
+    "settings": {
+        **{k: v for k, v in SETTINGS["settings"].items() if k != "gateway"},
+        "gateway.listen": {"value": None, "effective": None, "reason": None},
+    },
     "gateway": {"installed": False, "enabled": False, "state": "inactive"},
 }
 SETTINGS_MODELS_DIR = {
@@ -1687,6 +1700,19 @@ SETTINGS_GATEWAY_ACTIVE = {
     **SETTINGS,
     "settings": {**SETTINGS["settings"], "gateway.listen": {"value": "0.0.0.0:23600", "effective": "0.0.0.0:23600", "reason": None}},
     "gateway": {"installed": True, "enabled": True, "state": "active"},
+}
+# Brief 124 GS124.7b: a gateway.ini the manager cannot read: the listen row
+# says why, with every field null, and there is no `gateway` row.
+SETTINGS_GATEWAY_UNREADABLE = {
+    **SETTINGS_GATEWAY_ACTIVE,
+    "settings": {
+        **{k: v for k, v in SETTINGS["settings"].items() if k != "gateway"},
+        "gateway.listen": {
+            "value": None, "effective": None,
+            "reason": {"key": "node-file-unreadable", "args": ["gateway.ini"]},
+            "bind": None, "port": None, "legacy": None, "revision": None, "urls": [],
+        },
+    },
 }
 # Brief 58: a gateway set to start at boot whose start failed (GS.6), and one
 # still starting at arrival (GS.2), both on the loopback address.
@@ -2105,6 +2131,29 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
         self.wfile.write(data)
+
+    def log_stream(self, mode):
+        """The log screen's stream (crates/bff/src/logs.rs `stream_log`), as
+        `logstream=` says (STATE above). HTTP/1.0: the body ends with the
+        connection."""
+        if mode == "429":
+            return self.json(429, {"key": "log-streams-full", "args": []})
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.end_headers()
+        self.wfile.write(b": heartbeat\n\n")
+        self.wfile.flush()
+        if mode == "lost":
+            return
+        if mode == "late":
+            time.sleep(2)
+        if mode == "gap":
+            self.wfile.write(b"event: gap\ndata: {}\n\n")
+        if mode != "held":
+            data = json.dumps({"lines": LOG_LINES[-3:]})
+            self.wfile.write(f"event: lines\nid: s=5679\ndata: {data}\n\n".encode())
+        self.wfile.flush()
+        time.sleep(HOLD_S)
 
     def do_GET(self):
         url = urlparse(self.path)
@@ -2637,6 +2686,8 @@ class Handler(SimpleHTTPRequestHandler):
         # download answers text/plain with an attachment disposition, one line
         # per log line, `<UTC time> <text>` or the text alone.
         if p.startswith("/api/logs/"):
+            if p.endswith("/stream"):
+                return self.log_stream(STATE["logstream"])
             mode = STATE["logs"]
             if mode == "held":
                 time.sleep(HOLD_S)
@@ -2665,6 +2716,8 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.json(200, {"lines": [], "cursor": None, "truncated": False})
             if mode == "truncated":
                 return self.json(200, {"lines": LOG_LINES, "cursor": "s=5678", "truncated": True})
+            if mode == "many":
+                return self.json(200, {"lines": LOG_LINES * 14, "cursor": "s=5678", "truncated": False})
             return self.json(200, {"lines": LOG_LINES, "cursor": "s=5678", "truncated": False})
         if p == "/api/strata/scan":
             mode = STATE["scan"]

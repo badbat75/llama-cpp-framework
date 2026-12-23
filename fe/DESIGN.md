@@ -976,14 +976,16 @@ Each is one React component, reused by every page.
   in a grid of `minmax(min(100%, 20rem), 1fr)` columns, `--space-5` apart. No tooltip, no animation
   **(preference)**.
 - **Log view** (the log screen, brief 71): a `div` scroll box (`role="region"`, `tabindex="0"`, named
-  "Lines of the <name> log") with the table box's lift, its height `max(16rem, 100dvh - 20rem)`, wrapping
+  "Lines of the <name> log") with the table box's lift, its height `max(16rem, 100dvh - 25rem)`, wrapping
   its lines (`pre-wrap`, `anywhere`), never scrolling sideways. Each line a two-column grid: the local
   time `HH:MM:SS` (24 h, `8ch`, `--muted`, a `time` with the UTC moment) and the text, mono at `--fs-sm`;
   a date row before the first line and wherever the local date changes. Never a live region: new lines
   are content, and the page's one status line speaks only of the user's acts. Live lines keep the
   reader's place: the box follows the end only when it was at the end, else a Jump to newest button
-  under it counts them. A skipped run of lines is a row in the flow (`triangle-alert`, dashed rules),
-  not an alert.
+  under it counts the ones the filter lets through (none, no button). The end is kept too when the box or
+  its lines change size (a resized window, a font that loads late, a filter changed). The button takes
+  its room from the box (`max(16rem, 100dvh - 28rem)` while it shows), so the page does not move.
+  A skipped run of lines is a row in the flow (`triangle-alert`, dashed rules), not an alert.
 - **Value list**: settings shown as text, not as controls (a page or card that reads before its
   slice can write, e.g. the model profile page's Assets in 2d): a `<dl>`, each field a `<dt>` label then
   its `<dd>` value, laid out as Forms in section 4 (label column from 45em). Values from the file

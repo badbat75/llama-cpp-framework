@@ -172,7 +172,7 @@ const statusText = (): string =>
 /** The moment as brief 63 decision 10 shows it: the time alone on today's date. */
 function shownOf(d: Date): string {
   return d.toDateString() === new Date().toDateString()
-    ? d.toLocaleTimeString(undefined, { timeStyle: 'short' })
+    ? d.toLocaleTimeString(undefined, { timeStyle: 'medium' })
     : d.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 }
 

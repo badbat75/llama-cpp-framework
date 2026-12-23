@@ -530,6 +530,13 @@ test('LG.9: one date row before the first timed line, none between lines of the 
   ).toBeTruthy()
 })
 
+/** The one wrapper around the rows: the box's only child when no note
+ * shows, so no row sits outside it. */
+function rowsWrapper(): Element {
+  expect(box()!.children).toHaveLength(1)
+  return box()!.firstElementChild!
+}
+
 test('LG.9: a line on another local date gets a date row before it', async () => {
   const lines = [
     { time: '2026-12-09T12:00:00Z', text: 'old one' },
@@ -537,7 +544,7 @@ test('LG.9: a line on another local date gets a date row before it', async () =>
   ]
   await open('#/logs/manager', ok(lines))
   await waitFor(() => expect(box()).not.toBeNull())
-  const kids = Array.from(box()!.children).map((el) =>
+  const kids = Array.from(rowsWrapper().children).map((el) =>
     el.classList.contains('log-day')
       ? `day:${el.textContent}`
       : el.classList.contains('log-line')
@@ -562,7 +569,7 @@ test('LG.9: a null time never starts a date row', async () => {
     ]),
   )
   await waitFor(() => expect(box()).not.toBeNull())
-  const kids = Array.from(box()!.children).map((el) =>
+  const kids = Array.from(rowsWrapper().children).map((el) =>
     el.classList.contains('log-day') ? 'day' : 'line',
   )
   expect(kids).toEqual(['line', 'day', 'line', 'line'])

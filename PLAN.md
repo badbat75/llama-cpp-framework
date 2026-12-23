@@ -132,23 +132,8 @@ GPU0, 7 GiB more resident RAM.
 
 ### 42. The order of work (user, 2026-12-22, after release 2.99.7; extended 2026-12-23)
 
-Steps 35, 41, 13f and 1, then 39, 38, 10 and 2 (user, 2026-12-23: 38 and 39 are no longer on hold), in this
+Steps 35, 41, 13f and 1, then 38, 10 and 2 (user, 2026-12-23: 38 and 39 are no longer on hold), in this
 order, the coordinator taking the decisions and listing them for the user. Every other step waits for the user. Remove this section when the list is done.
-
-### 39. The gateway page's synopsis (user, 2026-12-18; after step 32, the user's order)
-
-Settings > Gateway shows a synopsis, near real-time (user, 2026-12-18): each path the gateway offers (its routes, e.g. `/v1`), the models available
-on that path, and which instance serves each model (engine, instance name or `<engine> :<port>`, state). Designer
-brief first; the architect only if the gateway exposes no read of its routing table the bff can use.
-
-- Done when: the page shows the live table, the UX check passes, and a model whose instance is down shows as such.
-- Built: GS111g1, g2, b1, GS111a and GS111b (the section, read every 5 s while live). Left: GS111.21 checked on
-  the node (stop an instance, time the model's change); then the designers' advice, decided by the coordinator
-  (2026-12-18): a Restart button on an instance line whose model it does not offer yet; the endpoints relative to the
-  path heading in small muted text; the "Served by" line dropped for an accessible list name; the empty state's link
-  with a verb; 24 px above each path heading; the stale line's time with seconds when it is today, as the Updated
-  line (StaleLine is shared: its own brief); the stale state cleared when the Live switch turns on; the Updated line
-  shared with NodePage's (one component); focus kept unique across two paths sharing a model and instance.
 
 ### 13f. A Settings menu for PAI's own components (user, 2026-12-04)
 
@@ -166,7 +151,7 @@ Open work, by area (each small; take them as one slice per area, a designer brie
 - **BL leftovers**: BL3d and BLs6 are Windows only, type-checked, a Stop during the up-to-30 s wait is refused (worth a line in the docs), checked only on a real machine (`installer/TEST-PLAN.md`).
 - **Devices (DV)**: DV1's live check; the write-time startup count in `pai server set` counts the pool on every backend, macOS-specific only in consequence; the test helper `render_bound` copied into three test modules could be one shared helper or `render_instance` made `pub(crate)`.
 - **Failed starts (BLs)**: BLs1's live check.
-- **Gateway (GQ, SL)**: GQ2c's leftover (an unreadable gateway.ini shows installed with no row and no reason, decide a reason); GQ1a's `first_byte_ms` counts from the request's start, the wait included, to note in the docs (GQ6).
+- **Gateway (GQ, SL)**: GQ1a's `first_byte_ms` counts from the request's start, the wait included, to note in the docs (GQ6).
 
 Done when each category's keys are read and saved from its page, each save checked as `pai` checks it, and the web UI's own move ends on the new address.
 
@@ -461,8 +446,7 @@ step keeps only what is open and the rulings that still bind it.
 Windows CI 51170694143 green on 32e5b8b7, macOS CI 51192866430 green on 6d61e602, the release's code). The earlier 2.99 releases are Linux-only pre-releases too
 (Windows and macOS installers have run only in CI with a minimal engine).
 
-**Left from the 2.99.6 list:** LV7 part C, the log screen's Follow (brief 71 section 5, LG.21 to LG.33; the
-stream route is served since a3d7fbf0), and the runs on real Windows and macOS machines (below).
+**Left from the 2.99.6 list:** the runs on real Windows and macOS machines (below).
 
 **Rulings that bind the rest of the step**
 
@@ -631,7 +615,7 @@ manager runs and configures a Strata instance beside the llama.cpp ones.
 
 **13d. Hardware monitoring, metrics and log consultation** (user, 2026-11-21): the live view and history
 chart of the node's hardware and the log screen are built in part (the node page, the node history, the
-observer, LV1 to LV7); LV7 part C is open (above). Decisions that still bind: the manager's own sampler in
+observer, LV1 to LV7). Decisions that still bind: the manager's own sampler in
 `pai-hwmon`, an in-memory 1 s ring and RRD-style history tiers in SQLite (5s:1h, 20s:4h, 2m:24h, 15m:7d,
 1h:30d, configurable in `manager.ini`), an SSE stream through the bff; every `pai` member reads instance
 logs; the disk card follows the default models folder only; logs stay on each host (journal on Linux,
@@ -764,7 +748,7 @@ S10 designed 2026-12-23 (ARCHITECTURE.md "Strata as the second engine", section 
 manager finds a machine-wide tree through `HKLM\Software\strata`, runs `strata_<id>` under its own virtual account and stops it by
 closing a pipe. S10a done: the real Terminal of 0.2.38 with its mock engine started,
 stopped cleanly in 1.1 s on the closed pipe and started again on Windows (CI 51207602220). S10b done (install record,
-paths, render). S10c done (service `strata_<id>`, folder rights), not yet seen on Windows. For S10d: `applied_file(id)` takes no
+paths, render; its 20 tests green on Windows, CI 51208993430). S10c done (service `strata_<id>`, folder rights), not yet seen on Windows. For S10d: `applied_file(id)` takes no
 engine; `start` and `boot on` of a Strata instance answer `not-on-this-os` until the launch exists. Slices left: S10d launch, stop, logs; S10e a fake Strata instance end to end in CI. S10f, our MSI of
 upstream's archives, waits for the user (with a Windows machine to run it on; which HIP card families); until then Windows has no
 supported way to install Strata.

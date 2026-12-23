@@ -55,9 +55,11 @@ test('71 LG.13 (review): the filter row wraps and its field is flex: 1 1 10rem',
   )
 })
 
-test('71 LG.17 (review): the strings: logs-empty does not mention Follow, the 10 000 holds a no-break space (JSON and mirror)', () => {
-  expect(EN['logs-empty']).not.toMatch(/Follow/)
-  expect(JSON.parse(STRINGS)['logs-empty']).not.toMatch(/Follow/)
+test('71 LG.17 (review), section 2: the strings: logs-empty points to Follow, the 10 000 holds a no-break space (JSON and mirror)', () => {
+  const empty =
+    'This log has no lines yet. Turn Follow on to see new ones as they are written.'
+  expect(EN['logs-empty']).toBe(empty)
+  expect(JSON.parse(STRINGS)['logs-empty']).toBe(empty)
   for (const s of [
     EN['logs-download-filter-note'],
     JSON.parse(STRINGS)['logs-download-filter-note'],

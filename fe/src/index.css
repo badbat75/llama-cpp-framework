@@ -5385,7 +5385,7 @@ div.field > div > p.muted {
 @media (min-width: 45em) {
   .logs-tools {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr) auto auto;
     align-items: end;
     gap: var(--space-1) var(--space-3);
   }
@@ -5404,10 +5404,18 @@ div.field > div > p.muted {
     grid-row: 2;
   }
 
-  /* Download is the toolbar's last child, so it joins the filter on the
-     control row; alone in the toolbar (no field) it keeps the first cell. */
-  .logs-tools > button:not(:first-child) {
+  /* The Follow switch and Download keep their columns, with or without the
+     field, and join it on the control row. */
+  .logs-tools > .check {
     grid-column: 2;
+  }
+
+  .logs-tools > button {
+    grid-column: 3;
+  }
+
+  .logs-filter ~ .check,
+  .logs-filter ~ button {
     grid-row: 2;
   }
 
@@ -5423,6 +5431,34 @@ div.field > div > p.muted {
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
+}
+
+/* LG.21: the switch with its label and word, level with the middle of the
+   controls beside it. */
+.logs-tools .check {
+  align-self: center;
+}
+
+/* LG.25: Jump to newest sits under the box, at its own width. */
+.logs-box + button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+/* LG.26: the row of skipped lines, between two dashed rules; the words say
+   it, the rules are decoration. */
+.log-gap {
+  margin: var(--space-2) 0;
+  padding: var(--space-1) 0;
+  border-block: 1px dashed var(--control);
+  font-size: var(--fs-sm);
+}
+
+.log-gap > .icon {
+  margin-right: var(--space-1);
+  vertical-align: -0.25em;
 }
 
 /* LG.20: while the filter holds text, the Download button's note sits between
@@ -5486,6 +5522,7 @@ div.field > div > p.muted {
 /* LG.5: the two lines under the row, always in the DOM; the status holds its
    height empty so a line written to it does not move the box. */
 .logs-status {
+  margin-top: var(--space-1);
   min-height: 1lh;
   font-size: var(--fs-sm);
   color: var(--muted);
@@ -5526,6 +5563,11 @@ div.field > div > p.muted {
   overflow-x: hidden;
   /* 71 LG.35: the box is the container the lines answer to. */
   container-type: inline-size;
+}
+
+/* LG.25: Jump to newest under the box takes its room from the box. */
+.logs-box:has(+ button) {
+  height: max(16rem, 100dvh - 28rem);
 }
 
 .logs-box:focus-visible {
@@ -5587,12 +5629,6 @@ div.field > div > p.muted {
 }
 
 .log-day:first-child {
-  margin-top: 0;
-}
-
-/* The first date row takes no top margin also when a note opens the box
-   (71 LG.10): the note's own bottom margin places it. */
-.logs-note + .log-day {
   margin-top: 0;
 }
 
@@ -5933,35 +5969,36 @@ ul.gateway-routes > li + li {
   min-width: 0;
 }
 
-.gateway-routes-by {
-  margin: var(--space-2) 0 0;
+.gateway-routes-path {
+  margin-top: var(--space-5);
 }
 
-.gateway-routes-by + ul {
+.gateway-routes-instances {
   list-style: none;
-  margin: 0;
+  margin: var(--space-1) 0 0;
   padding: 0;
 }
 
-.gateway-routes-by + ul > li {
+.gateway-routes-instances > li {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-1) var(--space-3);
 }
 
-.gateway-routes-by + ul > li + li {
+.gateway-routes-instances > li + li {
   margin-top: var(--space-1);
 }
 
-.gateway-routes-by + ul a {
+.gateway-routes-instances a {
   display: inline-flex;
   align-items: center;
   min-height: 24px;
   overflow-wrap: anywhere;
 }
 
-.gateway-routes-endpoints .muted {
+.gateway-routes-endpoints {
+  font-size: var(--fs-sm);
   color: var(--muted);
 }
 

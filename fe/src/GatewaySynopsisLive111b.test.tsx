@@ -442,7 +442,7 @@ test('111b GS111.13b: several empty paths: no element has id gateway-routes-mess
     expect(text(e)).toContain(en('gateway-routes-empty'))
     expect(
       within(e)
-        .getByRole('link', { name: en('nav-instance-profiles') })
+        .getByRole('link', { name: en('gateway-routes-empty-link') })
         .getAttribute('href'),
     ).toBe('#/profiles/instance')
   }

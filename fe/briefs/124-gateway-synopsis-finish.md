@@ -60,7 +60,7 @@ the key kept), `margin-top: var(--space-1)`; its other rules are those of today'
 [2.5.8](https://www.w3.org/TR/WCAG22/#target-size-minimum)). "Served by" is not visible text in the item
 ([1.3.1](https://www.w3.org/TR/WCAG22/#info-and-relationships): the relation stays in the list's name).
 
-**GS124.3 Path heading.** `#gateway-routes h3` has `margin-top: var(--space-5)` (24 px).
+**GS124.3 Path heading.** the path `h3` has the class `gateway-routes-path`, with `margin-top: var(--space-5)` (24 px).
 
 **GS124.4 Empty.** After `gateway-routes-empty` the link to `#/profiles/instance` reads
 `gateway-routes-empty-link`, in both empty Messages (a path with no model, an answer with no path)

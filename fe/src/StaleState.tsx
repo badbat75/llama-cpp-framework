@@ -47,7 +47,13 @@ export function useStaleState() {
       setStale(last)
     }
   }, [])
-  return { stale, good, failed }
+  // Takes the line down and keeps the last good answer's moment: a page whose
+  // reads were switched off and are on again (brief 124 GS124.6).
+  const forget = useCallback(() => {
+    showing.current = false
+    setStale(null)
+  }, [])
+  return { stale, good, failed, forget }
 }
 
 /** The moment as the line shows it (brief 63 decision 10, as the node page's
@@ -56,7 +62,7 @@ export function useStaleState() {
  * overnight does not say "since 14:02" for yesterday's 14:02. */
 function shown(since: Date): string {
   return since.toDateString() === new Date().toDateString()
-    ? since.toLocaleTimeString(undefined, { timeStyle: 'short' })
+    ? since.toLocaleTimeString(undefined, { timeStyle: 'medium' })
     : since.toLocaleString(undefined, {
         dateStyle: 'medium',
         timeStyle: 'short',

@@ -187,9 +187,13 @@ test('111 GS111.1: heading order h1, h2, h3: the path is an h3 inside the sectio
 })
 
 test('111 GS111.1: with the gateway not installed there is no section (the not-installed view is unchanged)', async () => {
+  // As the manager answers it (124 GS124.7a): no `gateway` row.
+  const rows = { ...SETTINGS.settings }
+  delete rows.gateway
   const bff = fakeBff({
     settings: {
       ...SETTINGS,
+      settings: rows,
       gateway: { installed: false, enabled: false, state: 'inactive' },
     },
   })
@@ -315,7 +319,7 @@ test('111 GS111.3: while the first read is pending: a visually hidden status par
 
 // ── GS111.4: a path ─────────────────────────────────────────────────────
 
-test('111 GS111.4: an h3 with the path in span.mono, then p.gateway-routes-endpoints: the word, then each endpoint in a code, joined by ", "', async () => {
+test('111 GS111.4, 124 GS124.1: an h3 with the path in span.mono, then p.gateway-routes-endpoints: the word, then each endpoint without the path of its heading in a code, joined by ", "', async () => {
   const { main } = await loaded()
   const h3 = main.querySelector('h3')!
   expect(h3.querySelector('span.mono')?.textContent).toBe('/v1')
@@ -323,18 +327,29 @@ test('111 GS111.4: an h3 with the path in span.mono, then p.gateway-routes-endpo
   const p = h3.nextElementSibling!
   expect(p.tagName).toBe('P')
   expect(p.classList.contains('gateway-routes-endpoints')).toBe(true)
+  const relative = [
+    '/chat/completions',
+    '/completions',
+    '/responses',
+    '/embeddings',
+    '/rerank',
+    '/models',
+  ]
   expect(text(p)).toBe(
-    `${en('gateway-routes-endpoints')} ${ENDPOINTS.join(', ')}`,
+    `${en('gateway-routes-endpoints')} ${relative.join(', ')}`,
   )
   expect(
     Array.from(p.querySelectorAll('code')).map((c) => c.textContent),
-  ).toEqual(ENDPOINTS)
+  ).toEqual(relative)
 })
 
-test('111 GS111.4: the paths are drawn in the answer order, each with its own endpoints', async () => {
+test('111 GS111.4, 124 GS124.1: the paths are drawn in the answer order, each with its own endpoints; an entry not under the path is shown whole', async () => {
   const { main } = await loaded(
     routes(
-      { ...path([model(SWIFT)], '/zeta'), endpoints: ['/zeta/a'] },
+      {
+        ...path([model(SWIFT)], '/zeta'),
+        endpoints: ['/zeta/a', '/zetaother', '/other/b'],
+      },
       {
         ...path([model(EMBED, [embedder()])], '/alpha'),
         endpoints: ['/alpha/b'],
@@ -346,8 +361,8 @@ test('111 GS111.4: the paths are drawn in the answer order, each with its own en
   ).toEqual(['/zeta', '/alpha'])
   const ps = main.querySelectorAll('p.gateway-routes-endpoints')
   expect(Array.from(ps).map((p) => text(p))).toEqual([
-    `${en('gateway-routes-endpoints')} /zeta/a`,
-    `${en('gateway-routes-endpoints')} /alpha/b`,
+    `${en('gateway-routes-endpoints')} /a, /zetaother, /other/b`,
+    `${en('gateway-routes-endpoints')} /b`,
   ])
 })
 
@@ -380,19 +395,20 @@ test('111 GS111.5: the list box takes the table box lift and a hairline between 
 
 // ── GS111.6: a model item ───────────────────────────────────────────────
 
-test('111 GS111.6: the head holds the name in span.mono and the availability; below it the Served by label and the instances ul', async () => {
+test('111 GS111.6, 124 GS124.2: the head holds the name in span.mono and the availability; below it the instances ul, named Served by, with no visible label', async () => {
   const { main } = await loaded()
   const li = itemOf(main, SWIFT)
   const head = li.querySelector('div.gateway-routes-head')!
   expect(head, 'div.gateway-routes-head').not.toBeNull()
   expect(head.parentElement).toBe(li)
   expect(head.querySelector('span.mono')?.textContent).toBe(SWIFT)
-  const by = li.querySelector('p.gateway-routes-by')!
-  expect(by.textContent).toBe(en('gateway-routes-served-by'))
-  expect(head.nextElementSibling).toBe(by)
-  const ul = by.nextElementSibling!
+  expect(li.querySelector('p.gateway-routes-by')).toBeNull()
+  const ul = head.nextElementSibling!
   expect(ul.tagName).toBe('UL')
+  expect(ul.classList.contains('gateway-routes-instances')).toBe(true)
   expect(ul.getAttribute('role')).toBe('list')
+  expect(ul.getAttribute('aria-label')).toBe(en('gateway-routes-served-by'))
+  expect(li.textContent).not.toContain(en('gateway-routes-served-by'))
 })
 
 test('111 GS111.6: Available is a filled shape (shape-running, aria-hidden) with the word; Not available the hollow one (shape-stopped)', async () => {
@@ -603,7 +619,7 @@ test('111 GS111.8: the same instance under two models is a link in each item', a
 
 // ── GS111.9: empty ──────────────────────────────────────────────────────
 
-test('111 GS111.9: a path with no model keeps its h3 and endpoints and shows the empty Message with a link to the instance profiles', async () => {
+test('111 GS111.9, 124 GS124.4: a path with no model keeps its h3 and endpoints and shows the empty Message with a link to the instance profiles', async () => {
   const { main } = await loaded(routes(path([])))
   const section = sectionOf(main)
   expect(section.querySelector('h3')?.textContent).toBe('/v1')
@@ -613,12 +629,12 @@ test('111 GS111.9: a path with no model keeps its h3 and endpoints and shows the
   )
   expect(section.querySelector('ul.gateway-routes')).toBeNull()
   const link = within(section).getByRole('link', {
-    name: en('nav-instance-profiles'),
+    name: en('gateway-routes-empty-link'),
   })
   expect(link.getAttribute('href')).toBe('#/profiles/instance')
 })
 
-test('111 GS111.9: an answer with no path shows the same Message and link, and no h3', async () => {
+test('111 GS111.9, 124 GS124.4: an answer with no path shows the same Message and link, and no h3', async () => {
   const { bff, main } = await open({
     gatewayRoutes: () => reply(200, routes()),
   })
@@ -629,7 +645,7 @@ test('111 GS111.9: an answer with no path shows the same Message and link, and n
   expect(section.querySelector('h3')).toBeNull()
   expect(
     within(section)
-      .getByRole('link', { name: en('nav-instance-profiles') })
+      .getByRole('link', { name: en('gateway-routes-empty-link') })
       .getAttribute('href'),
   ).toBe('#/profiles/instance')
 })

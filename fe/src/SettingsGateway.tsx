@@ -61,9 +61,10 @@ type Gateway = {
   revision: string
   legacy: string | null
   /** The `gateway` row's five limits and its revision, the section's Save
-   * sending the revision as `expected` (brief 68 GQ.2, GQ.5). */
-  figures: Figures
-  gatewayRevision: string
+   * sending the revision as `expected` (brief 68 GQ.2, GQ.5); with no row, the
+   * file the manager could not read (brief 124 GS124.7), empty on a node with
+   * no gateway, whose view shows neither. */
+  limits: { figures: Figures; revision: string } | { file: string }
   installed: boolean
   enabled: boolean
   state: string
@@ -98,17 +99,26 @@ function gatewayIn(body: unknown): Gateway | null {
   )
     return null
   const fields = bindFieldsOf(body.settings['gateway.listen'])
-  // The `gateway` row of the five limits (brief 68 GQ.1, GQ.2, 75 AT.2): a
-  // missing row or one whose figures are not figures fails the read, as a
-  // missing `gateway.listen` row does.
-  const figures = figuresOf(body.settings['gateway'])
+  // The `gateway` row of the five limits (brief 68 GQ.1, GQ.2, 75 AT.2): one
+  // whose figures are not figures fails the read, as a missing
+  // `gateway.listen` row does. The manager sends none when the gateway is not
+  // installed or its file cannot be read (brief 124 GS124.7); any other
+  // missing row fails the read too.
   const gatewayRow = body.settings['gateway']
+  const figures = figuresOf(gatewayRow)
+  let limits: Gateway['limits']
   if (
-    figures === null ||
-    !isRecord(gatewayRow) ||
-    typeof gatewayRow.revision !== 'string'
+    figures !== null &&
+    isRecord(gatewayRow) &&
+    typeof gatewayRow.revision === 'string'
   )
-    return null
+    limits = { figures, revision: gatewayRow.revision }
+  else if (
+    gatewayRow === undefined &&
+    (!unit.installed || listen.reason?.key === 'node-file-unreadable')
+  )
+    limits = { file: listen.reason?.args[0] ?? '' }
+  else return null
   return {
     listen,
     bind: fields.bind,
@@ -116,8 +126,7 @@ function gatewayIn(body: unknown): Gateway | null {
     urls: fields.urls,
     revision: fields.revision,
     legacy: fields.legacy,
-    figures,
-    gatewayRevision: gatewayRow.revision,
+    limits,
     installed: unit.installed,
     enabled: unit.enabled,
     state: unit.state,
@@ -1156,26 +1165,38 @@ function GatewayBody({
           the Port of brief 66a and the five limits, one Save. The Value list
           keeps Source and Client base URL; the section's reach line says the
           exposure the old Address row and its link named, live (68 GQ.1). */}
-      <GatewayBindSection
-        saved={{
-          bind: gateway.bind,
-          port: gateway.port,
-          revision: gateway.revision,
-          reason: gateway.listen.reason,
-          legacy: gateway.legacy,
-        }}
-        figures={gateway.figures}
-        gatewayRevision={gateway.gatewayRevision}
-        state={unit.state}
-        interfaces={iface}
-        rereadInterfaces={readInterfaces}
-        onSignedOut={onSignedOut}
-        onRenewed={onRenewed}
-        onNotInstalled={() => void goneNow()}
-        onDirty={onDirty}
-        onAction={sectionAction}
-        onSaved={sectionSaved}
-      />
+      {'file' in gateway.limits ? (
+        <>
+          <h2>{t('settings-gateway-settings-title')}</h2>
+          <p className="notice" id="settings-gateway-file-unreadable">
+            <Icon name="triangle-alert" />
+            <span>
+              {t('settings-gateway-file-unreadable', gateway.limits.file)}
+            </span>
+          </p>
+        </>
+      ) : (
+        <GatewayBindSection
+          saved={{
+            bind: gateway.bind,
+            port: gateway.port,
+            revision: gateway.revision,
+            reason: gateway.listen.reason,
+            legacy: gateway.legacy,
+          }}
+          figures={gateway.limits.figures}
+          gatewayRevision={gateway.limits.revision}
+          state={unit.state}
+          interfaces={iface}
+          rereadInterfaces={readInterfaces}
+          onSignedOut={onSignedOut}
+          onRenewed={onRenewed}
+          onNotInstalled={() => void goneNow()}
+          onDirty={onDirty}
+          onAction={sectionAction}
+          onSaved={sectionSaved}
+        />
+      )}
       <GatewayKeys
         onSignedOut={onSignedOut}
         onAction={cardAction}

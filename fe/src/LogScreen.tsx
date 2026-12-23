@@ -3,12 +3,15 @@
 // instance page's link to its log, and the tail (LG.5 to LG.11: the read's
 // states, the box, the lines, the notes and the refusals); part B, the filter
 // and Download (LG.13 to LG.20: the field and its count, the Clear, the file
-// save and its refusals, the filter note). Follow (part C) joins the toolbar
-// in its slice.
+// save and its refusals, the filter note); part C, Follow (LG.21 to LG.33:
+// the switch, the stream of logStream.ts, the reader's place, Jump to newest,
+// the gap row, the cap, the retry and the hidden tab).
 import {
+  memo,
   useCallback,
   useDeferredValue,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -31,6 +34,7 @@ import {
   type Instance,
   type InstancesStore,
 } from './Instances.tsx'
+import { followLog, logLines, type LogLine } from './logStream.ts'
 import PageHeading from './PageHeading.tsx'
 import { ReadAgain, focusHeading } from './ReadAgain.tsx'
 import { logHref } from './route.ts'
@@ -38,17 +42,66 @@ import type { SignedOut } from './session.ts'
 import { Box, Loading } from './Skeleton.tsx'
 import { t } from './strings.ts'
 
-/** One line of the log, as the tail answers it (71 section 0): the UTC time
- * text or null, and the line's text. */
-type LogLine = { time: string | null; text: string }
+/** A row the box holds: a line, numbered for its key and with its local date
+ * worked out once, or the mark of skipped lines (71 LG.26). */
+type Held = { n: number; time: string | null; text: string; day: string | null }
+type Item = Held | { n: number; gap: true }
+
+/** The most lines the page holds for one log (71 LG.29). */
+const HELD_LINES = 2000
+
+/** How near its end the box counts as being at it (71 LG.24). */
+const END_SLACK_PX = 24
+
+const atEnd = (box: HTMLElement): boolean =>
+  box.scrollHeight - box.scrollTop - box.clientHeight <= END_SLACK_PX
+
+/** The sizes a scroll position hangs on, null for a box that is not laid
+ * out. */
+const sizeOf = (box: HTMLElement): string | null =>
+  box.clientHeight > 0 ? `${box.scrollHeight} ${box.clientHeight}` : null
+
+/** A stream that ends again this soon after a reopen is lost (71 LG.31). */
+const LOST_WITHIN_MS = 30_000
+const REOPEN_AFTER_MS = 2_000
+
+/** The last row number given out: the rows' keys stay as lines are dropped. */
+let serial = 0
+
+function held(lines: LogLine[]): Held[] {
+  return lines.map((l) => ({
+    n: serial++,
+    time: l.time,
+    text: l.text,
+    day: l.time === null ? null : lineDay(l.time),
+  }))
+}
+
+const isLine = (item: Item): item is Held => !('gap' in item)
+
+/** The loaded tail: what the box shows, and the read's cursor. */
+type Loaded = {
+  kind: 'loaded'
+  items: Item[]
+  truncated: boolean
+  dropped: boolean
+  cursor: string | null
+}
+
+/** The tail with more rows, the oldest dropped past the cap (71 LG.29). */
+function grown(tail: Loaded, more: Item[]): Loaded {
+  const items = tail.items.concat(more)
+  let over = items.filter(isLine).length - HELD_LINES
+  if (over <= 0) return { ...tail, items }
+  let cut = 0
+  while (over > 0) if (isLine(items[cut++]!)) over--
+  return { ...tail, items: items.slice(cut), dropped: true }
+}
 
 /** The tail's read, answered: the lines, or one of the three refusals that
  * show a Message in place of the tail (71 LG.11). */
 type Tail =
-  | { kind: 'loaded'; lines: LogLine[]; truncated: boolean }
-  | { kind: 'unknown' }
-  | { kind: 'unavailable' }
-  | { kind: 'failed' }
+  Loaded | { kind: 'unknown' } | { kind: 'unavailable' } | { kind: 'failed' }
 
 /** The read's answer, with the two the screen never holds: the session's end
  * (401 and 403 `session-not-administrator`) signs the app out instead (71
@@ -89,23 +142,6 @@ function logName(log: string, instances: Instance[] | null): string {
   }
 }
 
-/** The lines of a 200 body, or null when the body is not the contract's shape
- * (71 section 0): a body that is no object, or whose `lines` is no array of
- * `{time, text}` rows, is a failed read (71 LG.11). */
-function tailLines(
-  body: unknown,
-): { lines: LogLine[]; truncated: boolean } | null {
-  if (!isRecord(body) || !Array.isArray(body.lines)) return null
-  const lines: LogLine[] = []
-  for (const one of body.lines) {
-    if (!isRecord(one)) return null
-    if (typeof one.text !== 'string') return null
-    if (one.time !== null && typeof one.time !== 'string') return null
-    lines.push({ time: one.time === null ? null : one.time, text: one.text })
-  }
-  return { lines, truncated: body.truncated === true }
-}
-
 /** Reads one log's tail (71 LG.6): the 15 s limit is `call`'s. A network
  * failure, the time limit, a 502, any other status or key and a malformed
  * body are all the failed read (71 LG.11). */
@@ -119,10 +155,17 @@ async function readTail(log: string): Promise<TailAnswer> {
   if (sessionEnded(reply)) return { kind: 'ended' }
   if (sessionRevoked(reply)) return { kind: 'revoked' }
   if (reply.status === 200) {
-    const parsed = tailLines(reply.body)
-    return parsed === null
+    const body = reply.body
+    const lines = logLines(body)
+    return lines === null || !isRecord(body)
       ? { kind: 'failed' }
-      : { kind: 'loaded', lines: parsed.lines, truncated: parsed.truncated }
+      : {
+          kind: 'loaded',
+          items: held(lines),
+          truncated: body.truncated === true,
+          dropped: false,
+          cursor: typeof body.cursor === 'string' ? body.cursor : null,
+        }
   }
   const error = apiError(reply.body)
   if (reply.status === 404 && error?.key === 'log-unknown')
@@ -167,38 +210,62 @@ function downloadName(disposition: string | null, log: string): string {
     : cleaned
 }
 
-/** The lines oldest first: each a div.log-line of a time cell and the text
- * (71 LG.8), a div.log-day before the first timed line and before each line
- * whose local date differs from the previous timed line's (71 LG.9). A null
- * time keeps its cell empty and never starts a date row. */
-function logRows(lines: LogLine[]): ReactNode[] {
+/** One line (71 LG.8): the time cell and the text. Memoized, so an arriving
+ * batch renders its own rows alone. */
+const Line = memo(function Line({ line }: { line: Held }) {
+  return (
+    <div className="log-line">
+      {line.time === null ? (
+        <span />
+      ) : (
+        <time dateTime={line.time}>{lineTime(line.time)}</time>
+      )}
+      <span>{line.text}</span>
+    </div>
+  )
+})
+
+/** The rows oldest first: each line, a div.log-day before the first timed line
+ * and before each line whose local date differs from the previous timed line's
+ * (71 LG.9), and the gap rows (71 LG.26). A null time never starts a date
+ * row. */
+function logRows(items: Item[]): ReactNode[] {
   const rows: ReactNode[] = []
   let day: string | null = null
-  let n = 0
-  for (const line of lines) {
-    if (line.time !== null) {
-      const today = lineDay(line.time)
-      if (today !== day) {
-        rows.push(
-          <div className="log-day" key={`d${n++}`}>
-            {today}
-          </div>,
-        )
-        day = today
-      }
+  for (const item of items) {
+    if (!isLine(item)) {
+      rows.push(
+        <div className="log-gap" key={item.n}>
+          <Icon name="triangle-alert" />
+          {t('logs-gap')}
+        </div>,
+      )
+      continue
     }
-    rows.push(
-      <div className="log-line" key={`l${n++}`}>
-        {line.time === null ? (
-          <span />
-        ) : (
-          <time dateTime={line.time}>{lineTime(line.time)}</time>
-        )}
-        <span>{line.text}</span>
-      </div>,
-    )
+    if (item.day !== null && item.day !== day) {
+      day = item.day
+      rows.push(
+        <div className="log-day" key={`d${item.n}`}>
+          {day}
+        </div>,
+      )
+    }
+    rows.push(<Line line={item} key={item.n} />)
   }
   return rows
+}
+
+/** True while the tab is not hidden (71 LG.32). */
+function useTabVisible(): boolean {
+  const [visible, setVisible] = useState(
+    () => document.visibilityState !== 'hidden',
+  )
+  useEffect(() => {
+    const changed = () => setVisible(document.visibilityState !== 'hidden')
+    document.addEventListener('visibilitychange', changed)
+    return () => document.removeEventListener('visibilitychange', changed)
+  }, [])
+  return visible
 }
 
 export default function LogScreen({
@@ -259,10 +326,31 @@ export default function LogScreen({
   const [downloading, setDownloading] = useState(false)
   const inFlight = useRef(false)
   const fieldRef = useRef<HTMLInputElement>(null)
+  // Part C (71 LG.21 to LG.33). The switch, and the number of the first row
+  // that arrived after the reader left the end (LG.24, LG.25).
+  const [follow, setFollow] = useState(false)
+  const [unseenFrom, setUnseenFrom] = useState<number | null>(null)
+  const visible = useTabVisible()
+  // The last cursor held (LG.22) and whether the next 200 is the user's to
+  // hear of (LG.30).
+  const cursorRef = useRef<string | null>(null)
+  const announce = useRef(false)
+  // Whether the reader is at the end (LG.24): after a tail read, a Jump or a
+  // scroll of theirs to the end. While they are, the box goes back to its end
+  // whenever it or its rows change size. The sizes last seen tell a scroll of
+  // the reader's from one a change of size brought.
+  const atEndRef = useRef(true)
+  const sizeRef = useRef<string | null>(null)
+  // Where the box was last seen or put: a scroll of the reader's whose event
+  // has not come yet shows against it.
+  const topRef = useRef(0)
+  const boxRef = useRef<HTMLDivElement | null>(null)
   if (shown !== shownLog) {
     setShown(shownLog)
     setTail(null)
     setRetried(false)
+    setFollow(false)
+    setUnseenFrom(null)
   }
   // A named log leaves no bare resolution behind (71 LG.1): the bare `#/logs`
   // resolves again each time it is opened, so a past resolution must not flash
@@ -332,7 +420,14 @@ export default function LogScreen({
     (r: TailAnswer) => {
       if (r.kind === 'ended') onSignedOut('ended')
       else if (r.kind === 'revoked') onSignedOut('revoked')
-      else setTail(r)
+      else {
+        if (r.kind === 'loaded') {
+          cursorRef.current = r.cursor
+          atEndRef.current = true
+          setUnseenFrom(null)
+        }
+        setTail(r)
+      }
     },
     [onSignedOut],
   )
@@ -362,17 +457,158 @@ export default function LogScreen({
     })
   }
 
+  /** The box to its end, and where that is noted. */
+  const toBottom = useCallback((box: HTMLElement) => {
+    box.scrollTop = box.scrollHeight
+    topRef.current = box.scrollTop
+  }, [])
+
+  // The stream (71 LG.22 to LG.33): open while the switch is On and the tab is
+  // shown; the cleanup aborts it, which frees the session's stream slot.
+  useEffect(() => {
+    if (!follow || !visible || shownLog === null) return
+    const log = shownLog
+    const stopped = new AbortController()
+    const { signal } = stopped
+    let wait: ReturnType<typeof setTimeout> | undefined
+
+    /** The switch back to Off, with the reason in the alert (LG.28). */
+    const off = (words: string) => {
+      setFollow(false)
+      setUnseenFrom(null)
+      setAlertText(words)
+      // The line that says Follow runs is no longer so.
+      setStatus((now) => (now === t('logs-follow-started') ? '' : now))
+    }
+    /** Appends rows, keeping the reader's place (LG.24). */
+    const append = (more: Item[]) => {
+      const el = boxRef.current
+      if (
+        el !== null &&
+        el.scrollTop < topRef.current &&
+        !atEnd(el) &&
+        (sizeRef.current === null || sizeRef.current === sizeOf(el))
+      )
+        atEndRef.current = false
+      const first = more[0]
+      if (!atEndRef.current && first !== undefined)
+        setUnseenFrom((n) => n ?? first.n)
+      setTail((now) => (now?.kind === 'loaded' ? grown(now, more) : now))
+    }
+
+    async function run(): Promise<void> {
+      let badCursor = false
+      // When the last lost stream ended, and whether this request reopens one.
+      let endedAt: number | null = null
+      let reopening = false
+      for (;;) {
+        const end = await followLog(log, cursorRef.current, signal, {
+          open: () => {
+            badCursor = false
+            reopening = false
+            if (announce.current) setStatus(t('logs-follow-started'))
+            announce.current = false
+          },
+          lines: (lines, cursor) => {
+            if (cursor !== null) cursorRef.current = cursor
+            append(held(lines))
+          },
+          gap: () => append([{ n: serial++, gap: true }]),
+        })
+        if (signal.aborted) return
+        if (end.kind === 'refused') {
+          const { reply } = end
+          if (sessionEnded(reply)) return onSignedOut('ended')
+          if (sessionRevoked(reply)) return onSignedOut('revoked')
+          const key = apiError(reply.body)?.key
+          if (reply.status === 400 && key === 'log-bad-cursor') {
+            if (badCursor) return off(t('logs-follow-failed'))
+            // The journal no longer holds the cursor: the tail anew (LG.27).
+            badCursor = true
+            const r = await readTail(log)
+            if (signal.aborted) return
+            if (r.kind !== 'loaded') {
+              if (r.kind === 'ended' || r.kind === 'revoked') return apply(r)
+              return off(t('logs-follow-failed'))
+            }
+            apply(r)
+            continue
+          }
+          if (reopening) return off(t('logs-follow-lost'))
+          if (reply.status === 429 && key === 'log-streams-full')
+            return off(t('api-log-streams-full'))
+          if (reply.status === 503 && key === 'log-unavailable')
+            return off(t('api-log-unavailable'))
+          if (reply.status === 404 && key === 'log-unknown')
+            return off(t('api-log-unknown'))
+          return off(t('logs-follow-failed'))
+        }
+        if (end.kind === 'failed')
+          return off(t(reopening ? 'logs-follow-lost' : 'logs-follow-failed'))
+        if (endedAt !== null && Date.now() - endedAt < LOST_WITHIN_MS)
+          return off(t('logs-follow-lost'))
+        endedAt = Date.now()
+        await new Promise((resolve) => {
+          wait = setTimeout(resolve, REOPEN_AFTER_MS)
+        })
+        if (signal.aborted) return
+        reopening = true
+      }
+    }
+    void run()
+    return () => {
+      stopped.abort()
+      clearTimeout(wait)
+    }
+  }, [follow, visible, shownLog, apply, onSignedOut])
+
+  /** The switch (LG.22, LG.33): inactive until the tail's cursor is held. */
+  function toggleFollow(on: boolean): void {
+    if (tail?.kind !== 'loaded') return
+    announce.current = on
+    setFollow(on)
+    setUnseenFrom(null)
+    setAlertText('')
+    setStatus(on ? '' : t('logs-follow-stopped'))
+  }
+
+  // However Jump leaves (Follow ended, the box scrolled to its end by hand),
+  // a focus on it goes to the box, as on a press (LG.25), not to the body.
+  const jumpRef = useCallback(
+    (button: HTMLButtonElement) => () => {
+      if (document.activeElement === button) boxRef.current?.focus()
+    },
+    [],
+  )
+
+  /** Jump to newest (LG.25): the box to its end, and the focus on it, as the
+   * button leaves. */
+  function jump(): void {
+    const el = boxRef.current
+    if (el === null) return
+    atEndRef.current = true
+    toBottom(el)
+    setUnseenFrom(null)
+    el.focus()
+  }
+
   // The lines the filter lets through (71 LG.14): the text, lowercased,
   // contains the value, lowercased; the time is not matched. The deferred
   // value keeps the typing smooth over the memoized list (fe/DESIGN.md 5.3).
   const deferredFilter = useDeferredValue(filterText)
-  const shownLines = useMemo(() => {
-    const lines = tail?.kind === 'loaded' ? tail.lines : []
+  const shownItems = useMemo(() => {
+    const items = tail?.kind === 'loaded' ? tail.items : []
     const needle = deferredFilter.toLowerCase()
     return needle === ''
-      ? lines
-      : lines.filter((l) => l.text.toLowerCase().includes(needle))
+      ? items
+      : items.filter((i) => !isLine(i) || i.text.toLowerCase().includes(needle))
   }, [tail, deferredFilter])
+  const rows = useMemo(() => logRows(shownItems), [shownItems])
+  // Jump's count: the unseen lines the filter, as it is now, lets through.
+  const newCount =
+    unseenFrom === null
+      ? 0
+      : shownItems.filter((i) => isLine(i) && i.n >= unseenFrom).length
 
   /** The status text of a filter (71 LG.15): the count of the lines the text
    * lets through, or the no-match words when none do; nothing while the field
@@ -380,12 +616,13 @@ export default function LogScreen({
   function filterCount(text: string): string {
     if (text === '' || tail === null || tail.kind !== 'loaded') return ''
     const needle = text.toLowerCase()
-    const hits = tail.lines.filter((l) =>
+    const lines = tail.items.filter(isLine)
+    const hits = lines.filter((l) =>
       l.text.toLowerCase().includes(needle),
     ).length
     return hits === 0
       ? t('logs-no-match')
-      : t('logs-filter-count', String(hits), String(tail.lines.length))
+      : t('logs-filter-count', String(hits), String(lines.length))
   }
 
   /** The field typed (71 LG.14, LG.15): the filter takes the text and the
@@ -457,14 +694,53 @@ export default function LogScreen({
     else setAlertText(t('logs-download-failed'))
   }
 
-  // The box is scrolled to its end once the answer is on screen (71 LG.7):
-  // the newest line in view. Focus stays on the h1; the box is a Tab stop of
-  // its own, so the lines scroll by keyboard (2.1.1).
-  const boxRef = useRef<HTMLDivElement>(null)
-  useEffect(() => {
+  // The box is scrolled to its end once the answer is on screen (71 LG.7),
+  // and with arriving rows while the reader is at the end (LG.24), instantly.
+  // Focus stays where it is; the box is a Tab stop of its own, so the lines
+  // scroll by keyboard (2.1.1).
+  useLayoutEffect(() => {
     const el = boxRef.current
-    if (el !== null) el.scrollTop = el.scrollHeight
+    if (el !== null && atEndRef.current) toBottom(el)
+  }, [tail, rows, toBottom])
+  // The sizes are noted with a new tail alone: a filter's change stays unseen,
+  // so the scroll the browser makes for it is not taken for the reader's.
+  useLayoutEffect(() => {
+    const el = boxRef.current
+    if (el !== null) sizeRef.current = sizeOf(el)
   }, [tail])
+
+  // Sizes change without new rows too (a late font, the filter cleared, the
+  // window resized): the box and its rows' wrapper are watched.
+  const watchBox = useCallback(
+    (box: HTMLDivElement) => {
+      boxRef.current = box
+      const observer =
+        typeof ResizeObserver === 'undefined'
+          ? null
+          : new ResizeObserver(() => {
+              if (atEndRef.current) toBottom(box)
+              sizeRef.current = sizeOf(box)
+            })
+      observer?.observe(box)
+      if (box.lastElementChild !== null) observer?.observe(box.lastElementChild)
+      return () => {
+        observer?.disconnect()
+        boxRef.current = null
+      }
+    },
+    [toBottom],
+  )
+
+  /** A scroll of the reader's says whether they are at the end; one that
+   * comes with a changed size is the browser's and says nothing. */
+  function scrolled(box: HTMLDivElement): void {
+    const seen = sizeRef.current
+    sizeRef.current = sizeOf(box)
+    topRef.current = box.scrollTop
+    if (seen !== null && seen !== sizeRef.current) return
+    atEndRef.current = atEnd(box)
+    if (atEndRef.current) setUnseenFrom(null)
+  }
 
   if (shownLog === null) {
     // The bare route resolves to a log once the list answers (71 LG.1).
@@ -480,8 +756,27 @@ export default function LogScreen({
   // The filter field and the Download note exist only over a log with lines
   // (71 LG.13, LG.20): no filter over nothing, and no note over a field that
   // is not there.
-  const filterable = tail?.kind === 'loaded' && tail.lines.length > 0
+  const filterable = tail?.kind === 'loaded' && tail.items.some(isLine)
   const filtering = filterable && filterText !== ''
+
+  // The Follow switch (71 LG.21): its label, the switch and its word are one
+  // item of the toolbar; aria-disabled while there is no tail to follow from.
+  const followSwitch = (
+    <span className="check">
+      <label htmlFor="logs-follow">{t('logs-follow')}</label>
+      <input
+        type="checkbox"
+        role="switch"
+        id="logs-follow"
+        checked={follow}
+        aria-disabled={tail?.kind !== 'loaded' || undefined}
+        onChange={(e) => toggleFollow(e.target.checked)}
+      />
+      <span aria-hidden="true">
+        {follow ? t('logs-follow-on') : t('logs-follow-off')}
+      </span>
+    </span>
+  )
 
   // The Download button (71 LG.17, LG.18): the toolbar row's last control,
   // its icon aria-hidden, and aria-disabled, never disabled, so the focus
@@ -569,7 +864,10 @@ export default function LogScreen({
         // loading text is read politely, and 300 ms in the skeleton stands
         // in the box's place.
         <>
-          <div className="logs-tools">{downloadButton}</div>
+          <div className="logs-tools">
+            {followSwitch}
+            {downloadButton}
+          </div>
           <p className="logs-status" role="status">
             {status}
           </p>
@@ -588,8 +886,8 @@ export default function LogScreen({
         <>
           {/* The toolbar's row (71 LG.5): the filter field first (LG.13),
               the Clear button inside its row while the field holds text
-              (LG.16), and Download last (LG.17); the Follow switch (part C)
-              joins them. The field's hint is the filter's last child (71
+              (LG.16), then the Follow switch (LG.21) and Download last
+              (LG.17). The field's hint is the filter's last child (71
               review LG.5, LG71c): below 45em it flows under the input, and
               from 45em the toolbar's grid places it on the row under the
               controls, Download aligned to the field's bottom. The status
@@ -635,6 +933,7 @@ export default function LogScreen({
                 </p>
               </div>
             )}
+            {followSwitch}
             {downloadButton}
           </div>
           {/* The Download note (71 LG.20): while the filter holds text, the
@@ -657,21 +956,41 @@ export default function LogScreen({
             role="region"
             tabIndex={0}
             aria-label={t('logs-lines', logName(shownLog, instances))}
-            ref={boxRef}
+            ref={watchBox}
+            // Back at the end by the reader, nothing is new (71 LG.24).
+            onScroll={(e) => scrolled(e.currentTarget)}
           >
             {tail.truncated && (
               <p className="logs-note">{t('logs-truncated')}</p>
             )}
-            {tail.lines.length === 0 ? (
-              <p className="muted">{t('logs-empty')}</p>
-            ) : shownLines.length === 0 ? (
-              // No line matches (71 LG.15): the words stand in place of the
-              // lines, as the empty log's do, and say it in the status.
-              <p className="muted">{t('logs-no-match')}</p>
-            ) : (
-              logRows(shownLines)
-            )}
+            {tail.dropped && <p className="logs-note">{t('logs-dropped')}</p>}
+            {/* The rows' own wrapper, whose height is watched. */}
+            <div>
+              {tail.items.length === 0 ? (
+                <p className="muted">{t('logs-empty')}</p>
+              ) : deferredFilter !== '' && !shownItems.some(isLine) ? (
+                // No line matches (71 LG.15): the words stand in place of the
+                // lines, as the empty log's do, and say it in the status.
+                <p className="muted">{t('logs-no-match')}</p>
+              ) : (
+                rows
+              )}
+            </div>
           </div>
+          {/* Jump to newest (71 LG.25): after the box, while lines arrived out
+              of view. */}
+          {follow && newCount > 0 && (
+            <button
+              ref={jumpRef}
+              type="button"
+              className="secondary"
+              onClick={jump}
+            >
+              <Icon name="arrow-down" />
+              {t('logs-jump')}
+              <span>{t('logs-jump-count', String(newCount))}</span>
+            </button>
+          )}
         </>
       ) : (
         // The tail's refusal (71 LG.11, LG.37): the Message in place of the

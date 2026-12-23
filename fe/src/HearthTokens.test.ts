@@ -1011,7 +1011,7 @@ test('H1a.12 guard: the sizes that moved are the controls, and H2a draws with th
     '.strata-prepare .field-control > p: min-width: 0',
     // Brief 111 (GS111.6, GS111.7): the model name and the reason shrink to the row, the instance link keeps 24px.
     '.gateway-routes-head .mono: min-width: 0',
-    '.gateway-routes-by + ul a: min-height: 24px',
+    '.gateway-routes-instances a: min-height: 24px',
     '.gateway-routes-reason: min-width: 0',
     // Brief 16, slice 17e (17e.4, the 17e check) reserved a line for the
     // section's status so the table under it would not jump; the 17e amendment

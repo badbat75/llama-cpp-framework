@@ -6349,6 +6349,14 @@ fn gq2c_no_row_while_not_installed() {
 }
 
 #[test]
+fn gq2c_an_unreadable_file_answers_no_row_and_says_why() {
+    isolated(
+        "tests::gq2c_an_unreadable_file_answers_no_row_and_says_why",
+        crate::tests::gq2c_gateway_row::gq2c_an_unreadable_file_answers_no_row_and_says_why_phase,
+    );
+}
+
+#[test]
 fn gq2c_the_answer_json_carries_the_row() {
     isolated(
         "tests::gq2c_the_answer_json_carries_the_row",

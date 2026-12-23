@@ -134,7 +134,7 @@ const timeOf = (): HTMLTimeElement | null =>
 
 /** The time the line names, as brief 63 decision 10 gives it. */
 const shortTime = (d: Date) =>
-  d.toLocaleTimeString(undefined, { timeStyle: 'short' })
+  d.toLocaleTimeString(undefined, { timeStyle: 'medium' })
 const dayTime = (d: Date) =>
   d.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 
@@ -276,7 +276,7 @@ test('63 SL.3: the line takes no focus, and the run status keeps its text', asyn
 
 // ── SL.4: the time ──────────────────────────────────────────────────────
 
-test('63 SL.4: the time is the last good answer moment: dateTime its ISO string, the text the short time on today', async () => {
+test('63 SL.4: the time is the last good answer moment: dateTime its ISO string, the text the time with seconds on today (124 GS124.5)', async () => {
   const { drawn } = await open(
     { instances: seq(good(), FAIL.reject!) },
     SAME_DAY,

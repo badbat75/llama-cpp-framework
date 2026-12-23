@@ -1025,6 +1025,8 @@ test('section 4 (1.4.12): every fixed height is a box without text, and the cont
     // log box holds its lines in a scroll box of that height.
     '.logs-skeleton',
     '.logs-box',
+    // Brief 71 LG.25: the same scroll box, shorter while Jump shows under it.
+    '.logs-box:has(+ button)',
     // Brief 70 MT.19: the node history's chart is an svg drawn at a fixed height.
     '.node-history-plot > svg',
   ]
