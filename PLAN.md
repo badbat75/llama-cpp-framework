@@ -566,10 +566,9 @@ restart of the node, in step 42's order.
   on the gateway); the clients one single node, with no names, keys or
   addresses (user, 2026-12-23: not that much detail on the client); the same facts in words
   beside the drawing, and still lines under `prefers-reduced-motion`; the animation costs nothing with the window hidden.
-- Designed (ARCHITECTURE.md "The live traffic of each path (LT)"), brief 132. Built 2026-12-23: the gateway's counting and speeds, the paths
-  and service names, the bff's stream, the page's tree with its live words, tokens per second and waves (LT1 to LT4c), its
-  window with the session kept (LT5, LT7) and the token counts in the frame (LT6a). Left, as one page slice: LT6b (the counts on the page)
-  and LT8 (the folding branches).
+- Designed (ARCHITECTURE.md "The live traffic of each path (LT)"), briefs 132, 134 and 135. Built, reviewed and documented 2026-12-23: every
+  slice, LT1 to LT8. **Left: only the real thing**, a chat on this node watched in the window (the waves in and out, the token counts of
+  both engines, a branch folded while it works), after the install of 74977c57.
 - The look chosen by the user on the animated sketch (2026-12-23): the tree by path with wave lines, in place of the "Models offered"
   list (brief 132).
 - Added by the user (2026-12-23): in the box also the tokens per second of each engine (the concurrent sessions are the sketch's "N serving").
