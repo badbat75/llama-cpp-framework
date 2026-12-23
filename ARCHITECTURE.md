@@ -2110,8 +2110,8 @@ the node setting, else the default folder.
 
 The requirement: a model profile carries tags, shown as chips with suggestions as instance tags are (fe
 brief 15), for (1) labels and a filter on the web Models page, (2) routing: the gateway and the
-director pick a model by tag, (3) the model list the API offers to clients. (1) is built; (2) and (3)
-are designed below and not built (the gateway carries no tags today).
+director pick a model by tag, (3) the model list the API offers to clients. (1) is built; (2), the
+gateway's half, and (3) are designed in (6) below and not built (GW9; the gateway carries no tags today).
 
 **(1) Where the tags live: decided, a side record.** Options weighed: (a) llama.cpp's native `tags`
 preset key (`--tags`, "informational, not used for routing", `common/arg.cpp`; a reload unloads a
@@ -2124,7 +2124,7 @@ costs: a manager method and route, and keeping the record in step with the pool'
 - **The record**: `model-tags.ini`, keyed by the model profile id, written by the manager only, orphans
   pruned after every pool write (format, matching and mode:
   [DATA-MODEL.md](DATA-MODEL.md#21-where-each-file-is-who-writes-it-who-reads-it)). A hand edit of the
-  pool leaves an orphan until the next pool write (accepted, a label only); a rename writes only the
+  pool leaves an orphan until the next pool write (accepted: no instance serves an id the pool lacks, so it routes nothing); a rename writes only the
   name key, so tags never move.
 
 **(2) Grammar and checks.** `checks::tags_rule` (at most 8, each 1 to 32 of `a-z0-9-`, no
@@ -2153,23 +2153,47 @@ llama-server's argv or a shell.
 **(5) Suggestions: one vocabulary** (user, 2026-11-22). The instance, server profile and model profile
 tag fields all suggest the union of the three, from reads the fe already makes; no backend.
 
-**(6) The gateway and the client list** (designed, not built).
-- llama-server's own `/v1/models` carries no framework tags. The gateway's `GET /v1/models` was to carry
-  `tags` from the record (`model_tags::tags_of`, the field name llama-server uses); its list is read
-  from the backends' `GET /v1/models` since "The gateway" (2026-12-03), so the tags would be joined
-  there. A client talking to an instance's port directly sees no tags. Tags are visible to every API
-  client the gateway admits.
-- **Routing by tag: `"model": "tag:<tag>"`** (user, 2026-11-22). A profile name never holds `:`
-  (`checks::valid_model_profile_id`), so the prefix cannot shadow a name. Among several served profiles
-  with the tag, the gateway sets the order (proposed: one already loaded on a running instance, then
-  the first by name); none is the unknown-model answer.
+**(6) The gateway: routing by tag, and the tags in the client's list** (GW9, designed 2026-12-23 on the gateway as it stands; not built; the slices are in "The gateway").
+
+- **Where the gateway learns the tags**: the manager's `GatewayConfig` answer, pulled each 5 s, whose `models` rows gain `tags`, read from the record by the row's profile id. Not the instances
+  (llama-server never sees a tag) and not `EngineSync` (it carries wants and verdicts only). So a tag saved on the page routes within 5 s, with no restart, for both engines.
+  A record that cannot be read gives no tags and one log line when it begins, never a failed call: a label must not keep a deleted key alive in the gateway's last good answer.
+- **`"model": "tag:<tag>"`** (user, 2026-11-22), the prefix and the tag matched exactly. A served name never holds `:` (`checks::valid_model_profile_id`), so nothing is shadowed. Once the body is read, the gateway
+  turns the tag into **one served name**, under the table's lock, and from there the request is a request for that name: balance, affinity, the one retry, log and metrics are unchanged.
+  - **Which names carry a tag**: those whose profile has it, the profile the balance would serve the name under now (two profiles may share a name), else that of the first instance by name that holds it.
+  - **Which one is served**: only a name a backend can serve **now** (rules 1 and 2 of "In the gateway"). Among several: a model loaded or sleeping, then loading, then the rest (the ranks of "Balancing"; a dead Strata engine
+    last), then the first by name. Load is not weighed between names: the answer stays the same model from turn to turn while the ranks do, which keeps the prompt cache.
+  - **A tag never starts, stops, holds or switches an engine**: it makes no want. A name asks for a model, and may wait for it; a tag asks for whatever is there. So two engines that take turns and both carry `chat` are served by the one
+    that is up, and the tag never takes the machine from it. The shapes weighed:
+
+    | Shape | Verdict |
+    | --- | --- |
+    | **Running only (chosen)** | Nobody is surprised; no change to the hold or the manager. While no engine with the tag is up the client gets 503 and asks by name to bring one back |
+    | Also starts a stopped, marked one when nothing of its group is up | Kinder after a stop; the gateway must judge groups from rows up to 5 s old and drop the want when a member comes up. Waits until asked |
+    | As a name: held, and switches at idle | The first tag by name would evict an engine nobody asked to stop. Rejected |
+
+  - Within a running llama.cpp instance the model is still loaded by the instance when it is not (autoload), as for a name: with no tagged model loaded this can unload an idle one past `--models-max`.
+  - **Nothing to serve**: no instance has a name with the tag that a request by that name would find (an unknown tag, an empty one, or only on stopped instances without the start mark): 404 `model_not_found`. Some has, but none can serve now
+    (stopped and startable, on its way up or down, closed for a switch, not probed yet, down): 503 `model_unavailable`. If the chosen backend closes between the two judgements it is the same 503, never a hold. No new code and no new text.
+- **The names on the wire**: the backend receives the real served name, written over the value of `model` in its span; every other byte of the body stays. It must be real: llama-server's router refuses a name it does not
+  serve, Strata may (`--strict-model`), and llama-server's embeddings and rerank answers echo the request's `model` (`server-common.cpp`, `format_embeddings_response_oaicompat`). **The client reads back the name the engine
+  writes**, exactly as if it had asked by name, streams included: the answer is relayed untouched, and the client learns which model answered.
+- **Conversation affinity** is keyed by the served name, so a conversation by tag and by name share one entry. When the tag's answer moves to another model the conversation moves with it and its prompt is processed again: accepted, that is what a tag means.
+- **Log and metrics**: the request line's `model` is the served name, plus `tag` (cut at 256, present only when a tag was resolved); an unresolved one has `model` as it was asked, `tag:...`. Metrics carry the served name and no
+  tag label (an unresolved tag is `model=""`, by the cardinality rule). The manager's action log has nothing to say: a tag asks it for nothing.
+- **`GET /v1/models`**: every row gains `tags`, a list, `[]` for none (the key llama-server's own list uses, `server-models.cpp` `get_router_models`), of the profile chosen as above. Whoever may read the list sees them: every key,
+  and everybody on a node with no key. `tag:<tag>` is not a row of the list: it is no model, and a picker would show it as one.
+- **Skew**: `tags` is an additive field of the reply, so `PROTOCOL` stays, as for `keyless`. An older manager sends none: read as `[]`, a tag is 404. An older gateway ignores it: a tag is 404 as today. A `tags` that is
+  not a list of texts is no answer, as every field of a wrong type. macOS has no gateway and no tags: nothing. Windows: the manager's side is the shared code; the gateway's comes with GW8, nothing of its own.
 - The director (step 14) copies the record's sections with the profiles it pushes (a profile copied
-  without its section arrives untagged).
+  without its section arrives untagged), and its answer carries the same `tags`.
 
 **Trust boundaries.** Tags are written only by a `pai` member through the manager (`configure`; the
 bff as the signed-in user through the `As` method), judged by the manager, which fails closed (a
 refused list writes nothing; an unknown id writes nothing). Readers are signed-in administrators, any
-manager client, and later API clients through the gateway, who learn the tags and nothing else.
+manager client, and (GW9) API clients through the gateway, who learn the tags and nothing else. With GW9 a tag also
+directs requests, so a `pai` member who moves one moves its clients to another served model: no more than renaming a
+model already does. A client's `tag:` text is only compared with the source's tags; it can start or stop nothing.
 
 **(8) Decisions (user, 2026-11-22).** 1. A side record, not llama.cpp's `tags` key (the architect had
 recommended the key). 2. A tags-only save asks no restart. 3. One shared vocabulary for instance,
@@ -3758,7 +3782,7 @@ The director is a role because it shares the manager's protocol and checks; the 
 
 ### Where its configuration comes from
 
-One answer, the same from both sources: `{revision, keys: [{id, sha256}], keyless, options, backends: [{name, address, state, group, startable, models: [{name, profile}]}]}`.
+One answer, the same from both sources: `{revision, keys: [{id, sha256}], keyless, options, backends: [{name, address, state, group, startable, models: [{name, profile}]}]}` (GW9a: each model gains `tags`).
 `profile` is an **opaque token the gateway compares for equality only**: that is what keeps the cross-node question out of it.
 
 **One node: the manager.** The read `GatewayConfig()`, pulled each 5 s (a D-Bus call, a pipe call on Windows).
@@ -3789,7 +3813,7 @@ One answer, the same from both sources: `{revision, keys: [{id, sha256}], keyles
   always works.
 - **A row is named `llama.cpp-<id>` and carries no label**: the id is in the name and never changes, while a label does
   and would start a new metrics series and break a log search. Whoever shows it joins the label by id.
-- `options` is empty so far; GW9's trusted proxies are its first key, in the manager's record beside the keys.
+- `options` is empty: nothing uses it.
 
 **The pull**: on a blocking thread, so a slow manager delays no request and no probe. **At most one in flight**: a tick
 while one runs starts none, so answers are applied in order. Past **5 s** it is noted `no reply` and goes on; its **late
@@ -3829,13 +3853,13 @@ backend lists it with `source` `preset`, or with no `source` key when the backen
 - Only the state `running` is probed and routed to (`starting`, `stopping`, `stopped` and `failed` are not): a row that leaves it loses its health at once. A stopped one's names come from its render alone.
 - Health is keyed by the backend's name and holds the address it was measured at: an answer with another address, or a row gone or no longer `running`, resets it to unknown (not routed to), and a probe in flight for
   the old address is discarded. A row new or reset is probed at once, not at the next 10 s.
-- Match: `model` exactly a listed name (no aliases: the source names one). None: 404 `model_not_found`; listed and every backend down and none startable: 503.
+- Match: `model` exactly a listed name (no aliases: the source names one), or (GW9c) `tag:<tag>`, turned into one: "Tags on model profiles", (6). None: 404 `model_not_found`; listed and every backend down and none startable: 503.
 - Listed: the names of running instances and, from GW7a2, of stopped **startable** ones and of those on their way up or down ("Switching engines", "In the gateway").
 - A running Strata backend whose `/v1/models` is empty has lost its engine process: its server answers `/health` 200 and restarts the
   engine at the next chat request (read in its `terminal/serve/server.py`, seen 2026-12-20). It is down (one log line, not listed), and a
   request for the exact name its configuration serves still goes to it when no routable backend serves that name, never twice for one
   request; the wait is the ordinary first-byte limit. An empty list from llama.cpp changes nothing.
-- `GET /v1/models`: each listed name once, sorted, `{id, object: "model", created: 0, owned_by: "private-ai"}`. Built, never relayed: argv and paths stay inside.
+- `GET /v1/models`: each listed name once, sorted, `{id, object: "model", created: 0, owned_by: "private-ai"}` (GW9b: and `tags`). Built, never relayed: argv and paths stay inside.
 - Loading a model in a running instance stays the instance's (autoload). Starting a stopped one: "Switching engines". Later engines: the backend's row gains what its probe needs.
 - Nothing a client sends selects a host, and no redirect is followed: no SSRF. **Loop guard**: it sends `X-Private-AI-Gateway: 1` and answers 508 to a request that carries it.
 - Port squatting: after a stop a local process may take the port and read a prompt, up to 5 s with the source up; accepted, the port being open to local users anyway.
@@ -4113,7 +4137,7 @@ Waiting until asked: a switch to require keys with none (the gateway off is that
 
 - **Routes** (`POST`, JSON): `/v1/chat/completions`, `/v1/completions`, `/v1/responses`, `/v1/embeddings`, `/v1/rerank`. An allow list: `/slots`, `/props`, `/tools`,
   `/cors-proxy`, `/models/load`, `/lora-adapters`, `/v1/stream`, `/v1/chat/completions/control` and the rest are 404. Later: `/v1/messages`, audio, `/v1/realtime`.
-- **Body**: read whole, up to `BodySize` (32 MiB by default; 413), 60 s (408), forwarded **byte for byte**, kept for the one failover. Only spans are read (`serde_json` `raw_value`), never parsed and
+- **Body**: read whole, up to `BodySize` (32 MiB by default; 413), 60 s (408), forwarded **byte for byte** (GW9c: but for the value of `model` when it is a tag), kept for the one failover. Only spans are read, never parsed and
   written back: `serde_json` sorts keys, and the order of a tool schema's keys reaches the prompt.
 - **Headers** up: `Content-Type`, `Accept`, `Host`, `Content-Length`, the loop guard. Nothing of the client's: no key,
   cookie, `X-Conversation-Id`, `Origin`, query string. Down: status, `Content-Type`, `Retry-After`, `Cache-Control: no-store`, the body as it arrives.
@@ -4298,16 +4322,19 @@ Waiting until asked: a set per direction (B); keepalive on the bff's listener an
 ### The request log
 
 One JSON line per request when it ends, the refused ones included, written by a guard's `Drop`:
-`{"event":"request","client","forwarded_by","user_agent","key","route","model","backend","retried","queued_ms","waited_ms","status","stream","outcome","ms","first_byte_ms","prompt_tokens","completion_tokens"}`;
-`key` the id (absent while the node has no key), `queued_ms` the time waiting for a place (present only when the request waited), `waited_ms` the time held for an engine (GW7b2; which instance was started is in the manager's action log), `outcome` `done`, `refused`, `wait-timeout` (the switch's wait, or the wait for a place), `client-closed` (499 when no status was sent), `upstream-error` or `shutdown`, unknown fields absent.
+`{"event":"request","client","user_agent","key","route","model","backend","retried","queued_ms","waited_ms","status","stream","outcome","ms","first_byte_ms","prompt_tokens","completion_tokens"}`;
+`key` the id (absent while the node has no key), `tag` the tag asked for when one was resolved (GW9c, not built), `queued_ms` the time waiting for a place (present only when the request waited), `waited_ms` the time held for an engine (GW7b2; which instance was started is in the manager's action log), `outcome` `done`, `refused`, `wait-timeout` (the switch's wait, or the wait for a place), `client-closed` (499 when no status was sent), `upstream-error` or `shutdown`, unknown fields absent.
 
 - Never the prompt, the reply, a key or a rejected key's text. `user_agent`, `model`, `route` cut at 256 characters; a 401 has no `model`, a 404 `model_not_found` names the requested one (cut). A client gone while its body is read is `client-closed`, 499, not a 400.
 - Tokens from `usage` or `timings`: a JSON answer copied up to 1 MiB, in a stream the last `data:` event holding one, at most 1 MiB. Larger: absent.
 - **Linux**: stderr, the journal, which stamps it (no time field); retention and rate limiting are journald's. **Windows** (GW8): the same line with `time` (UTC, RFC 3339) in
   `%ProgramData%\private-ai\logs\gateway\requests.log`, 10 MiB, then `requests.previous.log` (SI4's `FileActionLog`, moved to `pai-core`), the MSI's folder for SYSTEM, Administrators, the
   service's SID and, to read, the bff's only: client addresses are personal data.
-- **Client address**: the peer. Only (GW9) when the peer is in the options' `TrustedProxies` (addresses, CIDRs) and `ForwardedHeader` names **one** header (`X-Forwarded-For` or `Forwarded`, RFC 7239; a proxy
-  may pass the other through from the client) the list is walked from the right over trusted addresses to the first that is not. Unparsable: the peer. Logged only, it decides nothing.
+- **Client address**: the peer. **Trusted proxies wait until asked** (designed, taken out of GW9 on 2026-12-23): the address is only logged and decides nothing, and no proxy is known in front of this gateway, so today the
+  setting would have no value to hold. What brings it back: a reverse proxy in front of the gateway (for TLS, or a name on the LAN), when every line would name the proxy; or a rule that decides by address, which needs it first.
+  Then: two keys of `gateway.ini`, in the `gateway` node setting beside the keepalive (which proxy stands before this listener is a fact of this machine, not of the source's `options`). `TrustedProxies` (addresses, CIDRs) and
+  `ForwardedHeader`, which names **one** header (`X-Forwarded-For` or `Forwarded`, RFC 7239; a proxy may pass the other through from the client). Only when the peer is trusted is the list walked from the right over trusted
+  addresses to the first that is not; unparsable: the peer; the line gains `forwarded_by`, the peer.
 
 ### Metrics (user, 2026-12-03)
 
@@ -4642,11 +4669,25 @@ Built: GW1 to GW5h and GW4m (above). Open, every one doable before the director:
   - (i) A unmarked while it runs: B is 503 `engine_not_startable`, and A is not touched;
   - (j) llama.cpp reinstalled with a request for B held: nothing is switched meanwhile, and one of the two is up afterwards.
 - **GW8, Windows** (designed 2026-12-23): GW8a to GW8h in "The gateway on Windows (GW8)".
-- **GW9, options and tags**: trusted proxies in the manager's record; `tag:<tag>` and `tags` in the list, `model` replaced in its span.
+- **GW9, tags** ("Tags on model profiles", (6); designed 2026-12-23, trusted proxies taken out). In order, each safe to deploy alone:
+  - **GW9a, the tags in the manager's answer.** `crates/core/src/client.rs` (`GatewayModel.tags`, written always, absent read as `[]`; `Default` for the literals; the comment on `options`), `crates/manager/src/manager/gateway.rs` (joined in
+    `gateway_config`, each engine's record through `service.rs` `read_model_tags`; a flag in `Notes`), one text in `cli.toml`. Done when: a tagged profile's rows carry its tags on both engines and both transports, an untagged one `[]`;
+    two Shadows of one profile carry the same; a save of tags changes the next answer and its `revision`; an unreadable record gives `[]` everywhere, the keys and rows still there, and one log line until it reads again; a reply with no `tags`
+    decodes as `[]`, one with a text or a number there is no configuration; `PROTOCOL` is unchanged.
+  - **GW9b, `tags` in `GET /v1/models`.** `crates/gateway/src/state.rs`, `balance.rs` (the tags of a name), `router.rs` `models`. Done when: every row has `tags`, `[]` for none, a held name's included; a name two instances serve under two profiles
+    shows those of the profile the balance picks; with an older manager's answer every row has `[]`; no `tag:` row.
+  - **GW9c, `tag:<tag>`.** `balance.rs` (the resolution, one lock), `relay.rs` (after the body is read and before the affinity's key; the span with `affinity.rs` `object_value`, a body whose `model` key it does not find, such as an escaped one, 400
+    `invalid_body`; for a tag `Refused::Hold` answers as `NoneUp`), `line.rs`, `log.rs`. Done when, with stub backends:
+    - the backend gets the served name and otherwise the same bytes (odd spacing, key order and an escaped tag value kept or replaced as said), the right `Content-Length`, and the retry's body is the same; a request by name is still byte for byte;
+    - of two tagged models the loaded one is chosen, whatever its name; of two alike the first by name, each time; a healthy one before a dead Strata engine;
+    - the running engine of two that take turns is chosen though the stopped, startable one is first by name; with only the startable one left it is 503 `model_unavailable` at once, and the next `EngineSync` report has no `wanted`; the same for one closed or starting;
+    - an unknown tag, `tag:` alone, `TAG:x` and a tag only on an unmarked stopped instance are 404; a name whose tagged profile is not the one the balance serves is not chosen;
+    - a conversation begun by tag and continued by name stays on its backend; the answer, stream or not, reaches the client byte for byte;
+    - the log line has the served name and `tag`; an unresolved one `model` as asked and no `tag`; the metrics have the served name, and `model=""` for an unresolved tag.
 - **GW10b, GW10c, the web UI** for turns and the start mark (brief 127), after GW10a and shipped only once GW7a2 runs, or the page would promise what no request does. For the brief: `phase` is `waiting`, not `draining`; `on-request-effect-wait` says that the running one keeps answering and stops only once it has nothing to answer, at least 2 minutes after its start, and that a request waits at most 15 minutes, then is refused; `switching-when-idle` says that it stops for `{0}` as soon as it is idle. An instance without Start on request is **never stopped** by a request and, while it runs, blocks its alternatives: the "Two permissions" row and GW10.10 change (`stops-others` and `stops-this` count marked instances only, `stops-this` only when this one is marked; a new line for each side of the block: the ticked unmarked ones that keep this one from starting, and this one, unmarked, that keeps the ticked ones from starting; `unmarked` says they are neither started nor stopped).
 - With step 14: `Source = director`, the certificate, the disk cache, `<name>@<node>`.
 
-Waiting until asked: a metrics-only key, foreign servers and their keys and TLS, TLS for clients, expiry, per-key models, quotas, weights, per-backend concurrency, macOS.
+Waiting until asked: trusted proxies ("The request log"), a tag that starts a stopped engine, a metrics-only key, foreign servers and their keys and TLS, TLS for clients, expiry, per-key models, quotas, weights, per-backend concurrency, macOS.
 
 **Decisions.** None open but GQ7's reading. The user (2026-12-03): only instances marked `GatewayStart`, off until set; 120 s fixed; the manager decides. (2026-12-23): a switch only when the current engine is idle, at once; 15 min at most for the one that waits. The step 14 lines are proposals for that step.
 

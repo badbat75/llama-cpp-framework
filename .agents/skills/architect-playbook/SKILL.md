@@ -106,3 +106,4 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
 - When something new can start a unit by itself, list everything that stops a unit meaning to start it again (package scripts, a re-key, sweeps) and give each a hold the starter reads.
 - Before letting a reference be re-pointed, list the files keyed by its holder (state folder, snapshots, learnt tables), not only the readers of the configuration.
 - On Windows a MajorUpgrade or repair resets a service's start type, and a client of a named pipe checks the pipe's owner: any user can create a free pipe name.
+- A served name can belong to two model profiles on two instances: anything joined to a name uses the profile the balance picks (`Table::serving`'s first), not the first row with that name.
