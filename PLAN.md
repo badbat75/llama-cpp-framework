@@ -447,8 +447,9 @@ Waiting for a start, a measurement or upstream:
 - **NemoChonk's graph reallocations** (user, 2026-12-23; 42725 log lines in two days): the patch is written, proven on CPU with a tiny
   random model and reviewed, in `patches/llama.cpp/next/` because v1.2.0 has no `nemochonk`. Run on the real model on 2026-12-23
   and taken off again (the user: only if nothing gets worse): the same answers token by token (51 requests), 0 `sched_graph_realloc` lines
-  against 2014 a pass, prefill of a 98.8k prompt 1603 t/s against 1070-1096, but decode 4 to 7 % slower (long 65 t/s against 69.7; at 98.8k
-  59.7 against 61.4), VRAM up to 58 MiB less. Raw results: `~/.cache/private-ai/nemo-realloc/live-2026-12-23` on this machine. Left: which of
+  against 2014 a pass, prefill of a 98.8k prompt 1603 t/s against 1070-1096, but decode slower, by 1.4 % in a growing conversation, 3 % past
+  95k tokens and about 6 % in long, short and image answers; VRAM 29 to 117 MiB less on the second card (figures:
+  `patches/llama.cpp/README.md`). Raw results: `~/.cache/private-ai/nemo-realloc/live-2026-12-23` on this machine. Left: which of
   the patch's two parts costs the decode and which gives the prefill, a version that keeps the second alone, then a second live run (user's
   go-ahead). Into this node's build only then, and out of `next/` at the first release that has `nemochonk`.
 - **At the next llama.cpp release, patch 0006 needs one context line refreshed** (`hparams.n_embd_out()` is `n_embd_nextn()` upstream, seen at

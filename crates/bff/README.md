@@ -622,9 +622,13 @@ None asks the manager. On Windows the traffic route and the `5m` speeds answer 4
   is the average prompt length (processed and cached) behind it; `average` is `{"prefill",
   "generation"}` over the range, each `{"rate", "context"}` or `null`; `untimed` counts the answers
   with no usable timings. `marks` are the changes inside the range, newest first:
-  `{"t", "instance", "kind", "version"}`, `kind` `version` (with the new engine version) or
-  `settings` (`version` `null`). It fails as the node's metrics history does
-  ([below](#the-logs-and-the-nodes-metrics); `tests/sh4_speeds.rs`).
+  `{"t", "instance", "kind", "version", "before", "after"}`, `kind` `version` (with the new engine
+  version) or `settings` (`version` `null`). `before` and `after` are the answers of that instance
+  from the previous change to this one and from this one to the next, also outside the range:
+  `{"answers", "prefill", "generation"}`, a phase `{"rate", "context"}` or `null`, both `null`
+  under 20 answers; a side is `null` when the store holds no sums for it (SH10a, cc4d1a6d;
+  `tests/sh4_speeds.rs`). The history fails as the node's metrics history does
+  ([below](#the-logs-and-the-nodes-metrics)).
 - **`GET /api/gateway/speeds/configurations`** answers `{"configurations": [{"config", "name",
   "engine", "instances", "first", "last"}]}`: every configuration with a history, `name` and
   `engine` those of the newest answer, `first` and `last` in Unix seconds.
@@ -2055,7 +2059,9 @@ traffic** in Settings > Gateway, which reads none of the traffic itself.
 - **`#/speeds/<config>`** shows prefill, generation and conversation length on one time axis, over
   1 h, 4 h, 24 h, 7 d, 30 d or 1 y, with each speed's average and its figures as a table, and a
   choice of instance when there are several. Changes of settings or engine version are numbered on
-  the plots and listed below them.
+  the plots; below them a table gives each change's **Before** and **After** (prefill, generation,
+  length, answers; brief `fe/briefs/137-before-and-after-a-change.md`), or a plain list when no
+  change carries them.
 - **Reads**: the timed ones carry `poll=1` (every 60 s to every hour, by range, while the window is
   visible and Live updates is on); only opening the window and the user's choices move the idle
   deadline, so an open history window does not keep the session.

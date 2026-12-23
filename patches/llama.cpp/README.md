@@ -183,10 +183,23 @@ rejections, ubatches of 1 to 512, embedding inputs, a context crossing 2048 cell
 a test-only change, the CPU having no events). After the reserves, re-plans in both contexts: hundreds without
 the patch, 0 with it. Target logits and draft tokens with their probabilities: bit-identical.
 
-**Not measured.** Anything on a GPU: the `ggml_dup` branches (run on CPU by forcing them), the split copies,
-the fused top-k mask with fewer cells than `top_k`, speed, and memory. By the tensor shapes the draft's
-compute buffer may grow by a few MiB (embedding length x draft ubatch per added tensor) and the target's
-reserve not at all. Below `top_k` cells the indexer now runs.
+**Measured on the real model** (2026-12-23: NemoChonk-Nano-95B-A7B with its MTP draft on llama.cpp `b13550`,
+two R9700, only `libllama` replaced; two passes without the patch and two with it; not a bench.db campaign):
+
+| | Without | With |
+| --- | --- | --- |
+| Answers to the 51 requests, token by token (images: text) | | the same |
+| `sched_graph_realloc` lines a pass | 2014 | 0 |
+| Prefill, 98.8k-token prompt (t/s) | 1070-1096 | 1603 |
+| Decode, long answers (t/s) | 69.5-69.8 | 65.0-65.3 |
+| Decode, short answers (t/s) | 86.5-87.9 | 82.2-82.5 |
+| Decode after the 98.8k prompt (t/s) | 61.4 | 59.7-59.8 |
+| Decode, image requests (t/s) | 95.8-95.9 | 89.5-90.0 |
+| VRAM used at the end, second card (MiB; the first unchanged) | 31374-31433 | 31316-31345 |
+
+**Not in use:** decode was slower, so it was taken off this node again.
+
+**Not measured.** Which of the two changes costs the decode and which gives the prefill.
 
 **Confirming it is live.** After the load, requests from an empty context past 2048 tokens log no
 `sched_graph_realloc` line. That line is silent when the backend assignments changed, so also compare the splits.
