@@ -1026,6 +1026,8 @@ test('H1a.12 guard: the sizes that moved are the controls, and H2a draws with th
     '.logs-filter-row button: min-width: 32px',
     '.logs-status: min-height: 1lh',
     '.logs-box: min-height: 10rem',
+    // Brief 134 (LT134.9): the traffic window's box, with the same floor.
+    '.traffic-box: min-height: 10rem',
     '.log-line span: min-width: 0',
     // Brief 70 MT.26: the chart is a grid item that shrinks (a 256-character GPU
     // label wraps inside it), and the Figures summary is a 24 px target (MT.21).

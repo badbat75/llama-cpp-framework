@@ -1,18 +1,12 @@
 // fe/src/GatewayTree132.test.tsx
 // Brief 132 (fe/briefs/132-gateway-live-traffic.md), slice LT4a: the still tree
-// of Settings > Gateway. "132 LT132.n" is the brief's criterion n. Nothing of
+// of the live traffic window (brief 134 moved it from Settings > Gateway).
+// "132 LT132.n" is the brief's criterion n. Nothing of
 // LT4b (the stream, the words, the tokens per second) or LT4c (the waves).
 // Geometry, the two layouts and the lines on screen are the UX check's.
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import {
-  act,
-  cleanup,
-  render,
-  screen,
-  waitFor,
-  within,
-} from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import App from './App.tsx'
 import {
@@ -22,6 +16,7 @@ import {
   quiet,
   reply,
   SETTINGS,
+  shownText,
   startAt,
   type BffOptions,
   type SettingsBody,
@@ -107,7 +102,7 @@ async function open(body: unknown, options: BffOptions = {}) {
   })
   render(<App />)
   await screen.findByRole('button', { name: en('session-sign-out') })
-  navigate('#/settings/gateway')
+  navigate('#/traffic')
   return { bff, main: screen.getByRole('main') }
 }
 
@@ -123,16 +118,15 @@ async function drawn(body: unknown = TWO, options: BffOptions = {}) {
   return r
 }
 
-const section = () =>
-  document.querySelector<HTMLElement>('section#gateway-routes')!
+const section = () => document.querySelector<HTMLElement>('main')!
 const treeOf = () => section().querySelector<HTMLElement>('div.gateway-tree')!
 const text = (el: Element | null | undefined) =>
   el?.textContent?.replace(/\s+/g, ' ').trim() ?? ''
 const blocks = () =>
   Array.from(section().querySelectorAll<HTMLElement>('div.gateway-path'))
-const headings = () => blocks().map((b) => text(b.querySelector('h3')))
+const headings = () => blocks().map((b) => text(b.querySelector('h2')))
 const block = (heading: string) =>
-  blocks().find((b) => text(b.querySelector('h3')) === heading)!
+  blocks().find((b) => text(b.querySelector('h2')) === heading)!
 const leavesIn = (el: Element) =>
   Array.from(el.querySelectorAll<HTMLElement>('li.gateway-leaf'))
 const nameOf = (leaf: Element) =>
@@ -160,7 +154,7 @@ test.each<[string, unknown]>([
   async (_, endpoints) => {
     await drawn(routes(model(SWIFT, [inst({ endpoints })])))
     const last = blocks().at(-1)!
-    expect(text(last.querySelector('h3'))).toBe(
+    expect(text(last.querySelector('h2'))).toBe(
       en('gateway-traffic-unknown-paths'),
     )
     expect(leavesIn(section())).toHaveLength(1)
@@ -181,7 +175,9 @@ test.each<[string, unknown]>([
     )!
     expect(who.querySelector('a')).not.toBeNull()
     expect(who.querySelector('.mono')).toBeNull()
-    expect(text(who)).toBe(en('instance-name-auto', 'strata', '23622'))
+    expect(shownText(who).replace(/\s+/g, ' ').trim()).toBe(
+      en('instance-name-auto', 'strata', '23622'),
+    )
   },
 )
 
@@ -197,22 +193,10 @@ test('132 LT132.1, LT132.3: a path with no answeredByGateway has no gateway row'
 
 // ── LT132.2: the frame ──────────────────────────────────────────────────
 
-test('132 LT132.2: right after the status, one div.gateway-board holding one div.gateway-tree: the hidden svg, Clients, Gateway with the path, then one div.gateway-path per endpoint', async () => {
+test('132 LT132.2 (as 134 LT134.9): in the box, one div.gateway-board holding one div.gateway-tree: the hidden svg, Clients, Gateway with the path, then one div.gateway-path per endpoint', async () => {
   await drawn()
-  const status = section().querySelector('#gateway-routes-status')!
   const board = section().querySelector('div.gateway-board')!
-  // LT132.22 (LT4b): only the legend and its note may stand between.
-  const between: Element[] = []
-  for (
-    let e = status.nextElementSibling;
-    e !== null && e !== board;
-    e = e.nextElementSibling
-  )
-    between.push(e)
-  expect(after(status, board)).toBe(true)
-  expect(between.filter((e) => !e.matches('.gateway-legend, p.muted'))).toEqual(
-    [],
-  )
+  expect(board.closest('div#gateway-routes.traffic-box')).not.toBeNull()
   expect(section().querySelectorAll('.gateway-board')).toHaveLength(1)
   expect(board.children).toHaveLength(1)
   const tree = board.firstElementChild!
@@ -248,7 +232,7 @@ test('132 LT132.2, LT132.3: the endpoints in the answer order, the path prefix c
   ])
 })
 
-test('132 LT132.2: no model on any path: the one empty Message of the section, no h3 and no board', async () => {
+test('132 LT132.2: no model on any path: the one empty Message of the window, no h2 and no board', async () => {
   const { bff } = await open({ paths: [pathOf([])] })
   await waitFor(() =>
     expect(section().querySelector('#gateway-routes-message')).not.toBeNull(),
@@ -256,15 +240,15 @@ test('132 LT132.2: no model on any path: the one empty Message of the section, n
   await quiet(bff)
   expect(section().querySelectorAll('.gateway-routes-empty')).toHaveLength(1)
   expect(section().querySelector('.gateway-board')).toBeNull()
-  expect(section().querySelector('h3')).toBeNull()
+  expect(section().querySelector('h2')).toBeNull()
 })
 
 // ── LT132.3: a path ─────────────────────────────────────────────────────
 
-test('132 LT132.3: a path holds a node with an h3 in a code, and a list named by that h3 with the rows', async () => {
+test('132 LT132.3: a path holds a node with an h2 in a code (134 LT134.10), and a list named by that h2 with the rows', async () => {
   await drawn()
   const path = block('/chat/completions')
-  const h3 = path.querySelector('h3')!
+  const h3 = path.querySelector('h2')!
   expect(
     h3.closest('.gateway-node'),
     'the h3 is in the path node',
@@ -346,7 +330,7 @@ test('132 LT132.4: two engines serving one name stand each under its own path', 
 
 // ── LT132.5: paths not known ────────────────────────────────────────────
 
-test('132 LT132.5: rows with no known path stand once in a last block, with its h3 (no code) and the hint, never under a path', async () => {
+test('132 LT132.5: rows with no known path stand once in a last block, with its h2 (no code) and the hint, never under a path', async () => {
   await drawn(
     routes(
       model(SWIFT, [inst()]),
@@ -361,7 +345,7 @@ test('132 LT132.5: rows with no known path stand once in a last block, with its 
   ])
   const last = blocks().at(-1)!
   expect(treeOf().lastElementChild).toBe(last)
-  const h3 = last.querySelector('h3')!
+  const h3 = last.querySelector('h2')!
   expect(h3.querySelector('code')).toBeNull()
   const hint = last.querySelector('p.muted')!
   expect(text(hint)).toBe(en('gateway-traffic-unknown-paths-hint'))
@@ -410,7 +394,7 @@ test('132 LT132.6: name, state, who, reason, in that order; who is the link to t
   const who = leaf.querySelector('.gateway-leaf-who')!
   const link = who.querySelector('a')!
   expect(link.getAttribute('href')).toBe('#/instances/0f902a3d')
-  expect(link.textContent).toBe('Coding assistant')
+  expect(shownText(link).trim()).toBe('Coding assistant')
   const service = who.querySelector('span.mono.muted')!
   expect(service.textContent).toBe('strata@0f902a3d')
   expect(after(link, service)).toBe(true)
@@ -423,7 +407,7 @@ test('132 LT132.6: no reason, no reason element; an unlabelled instance is named
   await drawn()
   const leaf = leafOf('/chat/completions', SWIFT)
   expect(leaf.querySelector('.gateway-routes-reason')).toBeNull()
-  expect(leaf.querySelector('a')!.textContent).toBe(
+  expect(shownText(leaf.querySelector('a')!).trim()).toBe(
     en('instance-name-auto', 'strata', '23622'),
   )
 })
@@ -642,11 +626,12 @@ function atBlock(opening: RegExp): string {
 const worded = () =>
   routes(model(SWIFT, [inst({ label: 'Coder', routed: false, listed: false })]))
 
-test('132 LT132.10: the board is a size container with the table box lift; the row is the four-column grid, who in column 1 so the speed has columns 2 to the end, the reason across', async () => {
+test('132 LT132.10: the board is a size container with no lift of its own (134 LT134.10); the row is the four-column grid, who in column 1 so the speed has columns 2 to the end, the reason across', async () => {
   await drawn(worded())
   const board = section().querySelector('.gateway-board')!
   expect(styled(board, 'container-type')).toBe('inline-size')
-  expect(styled(board, 'box-shadow')).toBe('var(--shadow)')
+  for (const prop of ['box-shadow', 'border', 'border-radius', 'margin-top'])
+    expect([undefined, '0', 'none'], prop).toContain(styled(board, prop))
   const leaf = leafOf('/chat/completions', SWIFT)
   expect(styled(leaf, 'display')).toBe('grid')
   expect(styled(leaf, 'grid-template-columns')).toBe(
@@ -669,7 +654,7 @@ test('132 LT132.10: name, service, link, path code and reason shrink and break a
     ['the name', leaf.querySelector('.gateway-leaf-name')!],
     ['the service', leaf.querySelector('.gateway-leaf-who .mono')!],
     ['the link', leaf.querySelector('a')!],
-    ['the path code', block('/chat/completions').querySelector('h3 code')!],
+    ['the path code', block('/chat/completions').querySelector('h2 code')!],
     ['the reason', leaf.querySelector('.gateway-routes-reason')!],
   ] as const) {
     expect(styled(el, 'overflow-wrap'), what).toBe('anywhere')
@@ -769,7 +754,7 @@ async function live(...seq: unknown[]) {
       'cancelAnimationFrame',
     ],
   })
-  navigate('#/settings/gateway')
+  navigate('#/traffic')
   for (let n = 0; n < 10; n++) await settle()
   expect(section().querySelector('.gateway-tree'), 'the tree').not.toBeNull()
 }
@@ -799,7 +784,7 @@ test('132 LT132.4: an answer that changes nothing keeps every element; a new row
   expect(lines()).toHaveLength(blocks().length + leavesIn(section()).length)
 })
 
-test('132 LT132.11: the focused row leaves its path while the model and instance stay on another: the focus goes to the h2', async () => {
+test('132 LT132.11: the focused row leaves its path while the model and instance stay on another: the focus goes to the h1', async () => {
   await live(
     twoPaths(inst({ endpoints: BOTH })),
     twoPaths(inst({ endpoints: [RESPONSES] })),
@@ -807,7 +792,7 @@ test('132 LT132.11: the focused row leaves its path while the model and instance
   const link = leafOf('/chat/completions', SWIFT).querySelector('a')!
   act(() => link.focus())
   await step(5000)
-  expect(document.activeElement).toBe(section().querySelector('h2'))
+  expect(document.activeElement).toBe(section().querySelector('h1'))
 })
 
 test('132 LT132.11: the focused row stays while another path loses it: nothing moves', async () => {
@@ -822,7 +807,7 @@ test('132 LT132.11: the focused row stays while another path loses it: nothing m
   expect(document.activeElement).toBe(link)
 })
 
-test('132 LT132.11: the focused row under Paths not known that moves to a path loses the focus to the h2', async () => {
+test('132 LT132.11: the focused row under Paths not known that moves to a path loses the focus to the h1', async () => {
   await live(
     twoPaths(inst({ endpoints: null })),
     twoPaths(inst({ endpoints: [CHAT] })),
@@ -832,10 +817,10 @@ test('132 LT132.11: the focused row under Paths not known that moves to a path l
   )!
   act(() => link.focus())
   await step(5000)
-  expect(document.activeElement).toBe(section().querySelector('h2'))
+  expect(document.activeElement).toBe(section().querySelector('h1'))
 })
 
-test('132 LT132.11: Tab: Live updates, Animation, then the links in reading order', async () => {
+test('132 LT132.11 (as 134 LT134.19): Tab: Live updates, Animation, the box, then the links in reading order', async () => {
   const { main } = await drawn()
   const all = Array.from(
     main.querySelectorAll<HTMLElement>(
@@ -843,24 +828,23 @@ test('132 LT132.11: Tab: Live updates, Animation, then the links in reading orde
     ),
   )
   const i = all.indexOf(main.querySelector('#gateway-routes-live')!)
-  expect(all[i + 1]?.id).toBe('gateway-traffic-animation')
-  expect(all.slice(i + 2, i + 4).map((a) => a.getAttribute('href'))).toEqual([
+  expect(i).toBe(0)
+  expect(all[1]?.id).toBe('gateway-traffic-animation')
+  expect(all[2]?.id).toBe('gateway-routes')
+  expect(all.slice(3).map((a) => a.getAttribute('href'))).toEqual([
     '#/instances/0f902a3d',
     '#/instances/39740683',
   ])
-  expect(within(section()).getAllByRole('link')).toHaveLength(2)
 })
 
 // ── Strings (section 6) ─────────────────────────────────────────────────
 
-test('132 strings: the LT4a keys with the brief words, the four old ones gone', () => {
+test('132 strings: the LT4a keys with the brief words, the four old ones and the intro gone', () => {
   const file = JSON.parse(
     readFileSync(join(import.meta.dirname, 'strings/en_US.json'), 'utf8'),
   ) as Record<string, string>
   const want: Record<string, string> = {
-    'gateway-routes-title': 'Live traffic',
-    'gateway-routes-intro':
-      'Who answers each path, and what each one is serving now.',
+    'gateway-routes-title': 'Gateway live traffic',
     'gateway-traffic-clients': 'Clients',
     'gateway-traffic-self': 'The gateway itself',
     'gateway-traffic-none': 'No model answers here.',
@@ -870,7 +854,13 @@ test('132 strings: the LT4a keys with the brief words, the four old ones gone', 
   }
   const got = Object.fromEntries(Object.keys(want).map((k) => [k, file[k]]))
   expect(got).toEqual(want)
-  for (const k of ['endpoints', 'available', 'unavailable', 'served-by'])
+  for (const k of [
+    'endpoints',
+    'available',
+    'unavailable',
+    'served-by',
+    'intro',
+  ])
     expect(Object.keys(file)).not.toContain(`gateway-routes-${k}`)
 })
 
@@ -998,7 +988,7 @@ test('132 LT132.5 (design review M3): while there is a Paths not known block, a 
     ),
   )
   const empty = block('/embeddings')
-  expect(empty.querySelector('.gateway-node h3')).not.toBeNull()
+  expect(empty.querySelector('.gateway-node h2')).not.toBeNull()
   expect(empty.querySelector('ul, li')).toBeNull()
   expect(section().textContent).not.toContain(en('gateway-traffic-none'))
   // The paths that hold something keep their list.
@@ -1032,7 +1022,7 @@ test('132 LT132.9 (design review M4): a line ends at "The gateway itself" under 
 test('132 LT132.10 (design review M4): the tree code is mono at weight 400', async () => {
   await drawn()
   for (const code of [
-    block('/chat/completions').querySelector('h3 code')!,
+    block('/chat/completions').querySelector('h2 code')!,
     treeOf().querySelector(':scope > .gateway-node code')!,
   ]) {
     expect(winner(code, ['font-family'])).toBe('var(--mono)')

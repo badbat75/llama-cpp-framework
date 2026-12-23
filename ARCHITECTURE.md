@@ -5018,6 +5018,9 @@ and 1 day steps are worth it. The oldest lines go when journald needs their room
   silence is `null`; 60 points, the last still filling; after a restart they are empty; one configuration on two instances is one series. The live figures of (2b) and (2c) unchanged.
 - **SH6, the proof on this node** (sys-admin, after SH5's deploy; generations need the user's go-ahead). As GM4: one prompt, fixed seed, 1 000 tokens, through the gateway with its reading on and straight to the port with none, A B B A, three times, on each engine. Done when the medians are within A's own spread and 1 %; else a reading each 5 s while nobody watches.
 - **SH7, the marks** (accepted by the user, right after SH4) (`pai-manager` `manager/gateway.rs`, `observer/speeds.rs`; `pai-gateway` `line.rs`; `pai-bff`). Done when: a changed placement key marks after the restart and not before; a renamed Shadow or a new tag does not; a new engine version does, with its words; both at once give two; an unchanged restart and a series' first answer do not; a mark whose earlier value is older than the range is still told rightly.
+  With it, the review's finding on SH1 (2026-12-23): `config` is read from the files as they are now, so between a swap of the served Shadow under
+  the same name and the instance's restart a line would name the new configuration while the old one runs. SH7 knows what is running: `config` is
+  then the launched one, or absent until the restart. Done when a swapped, not yet restarted instance never names the new id.
 - **SH8, the page** (`fe`), after the designer's brief: the live charts after SH5, the window after SH4. **SH9, the past** (`tools/`), if the user wants it, after SH3.
 - Docs with SH4 and SH5: `crates/README.md` "The observer" and "The gateway", `crates/bff/README.md`, `fe/briefs/api-contract.md`, the routes of `docs/architecture/system.html`.
 

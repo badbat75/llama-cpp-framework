@@ -457,7 +457,7 @@ async function open(routes: () => unknown = () => BODY) {
     ],
   })
   manualFrames()
-  navigate('#/settings/gateway')
+  navigate('#/traffic')
   for (let n = 0; n < 5; n++) await settle()
   const stream = () => {
     expect(streams.length, 'the traffic stream was opened').toBeGreaterThan(0)
@@ -470,8 +470,7 @@ async function open(routes: () => unknown = () => BODY) {
   return { send, stream }
 }
 
-const section = () =>
-  document.querySelector<HTMLElement>('section#gateway-routes')!
+const section = () => document.querySelector<HTMLElement>('main')!
 const all = (selector: string, el: Element = section()) =>
   Array.from(el.querySelectorAll<HTMLElement>(selector))
 const board = () => section().querySelector<HTMLElement>('.gateway-board')!
@@ -813,7 +812,7 @@ test('132 LT132.27: it is not stored: leaving and coming back starts it again', 
   expect(toggle().checked).toBe(false)
   navigate('#/')
   for (let i = 0; i < 3; i++) await settle()
-  navigate('#/settings/gateway')
+  navigate('#/traffic')
   for (let i = 0; i < 6; i++) await settle()
   expect(toggle().checked).toBe(true)
   expect(JSON.stringify({ ...localStorage })).not.toMatch(/anim|motion/i)

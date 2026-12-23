@@ -567,8 +567,9 @@ restart of the node, in step 42's order.
   addresses (user, 2026-12-23: not that much detail on the client); the same facts in words
   beside the drawing, and still lines under `prefers-reduced-motion`; the animation costs nothing with the window hidden.
 - Designed (ARCHITECTURE.md "The live traffic of each path (LT)"), brief 132. Built 2026-12-23: the gateway's counting and speeds, the paths
-  and service names, the bff's stream, and the page's tree with its live words, tokens per second and waves (LT1 to LT4c). Left: LT5 with
-  LT7 (the window, its link, the session) and LT6b (the token counts on its page; their frame, LT6a, is built).
+  and service names, the bff's stream, the page's tree with its live words, tokens per second and waves (LT1 to LT4c), its
+  window with the session kept (LT5, LT7) and the token counts in the frame (LT6a). Left, as one page slice: LT6b (the counts on the page)
+  and LT8 (the folding branches).
 - The look chosen by the user on the animated sketch (2026-12-23): the tree by path with wave lines, in place of the "Models offered"
   list (brief 132).
 - Added by the user (2026-12-23): in the box also the tokens per second of each engine (the concurrent sessions are the sketch's "N serving").
@@ -580,6 +581,8 @@ restart of the node, in step 42's order.
 - Added by the user (2026-12-23): "nel live traffic aggiungi la possibilità di collassare ed espandere l'albero totale o i singoli
   rami": in the window, each branch of the tree folds and unfolds, and one control does it for the whole tree (LT8, brief 135, after LT5
   and LT6b); what is folded is remembered (user, same day: "e ricorda lo stato dei rami collassati").
+- From LT5's design review, with LT6b: with the gateway off the window says so and nothing else; add a link "Open the gateway's settings"
+  (new tab) after `gateway-routes-off`, since the Switch is only there.
 - In that window, the figures an engine exposes itself and nothing more (user, 2026-12-23: "tieni solo le metriche esposte direttamente dal
   motore, se non le espone e ricavarle e' troppo lavoro, lascia perdere"): the tokens written so far (both engines) and the prompt read out
   of its total where the engine gives the total (Strata's `/metrics`; llama.cpp's `/slots` does not, so there the tokens read alone).

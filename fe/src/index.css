@@ -5617,6 +5617,25 @@ main:has(> .logs-bar) > button {
   outline-offset: calc(-1 * var(--ring-w));
 }
 
+/* ── The live traffic window (fe/briefs/134-traffic-window.md) ── */
+/* The traffic window's box (brief 134 LT134.9): the rest of the window, a Tab
+   stop of its own; its column is centred. */
+.traffic-box {
+  flex: 1 1 auto;
+  min-height: 10rem;
+  padding: var(--space-3);
+  overflow-y: auto;
+}
+
+.traffic-box:focus-visible {
+  outline-offset: calc(-1 * var(--ring-w));
+}
+
+.traffic-content {
+  max-width: 80rem;
+  margin-inline: auto;
+}
+
 /* 71 D5: the pending placeholder stands in the box's place and size. */
 .logs-skeleton {
   display: block;
@@ -6104,14 +6123,17 @@ main:has(> .metric-bar) {
   overflow-wrap: anywhere;
 }
 
-/* The live line of the Live traffic section (brief 111b GS111.12): the
-   Updated paragraph and the Live updates Switch, one wrapping flex row. */
+/* The live line of the traffic window's bar (brief 134 LT134.7): the Updated
+   paragraph and the two Switches, one wrapping flex row. */
 .gateway-routes-live {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-1) var(--space-4);
-  margin-bottom: var(--space-2);
+}
+
+.traffic-bar .gateway-routes-live {
+  margin: 0 0 0 auto;
 }
 
 .gateway-routes-live > p {
@@ -6123,16 +6145,11 @@ main:has(> .metric-bar) {
   flex-wrap: wrap;
 }
 
-/* The tree of Live traffic (brief 132 LT132.10): the board is the box the
-   narrow layout asks its width of, with the table box's lift. The nodes and
-   rows cover the lines, which the svg draws behind them. */
+/* The tree of the live traffic (brief 132 LT132.10): the board is the box the
+   narrow layout asks its width of. The nodes and rows cover the lines, which
+   the svg draws behind them. */
 .gateway-board {
   container-type: inline-size;
-  margin-top: var(--space-3);
-  background: var(--bg);
-  border-radius: var(--radius-card);
-  box-shadow: var(--shadow);
-  border: 1px solid transparent;
 }
 
 .gateway-tree {
@@ -6227,7 +6244,7 @@ main:has(> .metric-bar) {
   background: var(--surface);
 }
 
-.gateway-path h3,
+.gateway-path h2,
 .gateway-path p {
   margin: 0;
   font-size: var(--fs-md);
@@ -6285,6 +6302,7 @@ main:has(> .metric-bar) {
 .gateway-leaf-who a {
   display: inline-flex;
   align-items: center;
+  gap: var(--space-1);
   min-height: 24px;
   margin-right: 6px;
 }
@@ -6347,7 +6365,8 @@ main:has(> .metric-bar) {
   gap: var(--space-2);
 }
 
-.gateway-legend + p {
+.gateway-board ~ p {
+  margin-top: var(--space-3);
   font-size: var(--fs-sm);
 }
 
@@ -6418,7 +6437,7 @@ main:has(> .metric-bar) {
 .gateway-leaf-name,
 .gateway-leaf-who a,
 .gateway-leaf-who .mono,
-.gateway-path h3 code {
+.gateway-path h2 code {
   overflow-wrap: anywhere;
   min-width: 0;
 }

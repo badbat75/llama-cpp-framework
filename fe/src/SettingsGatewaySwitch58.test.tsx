@@ -165,12 +165,8 @@ test('58 GS.1 (amended by 61 GK.1, 63 SL.1): under the h1: the intro, the Switch
   expect(rest[3]!.textContent?.trim()).toBe(en('settings-gateway-hint'))
   expect(
     Array.from(main.querySelectorAll('h2')).map((h) => h.textContent?.trim()),
-    'the Address and limits section, then the keys card title (68 GQ.1) (111 GS111.1: Models offered first)',
-  ).toEqual([
-    en('gateway-routes-title'),
-    en('settings-gateway-settings-title'),
-    en('gateway-keys-title'),
-  ])
+    'the Address and limits section, then the keys card title (68 GQ.1) (134 LT134.4: no live traffic section)',
+  ).toEqual([en('settings-gateway-settings-title'), en('gateway-keys-title')])
 })
 
 test('58 GS.1: the status line is in the DOM, a role status, and empty while nothing changes', async () => {
@@ -245,15 +241,16 @@ test.each([
   },
 )
 
-test('58 GS.2: div.gateway-switch holds the Switch with its word, the state, then the log link (129 LW129.6)', async () => {
+test('58 GS.2: div.gateway-switch holds the Switch with its word, the state, then the live traffic link (134 LT134.2) and the log link (129 LW129.6)', async () => {
   const { main } = await loaded()
   const row = main.querySelector('div.gateway-switch')!
   const items = Array.from(row.children)
   expect(
     items.map((e) => e.tagName),
-    'two spans and the link',
-  ).toEqual(['SPAN', 'SPAN', 'A'])
-  expect(items[2]!.getAttribute('href')).toBe('#/logs/gateway')
+    'two spans and the two links',
+  ).toEqual(['SPAN', 'SPAN', 'A', 'A'])
+  expect(items[2]!.getAttribute('href')).toBe('#/traffic')
+  expect(items[3]!.getAttribute('href')).toBe('#/logs/gateway')
   expect(items[0]!.contains(sw()), 'the Switch in the first').toBe(true)
   expect(items[0]!.contains(main.querySelector('#settings-gateway-word'))).toBe(
     true,
@@ -817,8 +814,9 @@ test('58 GS.11 (amended by 60 CU.4, 61 GK.6, 68 GQ.1): in the tab order the Swit
     main.querySelectorAll('a, button, input, select, textarea, [tabindex]'),
   ).filter((el) => el.getAttribute('tabindex') !== '-1')
   const ids = focusable.map((el) => el.id || el.getAttribute('href'))
-  expect(ids.slice(0, 3)).toEqual([
+  expect(ids.slice(0, 4)).toEqual([
     'settings-gateway-switch',
+    '#/traffic',
     '#/logs/gateway',
     'settings-gateway-client-url-copy',
   ])
@@ -841,7 +839,6 @@ test('58 GS.11 (amended by 60 CU.1, 61 GK.1, 63 SL.1): the state beside the Swit
     'settings-gateway-status',
     'settings-gateway-open',
     'settings-gateway-client-url-status',
-    'gateway-routes-status',
     'gateway-keys-status',
   ])
 })

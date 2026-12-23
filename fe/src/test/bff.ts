@@ -1970,9 +1970,12 @@ export const EN: Record<string, string> = {
     'Where this web UI listens (Bind and Port in the [Bff] section of bff.ini).',
   'settings-gateway-title': 'Gateway',
   // Brief 111 (GS111a): the synopsis of paths, models and instances.
-  'gateway-routes-title': 'Live traffic',
-  'gateway-routes-intro':
-    'Who answers each path, and what each one is serving now.',
+  'gateway-routes-title': 'Gateway live traffic',
+  'gateway-show-traffic': 'Show live traffic',
+  'gateway-traffic-opens-tab': '(opens in a new tab)',
+  'gateway-traffic-not-installed': 'The gateway is not installed on this node.',
+  'gateway-traffic-session-ended':
+    'Your session has ended. Sign in to see the live numbers again.',
   // Brief 132 (LT4a): the still tree.
   'gateway-traffic-animation': 'Animation',
   'gateway-traffic-clients': 'Clients',
@@ -2587,7 +2590,7 @@ export const EN: Record<string, string> = {
   // Brief 133 slice 133a: Settings > System, the session timeout.
   'settings-session-title': 'Session timeout',
   'settings-session-intro':
-    'How long a browser stays signed in without being used. A page left open that only updates itself does not count as use; a log window that follows does. A change counts at once, for everyone signed in: a shorter time signs out only the browsers already unused for longer.',
+    'How long a browser stays signed in without being used. A page left open that only updates itself does not count as use; a log window that follows does, and so does the live traffic window with Live updates on. A change counts at once, for everyone signed in: a shorter time signs out only the browsers already unused for longer.',
   'settings-session-label': 'Sign out after',
   'settings-session-hint':
     'The time starts again at each action in the web UI. When it is over, the next action asks for the password; changes typed in a form are kept while you sign in.\nDefault: 30 min. From 15 to 1440 min (24 hours).\nIn pai: "pai node set session-idle".',
@@ -5487,8 +5490,12 @@ export function fakeBff(options: BffOptions = {}) {
     }
     if (route === 'GET /api/gateway/enabled') {
       gatewayReads += 1
-      // The first read is the nav's (62 GE.1): `navGateway` answers it.
-      const g = gatewayReads === 1 ? options.navGateway : options.gatewayEnabled
+      // The first read is the nav's (62 GE.1): `navGateway` answers it. The
+      // live traffic window has no nav (134 LT134.6): every read is the page's.
+      const g =
+        gatewayReads === 1 && window.location.hash !== '#/traffic'
+          ? options.navGateway
+          : options.gatewayEnabled
       if (g === undefined) {
         const s = options.settings
         const unit =

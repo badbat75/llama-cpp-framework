@@ -6,7 +6,7 @@
 // before render hangs the first findByRole), and every advance is exact.
 // Not turned into tests: GS111.21 (timing the user sees, for the review); the
 // 320 px wrap of the live line and the real focus moves are the UX check's
-// (states settings-gateway-routes, -flip, -stale in fe/ux/check.js).
+// (states traffic, -flip, -stale in fe/ux/check.js).
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
@@ -32,7 +32,7 @@ import {
   type SettingsBody,
 } from './test/bff.ts'
 
-const HASH = '#/settings/gateway'
+const HASH = '#/traffic'
 const ROUTES = '/api/gateway/routes'
 
 beforeEach(() => startAt('#/'))
@@ -189,15 +189,16 @@ const reads = (bff: { to: (m: string, p: string) => unknown[] }) =>
   bff.to('GET', ROUTES).length
 
 const sectionOf = (): HTMLElement =>
-  document.querySelector<HTMLElement>('section#gateway-routes')!
+  document.querySelector<HTMLElement>('main')!
 const liveOf = (): HTMLElement | null =>
   sectionOf().querySelector<HTMLElement>('div.gateway-routes-live')
 const switchOf = (): HTMLInputElement =>
   sectionOf().querySelector<HTMLInputElement>('#gateway-routes-live')!
 const statusOf = (): HTMLElement =>
   sectionOf().querySelector<HTMLElement>('#gateway-routes-status')!
+// 134 LT134.8: the stale line's words are the strip's one sentence.
 const staleOf = (): HTMLElement | null =>
-  sectionOf().querySelector<HTMLElement>('div.stale-state')
+  sectionOf().querySelector<HTMLElement>('#gateway-traffic-note')
 const items = (): HTMLElement[] =>
   Array.from(sectionOf().querySelectorAll<HTMLElement>('li.gateway-leaf'))
 const itemOf = (name: string): HTMLElement =>
@@ -228,19 +229,15 @@ function unitSeq(...seq: ReturnType<typeof unit>[]) {
     return reply(200, u)
   }
 }
-const ACTIVE = unit(true, 'active')
 
 // ── GS111.12: the live line ─────────────────────────────────────────────
 
-test('111b GS111.12 (as GW10.26 amends it): after the intro and the on-request hint, div.gateway-routes-live holds the Updated paragraph with a time (local time with seconds, dateTime the UTC moment of the answer) and the Switch', async () => {
+test('111b GS111.12 (as 134 LT134.7): in the bar, div.gateway-routes-live holds the Updated paragraph with a time (local time with seconds, dateTime the UTC moment of the answer) and the Switch', async () => {
   const arrival = new Date()
   const { main } = await open({ gatewayRoutes: routesSeq(TWO) })
   const live = liveOf()
   expect(live, 'div.gateway-routes-live').not.toBeNull()
-  // Brief 127 GW10.26 puts its hint between the intro and the live line.
-  const hint = sectionOf().querySelector('p.intro')!.nextElementSibling!
-  expect(hint.id).toBe('gateway-routes-on-request-hint')
-  expect(hint.nextElementSibling).toBe(live)
+  expect(live!.closest('div.logs-bar.traffic-bar')).not.toBeNull()
   const time = live!.querySelector('p time')!
   expect(time, 'a time in the paragraph').not.toBeNull()
   expect(time.getAttribute('datetime')).toBe(new Date().toISOString())
@@ -286,14 +283,15 @@ test.each([
   ['off', unit(false, 'inactive')],
   ['starting', unit(true, 'activating')],
 ])(
-  '111b GS111.12: with the unit %s (the Message of GS111.2) there is no live line',
+  '111b GS111.12 (as 134 LT134.7, .11): with the gateway %s the Switches stay and there is no Updated time',
   async (_n, u) => {
     await open({
-      settings: body(u.enabled, u.state),
-      gatewayRoutes: routesSeq(TWO),
+      gatewayEnabled: () => reply(200, u),
+      gatewayRoutes: routesSeq('unreachable'),
     })
-    expect(liveOf()).toBeNull()
-    expect(sectionOf().querySelector('#gateway-routes-live')).toBeNull()
+    expect(switchOf()).not.toBeNull()
+    expect(sectionOf().querySelector('#gateway-routes-message')).not.toBeNull()
+    expect(liveOf()!.querySelector('time')).toBeNull()
   },
 )
 
@@ -359,45 +357,14 @@ test('111b GS111.13: a failed read also sets the next one 5 s after it', async (
   expect(reads(bff)).toBe(3)
 })
 
-test('111b GS111.13: while the Switch write runs no read is sent; one at once when it ends', async () => {
-  const put = held()
-  const { bff } = await open({
-    gatewayRoutes: routesSeq(TWO),
-    gatewayPut: put.answer,
-  })
-  fireEvent.click(
-    screen.getByRole('switch', { name: en('settings-gateway-title') }),
-  )
-  await settle()
-  const before = reads(bff)
-  await step(20_000)
-  expect(reads(bff), 'no read during the write').toBe(before)
-  put.resolve(reply(200, unit(false, 'active')))
-  for (let i = 0; i < 6; i++) await settle()
-  expect(reads(bff), 'one read at once').toBe(before + 1)
-})
-
-test('111b GS111.13: the unit going from another state to active, seen in any read of the unit, sends one read at once', async () => {
-  const { bff } = await open({
-    settings: body(false, 'inactive'),
-    gatewayEnabled: unitSeq(unit(false, 'inactive'), ACTIVE),
-    gatewayRoutes: routesSeq(TWO),
-  })
-  expect(reads(bff), 'no read while the unit is off').toBe(0)
-  await step(5000)
-  expect(reads(bff), 'still off at the first poll').toBe(0)
-  await step(5000)
-  expect(reads(bff), 'one read when the poll sees active').toBe(1)
-})
-
 // ── GS111.13a: back to active starts fresh ──────────────────────────────
 
-test('111b GS111.13a: active with a list, inactive, active again with the read held: no list and the loading status; the read lands: the new list', async () => {
+test('111b GS111.13a (as 134 LT134.11): active with a list, off, then answering again: no old list meanwhile, then the new one', async () => {
   const h = held()
   const NEW = 'Brand-New-Model'
   const { bff } = await open({
-    gatewayEnabled: unitSeq(unit(true, 'inactive'), ACTIVE),
-    gatewayRoutes: routesSeq(TWO, TWO, { hold: h }),
+    gatewayEnabled: unitSeq(unit(true, 'inactive')),
+    gatewayRoutes: routesSeq(TWO, 'unreachable', { hold: h }),
   })
   expect(names()).toContain(SWIFT)
   await step(5000)
@@ -406,21 +373,12 @@ test('111b GS111.13a: active with a list, inactive, active again with the read h
     'the off Message',
   ).toBe(en('gateway-routes-off'))
   expect(sectionOf().querySelector('.gateway-board')).toBeNull()
-  expect(liveOf()).toBeNull()
+  expect(liveOf()!.querySelector('time'), 'no old Updated time').toBeNull()
   await step(5000)
-  expect(reads(bff)).toBeGreaterThanOrEqual(3)
+  expect(reads(bff)).toBe(3)
   expect(
     sectionOf().querySelector('.gateway-board'),
     'not the old list',
-  ).toBeNull()
-  expect(
-    within(sectionOf())
-      .getByText(en('gateway-routes-loading'))
-      .getAttribute('role'),
-  ).toBe('status')
-  expect(
-    liveOf()?.querySelector('time') ?? null,
-    'no old Updated time',
   ).toBeNull()
   h.resolve(reply(200, only(model(NEW))))
   await settle()
@@ -582,7 +540,7 @@ test('111b GS111.16: a first-read error Message gives way to the list once a rea
 
 // ── GS111.17: focus ─────────────────────────────────────────────────────
 
-test('111b GS111.17: an answer that removes the focused instance link moves the focus to the section h2 (tabindex -1)', async () => {
+test('111b GS111.17: an answer that removes the focused instance link moves the focus to the h1 (tabindex -1)', async () => {
   await open({
     gatewayRoutes: routesSeq(TWO, only(model(SWIFT))),
   })
@@ -590,12 +548,12 @@ test('111b GS111.17: an answer that removes the focused instance link moves the 
   act(() => link.focus())
   expect(document.activeElement).toBe(link)
   await step(5000)
-  const h2 = sectionOf().querySelector<HTMLElement>('h2')!
-  expect(h2.getAttribute('tabindex')).toBe('-1')
-  expect(document.activeElement).toBe(h2)
+  const h1 = sectionOf().querySelector<HTMLElement>('h1')!
+  expect(h1.getAttribute('tabindex')).toBe('-1')
+  expect(document.activeElement).toBe(h1)
 })
 
-test('111b GS111.17: an answer that removes only the line of the focused link (the model stays) also moves the focus to the h2', async () => {
+test('111b GS111.17: an answer that removes only the line of the focused link (the model stays) also moves the focus to the h1', async () => {
   const a = inst({ id: 'aaaa0001' })
   const b = inst({ id: 'bbbb0002', port: 23623 })
   await open({
@@ -609,10 +567,10 @@ test('111b GS111.17: an answer that removes only the line of the focused link (t
   )!
   act(() => link.focus())
   await step(5000)
-  expect(document.activeElement).toBe(sectionOf().querySelector('h2'))
+  expect(document.activeElement).toBe(sectionOf().querySelector('h1'))
 })
 
-test('111b GS111.17: an answer that keeps the focused link, the Switch and the Copy button leaves the focus where it was', async () => {
+test('111b GS111.17: an answer that keeps the focused link and the Switch leaves the focus where it was', async () => {
   await open({ gatewayRoutes: routesSeq(TWO, SWIFT_DOWN) })
   const link = itemOf(SWIFT).querySelector<HTMLAnchorElement>('a')!
   act(() => link.focus())
@@ -621,12 +579,6 @@ test('111b GS111.17: an answer that keeps the focused link, the Switch and the C
   act(() => switchOf().focus())
   await step(5000)
   expect(document.activeElement).toBe(switchOf())
-  const copy = document.querySelector<HTMLElement>(
-    '#settings-gateway-client-url-copy',
-  )!
-  act(() => copy.focus())
-  await step(5000)
-  expect(document.activeElement).toBe(copy)
 })
 
 // ── GS111.18: a failed read after a good one ────────────────────────────
@@ -639,7 +591,7 @@ test('111b GS111.18: a failed read keeps the last list, no Message, and no stale
   expect(text(staleOf())).toBe('')
 })
 
-test('111b GS111.18: the failed read that ends 15 s or more after the last good answer shows the stale line right after the live line, with the last good time; the next good answer empties it', async () => {
+test('111b GS111.18: the failed read that ends 15 s or more after the last good answer shows the stale words in the strip, with the last good time; the next good answer empties it', async () => {
   const good = new Date()
   await open({
     gatewayRoutes: routesSeq(
@@ -655,8 +607,10 @@ test('111b GS111.18: the failed read that ends 15 s or more after the last good 
   expect(text(staleOf())).toBe('')
   await step(5000)
   const stale = staleOf()!
-  expect(stale.classList.contains('stale-state')).toBe(true)
-  expect(liveOf()!.nextElementSibling).toBe(stale)
+  expect(stale.closest('div.logs-strip')).not.toBeNull()
+  // The icon is inside the span, before the words (134 LT134.8).
+  expect(stale.firstChild).toBe(stale.querySelector('svg'))
+  expect(stale.querySelector('svg')).not.toBeNull()
   expect(stale.getAttribute('role')).toBe('status')
   const [before] = en('stale-state', '\u0000').split('\u0000')
   expect(stale.textContent!.startsWith(before!)).toBe(true)
@@ -668,40 +622,41 @@ test('111b GS111.18: the failed read that ends 15 s or more after the last good 
   expect(text(staleOf()), 'emptied silently by the good answer').toBe('')
 })
 
-test('111b GS111.18: 401 on a poll ends the session; 403 shows the revoked text', async () => {
-  await open({ gatewayRoutes: routesSeq(TWO, 'unauthorized') })
+test('111b GS111.18 (as 134 LT134.15): 401 on a poll with a tree keeps the tree and says the session ended', async () => {
+  const { bff } = await open({
+    gatewayRoutes: routesSeq(TWO, 'unauthorized'),
+  })
   await step(5000)
-  expect(
-    screen.queryByRole('button', { name: en('session-sign-out') }),
-  ).toBeNull()
+  expect(names()).toEqual([EMBED, SWIFT])
+  expect(text(staleOf())).toBe(en('gateway-traffic-session-ended'))
+  await step(30_000)
+  expect(reads(bff)).toBe(2)
 })
 
-test('111b GS111.18: when the unit leaves active the section shows the off Message and sends no more reads', async () => {
+test('111b GS111.18 (as 134 LT134.11): when the gateway stops the window shows the off Message and the poll goes on', async () => {
   const { bff } = await open({
     gatewayEnabled: unitSeq(unit(true, 'inactive')),
-    gatewayRoutes: routesSeq(TWO),
+    gatewayRoutes: routesSeq(TWO, 'unreachable'),
   })
   await step(5000)
   const n = reads(bff)
   expect(text(sectionOf().querySelector('#gateway-routes-message'))).toBe(
     en('gateway-routes-off'),
   )
-  await step(30_000)
-  expect(reads(bff)).toBe(n)
+  await step(10_000)
+  expect(reads(bff)).toBe(n + 2)
 })
 
 // ── GS111.19: what is said ──────────────────────────────────────────────
 
-test('111b GS111.19: div#gateway-routes-status role status sits after the stale line and the traffic note (132 LT132.16), empty at arrival', async () => {
+test('111b GS111.19: (as 134 LT134.8) div#gateway-routes-status, role status, visually hidden, right after the strip, empty at arrival', async () => {
   await open({ gatewayRoutes: routesSeq(TWO) })
   const s = statusOf()
   expect(s, '#gateway-routes-status').not.toBeNull()
   expect(s.tagName).toBe('DIV')
   expect(s.getAttribute('role')).toBe('status')
-  // 132 LT132.16 puts the traffic note between the two.
-  const note = staleOf()!.nextElementSibling!
-  expect(note.id).toBe('gateway-traffic-note')
-  expect(note.nextElementSibling).toBe(s)
+  expect(s.previousElementSibling!.matches('div.logs-strip')).toBe(true)
+  expect(s.classList.contains('visually-hidden')).toBe(true)
   expect(s.textContent).toBe('')
 })
 
@@ -813,16 +768,17 @@ test('111b GS111.19: a sentence equal to the one in the region is said again by 
   expect(s.textContent).toBe(said)
 })
 
-test('111b GS111.19: the first answer after the unit returns to active, and after the Switch turns On, is a baseline and says nothing', async () => {
+test('111b GS111.19 (as 134 LT134.11): the first answer after the gateway was off is a baseline and says nothing', async () => {
   const h = held()
   await open({
-    gatewayEnabled: unitSeq(unit(true, 'inactive'), ACTIVE),
-    gatewayRoutes: routesSeq(TWO, TWO, { hold: h }),
+    gatewayEnabled: unitSeq(unit(true, 'inactive')),
+    gatewayRoutes: routesSeq(TWO, 'unreachable', { hold: h }),
   })
   await step(10_000)
   h.resolve(reply(200, SWIFT_DOWN))
   await settle()
-  expect(statusOf().textContent, 'baseline after back to active').toBe('')
+  expect(names()).toContain(SWIFT)
+  expect(statusOf().textContent, 'baseline after off').toBe('')
 })
 
 test('111b GS111.19: the first answer after the Switch turns On is a baseline and says nothing', async () => {
@@ -839,32 +795,23 @@ test('111b GS111.19: the first answer after the Switch turns On is a baseline an
 
 // ── GS111.20: tab order ─────────────────────────────────────────────────
 
-test('111b GS111.20 (as 132 LT132.11 amends it): Copy, the Live updates and Animation Switches, the instance links in order, then Address and limits; the stale line and status take no focus', async () => {
+test('111b GS111.20 (as 134 LT134.19): the Live updates and Animation Switches, the box, the instance links in order; the strip and status take no focus', async () => {
   const { main } = await open({ gatewayRoutes: routesSeq(TWO) })
   const all = Array.from(
     main.querySelectorAll<HTMLElement>(
       'a[href], button:not([disabled]), input:not([disabled]), select, textarea, [tabindex]:not([tabindex="-1"])',
     ),
   )
-  const copy = main.querySelector<HTMLElement>(
-    '#settings-gateway-client-url-copy',
-  )!
   const links = Array.from(
-    sectionOf().querySelectorAll<HTMLElement>('a[href^="#/instances/"]'),
+    main.querySelectorAll<HTMLElement>('a[href^="#/instances/"]'),
   )
   expect(links.length).toBeGreaterThan(1)
-  const i = (el: HTMLElement) => all.indexOf(el)
-  expect(i(copy)).toBeGreaterThanOrEqual(0)
-  expect(i(switchOf())).toBe(i(copy) + 1)
-  const motion = main.querySelector<HTMLElement>('#gateway-traffic-animation')!
-  expect(i(motion)).toBe(i(switchOf()) + 1)
-  expect(links.map(i)).toEqual(links.map((_l, k) => i(motion) + 1 + k))
-  const after = all[i(links[links.length - 1]!) + 1]!
-  expect(sectionOf().contains(after)).toBe(false)
-  expect(after.closest('#gateway-routes-status, .stale-state')).toBeNull()
-  expect(
-    staleOf()!.querySelectorAll('a, button, input, [tabindex]'),
-  ).toHaveLength(0)
+  expect(all).toEqual([
+    switchOf(),
+    main.querySelector('#gateway-traffic-animation'),
+    main.querySelector('#gateway-routes'),
+    ...links,
+  ])
   expect(statusOf().getAttribute('tabindex')).toBeNull()
 })
 

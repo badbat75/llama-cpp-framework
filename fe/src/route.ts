@@ -23,6 +23,7 @@ export type Route =
   | { page: 'settings-network' }
   | { page: 'settings-system' }
   | { page: 'settings-gateway' }
+  | { page: 'traffic' }
   | { page: 'logs'; log: string }
   | { page: 'metric'; metric: Metric | null }
   | { page: 'model-profiles' }
@@ -43,6 +44,8 @@ export function parseRoute(hash: string): Route {
   if (hash === '#/settings/network') return { page: 'settings-network' }
   if (hash === '#/settings/system') return { page: 'settings-system' }
   if (hash === '#/settings/gateway') return { page: 'settings-gateway' }
+  // The gateway's live traffic window (brief 134).
+  if (hash === '#/traffic') return { page: 'traffic' }
   // The log's window (brief 71, LG.1; brief 129): `log` is the route's rest.
   // The bare `#/logs` is rewritten to the Overview before it is read here.
   const logs = /^#\/logs\/(.*)$/.exec(hash)

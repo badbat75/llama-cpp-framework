@@ -13,6 +13,7 @@ import {
   quiet,
   reply,
   SETTINGS,
+  shownText,
   startAt,
   type BffOptions,
   type Instance,
@@ -148,12 +149,12 @@ async function open(seq: unknown[], options: BffOptions = {}) {
       'cancelAnimationFrame',
     ],
   })
-  navigate('#/settings/gateway')
+  navigate('#/traffic')
   for (let n = 0; n < 10; n++) await settle()
   return bff
 }
 
-const section = () => document.querySelector('section#gateway-routes')!
+const section = () => document.querySelector('main')!
 const rowsOf = (name: string): Element[] =>
   Array.from(section().querySelectorAll('li.gateway-leaf')).filter(
     (li) => li.querySelector('.gateway-leaf-name')?.textContent === name,
@@ -163,7 +164,7 @@ const word = (name: string) =>
 /** The reason of each row, by the instance's link text. */
 const reasons = (name: string): Array<[string, string | null]> =>
   rowsOf(name).map((li) => [
-    li.querySelector('a')!.textContent ?? '',
+    shownText(li.querySelector('a')!).trim(),
     li.querySelector('span.gateway-routes-reason')?.textContent ?? null,
   ])
 const said = () =>
@@ -461,14 +462,18 @@ test('GW10.22: with startable on some, an instance without it is not startable, 
 
 // ── GW10.26: the way to it ──────────────────────────────────────────────
 
-test('GW10.26: with an instance listed, one muted paragraph right after the intro, no link and not live, whatever the marks', async () => {
+test('GW10.26: with an instance listed, one muted paragraph last in the box, no link and not live, whatever the marks', async () => {
   await open([routes(model('m', [inst()]))])
   const p = hint()!
   expect(p, 'the hint').not.toBeNull()
   expect(p.tagName).toBe('P')
   expect(p.classList.contains('muted')).toBe(true)
   expect(p.textContent).toBe(en('gateway-routes-on-request-hint'))
-  expect(section().querySelector('p.intro')!.nextElementSibling).toBe(p)
+  // Last in the box's column, after the speed note (134 LT134.9).
+  expect(p.matches('div.traffic-content > :last-child')).toBe(true)
+  expect(p.previousElementSibling!.textContent).toBe(
+    en('gateway-traffic-note-speed'),
+  )
   expect(p.querySelector('a')).toBeNull()
   expect(p.closest('[aria-live], [role="status"], [role="alert"]')).toBeNull()
 })
@@ -491,8 +496,9 @@ test.each([
   ['off', { installed: true, enabled: false, state: 'inactive' }],
   ['starting', { installed: true, enabled: true, state: 'activating' }],
 ])('GW10.26: no hint with the gateway %s', async (_, gateway) => {
-  await open([routes(model('m', [inst()]))], {
-    settings: { ...SETTINGS, gateway },
+  await open([], {
+    gatewayRoutes: () => reply(503, { key: 'gateway-unreachable', args: [] }),
+    gatewayEnabled: () => reply(200, gateway),
   })
   expect(section().querySelector('#gateway-routes-message')).not.toBeNull()
   expect(hint()).toBeNull()

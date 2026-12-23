@@ -534,6 +534,8 @@ test('1a strings: en_US.json holds the English the brief gives (section 5.5)', (
     'gateway-routes-available',
     'gateway-routes-unavailable',
     'gateway-routes-served-by',
+    // Brief 134 (LT5): the tree says it.
+    'gateway-routes-intro',
     // Brief 129: the Logs menu, its picker, the filter's hint and the two
     // words of a Follow that gave up.
     'nav-logs',

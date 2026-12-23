@@ -358,8 +358,9 @@ test('60 CU.4 (amended by 61 GK.6): in the tab order the Switch comes first, the
     .filter((el) => el.closest('nav') === null)
     .filter((el) => el.tagName !== 'H1')
     .map((el) => el.id || el.getAttribute('href'))
-  expect(ids.slice(0, 3)).toEqual([
+  expect(ids.slice(0, 4)).toEqual([
     'settings-gateway-switch',
+    '#/traffic',
     '#/logs/gateway',
     'settings-gateway-client-url-copy',
   ])

@@ -1,7 +1,7 @@
 // fe/src/GatewayTraffic132b.test.tsx
 // Brief 132 (fe/briefs/132-gateway-live-traffic.md), slice LT4b: the live
-// stream, the words and the tokens per second in the tree of Settings >
-// Gateway. "132 LT132.n" is the brief's criterion n; "132 s1" is section 1.
+// stream, the words and the tokens per second in the tree of the live traffic
+// window (brief 134 moved it from Settings > Gateway). "132 LT132.n" is the brief's criterion n; "132 s1" is section 1.
 // Nothing of LT4c (the waves). Geometry and colours on screen are the UX
 // check's.
 import { readFileSync } from 'node:fs'
@@ -192,7 +192,7 @@ async function open(options: Options = {}) {
       'cancelAnimationFrame',
     ],
   })
-  navigate('#/settings/gateway')
+  navigate('#/traffic')
   for (let n = 0; n < 5; n++) await settle()
   const stream = () => {
     expect(streams.length, 'the traffic stream was opened').toBeGreaterThan(0)
@@ -207,14 +207,13 @@ async function open(options: Options = {}) {
   return { bff, streams, at, stream, send }
 }
 
-const section = () =>
-  document.querySelector<HTMLElement>('section#gateway-routes')!
+const section = () => document.querySelector<HTMLElement>('main')!
 const all = (selector: string, el: Element = section()) =>
   Array.from(el.querySelectorAll<HTMLElement>(selector))
 const text = (el: Element | null | undefined) =>
   el?.textContent?.replace(/\s+/g, ' ').trim() ?? ''
 const block = (heading: string) =>
-  all('div.gateway-path').find((b) => text(b.querySelector('h3')) === heading)!
+  all('div.gateway-path').find((b) => text(b.querySelector('h2')) === heading)!
 const chat = () => block('/chat/completions')
 const leafIn = (b: Element, name: string, nth = 0) =>
   all('li.gateway-leaf', b).filter(
@@ -356,16 +355,14 @@ test('132 LT132.13: no model in the routes: no stream (with a model, one)', asyn
   expect(reads(full.bff)).toBe(1)
 })
 
-test('132 LT132.13: a unit that is not active opens no stream', async () => {
+test('132 LT132.13 (as 134 LT134.11): a gateway that is off opens no stream', async () => {
+  const off = { installed: true, enabled: true, state: 'inactive' }
   const { bff } = await open({
-    settings: {
-      ...SETTINGS,
-      gateway: { installed: true, enabled: true, state: 'inactive' },
-    },
-    gatewayEnabled: () =>
-      reply(200, { installed: true, enabled: true, state: 'inactive' }),
+    gatewayRoutes: () => reply(503, { key: 'gateway-unreachable' }),
+    gatewayEnabled: () => reply(200, off),
   })
   await step(3000)
+  expect(document.body.textContent).toContain(en('gateway-routes-off'))
   expect(reads(bff)).toBe(0)
 })
 
@@ -438,19 +435,6 @@ test('132 LT132.13: leaving the page aborts the stream', async () => {
   expect(reads(bff)).toBe(1)
 })
 
-test('132 LT132.13: the page’s own write (hold) does not touch the stream', async () => {
-  const { bff, stream } = await open({
-    gatewayPut: () => new Promise<Response>(() => undefined),
-  })
-  const first = stream()
-  fireEvent.click(
-    screen.getByRole('switch', { name: en('settings-gateway-title') }),
-  )
-  await step(3000)
-  expect(first.closed).toBe(false)
-  expect(reads(bff)).toBe(1)
-})
-
 // ── LT132.14: trying again ──────────────────────────────────────────────
 
 /** Seconds between the tries, rounded to the step of the clock. */
@@ -502,29 +486,33 @@ test.each<[number, string]>([
   },
 )
 
-test.each<[string, number, string]>([
-  ['401', 401, 'session-required'],
-  ['403', 403, 'session-not-administrator'],
-])(
-  '132 LT132.14: %s on the stream does what the poll’s does: the session is over, no further try',
-  async (_, status, key) => {
-    const { bff } = await open({ tries: () => refusal(status, key) })
-    await step(1000)
-    expect(
-      screen.queryByRole('button', { name: en('session-sign-out') }),
-    ).toBeNull()
-    await step(60_000)
-    expect(reads(bff)).toBe(1)
-  },
-)
+test('132 LT132.14 (as 134 LT134.15): 401 on the stream with a tree: the session is over, the tree stays, no further try', async () => {
+  const { bff } = await open({ tries: () => refusal(401, 'session-required') })
+  await step(1000)
+  expect(text(note())).toBe(en('gateway-traffic-session-ended'))
+  expect(all('li.gateway-leaf').length).toBeGreaterThan(0)
+  await step(60_000)
+  expect(reads(bff)).toBe(1)
+})
 
-test('132 LT132.14: 422 gateway-not-installed on the stream shows the not-installed view, no further try', async () => {
+test('132 LT132.14 (as 134 LT134.16): 403 on the stream ends on the sign-in page, no further try', async () => {
+  const { bff } = await open({
+    tries: () => refusal(403, 'session-not-administrator'),
+  })
+  await step(1000)
+  expect(document.body.textContent).toContain(en('session-revoked'))
+  expect(all('li.gateway-leaf')).toEqual([])
+  await step(60_000)
+  expect(reads(bff)).toBe(1)
+})
+
+test('132 LT132.14: 422 gateway-not-installed on the stream shows not installed (134 LT134.13), no further try', async () => {
   const { bff } = await open({
     tries: () => refusal(422, 'gateway-not-installed'),
   })
   await step(1000)
   expect(document.body.textContent).toContain(
-    en('settings-gateway-not-installed'),
+    en('gateway-traffic-not-installed'),
   )
   await step(60_000)
   expect(reads(bff)).toBe(1)
@@ -600,14 +588,14 @@ test('132 LT132.15, LT132.16: a 429 while a frame is still held: the frame stays
 
 // ── LT132.16: saying it ─────────────────────────────────────────────────
 
-test('132 LT132.16: div#gateway-traffic-note, role status, right after the stale line, there with the live part and empty while a frame is held', async () => {
+test('132 LT132.16: (as 134 LT134.8) span#gateway-traffic-note, role status, alone in the strip and empty while a frame is held', async () => {
   const { send } = await open()
   await send(frame())
   const el = note()!
   expect(el, '#gateway-traffic-note').not.toBeNull()
-  expect(el.tagName).toBe('DIV')
+  expect(el.tagName).toBe('SPAN')
   expect(el.getAttribute('role')).toBe('status')
-  expect(el.previousElementSibling!.matches('div.stale-state')).toBe(true)
+  expect(el.parentElement!.matches('div.logs-strip')).toBe(true)
   expect(el.textContent).toBe('')
 })
 
@@ -645,7 +633,7 @@ test('132 LT132.16: the sentence is set once per kind, not again at each try; a 
   expect(text(note())).toBe('')
 })
 
-test('132 LT132.16: while the poll’s stale line is shown the note stays empty: one fault, one sentence', async () => {
+test('132 LT132.16: (as 134 LT134.8) with the poll stale the one sentence is the stale one, not the stream’s', async () => {
   let ok = true
   await open({
     gatewayRoutes: () =>
@@ -654,9 +642,10 @@ test('132 LT132.16: while the poll’s stale line is shown the note stays empty:
   })
   ok = false
   await step(20_000)
-  expect(text(section().querySelector('div.stale-state'))).not.toBe('')
-  expect(note()).not.toBeNull()
-  expect(text(note())).toBe('')
+  expect(text(note())).toContain(
+    en('stale-state', '\u0000').split('\u0000')[0]!.trim(),
+  )
+  expect(text(note())).not.toContain(en('gateway-traffic-lost'))
 })
 
 // ── LT132.17: numbers ───────────────────────────────────────────────────
@@ -1171,7 +1160,7 @@ test('132 LT132.21: the sheet: a waiting line, row and Gateway node are dashed i
 
 // ── LT132.22: the legend ────────────────────────────────────────────────
 
-test('132 LT132.22: between the note and the board, the list of the four icons and words and the speed note, there before any frame', async () => {
+test('132 LT132.22: after the note, the list of the four icons and words, the board and the speed note, there before any frame', async () => {
   await open()
   const legend = section().querySelector('ul.gateway-legend')!
   expect(legend, 'ul.gateway-legend').not.toBeNull()
@@ -1184,10 +1173,11 @@ test('132 LT132.22: between the note and the board, the list of the four icons a
   ])
   for (const li of all('li', legend))
     expect(li.querySelector('[aria-hidden="true"]')).not.toBeNull()
-  const p = legend.nextElementSibling!
+  const board = legend.nextElementSibling!
+  expect(board.matches('div.gateway-board')).toBe(true)
+  const p = board.nextElementSibling!
   expect(p.matches('p.muted')).toBe(true)
   expect(text(p)).toBe(en('gateway-traffic-note-speed'))
-  expect(p.nextElementSibling!.matches('div.gateway-board')).toBe(true)
   expect(
     note()!.compareDocumentPosition(legend) & Node.DOCUMENT_POSITION_FOLLOWING,
   ).toBeTruthy()

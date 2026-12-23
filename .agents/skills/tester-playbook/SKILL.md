@@ -210,3 +210,6 @@ the isolated e2e phases, `PAI_TEST_ISOLATED_BOUND_MS`) is in `crates/README.md` 
 - A gateway test's readiness wait must reject the `not-ready` answer; its `post` gives up at 10 s (`send_within` for a longer hold). A field that rounds its file value: test retype, then a 409.
 - To find the pins a changed condition breaks, run the suite on a scratch copy of `fe/` with that one-line mutant.
 - A worktree or scratch copy built with the shared `CARGO_TARGET_DIR` overwrites the tree's artifacts, which cargo then takes as fresh: after a mutant run there, touch the built crates' sources in the tree. Gateway frame tests script any engine body with `Counters::Body` (`tests/lt1b_speeds.rs`).
+- fe's `fakeBff` answers the first `gateway/enabled` read as the nav's, so a page without the nav is told apart by its hash, not by order.
+- A UX state that needs a good answer and then a failure flips the stub from the page (`script` + `/__set`) after the first paint, never by a load-time counter: an earlier state's still open page can consume it.
+- A new field on the gateway's `Answer`, `Backend` or `Model` breaks the literals in its unit-test files (`admin_tests.rs`, `gw5_review_tests.rs`, `probe_tests.rs`, `synopsis_tests.rs`): the stubs cover them too.

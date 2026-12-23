@@ -29,6 +29,7 @@ import {
 } from './test/bff.ts'
 
 const HASH = '#/settings/gateway'
+const WINDOW = '#/traffic'
 
 beforeEach(() => startAt('#/'))
 
@@ -137,26 +138,22 @@ test('124 GS124.7a: not installed, with no gateway row: the not-installed view, 
 // ── GS124.7b: gateway.ini cannot be read ────────────────────────────────
 
 async function unreadable() {
-  const r = await arrive({
-    settings: UNREADABLE,
-    gatewayRoutes: () => reply(200, ROUTES_BODY),
-  })
+  const r = await arrive({ settings: UNREADABLE })
   await within(r.main).findByRole('switch', {
     name: en('settings-gateway-title'),
   })
-  await within(r.main).findByRole('heading', { level: 3 })
   await quiet(r.bff)
   return r
 }
 
-test('124 GS124.7b: an unreadable gateway.ini keeps the page: Switch, state, Models offered, API keys and the keyless warning, without the Client base URL', async () => {
+test('124 GS124.7b: an unreadable gateway.ini keeps the page: Switch, state, API keys and the keyless warning, without the Client base URL', async () => {
   const { main } = await unreadable()
   const sw = within(main).getByRole('switch', {
     name: en('settings-gateway-title'),
   }) as HTMLInputElement
   expect(sw.checked).toBe(true)
   expect(main.querySelector('#settings-gateway-state')).not.toBeNull()
-  expect(main.querySelector('#gateway-routes .gateway-board')).not.toBeNull()
+  expect(main.querySelector('#gateway-routes')).toBeNull()
   expect(
     within(main).getByRole('heading', {
       level: 2,
@@ -188,11 +185,7 @@ test('124 GS124.7b: in the place of Address and limits: its h2, then one Notice 
   ).toBeNull()
   expect(
     Array.from(main.querySelectorAll('h2')).map((h) => h.textContent),
-  ).toEqual([
-    en('gateway-routes-title'),
-    en('settings-gateway-settings-title'),
-    en('gateway-keys-title'),
-  ])
+  ).toEqual([en('settings-gateway-settings-title'), en('gateway-keys-title')])
   for (const key of [
     'settings-gateway-settings-save',
     'settings-gateway-settings-save-restart',
@@ -203,27 +196,6 @@ test('124 GS124.7b: in the place of Address and limits: its h2, then one Notice 
     ).toBeNull()
   expect(main.querySelector('input[type="radio"]')).toBeNull()
   expect(main.querySelector('input[inputmode="numeric"]')).toBeNull()
-})
-
-test('124 GS124.7b: the section adds no Tab stop: after the last instance link comes the API keys card', async () => {
-  const { main } = await unreadable()
-  const stops = Array.from(
-    main.querySelectorAll<HTMLElement>(
-      'a[href], button, input, select, textarea, summary, [tabindex="0"]',
-    ),
-  )
-  const link = main.querySelector<HTMLElement>(
-    'a[href="#/instances/0f902a3d"]',
-  )!
-  const next = stops[stops.indexOf(link) + 1]!
-  const keys = within(main).getByRole('heading', {
-    level: 2,
-    name: en('gateway-keys-title'),
-  })
-  expect(
-    keys.compareDocumentPosition(next) & Node.DOCUMENT_POSITION_FOLLOWING,
-    'the next stop is in the keys card',
-  ).toBeTruthy()
 })
 
 // ── GS124.7c: anything else (guards, green before the slice) ────────────
@@ -285,7 +257,7 @@ async function step(ms: number) {
 }
 
 const staleOf = () =>
-  document.querySelector<HTMLElement>('#gateway-routes div.stale-state')!
+  document.querySelector<HTMLElement>('#gateway-traffic-note')!
 
 /**
  * Good at 0 s, failed reads until the line shows, Live updates Off, then On
@@ -307,11 +279,11 @@ async function offThenOn() {
   await screen.findByRole('button', { name: en('session-sign-out') })
   await quiet(bff)
   exactClock()
-  navigate(HASH)
+  navigate(WINDOW)
   for (let k = 0; k < 10; k++) await settle()
   const answered = new Date().toISOString()
   await step(15_000)
-  expect(staleOf().querySelector('p.notice'), 'the line shows').not.toBeNull()
+  expect(staleOf().querySelector('time'), 'the line shows').not.toBeNull()
   const sw = document.querySelector<HTMLInputElement>('#gateway-routes-live')!
   fireEvent.click(sw)
   await settle()

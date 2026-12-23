@@ -231,8 +231,8 @@ test('131 UL131.12: with the form open a 401 is a failed read: the poll goes on 
   expect(screen.getByText(en('signin-session-ended'))).toBeDefined()
 })
 
-test('131 UL131.7: Models offered has its Switch as label, Switch, word', async () => {
-  startAt('#/settings/gateway')
+test('131 UL131.7 (as 134 moves it): the traffic window has its Live updates Switch as label, Switch, word', async () => {
+  startAt('#/traffic')
   fakeBff({
     settings: {
       ...SETTINGS,

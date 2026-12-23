@@ -215,3 +215,4 @@ Rules are in `AGENTS.md` and the role in `.opencode/agents/designer.md`. Format 
 - When a constant becomes a setting, grep `en_US.json` for its value in words ("2 minutes"). A UX probe that reads a previous sibling skips hidden ones; a fixed row height holds only for a one-line name, checked in all three browsers.
 - A brief that hides a list says to unmount it, or names the `[hidden]` rule: a `display: grid` in the sheet (`.gateway-path > ul`) beats the `hidden` attribute.
 - A chart of sparse work takes its time ends from the range, not from its first and last points, and its average from the sums, never from the points.
+- In a wrapping flex strip an icon that is a sibling of the text drops onto its own line at 320 px and the UX check stays green: put the icon inside the text's span.

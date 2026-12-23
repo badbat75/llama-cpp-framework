@@ -7,7 +7,6 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
-  act,
   cleanup,
   render,
   screen,
@@ -29,8 +28,7 @@ import {
   type SettingsBody,
 } from './test/bff.ts'
 
-const HASH = '#/settings/gateway'
-const ROUTES = '/api/gateway/routes'
+const HASH = '#/traffic'
 
 beforeEach(() => startAt('#/'))
 
@@ -114,168 +112,64 @@ async function open(options: BffOptions = {}) {
   await screen.findByRole('button', { name: en('session-sign-out') })
   navigate(HASH)
   const main = screen.getByRole('main')
-  await within(main).findByRole('switch', {
-    name: en('settings-gateway-title'),
-  })
+  await within(main).findByRole('switch', { name: en('node-usage-live') })
   return { bff, main }
 }
 
 /** The page with the route answering `body`, once the first path is drawn. */
 async function loaded(body: unknown = TWO, options: BffOptions = {}) {
   const r = await open({ gatewayRoutes: () => reply(200, body), ...options })
-  // An h3 of the section: the page's other cards have their own.
   await waitFor(() =>
-    expect(r.main.querySelector('section#gateway-routes h3')).not.toBeNull(),
+    expect(r.main.querySelector('div.gateway-path h2')).not.toBeNull(),
   )
   return r
 }
 
-const sectionOf = (main: HTMLElement): HTMLElement =>
-  main.querySelector<HTMLElement>('section#gateway-routes')!
+const sectionOf = (main: HTMLElement): HTMLElement => main
 const text = (el: Element | null | undefined) =>
   el?.textContent?.replace(/\s+/g, ' ').trim() ?? ''
 const message = (main: HTMLElement) =>
   main.querySelector<HTMLElement>('p#gateway-routes-message')
-const reads = (bff: { to: (m: string, p: string) => unknown[] }) =>
-  bff.to('GET', ROUTES).length
 
-// ── GS111.1: place and heading ──────────────────────────────────────────
+// ── GS111.1: heading ────────────────────────────────────────────────────
+// Its place in Settings > Gateway left with brief 134 (LT134.4).
 
-test('111 GS111.1: section#gateway-routes, labelled by its h2, sits after dl.assets and before Address and limits, then the p.intro', async () => {
-  const { main } = await loaded()
-  const section = sectionOf(main)
-  expect(section, 'section#gateway-routes').not.toBeNull()
-  expect(section.getAttribute('aria-labelledby')).toBe('gateway-routes-title')
-  const h2 = section.querySelector('h2')!
-  expect(h2.id).toBe('gateway-routes-title')
-  expect(h2.textContent).toBe(en('gateway-routes-title'))
-  const intro = h2.nextElementSibling!
-  expect(intro.tagName).toBe('P')
-  expect(intro.classList.contains('intro')).toBe(true)
-  expect(text(intro)).toBe(en('gateway-routes-intro'))
-  const dl = main.querySelector('dl.assets')!
-  const limits = within(main).getByRole('heading', {
-    level: 2,
-    name: en('settings-gateway-settings-title'),
-  })
-  const after = (a: Node, b: Node) =>
-    Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)
-  expect(after(dl, section), 'after the Value list').toBe(true)
-  expect(after(section, limits), 'before Address and limits').toBe(true)
-  expect(
-    Array.from(main.querySelectorAll('h2')).map((h) => h.textContent?.trim()),
-  ).toEqual([
-    en('gateway-routes-title'),
-    en('settings-gateway-settings-title'),
-    en('gateway-keys-title'),
-  ])
-})
-
-test('111 GS111.1: heading order h1, h2, h3: the path is an h3 inside the section', async () => {
+test('111 GS111.1 (as 134 LT134.7, .10): heading order h1, h2: the window’s title, then each path', async () => {
   const { main } = await loaded()
   const levels = Array.from(main.querySelectorAll('h1, h2, h3')).map(
     (h) => h.tagName,
   )
-  expect(levels.slice(0, 3)).toEqual(['H1', 'H2', 'H3'])
-  expect(sectionOf(main).querySelectorAll('h3')).toHaveLength(ENDPOINTS.length)
-})
-
-test('111 GS111.1: with the gateway not installed there is no section (the not-installed view is unchanged)', async () => {
-  // As the manager answers it (124 GS124.7a): no `gateway` row.
-  const rows = { ...SETTINGS.settings }
-  delete rows.gateway
-  const bff = fakeBff({
-    settings: {
-      ...SETTINGS,
-      settings: rows,
-      gateway: { installed: false, enabled: false, state: 'inactive' },
-    },
-  })
-  render(<App />)
-  await screen.findByRole('button', { name: en('session-sign-out') })
-  navigate(HASH)
-  const main = screen.getByRole('main')
-  await within(main).findByText(en('settings-gateway-not-installed'))
-  await quiet(bff)
-  expect(main.querySelector('#gateway-routes')).toBeNull()
-  expect(reads(bff), 'no read').toBe(0)
+  expect(levels).toEqual(['H1', ...ENDPOINTS.map(() => 'H2')])
 })
 
 // ── GS111.2: when the route is read ─────────────────────────────────────
 
+/** The window over a gateway that does not serve: its poll answers 503 and the
+ * unit's state says why (134 LT134.11). */
+const notServing = (state: string): BffOptions => ({
+  gatewayRoutes: () => reply(503, { key: 'gateway-unreachable', args: [] }),
+  gatewayEnabled: () =>
+    reply(200, { installed: true, enabled: state !== 'inactive', state }),
+})
+
 test.each(['inactive', 'deactivating', 'failed', 'weird'])(
-  '111 GS111.2: unit state %s: one Message gateway-routes-off in place of everything after the intro, and no read sent',
+  '111 GS111.2 (as 134 LT134.11): unit state %s: one Message gateway-routes-off and no tree',
   async (state) => {
-    const { bff, main } = await open({
-      settings: unit(false, state),
-      gatewayRoutes: () => reply(200, TWO),
-    })
+    const { main } = await open(notServing(state))
     await waitFor(() => expect(message(main)).not.toBeNull())
-    await quiet(bff)
-    const section = sectionOf(main)
     expect(text(message(main))).toBe(en('gateway-routes-off'))
     expect(message(main)!.tagName).toBe('P')
-    expect(section.querySelector('h3'), 'no path').toBeNull()
-    expect(section.querySelector('ul'), 'no list').toBeNull()
-    expect(reads(bff), 'no read').toBe(0)
+    expect(main.querySelector('h2'), 'no path').toBeNull()
+    expect(main.querySelector('ul'), 'no list').toBeNull()
   },
 )
 
-test('111 GS111.2: unit state activating: gateway-routes-starting, and no read sent', async () => {
-  const { bff, main } = await open({
-    settings: unit(true, 'activating'),
-    gatewayRoutes: () => reply(200, TWO),
-  })
+test('111 GS111.2 (as 134 LT134.11): unit state activating: gateway-routes-starting, and no tree', async () => {
+  const { main } = await open(notServing('activating'))
   await waitFor(() =>
     expect(text(message(main))).toBe(en('gateway-routes-starting')),
   )
-  await quiet(bff)
-  expect(reads(bff), 'no read').toBe(0)
-  expect(sectionOf(main).querySelector('h3')).toBeNull()
-})
-
-test('111 GS111.2: when the unit becomes active (the 5 s poll), one read at once and the list replaces the sentence', async () => {
-  let polls = 0
-  const bff = fakeBff({
-    settings: unit(true, 'activating'),
-    gatewayRoutes: () => reply(200, TWO),
-    gatewayEnabled: () => {
-      polls += 1
-      return reply(200, {
-        installed: true,
-        enabled: true,
-        state: polls === 1 ? 'activating' : 'active',
-      })
-    },
-  })
-  render(<App />)
-  await screen.findByRole('button', { name: en('session-sign-out') })
-  // 62 GE.1: the nav's read of the unit came first and is not a poll.
-  await quiet(bff)
-  vi.useFakeTimers({
-    toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'],
-  })
-  navigate(HASH)
-  const settle = async (ms: number) => {
-    for (let left = ms; left > 0; left -= 500) {
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(Math.min(500, left))
-      })
-      await act(async () => {
-        await new Promise((resolve) => setImmediate(resolve))
-      })
-    }
-  }
-  await settle(1000)
-  const main = screen.getByRole('main')
-  expect(text(message(main))).toBe(en('gateway-routes-starting'))
-  expect(reads(bff)).toBe(0)
-  await settle(5000)
-  expect(text(message(main))).toBe(en('gateway-routes-starting'))
-  await settle(5000)
-  expect(reads(bff), 'one read once it is active').toBe(1)
-  expect(main.querySelector('h3')?.textContent).toBe('/chat/completions')
-  expect(message(main)).toBeNull()
+  expect(main.querySelector('h2')).toBeNull()
 })
 
 // ── GS111.3: loading ────────────────────────────────────────────────────
@@ -297,23 +191,17 @@ test('111 GS111.3: while the first read is pending: a visually hidden status par
       section.querySelectorAll('.skeleton, .skeleton-box').length,
     ).toBeGreaterThan(0),
   )
-  // The Switch, the URL and the sections below render as today.
-  expect(main.querySelector('dl.assets')).not.toBeNull()
-  expect(
-    within(main).getByRole('heading', {
-      level: 2,
-      name: en('settings-gateway-settings-title'),
-    }),
-  ).toBeTruthy()
+  // The two switches are there from the first paint (134 LT134.7).
+  expect(within(main).getAllByRole('switch')).toHaveLength(2)
   h.resolve(reply(200, TWO))
-  await within(main).findAllByRole('heading', { level: 3 })
+  await within(main).findAllByRole('heading', { level: 2 })
   expect(within(section).queryByText(en('gateway-routes-loading'))).toBeNull()
   expect(section.querySelector('.skeleton, .skeleton-box')).toBeNull()
 })
 
 // ── GS111.9: empty ──────────────────────────────────────────────────────
 
-test('111 GS111.9, 124 GS124.4: an answer with no path shows the same Message and link, and no h3', async () => {
+test('111 GS111.9, 124 GS124.4: an answer with no path shows the same Message and link, and no h2', async () => {
   const { bff, main } = await open({
     gatewayRoutes: () => reply(200, routes()),
   })
@@ -321,10 +209,12 @@ test('111 GS111.9, 124 GS124.4: an answer with no path shows the same Message an
   await quiet(bff)
   const section = sectionOf(main)
   expect(text(message(main))).toContain(en('gateway-routes-empty'))
-  expect(section.querySelector('h3')).toBeNull()
+  expect(section.querySelector('h2')).toBeNull()
   expect(
     within(section)
-      .getByRole('link', { name: en('gateway-routes-empty-link') })
+      .getByRole('link', {
+        name: new RegExp(`^${en('gateway-routes-empty-link')}`),
+      })
       .getAttribute('href'),
   ).toBe('#/profiles/instance')
 })
@@ -341,7 +231,7 @@ test('111 GS111.10: 503 gateway-unreachable: one Message with api-gateway-unreac
   const section = sectionOf(main)
   expect(section.querySelector('[role="alert"]')).toBeNull()
   expect(within(section).queryByRole('button')).toBeNull()
-  expect(section.querySelector('h3')).toBeNull()
+  expect(section.querySelector('h2')).toBeNull()
 })
 
 test.each([
@@ -366,40 +256,50 @@ test.each([
 )
 
 test('111 GS111.10: 401 session-required ends the session on the sign-in page', async () => {
-  const { main } = await open({
+  fakeBff({
+    settings: ON,
     gatewayRoutes: () => reply(401, { key: 'session-required', args: [] }),
   })
-  expect(main).toBeTruthy()
+  render(<App />)
+  await screen.findByRole('button', { name: en('session-sign-out') })
+  navigate(HASH)
   await screen.findByRole('heading', { level: 1, name: en('signin-title') })
 })
 
 test('111 GS111.10: 403 session-not-administrator ends the session with the revoked text', async () => {
-  await open({
+  fakeBff({
+    settings: ON,
     gatewayRoutes: () =>
       reply(403, { key: 'session-not-administrator', args: [] }),
   })
+  render(<App />)
+  await screen.findByRole('button', { name: en('session-sign-out') })
+  navigate(HASH)
   await screen.findByRole('heading', { level: 1, name: en('signin-title') })
   expect(document.body.textContent).toContain(en('session-revoked'))
 })
 
-test('111 GS111.10: 422 gateway-not-installed shows the page not-installed view', async () => {
-  const { main } = await open({
+test('111 GS111.10: 422 gateway-not-installed shows not installed (134 LT134.13)', async () => {
+  fakeBff({
+    settings: ON,
     gatewayRoutes: () => reply(422, { key: 'gateway-not-installed', args: [] }),
   })
-  await within(main).findByText(en('settings-gateway-not-installed'))
-  expect(main.querySelector('#gateway-routes')).toBeNull()
+  render(<App />)
+  await screen.findByRole('button', { name: en('session-sign-out') })
+  navigate(HASH)
+  const main = screen.getByRole('main')
+  await within(main).findByText(en('gateway-traffic-not-installed'))
+  expect(main.querySelector('.gateway-board')).toBeNull()
 })
 
 // ── Strings ─────────────────────────────────────────────────────────────
 
-test('111 GS111 strings: the 11 keys left are in en_US.json with the brief words', () => {
+test('111 GS111 strings: the 10 keys left are in en_US.json with the brief words', () => {
   const file = JSON.parse(
     readFileSync(join(import.meta.dirname, 'strings/en_US.json'), 'utf8'),
   ) as Record<string, string>
   const want: Record<string, string> = {
-    'gateway-routes-title': 'Live traffic',
-    'gateway-routes-intro':
-      'Who answers each path, and what each one is serving now.',
+    'gateway-routes-title': 'Gateway live traffic',
     'gateway-routes-loading': 'Loading the models the gateway offers…',
     'gateway-routes-checking': 'Not checked by the gateway yet.',
     'gateway-routes-not-answering': 'Not answering the gateway.',

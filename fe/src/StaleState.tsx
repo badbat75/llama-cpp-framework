@@ -77,19 +77,28 @@ function shown(since: Date): string {
  * string's one `{0}` is the `time` element, split as the node page's WithTime
  * splits its one. */
 export function StaleLine({ since }: { since: Date | null }) {
-  const [before, after] = t('stale-state').split('{0}')
   return (
     <div className="stale-state" role="status">
       {since !== null && (
         <p className="notice">
           <Icon name="triangle-alert" />
           <span>
-            {before}
-            <time dateTime={since.toISOString()}>{shown(since)}</time>
-            {after}
+            <StaleWords since={since} />
           </span>
         </p>
       )}
     </div>
+  )
+}
+
+/** The stale line's words, with its moment in the `time` element. */
+export function StaleWords({ since }: { since: Date }) {
+  const [before, after] = t('stale-state').split('{0}')
+  return (
+    <>
+      {before}
+      <time dateTime={since.toISOString()}>{shown(since)}</time>
+      {after}
+    </>
   )
 }

@@ -1,5 +1,5 @@
-// The tree of Settings > Gateway (fe/briefs/132-gateway-live-traffic.md, slice
-// LT4a): Clients, the Gateway, one block per endpoint and a row per model and
+// The tree of the live traffic window (fe/briefs/132-gateway-live-traffic.md,
+// slice LT4a): Clients, the Gateway, one block per endpoint and a row per model and
 // instance, with the lines behind them. What each row says is GatewayRoutes'
 // to work out; the lines' geometry is gatewayLines.ts's.
 import { useEffect, useId, useLayoutEffect, useRef } from 'react'
@@ -7,8 +7,10 @@ import { nodeLine, rowLine, type Box } from './gatewayLines.ts'
 import { Motion } from './gatewayMotion.ts'
 import { at, type Counts, type Live, type Rates } from './gatewayTraffic.ts'
 import { instanceName, type Switching } from './Instances.tsx'
+import { instanceHref } from './route.ts'
 import { StateShape, stateLabel } from './StateBadge.tsx'
 import { t } from './strings.ts'
+import { NewTabLink } from './WindowLink.tsx'
 
 export type Row = {
   /** The model, engine and instance: the row's element lives as long. */
@@ -294,9 +296,9 @@ function Leaf({
         </>
       )}
       <span className="gateway-leaf-who">
-        <a href={`#/instances/${encodeURIComponent(instance.id)}`}>
+        <NewTabLink href={instanceHref(instance.id)}>
           {instanceName(instance)}
-        </a>{' '}
+        </NewTabLink>{' '}
         {instance.service !== null && (
           <span className="mono muted">{instance.service}</span>
         )}
@@ -372,24 +374,21 @@ export default function GatewayTree({
   return (
     <>
       {legend && (
-        <>
-          <ul className="gateway-legend" role="list">
-            {(
-              [
-                ['in', t('gateway-traffic-legend-in')],
-                ['out', t('gateway-traffic-legend-out')],
-                ['working', t('gateway-traffic-legend-working')],
-                ['waiting', t('gateway-traffic-legend-waiting')],
-              ] as const
-            ).map(([kind, words]) => (
-              <li key={kind} data-kind={kind}>
-                <TrafficIcon kind={kind} />
-                {words}
-              </li>
-            ))}
-          </ul>
-          <p className="muted">{t('gateway-traffic-note-speed')}</p>
-        </>
+        <ul className="gateway-legend" role="list">
+          {(
+            [
+              ['in', t('gateway-traffic-legend-in')],
+              ['out', t('gateway-traffic-legend-out')],
+              ['working', t('gateway-traffic-legend-working')],
+              ['waiting', t('gateway-traffic-legend-waiting')],
+            ] as const
+          ).map(([kind, words]) => (
+            <li key={kind} data-kind={kind}>
+              <TrafficIcon kind={kind} />
+              {words}
+            </li>
+          ))}
+        </ul>
       )}
       <div className="gateway-board" data-motion={motion ? 'on' : 'off'}>
         <div className="gateway-tree" ref={tree}>
@@ -425,13 +424,13 @@ export default function GatewayTree({
                   data-line={block.key}
                   data-state={lineState(node?.own)}
                 >
-                  <h3 id={`${id}-${n}`}>
+                  <h2 id={`${id}-${n}`}>
                     {block.endpoint === null ? (
                       t('gateway-traffic-unknown-paths')
                     ) : (
                       <code className="mono">{block.endpoint}</code>
                     )}
-                  </h3>
+                  </h2>
                   {block.endpoint === null && (
                     <p className="muted">
                       {t('gateway-traffic-unknown-paths-hint')}
@@ -471,6 +470,7 @@ export default function GatewayTree({
           })}
         </div>
       </div>
+      {legend && <p className="muted">{t('gateway-traffic-note-speed')}</p>}
     </>
   )
 }

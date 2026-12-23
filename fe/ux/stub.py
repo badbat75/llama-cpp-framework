@@ -503,9 +503,9 @@ STATE = {
     # `multi` (a second embedder instance, Swift not listed under its new name,
     # a second Swift name not available), `empty` (the path with no model),
     # `unreachable` (503 gateway-unreachable) or `long` (a 64-character model
-    # name served by an instance labelled with 48 characters) or `flip` (brief
-    # 111b: the first read answers `two`, every later one `down`), `many` (20
-    # text models, 60 rows) or `old` (no instance says its paths, 132 LT4a).
+    # name served by an instance labelled with 48 characters), `many` (20 text
+    # models, 60 rows), `old` (no instance says its paths, 132 LT4a) or `ended`
+    # (401 session-required, brief 134).
     "gwroutes": "two",
     # Brief 132 (LT4b) section 7: `traffic=` shapes the gateway's live stream:
     # `idle` (one frame, zeros), `mix`, `wait` (with gwroutes=twostopped),
@@ -699,7 +699,6 @@ STALE_READS = {}
 
 # The poll reads of GET /api/gateway/enabled since the last /__set of gwlive.
 GWLIVE_READS = [0]
-GWROUTES_READS = [0]
 
 # The lines a PUT /api/settings stored (brief 55), over the read's shape.
 SETTINGS_STORED = {}
@@ -2537,8 +2536,6 @@ class Handler(SimpleHTTPRequestHandler):
                     GATEWAY_STORED.clear()
                 if k == "gwlive":
                     GWLIVE_READS[0] = 0
-                if k == "gwroutes":
-                    GWROUTES_READS[0] = 0
                 if k == "gwkeys":
                     GW_KEYS_DELETED.clear()
                     GW_KEYS_ADDED.clear()
@@ -2595,11 +2592,11 @@ class Handler(SimpleHTTPRequestHandler):
             return self.traffic_stream(STATE["traffic"])
         # Brief 111: the Models offered section's read, shaped by `gwroutes=`.
         if p == "/api/gateway/routes":
+            # Brief 134 LT134.15: the session gone under an open window.
+            if STATE["gwroutes"] == "ended":
+                return self.json(401, {"key": "session-required", "args": []})
             if STATE["gwroutes"] == "unreachable":
                 return self.json(503, {"key": "gateway-unreachable", "args": []})
-            GWROUTES_READS[0] += 1
-            if STATE["gwroutes"] == "flip":
-                return self.json(200, gw_routes("two" if GWROUTES_READS[0] == 1 else "down"))
             return self.json(200, gw_routes(STATE["gwroutes"]))
         # The Network page's one read (brief 36 NS3.4), shaped by `settings=`.
         if p == "/api/settings":

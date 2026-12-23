@@ -1,14 +1,14 @@
-// The Live traffic section of Settings > Gateway (fe/briefs/111-gateway-synopsis.md,
-// slice GS111a; the tree of fe/briefs/132-gateway-live-traffic.md, LT4a): the
-// endpoints the gateway offers, the models on each and the instances that serve
-// them, one read of GET /api/gateway/routes made when the unit shown is active.
+// The gateway's live traffic window (#/traffic, fe/briefs/134-traffic-window.md):
+// the endpoints the gateway offers, the models on each and the instances that
+// serve them, drawn as the tree of fe/briefs/132-gateway-live-traffic.md.
 // The gateway's verdicts (`available`, `routed`, `startable`, `switching`)
 // give each instance's row its word and its reason (brief 127, GW10.20 to
-// GW10.22), and say which models are available. Slice GS111b
-// (fe/briefs/111b-gateway-synopsis-live.md) makes it live: a poll every 5 s
-// with the Live updates Switch, the stale line, and a change of a model's
-// availability said once.
+// GW10.22), and say which models are available. The window polls every 5 s
+// with the Live updates Switch, says a change of a model's availability once,
+// keeps the session while open with Live updates On, and keeps the tree on
+// screen when the session ends.
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import {
   apiError,
   call,
@@ -17,12 +17,15 @@ import {
   sessionRevoked,
 } from './api.ts'
 import GatewayTree, { type Block, type Row } from './GatewayTree.tsx'
+import { NewTabLink } from './WindowLink.tsx'
+import { Icon } from './Icon.tsx'
 import {
   liveOf,
   rowKey,
   useTraffic,
   type Frame,
   type Lost,
+  type TrafficCallbacks,
 } from './gatewayTraffic.ts'
 import {
   instanceName,
@@ -32,9 +35,12 @@ import {
   type InstancesStore,
   type Switching,
 } from './Instances.tsx'
+import PageHeading from './PageHeading.tsx'
+import { focusHeading } from './ReadAgain.tsx'
+import { SignInDialog, useSignInDialog } from './SignIn.tsx'
 import { Lines, Loading } from './Skeleton.tsx'
-import { StaleLine, useStaleState } from './StaleState.tsx'
-import type { SignedOut } from './session.ts'
+import { StaleWords, useStaleState } from './StaleState.tsx'
+import type { Session, SignedOut } from './session.ts'
 import { t } from './strings.ts'
 
 type RouteInstance = {
@@ -68,12 +74,18 @@ type RoutePath = {
 
 /** The poll's cadence, counted from the previous answer (brief 59 GL.1). */
 const POLL_MS = 5000
+/** How often the open window reads the gateway's log, so the session lives
+ * (LT134.17). */
+const KEEP_ALIVE_MS = 5 * 60_000
 
-/** What the section shows: the first read open, answered with the paths, or
- * failed with the sentence that says why. */
+/** What the window shows: the first read open, answered with the paths, a
+ * gateway that is off or starting, or a failed read with the sentence that says
+ * why. */
 type Read =
   | { kind: 'pending' }
   | { kind: 'paths'; paths: RoutePath[] }
+  | { kind: 'off' }
+  | { kind: 'starting' }
   | { kind: 'failed'; text: string }
 
 const isTexts = (v: unknown): v is string[] =>
@@ -364,76 +376,45 @@ function useMotion() {
   return [motion, setMotion] as const
 }
 
-function Heading() {
-  return (
-    <>
-      <h2 id="gateway-routes-title" tabIndex={-1}>
-        {t('gateway-routes-title')}
-      </h2>
-      <p className="intro">{t('gateway-routes-intro')}</p>
-    </>
-  )
+/** The gateway's unit, when the routes say it is unreachable: null when this
+ * read says nothing either. */
+async function readUnit() {
+  try {
+    const reply = await call('/api/gateway/enabled')
+    const body = reply.ok && isRecord(reply.body) ? reply.body : null
+    return {
+      reply,
+      installed: body?.installed !== false,
+      state: typeof body?.state === 'string' ? body.state : null,
+    }
+  } catch {
+    return null
+  }
 }
+
+const hasModels = (paths: RoutePath[]) => paths.some((p) => p.models.length > 0)
 
 export default function GatewayRoutes({
   store,
-  state,
-  hold,
   onSignedOut,
-  onNotInstalled,
+  onRenewed,
 }: {
   /** The app's instance list: the names a switch line says (GW10.17). */
   store: InstancesStore
-  /** The state of the unit shown: the route is read only while it is active. */
-  state: string
-  /** The page's own action runs (the Switch write, the section's save, a
-   * key's write): no read is sent until it ends. */
-  hold: boolean
   onSignedOut: (reason: SignedOut) => void
-  /** A 422 gateway-not-installed: the page's not-installed view. */
-  onNotInstalled: () => void
-}) {
-  // Leaving active unmounts the live part: the list, the baseline of what is
-  // said and the Updated time are forgotten (GS111.13a).
-  if (state === 'active')
-    return (
-      <LiveRoutes
-        store={store}
-        hold={hold}
-        onSignedOut={onSignedOut}
-        onNotInstalled={onNotInstalled}
-      />
-    )
-  return (
-    <section id="gateway-routes" aria-labelledby="gateway-routes-title">
-      <Heading />
-      <p id="gateway-routes-message">
-        {state === 'activating'
-          ? t('gateway-routes-starting')
-          : t('gateway-routes-off')}
-      </p>
-      <div id="gateway-routes-status" role="status" />
-    </section>
-  )
-}
-
-function LiveRoutes({
-  store,
-  hold,
-  onSignedOut,
-  onNotInstalled,
-}: {
-  store: InstancesStore
-  hold: boolean
-  onSignedOut: (reason: SignedOut) => void
-  onNotInstalled: () => void
+  /** A sign-in in the window's dialog (LT134.16). */
+  onRenewed: (session: Session) => boolean
 }) {
   const [read, setRead] = useState<Read>({ kind: 'pending' })
   const [updated, setUpdated] = useState<Date | null>(null)
   const [liveOn, setLiveOn] = useState(true)
   const [motion, setMotion] = useMotion()
   const [said, setSaid] = useState('')
-  // The rows the stream has shown, kept until the page is left.
+  // The session ended under the tree on screen (LT134.15).
+  const [ended, setEnded] = useState(false)
+  const [notInstalled, setNotInstalled] = useState(false)
+  const signIn = useSignInDialog('session-sign-in')
+  // The rows the stream has shown, kept until the window is left.
   const [seen, setSeen] = useState<Seen[]>([])
   const see = useCallback((traffic: Frame['traffic']) => {
     setSeen((old) => {
@@ -458,24 +439,27 @@ function LiveRoutes({
       }),
     [store],
   )
-  // The callbacks change with every render of the page; the poll runs from
-  // the Switch, the hold and the section's arrival, not from them.
-  const callbacks = useRef({ onSignedOut, onNotInstalled })
-  const can = useRef({ liveOn, hold })
+  // The callbacks change with every render of the app; the poll runs from the
+  // Switch and the window's arrival, not from them.
+  const signedOut = useRef(onSignedOut)
+  const can = useRef({ liveOn })
   useEffect(() => {
-    callbacks.current = { onSignedOut, onNotInstalled }
-    can.current = { liveOn, hold }
+    signedOut.current = onSignedOut
+    can.current = { liveOn }
   })
   const alive = useRef(true)
   const inFlight = useRef(false)
+  // The number of the read on its way: the session's end drops it.
+  const reads = useRef(0)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const stopped = useRef(false)
+  const endedRef = useRef(false)
+  const hasTree = useRef(false)
   const hasGood = useRef(false)
   const baseline = useRef<Map<string, boolean> | null>(null)
   const saidRef = useRef('')
   const frame = useRef<number | null>(null)
   const focused = useRef<Element | null>(null)
-  const heading = useRef<HTMLHeadingElement>(null)
 
   // The timer's tick: the read it runs is defined below the timer.
   const again = useRef<() => void>(() => undefined)
@@ -485,6 +469,39 @@ function LiveRoutes({
       timer.current = null
     }
   }, [])
+
+  /** A 401 or 403 to any read: with a tree on screen an ended session keeps
+   * it (LT134.15), else the app signs out. */
+  const sessionOver = useCallback(
+    (reason: SignedOut) => {
+      if (reason === 'ended' && hasTree.current) {
+        if (endedRef.current) return
+        endedRef.current = true
+        reads.current++
+        inFlight.current = false
+        clearTimer()
+        setEnded(true)
+        return
+      }
+      stopped.current = true
+      clearTimer()
+      signedOut.current(reason)
+    },
+    [clearTimer],
+  )
+
+  /** Notes a focused row link, before an answer that may take its row. */
+  const holdFocus = useCallback(() => {
+    const active = document.activeElement
+    focused.current = active?.closest('li.gateway-leaf') ? active : null
+  }, [])
+
+  const uninstalled = useCallback(() => {
+    holdFocus()
+    stopped.current = true
+    clearTimer()
+    setNotInstalled(true)
+  }, [clearTimer, holdFocus])
 
   /** Say the sentence: a sentence equal to the one in the region is said
    * again by emptying it and setting the text in the next frame. */
@@ -504,59 +521,69 @@ function LiveRoutes({
     setSaid(text)
   }, [])
 
+  /** The gateway serves nothing: the tree gives way, and what was remembered
+   * to say changes is forgotten (LT134.11). */
+  const stoppedServing = useCallback(
+    (kind: 'off' | 'starting') => {
+      holdFocus()
+      hasTree.current = false
+      hasGood.current = false
+      baseline.current = null
+      saidRef.current = ''
+      setSaid('')
+      setSeen([])
+      forget()
+      setUpdated(null)
+      setRead({ kind })
+    },
+    [forget, holdFocus],
+  )
+
   const readNow = useCallback(async (): Promise<void> => {
     if (inFlight.current || stopped.current) return
     inFlight.current = true
     clearTimer()
+    const n = ++reads.current
     let reply
     try {
       reply = await call('/api/gateway/routes')
     } catch {
       reply = null
     }
-    inFlight.current = false
-    if (!alive.current) return
+    if (!alive.current || n !== reads.current) return
     const next = () => {
+      inFlight.current = false
       if (
         !alive.current ||
         stopped.current ||
-        !can.current.liveOn ||
-        can.current.hold
+        endedRef.current ||
+        !can.current.liveOn
       )
         return
       clearTimer()
       timer.current = setTimeout(() => {
         timer.current = null
-        if (
-          can.current.liveOn &&
-          !can.current.hold &&
-          document.visibilityState === 'visible'
-        )
+        if (can.current.liveOn && document.visibilityState === 'visible')
           again.current()
       }, POLL_MS)
     }
+    const key = reply === null ? '' : apiError(reply.body)?.key
     if (reply !== null) {
       if (sessionEnded(reply)) {
-        stopped.current = true
-        callbacks.current.onSignedOut('ended')
-        return
+        inFlight.current = false
+        return sessionOver('ended')
       }
-      if (sessionRevoked(reply)) {
-        stopped.current = true
-        callbacks.current.onSignedOut('revoked')
-        return
-      }
+      if (sessionRevoked(reply)) return sessionOver('revoked')
     }
-    const key = reply === null ? '' : apiError(reply.body)?.key
-    if (
-      reply !== null &&
-      reply.status === 422 &&
-      key === 'gateway-not-installed'
-    ) {
-      stopped.current = true
-      callbacks.current.onNotInstalled()
-      return
+    const unreachable = reply?.status === 503 && key === 'gateway-unreachable'
+    const gone = reply?.status === 422 && key === 'gateway-not-installed'
+    // An ended session is over until an answer only a session gets.
+    if (endedRef.current) {
+      if (!reply?.ok && !unreachable && !gone) return next()
+      endedRef.current = false
+      setEnded(false)
     }
+    if (gone) return uninstalled()
     const paths = reply !== null && reply.ok ? pathsIn(reply.body) : null
     if (paths !== null) {
       const avail = availability(paths)
@@ -573,8 +600,8 @@ function LiveRoutes({
         else if (changes.length > 1)
           say(t('gateway-routes-changed', String(changes.length)))
       }
-      const active = document.activeElement
-      focused.current = active?.closest('li.gateway-leaf') ? active : null
+      holdFocus()
+      hasTree.current = hasModels(paths)
       hasGood.current = true
       good()
       setUpdated(new Date())
@@ -589,52 +616,111 @@ function LiveRoutes({
         ),
       )
       if (needsRows) void store.read()
-    } else {
-      if (hasGood.current) failed()
-      setRead((prev) =>
-        prev.kind === 'paths'
-          ? prev
-          : {
-              kind: 'failed',
-              text:
-                reply !== null &&
-                reply.status === 503 &&
-                key === 'gateway-unreachable'
-                  ? t('api-gateway-unreachable')
-                  : t('gateway-routes-read-failed'),
-            },
-      )
+      return next()
     }
+    if (unreachable) {
+      if (!can.current.liveOn) return next()
+      const unit = await readUnit()
+      if (!alive.current || n !== reads.current) return
+      if (unit !== null) {
+        if (sessionEnded(unit.reply)) {
+          inFlight.current = false
+          return sessionOver('ended')
+        }
+        if (sessionRevoked(unit.reply)) return sessionOver('revoked')
+        if (!unit.installed) return uninstalled()
+        if (unit.state !== null && unit.state !== 'active') {
+          stoppedServing(unit.state === 'activating' ? 'starting' : 'off')
+          return next()
+        }
+      }
+    }
+    if (hasGood.current) failed()
+    setRead((prev) =>
+      prev.kind === 'paths'
+        ? prev
+        : {
+            kind: 'failed',
+            text: unreachable
+              ? t('api-gateway-unreachable')
+              : t('gateway-routes-read-failed'),
+          },
+    )
     next()
-  }, [clearTimer, say, good, failed, store])
+  }, [
+    clearTimer,
+    say,
+    good,
+    failed,
+    store,
+    sessionOver,
+    uninstalled,
+    stoppedServing,
+    holdFocus,
+  ])
 
   useEffect(() => {
     again.current = () => void readNow()
   }, [readNow])
 
-  // A read at once when the section arrives, the Switch turns On or the
-  // page's action ends; the timer is dropped while Off or held (GS111.13,
-  // GS111.14).
+  // A read at once when the window arrives or the Switch turns On; the timer
+  // is dropped while Off.
   useEffect(() => {
-    if (!liveOn || hold) {
+    if (!liveOn) {
       clearTimer()
       return
     }
     if (document.visibilityState !== 'hidden') again.current()
-  }, [liveOn, hold, readNow, clearTimer])
+  }, [liveOn, readNow, clearTimer])
 
-  // The tab returning reads at once (GS111.15).
+  // The window seen again reads at once (GS111.15); so does its focus while
+  // the session is ended (LT134.16).
   useEffect(() => {
     const onVisible = () => {
       if (document.visibilityState === 'hidden') {
         clearTimer()
         return
       }
-      if (can.current.liveOn && !can.current.hold) void readNow()
+      if (can.current.liveOn) void readNow()
+    }
+    const onFocus = () => {
+      if (endedRef.current && can.current.liveOn) void readNow()
     }
     document.addEventListener('visibilitychange', onVisible)
-    return () => document.removeEventListener('visibilitychange', onVisible)
+    window.addEventListener('focus', onFocus)
+    return () => {
+      document.removeEventListener('visibilitychange', onVisible)
+      window.removeEventListener('focus', onFocus)
+    }
   }, [readNow, clearTimer])
+
+  // The open window keeps the session (LT134.17), hidden too: a read of the
+  // gateway's log, its lines dropped.
+  const renewing = useRef(false)
+  useEffect(() => {
+    if (!liveOn || ended || notInstalled) return
+    let current = true
+    const renew = () => {
+      if (renewing.current) return
+      renewing.current = true
+      call('/api/logs/gateway')
+        .then((reply) => {
+          if (!current) return
+          if (sessionEnded(reply)) sessionOver('ended')
+          else if (sessionRevoked(reply)) sessionOver('revoked')
+        })
+        .catch(() => undefined)
+        .finally(() => {
+          renewing.current = false
+        })
+    }
+    renew()
+    const every = setInterval(renew, KEEP_ALIVE_MS)
+    return () => {
+      current = false
+      clearInterval(every)
+    }
+  }, [liveOn, ended, notInstalled, sessionOver])
 
   useEffect(() => {
     alive.current = true
@@ -645,24 +731,64 @@ function LiveRoutes({
     }
   }, [clearTimer])
 
-  // The focused link's row left with the answer: the focus goes to the h2
+  // The focus goes to the h1 on arrival, only while nothing else holds it.
+  useEffect(() => {
+    const active = document.activeElement
+    if (active === null || active === document.body) focusHeading()
+  }, [])
+
+  // The focused link's row left with the answer: the focus goes to the h1
   // (GS111.17, LT132.11).
   useEffect(() => {
     const link = focused.current
     focused.current = null
-    if (link !== null && !link.isConnected) heading.current?.focus()
-  }, [read])
+    if (link !== null && !link.isConnected) focusHeading()
+  }, [read, notInstalled])
 
   // The stream is open only over a tree with a model (LT132.13).
+  const callbacks = useRef<TrafficCallbacks>({
+    onSignedOut: sessionOver,
+    onNotInstalled: uninstalled,
+  })
   const traffic = useTraffic(
     liveOn &&
+      !ended &&
+      !notInstalled &&
       read.kind === 'paths' &&
-      read.paths.some((p) => p.models.length > 0),
+      hasModels(read.paths),
     callbacks,
     see,
   )
 
+  /** The sign-in of the window's dialog (LT134.16). */
+  function signedInAgain(session: Session): void {
+    flushSync(() => {
+      onRenewed(session)
+      endedRef.current = false
+      setEnded(false)
+    })
+    signIn.close()
+    focusHeading()
+    void readNow()
+  }
+
+  const title = t('gateway-routes-title')
+  if (notInstalled)
+    return (
+      <>
+        <div className="logs-bar traffic-bar">
+          <PageHeading text={title} title={title} />
+        </div>
+        <p className="logs-message">{t('gateway-traffic-not-installed')}</p>
+        <p>
+          <a href="#/">{t('not-found-home')}</a>
+        </p>
+      </>
+    )
+
   let body
+  // GW10.26: the way to Start on request, once an instance is listed.
+  let listed = false
   if (read.kind === 'pending') {
     body = (
       <Loading
@@ -679,12 +805,23 @@ function LiveRoutes({
         }
       />
     )
-  } else if (read.kind === 'failed') {
-    body = <p id="gateway-routes-message">{read.text}</p>
-  } else if (read.paths.every((p) => p.models.length === 0)) {
+  } else if (read.kind !== 'paths') {
+    body = (
+      <p id="gateway-routes-message">
+        {read.kind === 'failed'
+          ? read.text
+          : read.kind === 'starting'
+            ? t('gateway-routes-starting')
+            : t('gateway-routes-off')}
+      </p>
+    )
+  } else if (!hasModels(read.paths)) {
     body = <Empty />
   } else {
     const blocks = blocksOf(read.paths, rows, seen)
+    listed = read.paths.some((p) =>
+      p.models.some((m) => m.instances.length > 0),
+    )
     body = (
       <GatewayTree
         path={read.paths[0]!.path}
@@ -702,78 +839,112 @@ function LiveRoutes({
     )
   }
 
-  // GW10.26: the way to Start on request, once an instance is listed.
-  const listed =
-    read.kind === 'paths' &&
-    read.paths.some((p) => p.models.some((m) => m.instances.length > 0))
-
   const [before, after] = t('node-usage-updated').split('{0}')
-  const staleSince = liveOn ? stale : null
+  // The strip says one sentence, the first that applies (LT134.8).
+  const strip = ended ? (
+    t('gateway-traffic-session-ended')
+  ) : liveOn && stale !== null ? (
+    <StaleWords since={stale} />
+  ) : traffic.frame === null && traffic.lost !== null ? (
+    lostText(traffic.lost)
+  ) : null
   return (
-    <section id="gateway-routes" aria-labelledby="gateway-routes-title">
-      <h2 id="gateway-routes-title" tabIndex={-1} ref={heading}>
-        {t('gateway-routes-title')}
-      </h2>
-      <p className="intro">{t('gateway-routes-intro')}</p>
-      {listed && (
-        <p className="muted" id="gateway-routes-on-request-hint">
-          {t('gateway-routes-on-request-hint')}
-        </p>
-      )}
-      <div className="gateway-routes-live">
-        {updated !== null && (
-          <p>
-            {before}
-            <time dateTime={updated.toISOString()}>
-              {updated.toLocaleTimeString(undefined, { timeStyle: 'medium' })}
-            </time>
-            {after}
-          </p>
+    <>
+      <div className="logs-bar traffic-bar">
+        <PageHeading text={title} title={title} />
+        <div className="gateway-routes-live">
+          {updated !== null && (
+            <p>
+              {before}
+              <time dateTime={updated.toISOString()}>
+                {updated.toLocaleTimeString(undefined, { timeStyle: 'medium' })}
+              </time>
+              {after}
+            </p>
+          )}
+          <label className="check" data-copy="skip">
+            {t('node-usage-live')}
+            <input
+              id="gateway-routes-live"
+              type="checkbox"
+              role="switch"
+              checked={liveOn}
+              onChange={(e) => {
+                if (e.target.checked) {
+                  baseline.current = null
+                  forget()
+                }
+                setLiveOn(e.target.checked)
+              }}
+            />
+            <span aria-hidden="true">
+              {liveOn ? t('node-usage-live-on') : t('node-usage-live-off')}
+            </span>
+          </label>
+          <label className="check" data-copy="skip">
+            {t('gateway-traffic-animation')}
+            <input
+              id="gateway-traffic-animation"
+              type="checkbox"
+              role="switch"
+              checked={motion}
+              onChange={(e) => setMotion(e.target.checked)}
+            />
+            <span aria-hidden="true">
+              {motion ? t('node-usage-live-on') : t('node-usage-live-off')}
+            </span>
+          </label>
+        </div>
+      </div>
+      <div className="logs-strip">
+        <span id="gateway-traffic-note" role="status">
+          {strip !== null && (
+            <>
+              <Icon name="triangle-alert" />
+              {strip}
+            </>
+          )}
+        </span>
+        {ended && (
+          <button
+            type="button"
+            id="session-sign-in"
+            className="secondary"
+            onClick={signIn.open}
+          >
+            {t('session-sign-in')}
+          </button>
         )}
-        <label className="check" data-copy="skip">
-          {t('node-usage-live')}
-          <input
-            id="gateway-routes-live"
-            type="checkbox"
-            role="switch"
-            checked={liveOn}
-            onChange={(e) => {
-              if (e.target.checked) {
-                baseline.current = null
-                forget()
-              }
-              setLiveOn(e.target.checked)
-            }}
-          />
-          <span aria-hidden="true">
-            {liveOn ? t('node-usage-live-on') : t('node-usage-live-off')}
-          </span>
-        </label>
-        <label className="check" data-copy="skip">
-          {t('gateway-traffic-animation')}
-          <input
-            id="gateway-traffic-animation"
-            type="checkbox"
-            role="switch"
-            checked={motion}
-            onChange={(e) => setMotion(e.target.checked)}
-          />
-          <span aria-hidden="true">
-            {motion ? t('node-usage-live-on') : t('node-usage-live-off')}
-          </span>
-        </label>
       </div>
-      <StaleLine since={staleSince} />
-      <div id="gateway-traffic-note" role="status">
-        {staleSince === null && traffic.frame === null && traffic.lost !== null
-          ? lostText(traffic.lost)
-          : ''}
-      </div>
-      <div id="gateway-routes-status" role="status">
+      <div id="gateway-routes-status" className="visually-hidden" role="status">
         {said}
       </div>
-      {body}
-    </section>
+      <div
+        id="gateway-routes"
+        className="traffic-box"
+        role="region"
+        aria-labelledby="page-heading"
+        tabIndex={0}
+      >
+        <div className="traffic-content">
+          {body}
+          {listed && (
+            <p className="muted" id="gateway-routes-on-request-hint">
+              {t('gateway-routes-on-request-hint')}
+            </p>
+          )}
+        </div>
+      </div>
+      {signIn.asking && (
+        <SignInDialog
+          onSignedIn={signedInAgain}
+          // A read may have ended the wait meanwhile, and its button.
+          onClose={() =>
+            signIn.close(endedRef.current ? undefined : 'page-heading')
+          }
+        />
+      )}
+    </>
   )
 }
 
@@ -781,7 +952,9 @@ function Empty() {
   return (
     <p id="gateway-routes-message" className="gateway-routes-empty">
       {t('gateway-routes-empty')}{' '}
-      <a href="#/profiles/instance">{t('gateway-routes-empty-link')}</a>
+      <NewTabLink href="#/profiles/instance">
+        {t('gateway-routes-empty-link')}
+      </NewTabLink>
     </p>
   )
 }

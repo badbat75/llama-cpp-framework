@@ -33,6 +33,7 @@ import {
   type NameOf,
   useInstanceNames,
 } from './Instances.tsx'
+import GatewayRoutes from './GatewayRoutes.tsx'
 import LogScreen from './LogScreen.tsx'
 import MetricScreen from './MetricScreen.tsx'
 import { Mark } from './Mark.tsx'
@@ -209,11 +210,13 @@ export default function App() {
   // the bar moves.
   const at = session && hash === '#/sign-in' ? '#/' : hash
   const route = parseRoute(at)
-  // A log's window (129 LW129.8) and a metric's (130 NC130.2): main with it and
-  // nothing else, so the shell's own reads are not made. Signed out it is the
+  // A log's window (129 LW129.8), a metric's (130 NC130.2) and the live
+  // traffic's (134 LT134.6): main with it and nothing else, so the shell's own reads are not made. Signed out it is the
   // usual sign-in page.
   const ownWindow =
-    (route.page === 'logs' || route.page === 'metric') &&
+    (route.page === 'logs' ||
+      route.page === 'metric' ||
+      route.page === 'traffic') &&
     session !== null &&
     moved === null
   // The names of the profiles the lists show (28 V2a.1): read at sign-in and on
@@ -1225,10 +1228,19 @@ function Page({
     // sign-in dialog renews the session (brief 68 GQ.1, GQ.5).
     return (
       <SettingsGateway
-        store={store}
         onSignedOut={onSignedOut}
         onRenewed={onRenewed}
         onDirty={onDirty}
+      />
+    )
+  }
+  if (route.page === 'traffic') {
+    // The gateway's live traffic window (brief 134).
+    return (
+      <GatewayRoutes
+        store={store}
+        onSignedOut={onSignedOut}
+        onRenewed={onRenewed}
       />
     )
   }
