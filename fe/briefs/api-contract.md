@@ -335,7 +335,7 @@ engine reads changes, nothing restarts. Source: `crates/bff/tests/instance_label
   (the session ended), 400 `instance-malformed`, 404 `client-no-instance`, 409 `instance-rekeying`,
   503 `client-unavailable`, 504 `client-timeout`, 502 `client-service-failed` or `client-other`.
 - `GET /api/gateway/routes` instances gain `startable` (false too while a member of its group is up or
-  on its way up without the start mark; one on its way down does not count) and `switching` as above.
+  on its way up without the start mark, or with it but serving no model; one on its way down does not count) and `switching` as above.
 
 ### The session
 

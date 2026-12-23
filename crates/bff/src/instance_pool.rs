@@ -1554,7 +1554,7 @@ fn merged_keys(
         .into_iter()
         .filter(|(key, _)| {
             !pai_core::profile_ids::is_name_key(key)
-                && !removed.contains(key)
+                && !removed.iter().any(|gone| gone.eq_ignore_ascii_case(key))
                 && !sent.iter().any(|(sent_key, _)| sent_key == key)
         })
         .collect();

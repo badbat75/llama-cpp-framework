@@ -42,7 +42,8 @@ user (2026-11-15, revised 2026-11-21 and 2026-11-22), not built.
 
 Packages (R12): the engine is its own package at its own version (`llama.cpp`
 with the instance unit, the runtimes `llama.cpp-rocm|cuda|vulkan`, and on Linux the ROCm runtime
-`private-ai-rocm-<dist>` that `llama.cpp-rocm` and `strata-hip` link to; on Windows llama.cpp's own MSI,
+`private-ai-rocm-<dist>` that `llama.cpp-rocm` and `strata-hip` link to (step 50, designed: three `private-ai-<sdk>-<dist>` packages and no
+`llama.cpp-<sdk>`); on Windows llama.cpp's own MSI,
 which owns the instance services' lifecycle on repair and uninstall). The framework's
 `private-ai-framework-core` (manager, the observer's units, D-Bus and polkit policies, sysusers),
 `-bff`, `-cli`, `-gateway`; on Windows one framework MSI (no gateway, no observer). macOS: split
@@ -79,7 +80,8 @@ Designed, not built: Strata as a second engine of the same manager (`strata@<id>
 - **The gateway**: OpenAI-shaped HTTP for API clients, a bearer key unless the node holds none ("No
   key, no header"); it pulls `GatewayConfig` from the manager every 5 s. Designed (GS111): a second,
   local socket `/run/private-ai-gateway/admin.sock` answering the bff alone (`SO_PEERCRED`) its routing
-  table for the web UI's synopsis ("The routing synopsis for the web UI").
+  table for the web UI's synopsis ("The routing synopsis for the web UI"). Designed (LT): the same socket also
+  streams the requests in flight per path ("The live traffic of each path").
 - **The instance files**: written only by the manager, read by the instances and through the manager by
   its clients; each file, its writer, readers and mode: [DATA-MODEL.md](DATA-MODEL.md#21-where-each-file-is-who-writes-it-who-reads-it).
 
@@ -1016,7 +1018,8 @@ their instances.
 - **The installed versions are files the packages ship**, read by the bff. Each engine package and each
   GPU runtime package installs `versions/<package>` holding its own version: Linux
   `/usr/share/private-ai/llama.cpp/versions/{llama.cpp,llama.cpp-rocm,llama.cpp-cuda,llama.cpp-vulkan}`,
-  each owned by its own package (`components::of`); Windows `<InstallDir>\share\versions\` in
+  each owned by its own package (`components::of`; step 50, designed: all four in `llama.cpp`, a runtime listed only while its
+  folder link resolves); Windows `<InstallDir>\share\versions\` in
   llama.cpp's MSI (`paths::engine_install_dir`), `llama.cpp` with the MSI's version and one file per
   bundled runtime with `components::dist_version` of its dist. macOS: none (no bff). The framework's
   version is the bff's own (`CARGO_PKG_VERSION`): the packages pin the framework to one version.
@@ -4515,6 +4518,155 @@ synopsis, which is less than the misrouting it can already do. The gateway down,
 - Docs after: `crates/bff/README.md` (the route), `fe/briefs/api-contract.md`, `crates/README.md` "The gateway" (the
   socket), the drawn views (a socket from the bff to the gateway).
 
+### The live traffic of each path (LT, `PLAN.md` step 49, user 2026-12-23): designed 2026-12-23, not built
+
+The user: for each path of `/v1`, who answers beneath it (engine, service, model, state), how many requests each serves at this moment, and the
+traffic as animated lines, in and out. The clients are one node with no name, key or address. No list of recent requests. This section is the data;
+the designer draws it.
+
+**Two reads.** `GET /api/gateway/routes`, polled each 5 s as today, says who is there. A new stream, `GET /api/gateway/traffic`, says what moves. A
+frame of the stream needs no manager call, and the page joins the two on (path, engine, instance id, model).
+
+**(1) Which model answers which path**
+
+| Served by | Paths |
+| --- | --- |
+| llama.cpp, a text model | `/v1/chat/completions`, `/v1/completions`, `/v1/responses` |
+| llama.cpp, `embeddings` on | `/v1/embeddings` |
+| llama.cpp, `rerank` on, or `embeddings` on with `pooling = rank` | `/v1/rerank` |
+| Strata | `/v1/chat/completions`, `/v1/responses` |
+| The gateway itself | `/v1/models` |
+
+Sources: llama.cpp v1.2.0 `tools/server/server.cpp` (the routes) and `server-context.cpp` (`handle_embeddings_impl`, `handle_rerank_impl`: refused without the
+option; an embedding with `rank` pooling refused too); Strata 0.2.40 `terminal/serve/server.py` `_post` (404 for the other three).
+
+Today the gateway knows none of this: a backend's row has names, profiles and tags, and a wrong path is relayed and refused by the engine.
+
+| Where the use comes from | Verdict |
+| --- | --- |
+| **The manager, from the instance's render (chosen)** | It already reads `models@<id>.ini` for the names; stopped engines are covered too |
+| The engine's own list (`status.preset` of llama.cpp's router) | The running engine's truth, but nothing for a stopped one |
+| The profile's tags | The user's free words; `embedding` there is a habit, not a rule |
+| Learning from the engine's refusals | Unknown until somebody fails |
+
+- `GatewayModel` gains `use`: `text`, `embedding` or `rerank`, from one pure function in `pai-core`. It reads the model's section over `[*]`, in llama.cpp's
+  spellings (`embeddings`, `embedding`, `rerank`, `reranking`, their `LLAMA_ARG_` names) and truthy words (`flags.rs`). Strata's is `text`.
+- `gateway_cfg::endpoints(engine, use)` is the table above, in one place; the synopsis puts its answer on each model of a backend.
+- **It is what the profile declares, not a promise.** llama.cpp calls `--embeddings` "restrict to only support embedding use case" (`common/arg.cpp`), yet v1.2.0 does
+  not refuse a chat to such a model. A profile changed under a running engine shows its new use before the restart. A reranker file served with `embeddings` alone reads as an
+  embedding model, though it answers neither path.
+- **What really happens wins.** A request on a path the model is not listed under still has its traffic row, and the page draws it.
+- A `use` that is missing or a word not known gives `endpoints: null`: the page shows the model apart, as "paths not known", never under all of them.
+- Routing does not change: the gateway refuses no path by `use`.
+
+**(2) The phases of a request**
+
+| Phase | From | Known then | Drawn as |
+| --- | --- | --- | --- |
+| `queued` | no free place (`InFlight`) | path | waiting |
+| `receiving` | it has a place, its body is being read | path | in, clients to gateway |
+| `held` | only an engine that starts or switches could answer | path, model | waiting |
+| `reading` | sent to a backend, a **stream** was asked, no byte of the answer yet | path, model, backend | in, to the engine |
+| `working` | sent to a backend, a **whole** answer was asked, no byte yet | the same | the engine at work, no direction |
+| `answering` | the answer's first byte | the same | out |
+
+- **`working` exists because the gateway cannot tell more.** An answer that is not streamed arrives at its end: for minutes the engine reads and then writes, and neither
+  can be seen from outside. Embeddings and rerank are always so. Calling it "in" would be false for most of its life.
+- The first byte is the one the log's `first_byte_ms` times: a byte that is not an SSE comment, so the keep-alive comments of both engines and of a held request do not count.
+- `reading` includes the engine's own queue (every slot busy): the words are "sent, no answer yet", not "reading the prompt". A client that asks llama.cpp for
+  `return_progress` gets events while its prompt is read, and those count as the answer.
+- **A retry** moves the request to the other backend in the same phase; when the first one's kept 503 is what the client gets, it moves back.
+- `/v1/models` has no phase: a good answer adds one to `sent` and one to `answered`.
+- **Not shown**: a request refused before the body (no key, unknown route, queue full), and whatever a client sends straight to an instance's own port. The page says the second.
+
+**One guard counts.** `RequestLine` owns a `Flow`, which holds the phase the request is counted in. Moving it takes the count from one row to another in one step, and dropping it takes the
+count away. The line is already owned through every way out (answer, refusal, timeout, a client that leaves, the stop: it is what writes the log), so no way out can forget
+the counter. `Flow` is moved where the code already sets `line.backend`, `Held` and `first_byte_ms`.
+
+**The rows**, one per (path, model, backend) seen since the gateway's start:
+
+```json
+{"traffic": [{"path": "/v1/chat/completions", "model": "Swift", "backend": "strata-0f902a3d",
+  "queued": 0, "receiving": 0, "held": 0, "reading": 1, "working": 0, "answering": 2,
+  "sent": 41, "answered": 40}]}
+```
+
+- `model` and `backend` are `null` while not known. `sent` counts the tries sent to a backend, `answered` the first bytes, both only growing.
+- **A short request is never lost**: an embedding that came and went between two frames leaves the phases at 0 but moved `sent` and `answered`, and the page draws one pulse for it.
+- Names come only from the source's answer: a held or chosen model is one it lists, and a refused name never makes a row. So a client cannot create rows. As in "Metrics", a row stays until
+  the restart.
+- Never in it: a prompt, an answer, a size, a token count, a key or its id, a client address, a user agent, a user's name, a backend's address.
+
+**Its cost.** A mutex of its own, never taken with the table's lock held; four or five short sections per request, none per token, no timer, no task. With nobody watching, no frame is built.
+
+**(3) The channel**
+
+| | **A stream of whole snapshots (chosen)** | A poll each second | A stream of single events |
+| --- | --- | --- | --- |
+| Delay | under 0.3 s | up to 1 s and the round trip | the least |
+| Idle | nothing but a heartbeat | one read a second per page, for ever | nothing |
+| Under a burst | at most 4 frames a second, whatever the traffic | constant | grows with the requests, so it needs merging and a rule for what was lost |
+| Reconnecting | the first frame is the whole truth | none needed | a replay, or a snapshot anyway |
+
+- **Gateway**: the admin socket gains the read `{"read": "traffic"}`, behind the same `SO_PEERCRED` gate as `routes`; nothing is added to the client listener. One frame at once, then one at
+  each change, never sooner than 250 ms after the last, and `{"heartbeat": true}` after 15 s of quiet. It ends when the bff closes (seen by a read beside the wait), when a
+  write takes more than 10 s, or with the service: the connections' tasks belong to the accept task.
+- **Its own places**: at most 8 streams. A stream gives back its connection place (one of 4) once accepted, or the watchers would starve the `routes` read. The ninth gets `{"error": "traffic-full"}`.
+- **bff**: `GET /api/gateway/traffic`, `text/event-stream`: `event: traffic` with the frame, a comment at each heartbeat. The bff rebuilds each row field by field, `backend` turned into `engine` and
+  `id` by `row_of`; a row whose name does not parse is dropped, a field it does not know never passes. It keeps the newest frame only (a `watch` channel), so a slow
+  browser skips frames and holds nobody back.
+- **The session**: opened with `peeked`, checked with `alive` at each frame and heartbeat, never renewed: a page that only watches ends at 30 minutes idle, unlike a followed
+  log. It ends with the socket's stop flag too (`Stopping`), or a restart of the bff would wait for it.
+- **Its limits**: 8 streams a bff. Per session it shares the **4** of the log windows, one count for both: a browser opens 6 connections to an address over HTTP/1.1, and the count of
+  "Log windows" leaves 2 for the pages. The page closes its stream when hidden, so only a visible one holds a place.
+- **Reconnecting** is the page's: 1 s, doubled up to 30 s. No `Last-Event-ID`. The totals are compared within one stream only, the first frame being the zero, so a restarted gateway
+  draws no false pulse.
+
+| Answer | When |
+| --- | --- |
+| 401 `session-required` | no session; the gateway not connected |
+| 429 `gateway-traffic-full` | a limit of the bff; the gateway not connected |
+| 503 `gateway-unreachable` | no socket, no first frame in 2 s, `traffic-full` |
+| 422 `gateway-traffic-unsupported` | the gateway answers `unknown-read`: an older one |
+| 502 `client-other` | a first frame of another shape |
+
+On Windows it answers 422 `gateway-not-installed` until GW8e, whose pipe then carries both reads.
+
+**(4) What `GET /api/gateway/routes` gains.** Per path `answeredByGateway` (`["/v1/models"]`); per instance of a model `endpoints` (a list, or `null`) and `service`. The endpoints are the instance's
+and not the model's: one name on llama.cpp and on Strata answers different paths. Nothing is removed.
+
+**The service's name** is the bff's own, no manager field: `Engine::service(id)` in `pai-core`, `llama.cpp@<id>` and `strata@<id>` on Linux, `llama.cpp_<id>` and `strata_<id>` on Windows, where
+the manager's `service_name` takes it from there. The bff and the instances share a machine today; with the director the row must carry it.
+
+**The page's words**: "would answer now" is the existing `routed`, "on request" the existing `startable`. With several instances the gateway balances: all are shown, none is
+predicted. Each instance's number is `reading` + `working` + `answering`; `queued` belongs to the path, `held` to the model.
+
+**(5) Versions.** The packages pin one version, so a mix lives only until the services restart, but it must not lie:
+- An older gateway, a newer bff: no `endpoints`, so "paths not known"; no traffic read, 422: the page shows still lines and **no** numbers, never a 0.
+- An older manager: no `use`, the same "paths not known". No PROTOCOL bump: an added field a reader may miss, as `tags` was (GW9a).
+- A newer gateway or bff, an older page: the added fields are ignored.
+
+**(6) Trust.** No new listener, account or caller. A compromised bff learns how many requests run and when, for which model: new to it, and less than the gateway's log it may already ask the observer for.
+A compromised gateway can draw false traffic. The page's user is a signed-in member of `pai`, as for the synopsis, which does not re-check the membership either. An
+unknown bff account is refused everything, as today.
+
+**Slices**, each test first. LT1 and LT2 do not depend on each other, and all three may be deployed before the page.
+- **LT1, the gateway counts and tells** (`crates/gateway`: new `traffic.rs`, `line.rs`, `router.rs`, `relay.rs`, `hold.rs`, `lib.rs`, `admin.rs`). Done when: a streamed request goes through `receiving`, `reading`,
+  `answering`, a whole one through `working`; the same for `queued` and `held`; a comment does not start `answering`; a retry moves the count to the second backend, `sent` 2;
+  **after each way out every phase is 0**: the end, a client gone in each of the six phases, a refused body, an unknown model, a tag, a timeout, a lost
+  upstream, the stop; an embedding shorter than 250 ms shows in the next frame by its totals; 100 quick requests give at most 5 frames in a second; the
+  ninth stream is refused while `routes` still answers; a closed watcher frees its place with no traffic; a frame holds none of: the key, its id, the prompt, the client's address, an unknown model's name.
+- **LT2, who answers which path** (`pai-core` `client.rs`, `engine.rs`, `gateway_cfg.rs` and the use; `pai-manager` `gateway.rs`, `windows.rs`; `pai-gateway` `state.rs`, `lib.rs`; `pai-bff` `gateway_routes.rs`). Done
+  when: the table of (1) is pinned row by row, `[*]` and the spellings included; an answer without `use` still installs; the route gives `endpoints`, `service` per engine and OS and
+  `answeredByGateway`; the same name on two engines has two different lists; a gateway without the fields gives `null`.
+- **LT3, the bff's stream** (`pai-bff` `gateway_routes.rs`, `observer.rs`, `logs.rs` for the shared slots, `lib.rs`; the two new keys' texts come with LT4, in `fe`). Done when, with a test socket: the table of answers in (3); a frame arrives within 1 s of
+  the gateway's; an extra field of the gateway does not pass; a slow reader gets the newest frame; the stream alone ends past 30 minutes on the fake clock; a sign-out ends it at the next
+  heartbeat; the stop ends it at once; two log streams and two traffic streams fill the session's 4 and closing any frees one.
+- **LT4, the page** (`fe`), after the designer's sketch and the user's choice; it may be split by the brief. Done when a real request on this node is seen in and out, in the drawing and in words.
+- Docs after LT3: `crates/bff/README.md`, `crates/README.md` "The gateway", `fe/briefs/api-contract.md`.
+
+**Can wait**: tokens per second on the lines, a history, the director's gateways on other machines, the engine's own queue (`/slots`).
+
 ### The gateway on Windows (GW8): designed 2026-12-23, not built
 
 What Linux has, on Windows: the service, its log, its files, the switch, the engine switcher, the pages. The gateway's
@@ -4596,7 +4748,7 @@ loading, and saves no snapshot of an engine never ready. Both mains, llama.cpp's
 `run_manager` starts `run_switcher` as the D-Bus service does. The rules, the 120 s, the groups and the marks are the common code.
 
 **(9) The routing synopsis**: the pipe `\\.\pipe\private-ai-gateway`, served with tokio's `named_pipe`: first instance only, no remote client, the same two frames and bounds. Its DACL is the gate, `O:<GATEWAY_SID>D:P(D;;GA;;;NU)(A;;GA;;;<GATEWAY_SID>)(A;;0x12008b;;;<BFF_SID>)`,
-and the bff checks that the pipe's owner is `GATEWAY_SID`, as in (4). It replaces the bff's 422 there. Refused: a route on the TCP port (it would need a key of its own), and passing it through the manager (a read the manager has no part in).
+and the bff checks that the pipe's owner is `GATEWAY_SID`, as in (4). It replaces the bff's 422 there. It carries the live traffic's read too, with its bounds ("The live traffic of each path"). Refused: a route on the TCP port (it would need a key of its own), and passing it through the manager (a read the manager has no part in).
 
 **(10) The web UI** needs no Windows case: the menu entry, the page, the keys, Start on request and the log's entry all follow `installed` (`App.tsx`, `SettingsGateway.tsx`, `NodePage.tsx`, `LogScreen.tsx`).
 So the MSI slice comes after the synopsis and the log route, or the pages would show an entry that answers "not installed" or 404.
@@ -9702,7 +9854,7 @@ the new key; neutral names on macOS too.
 3. The record lives in `/etc/private-ai/model-profiles.ini` (point 1).
 4. A prepare onto a profile that already has a Strata form is refused, `strata-form-exists` (point 9).
 
-## One copy of the GPU runtimes for every engine (`PLAN.md` step 43, user 2026-12-22: smaller packages): designed 2026-12-23, GS1 to GS4 built (Linux, ROCm), CUDA and Vulkan as designed
+## One copy of the GPU runtimes for every engine (`PLAN.md` step 43, user 2026-12-22: smaller packages): designed 2026-12-23, GS1 to GS5 built (Linux, ROCm); the `llama.cpp-<sdk>` packages retired by step 50, designed the same day, not built (last section)
 
 **Decision** (architect, the user away). Two stages. (1) GS1, now: `strata-hip` stores each repeated file once, by hard links;
 same paths, same bytes, no change for any program. (2) GS2 to GS4, after GS1: the ROCm runtime becomes one package versioned by
@@ -9884,8 +10036,163 @@ takes a versioned library only when a link in `bin/` points at it.
    node with Strata alone downloads about 189 MB more than after GS1, and the debt above. Saying no closes step 43 at GS1, and its
    "Done when" becomes "no file is stored twice inside a package".
 2. The runtime's architectures: llama.cpp's twenty (recommended, one package) rather than one runtime per engine's list.
-3. CUDA and Vulkan take the same shape (`private-ai-cuda-<dist>`, `private-ai-vulkan-<dist>`) at the next llama.cpp release
-   (user, 2026-12-23); before, CUDA waited for the first `strata-cuda` build and Vulkan stayed in its package.
+3. CUDA and Vulkan take the same shape (`private-ai-cuda-<dist>`, `private-ai-vulkan-<dist>`): brought forward by the user on
+   2026-12-23 as `PLAN.md` step 50, with the `llama.cpp-<sdk>` packages gone. Design below.
+
+### No `llama.cpp-<sdk>` packages: the engine takes its libraries from `private-ai-<sdk>` (`PLAN.md` step 50, user 2026-12-23): designed 2026-12-23, not built
+
+**Decision.** `llama.cpp-rocm`, `-cuda` and `-vulkan` go. The libraries sit in `private-ai-rocm-<dist>` (as it is, revision 1),
+`private-ai-cuda-<dist>` and `private-ai-vulkan-<dist>`, one folder each. `llama.cpp` ships three folder links that name the runtimes
+it was built with, and its RUNPATH names the three links. Linux only; Strata keeps its links per file and is not rebuilt.
+
+```
+/usr/lib/private-ai/rocm/10.2.0/{lib,.kpack}      private-ai-rocm-10.2.0       (unchanged)
+/usr/lib/private-ai/cuda/13.5.0/lib/              private-ai-cuda-13.5.0       libcublas, libcublasLt, libcudart, libnccl
+/usr/lib/private-ai/vulkan/1.4.363.1/lib/         private-ai-vulkan-1.4.363.1  libvulkan.so.1
+/usr/lib/private-ai/lib/rocm   -> ../rocm/10.2.0       \
+/usr/lib/private-ai/lib/cuda   -> ../cuda/13.5.0        > llama.cpp
+/usr/lib/private-ai/lib/vulkan -> ../vulkan/1.4.363.1  /
+/usr/lib/private-ai/lib/llvm/lib/libomp.so             llama.cpp, as today
+```
+
+RUNPATH, a constant: `/usr/lib/private-ai`, then under `/usr/lib/private-ai/lib/`: `llvm/lib`, `rocm/lib`, `cuda/lib`, `vulkan/lib`.
+
+#### Links or a search path
+
+| Option | For | Against |
+| --- | --- | --- |
+| (a) One link per file, inside `llama.cpp` | The mechanism Strata has; RUNPATH unchanged | About 4,100 links in the engine's package, all dangling where a runtime is absent. The same paths pass from the old packages to `llama.cpp`, some of them real files in 2.99.7. The link and compare step stays |
+| (b) RUNPATH naming `/usr/lib/private-ai/<sdk>/<dist>/lib` | No link | Which runtime the engine uses is readable only with `readelf`; the readers below would have to work it out |
+| **(c) Three folder links and a constant RUNPATH (chosen)** | `ls -l /usr/lib/private-ai/lib` answers "which ROCm"; an absent runtime is one dangling link, which is also how a program tells it is absent; no path passes between packages but three one-line version files; the per-file step for llama.cpp is deleted | RUNPATH changes. No compile: the package phase already writes it with `patchelf` |
+
+In plain words: a link per file was needed while the old packages had to keep every path, and Strata still needs it because its own
+build accepts only libraries beside the program. llama.cpp has no such rule, so one signpost per runtime does the work of 4,100. This
+narrows the user's ruling of 2026-12-23 ("links for both engines, no search path for llama.cpp alone"), given while the old packages
+existed: links still say which runtime is used, but they are folder links. (a) stays possible if he prefers one identical mechanism.
+
+The links are new names, so no folder becomes a link in an upgrade (the dpkg limit above). `lib/rocm` points at the dist's root, not
+at its `lib/`: ROCm looks for `.kpack` one level above `lib`, and this way both the path as written and the resolved one reach it.
+
+#### What is opened at run time by path
+
+- rocBLAS and hipBLASLt find their kernel stores from their own library's path, which is the link's
+  (`.../lib/rocm/lib/librocblas.so.5`): `rocblas/library`, `hipblaslt/library` and `../.kpack` all exist from there (checked). The
+  live engine holds `rccl_lib_gfx*.kpack` open from `rocm/10.2.0/.kpack` today, through the per-file links; not yet seen through a folder link.
+- `libtensilelite-host.so.1` needs `libomp.so`, which the ROCm runtime does not hold. It resolves because `libggml-base.so` has loaded
+  llama.cpp's copy first; loaded alone from the runtime it fails (seen). So any program but the engines that opens rocBLAS from
+  the runtime folder must load `libomp.so` before it. Strata has its own copy beside its files.
+- CUDA: nothing by path. `libcublas` finds `libcublasLt` by RUNPATH `$ORIGIN`; `libggml-cuda.so` names the other three itself. NCCL and
+  cuBLAS name the driver's (`libcuda`, `libnvidia-ml`), network libraries and `libnvrtc.so.13` by bare name; `libnvrtc` is not in today's package either.
+- Vulkan: the loader reads the system's `vulkan/icd.d`, not its own folder.
+
+#### Names, versions, relations
+
+| Package | Version | Why |
+| --- | --- | --- |
+| `private-ai-rocm-10.2.0` | `1` | Same files, same bytes: Strata's `Depends (>= 1)` and its 7,885 links stand, `strata-hip` stays `+pai3` |
+| `private-ai-cuda-13.5.0` | `1+nccl.2.32.6` | The name and folder carry CUDA alone. NCCL is part of the file set, so a new NCCL on the same CUDA is a higher version of the same package, with no counter to remember; both engines then take the newer NCCL. A name with both versions would keep a second 800 MB copy for each NCCL |
+| `private-ai-vulkan-1.4.363.1` | `1` | 1 MB, asked for by the user; nothing breaks |
+| `llama.cpp` | `1:1.2.0+pai6`, and `+pai6+b13550` on this node | `LLAMA_CPP_REVISION` 6. The framework's lowest accepted engine moves with it |
+
+| `llama.cpp` says | `.deb` | `.rpm` |
+| --- | --- | --- |
+| Vulkan loader | `Depends: private-ai-vulkan-<v> (>= 1)` | `Requires` |
+| ROCm, CUDA | `Recommends: private-ai-rocm-<v> (>= 1), private-ai-cuda-<v> (>= 1+nccl.<n>)` | `Recommends` |
+| The old three, and 2.4's `llama-cpp-framework-{rocm,cuda,vulkan}` (which the old three took over until now) | `Conflicts` and `Replaces`, no version, no `Provides` | `Obsoletes`, no version (rpmbuild warns, as for the configurator's) |
+
+No relation on the exact version is needed any more: the dist is in the name. The runtime packages relate to nothing, as now: a relation
+of theirs against `llama.cpp` could deconfigure it and run its `prerm` twice, which would empty the list of instances to start again.
+
+**Why not `Depends` for all three.** ROCm and CUDA are 0.9 and 0.6 GB to download and each serves one vendor: `Recommends` installs both by
+default and lets a machine leave one out, as the user was told. Its weak point was tried: with only `Recommends`, `apt install` of the
+`llama.cpp` file alone removes the old three and leaves the engine with no GPU library, with only a note on screen. Vulkan as `Depends`
+closes that at the cost of 1 MB: apt and rpm refuse the lone file and change nothing. A user who passes Vulkan and forgets
+their own vendor's file still gets an engine without that backend; `xtask install` picking from `dist/` refuses that case (RT2), a
+hand-typed command does not.
+
+**For the user to confirm**, since both narrow rulings of his of 2026-12-23: folder links with a new RUNPATH (above), and `Recommends` for ROCm
+and CUDA ("each package of links has the shared one as a hard dependency" was said of the packages that go). `Depends` for all three is a
+one-line change: never an engine without its libraries, at 1.5 GB of downloads on every machine.
+
+Not in the engine's gift: `Recommends` orders nothing ([Debian Policy 7.2](https://www.debian.org/doc/debian-policy/ch-relationships.html)),
+and `llama.cpp`'s `postinst` starts the instances. In every run below apt had unpacked all files first, so the libraries were there.
+
+#### The upgrade, tried
+
+Small packages with these names, versions, relations and a script printing what it sees; real `apt` 3.2.2 and `dpkg` on a scratch root,
+rpm 6.0.1 on a scratch database (no files, no scripts), one command each:
+
+| From | Result |
+| --- | --- |
+| 2.99.7 (`llama.cpp-rocm` holding its files) and 2.99.8 with `strata-hip` | The old three removed, the new in place, all three runtimes present when `postinst` runs, the version files kept, Strata untouched. rpm: the same packages leave and stay |
+| `llama.cpp` alone | Refused, nothing changed (apt and rpm) |
+| Without the CUDA file | Installed, CUDA's link dangling, the rest works |
+| `autoremove` with the runtimes marked automatic | Keeps them while `llama.cpp` is there, takes CUDA and Vulkan after it, leaves ROCm to Strata |
+| Back to 2.99.8's five files (`--allow-downgrades`) | All back; the two new runtimes stay, unused, until `autoremove` |
+
+Not tried: `dnf` and `zypper` (neither is on this machine), and the real packages.
+
+**One gap, seen in the order of the apt run:** apt removes the old runtimes before the old `llama.cpp`'s `prerm` stops the instances. For those
+seconds a running engine that needs a kernel file it has not opened yet finds none. No package relation tried changes the order (`Breaks`
+gives the same), and what does the removing is already installed. So the upgrade is run with no request in flight. rpm stops the instances first.
+
+#### Version files, and who reads them
+
+`/usr/share/private-ai/llama.cpp/versions/llama.cpp-{rocm,cuda,vulkan}` keep their names and texts (`10.2.0`, `13.5.0+nccl.2.32.6`,
+`1.4.363.1`) and now ship in `llama.cpp`, so they say what it was built with, no longer what is installed. That matters beyond the web page:
+the manager's `engine_has_rocm` (`service.rs`) reads them to decide whether an instance with no `Devices` is a ROCm one, so a machine with
+CUDA alone would wrongly get ROCm's settings. The rule moves into the reader: `pai_core::versions::installed` takes the folder of
+the runtime links (`bff_cfg::runtimes_dir`: `/usr/lib/private-ai/lib` on Linux, `None` on Windows, macOS and under the data-root override)
+and leaves out a llama.cpp backend whose `<folder>/<name>` does not resolve. Fails closed to "not installed". The bff's API, the web UI and
+Strata's files do not change. The reader needs an engine at `+pai6`, which the framework's `Depends` enforces; the other way
+round, a new engine with an older framework, is refused only if the framework's version is raised too (the engine's `Breaks` on `-core`
+names it): raise it before these packages are released.
+
+#### Licences, trust, other systems
+
+- Each runtime carries the texts of what it holds under `licenses/<sdk>-<dist>/` and its own `copyright`, as ROCm's does: NVIDIA's EULA
+  and NCCL's for CUDA, the loader's for Vulkan. `llama.cpp` keeps NVIDIA's EULA too (`ggml-cuda` links its static runtime).
+- Trust: no new boundary. Root-owned links and files from our packages, absolute paths, no writable folder in the RUNPATH.
+- macOS keeps `llama.cpp-vulkan`: one engine, its own prefix, nothing to share. Windows is one MSI. So the names in
+  `components.rs` part per OS: on Linux the three components still say which staged file belongs to which SDK, but name no package.
+
+#### Slices
+
+RT1 and RT2 are deployed together: with RT1 alone, an engine at `+pai5` has no links and its ROCm would read as absent.
+
+| Slice | Files | Tests | Check |
+| --- | --- | --- | --- |
+| RT1: a runtime counts only when its link resolves | `crates/core/src/{versions,bff_cfg}.rs`, `crates/manager/src/manager/service.rs` (`engine_has_rocm`), `crates/bff/src/node.rs`, `crates/app/src/hwmon/sdk.rs` (its two candidate paths, code nothing calls today) | A version file with a dangling link is not listed, with a live one is; `None` keeps today's answer (Windows); a CUDA-only node is not ROCm; Strata's rows unaffected | The crates' tests green. Not deployed |
+| RT2: the packages and `xtask install` | `xtask/src/common/{rocm_runtime,rocm_package,components,versions_share}.rs`, `xtask/src/linux/{package,install}.rs`, their tests. Out: `link`, `linked_version`, `LINKS_RPM_RELEASE`, `runtime_copyright`, the exact-version relations | The payload of each runtime; three links, none for an SDK not built; the relations in both formats, 2.4's names included; the old small packages of 2.99.7 and of 2.99.8 replaced in a scratch root, and back; nothing on Linux named `llama.cpp-<sdk>`, macOS unchanged; `install` takes from `dist/` every `private-ai-<sdk>-*` the picked `llama.cpp` depends on or recommends, stops naming one that is missing, ignores old `llama.cpp-<sdk>` files left there, marks all three automatic | `xtask package llama.cpp`: 4 packages per format. `private-ai-rocm-10.2.0` has the installed one's file list and sha256s (else stop: Strata's bytes would change). `ldd` of the three backends with `LD_LIBRARY_PATH` unset names nothing missing but `libcuda.so.1`, once installed |
+| RT3: this node, no code | none | none | Below |
+| RT4: docs | `docs/build-packaging.md`, `docs/build-compiling.md`, `README.md`, `docs/architecture/infrastructure.html`, the `release` skill (its Linux file list, below) | `docs-site --check` | No text names a Linux `llama.cpp-<sdk>` but the upgrade relations |
+
+Two traps for RT2: the libraries' names and folders given to `dpkg-shlibdeps` and to rpm's `__requires_exclude` must be read from the
+runtimes' trees too, once the files have left the engine's, or `llama.cpp` asks the system for `libhipblas.so.3`; and the version files must
+be written for each SDK built, not for each package.
+
+Release list, Linux, per format: `private-ai-framework-{cli,bff,core,gateway}`, `llama.cpp`, `private-ai-rocm-*`, `private-ai-cuda-*`,
+`private-ai-vulkan-*` (eight), plus Strata's two. The release notes give the upgrade as one command with every file in it.
+
+**RT3 on the node.** The build tree is at v1.2.0 now, so the engine this node runs needs `xtask build llama.cpp --revision b13550` first (from
+sccache where it hits), then `xtask package`, and one transaction with the framework of RT1. Before: both engines idle, a copy of the four
+`+pai5+b13550`, `-rocm`, `-cuda`, `-vulkan` files and the framework's present. Then:
+
+1. `dpkg -l` shows no `llama.cpp-<sdk>`; `/usr/lib/private-ai/lib` holds `llvm` and three live links; the same instances run as before.
+2. NemoChonk and the embedding model: a prompt of a few thousand tokens split over both Radeon cards, then `/proc/<pid>/maps`: every ROCm library
+   under `rocm/10.2.0`, `libvulkan` under `vulkan/1.4.363.1`, none from TheRock's folder or the system; `/proc/<pid>/fd` or
+   `strace -e openat` for the kernel stores and `.kpack`; no backend skipped in the journal; speed as before.
+3. A Strata instance: one request, its maps unchanged. The node page lists the three runtimes at the same versions.
+
+**Not visible here:** CUDA. The card is absent, so `libggml-cuda.so` stops at the missing driver and is skipped: that it loads, computes and
+uses NCCL from the new folder waits for an NVIDIA card; `ldd` is the evidence until then.
+
+**Going back:** one `xtask install` of the saved files (`--allow-downgrades` is in it), framework included. Nothing in `/etc` or
+`/var/lib` changes with this step.
+
+What was run on the real files (2026-12-23, copies in a scratch folder, nothing installed, no engine started): the installed `b13550` libraries
+with the new RUNPATH and the three folder links; `ldd` resolves every ROCm, CUDA and Vulkan library inside the tree, only `libcuda.so.1` missing; with the
+CUDA folder away its four libraries read "not found", which is how the backend gets skipped today.
 
 ## Part 2: the director (`PLAN.md` step 14, R13)
 

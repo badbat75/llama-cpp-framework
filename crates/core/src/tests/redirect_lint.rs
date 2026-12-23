@@ -52,12 +52,31 @@ fn binds_guard(line: &str) -> bool {
         || line.contains("TempDir")
 }
 
+const DIRECT_SET: &str = "the data root set by hand: paths::redirect_for_tests checks that the \
+                          paths follow it before the test writes";
+
 /// The hygiene breaks of one source: `(1-based line, what breaks)`.
 fn breaks(source: &str) -> Vec<(usize, &'static str)> {
     let stripped = code(source);
     let lines: Vec<&str> = stripped.lines().collect();
     let mut out = Vec::new();
     for (i, line) in lines.iter().enumerate() {
+        // A data root set by hand, on one line or split, outside the redirect's
+        // own body (the nearest `fn` above).
+        if let Some((_, after)) = line.split_once("set_var(") {
+            let argument = std::iter::once(after)
+                .chain(lines[i + 1..].iter().copied())
+                .map(str::trim)
+                .find(|text| !text.is_empty());
+            let in_redirect = lines[..i]
+                .iter()
+                .rev()
+                .find(|prev| prev.contains("fn "))
+                .is_some_and(|prev| prev.contains("fn redirect_for_tests"));
+            if argument.is_some_and(|a| a.starts_with("\"PRIVATE_AI_DATA_ROOT\"")) && !in_redirect {
+                out.push((i + 1, DIRECT_SET));
+            }
+        }
         // The redirect must point at a folder a guard owns, bound right there:
         // a guard bound further away may already be gone, and one named in a
         // static is gone as soon as the block that filled it closes.
@@ -122,6 +141,11 @@ fn a_temp_dir_guard_outlives_every_write_under_it() {
         }
         let source = std::fs::read_to_string(path).expect("read source");
         for (line, what) in breaks(&source) {
+            // Deliberate: it redirects only once per binary and asserts that
+            // the paths follow.
+            if what == DIRECT_SET && path.ends_with("bff/tests/hermetic/mod.rs") {
+                continue;
+            }
             bad.push(format!(
                 "{}:{}: {what}",
                 path.strip_prefix(&root).unwrap_or(path).display(),
@@ -176,4 +200,48 @@ fn kept(dir: &TempDir) {
 }
 ";
     assert_eq!(breaks(safe), Vec::new(), "the guard travels with the path");
+}
+
+/// A test that sets the data root by hand skips `paths::redirect_for_tests`, so nothing
+/// checks that the paths follow it before the test writes: the scan flags it, on one line
+/// or split, and lets the redirect's own body and a child process's environment pass.
+#[test]
+fn the_scan_flags_a_direct_set_of_the_data_root() {
+    // Spelled in two halves so this file's own text is no direct set.
+    let set = concat!("set", "_var(");
+    let direct = format!(
+        "\
+#[test]
+fn by_hand() {{
+    std::env::{set}\"PRIVATE_AI_DATA_ROOT\", dir.path());
+}}
+#[test]
+fn by_hand_split() {{
+    std::env::{set}
+        \"PRIVATE_AI_DATA_ROOT\",
+        dir.path(),
+    );
+}}
+"
+    );
+    assert_eq!(
+        breaks(&direct)
+            .iter()
+            .map(|(line, _)| *line)
+            .collect::<Vec<_>>(),
+        vec![3, 7]
+    );
+
+    let allowed = format!(
+        "\
+pub fn redirect_for_tests(dir: &Path) {{
+    std::env::{set}\"PRIVATE_AI_DATA_ROOT\", dir);
+}}
+fn child(command: &mut Command) {{
+    command.env(\"PRIVATE_AI_DATA_ROOT\", dir);
+    std::env::{set}\"XDG_CONFIG_HOME\", dir);
+}}
+"
+    );
+    assert_eq!(breaks(&allowed), Vec::new());
 }

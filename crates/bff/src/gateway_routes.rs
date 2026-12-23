@@ -159,8 +159,8 @@ mod unix {
         models: HashMap<&'a str, (bool, bool)>,
     }
 
-    /// Whether a member of `row`'s group is up without the start mark: a request
-    /// never stops it, so it starts nothing beside it.
+    /// Whether a member of `row`'s group is up without the start mark or with no
+    /// model: a request never stops it, so it starts nothing beside it.
     fn blocked(
         row: &InstanceInfo,
         rows: &[InstanceInfo],
@@ -170,10 +170,13 @@ mod unix {
             && rows.iter().any(|other| {
                 other.id != row.id
                     && other.group == row.group
-                    && other.gateway_start == Some(false)
                     && kept
                         .get(&(other.engine.as_str(), other.id.as_str()))
-                        .is_some_and(|k| matches!(k.state, "active" | "activating"))
+                        .is_some_and(|k| {
+                            matches!(k.state, "active" | "activating")
+                                && (other.gateway_start == Some(false)
+                                    || (other.gateway_start == Some(true) && k.models.is_empty()))
+                        })
             })
     }
 

@@ -413,6 +413,51 @@ fn join_frame() -> Value {
     )
 }
 
+/// A stopped instance marked Start on request, beside a marked running member of its group.
+/// The manager refuses its request when that member serves no model profile (no switch may
+/// stop it), so the row says it is not startable; a member serving one can be stopped.
+#[tokio::test]
+async fn a_marked_running_member_that_serves_no_model_blocks_the_start() {
+    for (running_models, startable) in [(&[][..], false), (&[("M2", true, true)][..], true)] {
+        let mut rows = vec![
+            row("b2b2b2b2", "llama.cpp", None, 8081),
+            row("a1a1a1a1", "llama.cpp", None, 8080),
+        ];
+        for one in &mut rows {
+            one.group = Some("g1".to_string());
+            one.gateway_start = Some(true);
+        }
+        let mut stopped = backend(
+            "llama.cpp-b2b2b2b2",
+            "stopped",
+            "unknown",
+            &[("M1", false, false)],
+        );
+        stopped["startable"] = json!(true);
+        let frame = synopsis(
+            &["M1"],
+            json!([
+                stopped,
+                backend("llama.cpp-a1a1a1a1", "running", "up", running_models),
+            ]),
+        );
+        let app = app_with(Gateway::frame(frame), Instances::Rows(rows));
+        let rep = app.read().await;
+        assert_eq!(rep.status, StatusCode::OK, "{}", rep.body);
+        let models = rep.json()["paths"][0]["models"].clone();
+        let m1 = models
+            .as_array()
+            .and_then(|all| all.iter().find(|m| m["name"] == "M1"))
+            .unwrap_or_else(|| panic!("no M1: {}", rep.body));
+        assert_eq!(
+            m1["instances"][0]["startable"],
+            json!(startable),
+            "running member models {running_models:?}: {}",
+            rep.body
+        );
+    }
+}
+
 // ── The session ─────────────────────────────────────────────────────────
 
 #[tokio::test]

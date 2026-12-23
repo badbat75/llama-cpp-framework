@@ -196,7 +196,8 @@ line of GW10.17 when there is one; else for `startable`, `gateway-routes-startab
 `available` true and none `routed`, an instance `inactive` or `failed`, `gateway-routes-blocked` (with the
 condition below); else today's reasons. Blocked is shown only when the instance rows of
 `GET /api/instances` say that the instance has `startOnRequest` and a `group`, and that another member of that
-group is running or starting with `startOnRequest` false; rows not read or unreadable: no such line
+group is running or starting with `startOnRequest` false, or serves no model (no model of the routes answer names
+it; 2026-12-23, as the manager refuses it); rows not read or unreadable: no such line
 (coordinator, 2026-12-23: two instances can serve one name). Its `{0}` names that running unmarked member,
 the first in the list's order when there are several. The rows are the last good ones: a failed read keeps
 them. Before the first good read an instance with `switching` shows no line, never `name-unread`.

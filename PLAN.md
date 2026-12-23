@@ -443,8 +443,7 @@ record: `git log`). Its open items were rechecked against the code on 2026-12-23
   added and then completed); it fails at the start until prefill is set or it is switched off and on.
 - Not now, for NemoChonk: DMTP5, `nemochonk_vision_ram_gib`, `--vision-mode auto`, the scan and the fit estimate.
 - `Conflicts` and `Breaks` of the Strata packages name the version being packaged, not the first framework release that runs Strata.
-- Small: `redirect_lint` misses a direct `set_var("PRIVATE_AI_DATA_ROOT"`; `fe/src/PrepareDone.tsx`'s fallback label reads an entry id as
-  a model id (dead while the row carries a name); a hand-edited key in another case or held twice survives a `null` save.
+- Small: `fe/src/PrepareDone.tsx`'s fallback label reads an entry id as a model id (brief 131).
 - `pai bench`: the `[*]` keys of models.ini reach the engine and are not recorded.
 - Optional: "Serve this one", swapping the served Strata configuration in one click (brief 98d, section 5).
 - The instance list's unit reads: each bff poll reads every unit's state three times; a short cache if the polling ever shows.
@@ -455,8 +454,7 @@ Waiting for a start, a measurement or upstream:
   asked for all three on 2026-12-22 and again on 2026-12-23; before, CUDA waited for the first `strata-cuda` build and Vulkan stayed):
   `private-ai-cuda-<dist>` and `private-ai-vulkan-<dist>`, under `/usr/lib/private-ai/<sdk>/<dist>/`, the engines' packages holding
   links (ARCHITECTURE.md "One copy of the GPU runtimes for every engine", GS1 to GS5 built; the architect extends it first).
-  Links stay the one mechanism for both engines, no search path for llama.cpp alone (user, 2026-12-23): Strata accepts only `$ORIGIN`.
-  Each package of links has the shared one as a hard dependency (`Depends`, `Requires`), as ROCm's has (user, 2026-12-23).
+  How llama.cpp finds them and which are required: step 50 (the user's choices there replace the earlier links per file and hard dependency).
 - **At the next llama.cpp or Strata release, first the newest SDKs** (user, 2026-12-23; not in 2.99.8): seen that day CUDA 13.5.1 (here
   13.5.0), NCCL 2.32.7 (2.32.6), Vulkan SDK 1.4.370.0 (1.4.363.1); ROCm 10.2.0 is the newest. Look again then: `xtask prereq`, `xtask
   configure`, rebuild, and a run on the GPUs before the packages go out.
@@ -538,8 +536,7 @@ Open work (rechecked 2026-12-23; GW1 to GW5, the metrics, the keepalive and the 
 - A Strata server that also serves an image model would still list it with its text engine dead, and read as up; no key of ours
   renders one today. The dead-engine fallback was tested against a stub, not a real crash.
 - GW10b (the instance page's section) and GW10c (the switch shown, the gateway's page), brief `fe/briefs/127-engine-switching.md`, GW6a to GW6d (the switch at idle), GW6e (none during a llama.cpp upgrade), GW7a1, GW7a2, GW7b1, GW7b2 (the gateway's sync, hold, keep-alive, log and metrics) and
-  GW10a (the page's data) built and installed on this node 2026-12-23. Left from GW10a: `startable` reads
-  true beside a marked running member that serves no model profile, whose want the manager refuses (the rows do not say it). The
+  GW10a (the page's data) built and installed on this node 2026-12-23. The
   real run on this node passed all its steps, (a) to (j), on 2026-12-23 (NemoChonk on llama.cpp and Swift on Strata, never both up in 3389 samples; evidence in `~/.cache/private-ai/switching-run-20261223/`). Accepted from it: after a llama.cpp upgrade the restarted engine gets no new 120 s stay, so a waiting request is served sooner. Not tried there: a person's Stop or Start during a switch, a failed stop, a streamed held request, the cap of 16, a reboot. GW8 (Windows), designed 2026-12-23 in slices GW8a to GW8h: the client's owner check of GW8d, GW8a and GW8b are built and green in the Windows CI (run 51305071193, with Strata's stand-in, no real engine). Small, with GW8d's rest: `windows/job.rs` `resume()` skips a thread it cannot open once one is resumed; the pipe server creates its next instance before it hands off the connected one. The rest waits for a Windows machine to run it on (coordinator's choice, the user can change it). GW9 (tags in the model list, `tag:<tag>` served by a running engine only, never a switch) is built 2026-12-23; the trusted proxies of that slice wait until the user says whether they are still wanted (the architect advises to wait for a proxy in front: the address is only logged). The slices' Done-whens are in ARCHITECTURE.md.
 - After GW10c: an Overview already open when a switch begins shows it only at its next read; a slow poll (5 s, as the gateway page) would show it (designer, 2026-12-23; brief 1c.41 ruled no idle poll there).
 - Accepted: at the affinity's 4096 cap the oldest inserted key goes, and an evicted held entry can cost one stickiness miss.
@@ -600,11 +597,10 @@ The first work after his restart; it brings forward the CUDA and Vulkan sharing 
 
 - `llama.cpp-rocm`, `llama.cpp-cuda` and `llama.cpp-vulkan` go; the libraries come from `private-ai-rocm-<dist>`, `private-ai-cuda-<dist>`
   and `private-ai-vulkan-<dist>`, which `strata-hip` and a later `strata-cuda` use too.
-- To design (architect, extending ARCHITECTURE.md "One copy of the GPU runtimes for every engine"): who holds the links once the
-  `llama.cpp-<sdk>` packages are gone (`llama.cpp` itself, dangling where a runtime is not installed, or its search path); how a machine
-  with one vendor's cards still avoids the other's libraries (today `Recommends`); the upgrade that removes the old packages in one `apt`
-  or `dnf` transaction, never leaving the engine without its libraries; the version files under `share/private-ai/llama.cpp/versions/`;
-  macOS's `llama.cpp-vulkan` package.
+- Designed (ARCHITECTURE.md, the end of "One copy of the GPU runtimes for every engine", slices RT1 to RT4) and confirmed by the user on
+  2026-12-23: `llama.cpp` ships three folder links, one per SDK, and its search path names them (in place of a link per file; Strata keeps
+  its links); Vulkan is required (1 MB), ROCm and CUDA are recommended, so they install by themselves and one can be left out (in place of
+  the hard dependency said of the packages that go). RT1 and RT2 deploy together; the framework's version is raised before they are released.
 - The SDK versions stay as they are: the newer ones wait for the next engine release (user, 13c).
 - Done when: this node has no `llama.cpp-<sdk>` package, NemoChonk and the embedding model run on the GPUs from `private-ai-<sdk>`'s
   libraries (seen in the process's maps), Strata too, and an upgrade from 2.99.8's packages was run.

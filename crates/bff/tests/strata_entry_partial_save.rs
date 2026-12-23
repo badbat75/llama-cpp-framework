@@ -443,3 +443,26 @@ async fn cm2_a_llama_model_change_reaches_the_manager() {
     assert_eq!(calls, ["set p s1 same-as=delta"]);
     assert_eq!(original, json!("delta"));
 }
+
+/// A hand-edited key in another case, held twice: the reader of the file keeps it, so a
+/// `null` for the key removes every line of it from what the manager is handed.
+#[tokio::test]
+async fn a_null_removes_a_hand_written_key_in_any_case_and_twice() {
+    let app = app("beta", HAND_EDITED);
+    let (_, doc) = app
+        .call(Method::GET, "/api/profiles/instance/p/models/s1", None)
+        .await;
+    let (status, body) = app
+        .call(
+            Method::PUT,
+            "/api/profiles/instance/p/models/s1",
+            Some(json!({ "values": { "kv": null }, "revision": doc["revision"] })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(app.calls(), ["set p s1 gpu=0,1"]);
+}
+
+/// [`HELD`]'s shape with `kv` written by hand, once in another case and once again.
+const HAND_EDITED: &str =
+    "[p]\nserver = beta\n[p/s1]\nsame-as = gamma\ndisplay-name = box\nKv = int8\ngpu = 0,1\nKV = int8\n";
