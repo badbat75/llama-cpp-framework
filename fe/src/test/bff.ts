@@ -2865,7 +2865,10 @@ export const EN: Record<string, string> = {
     'Kept from {0}, so check that they suit {1}: {2}.',
   'instance-profile-entry-model-dropped':
     '{0} does not take these settings, so Save removes them: {1}.',
-  'instance-profile-entry-model-layers': '{0} has {1} layers; {2} has {3}.',
+  'instance-profile-entry-model-layers':
+    'The new model has {0} layers; the old one has {1}.',
+  'instance-profile-entry-model-dropped-next':
+    'The new model does not take these settings, so Save removes them: {0}.',
   'instance-profile-entry-name-other-model':
     'Clients that ask for {0} will get {1} instead of {2}. To avoid that, change the name here.',
   'strata-entry-learn': 'Learning the expert profile',

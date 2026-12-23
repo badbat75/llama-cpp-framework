@@ -12,6 +12,9 @@ import {
 } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import App from './App.tsx'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { beats, declOf, parts, rulesOf } from './test/css.ts'
 import { instanceProfileModelHref } from './route.ts'
 import {
   ENGINES_ONE,
@@ -266,12 +269,11 @@ const KEPT_ALL = () =>
     `${en('model-profile-gpu-layers')} 40`,
     en('model-profile-tensor-placement'),
   ].join(', ')
-const layersLine = () =>
-  en('instance-profile-entry-model-layers', NAMES[B]!, '49', NAMES[A]!, '65')
+const layersLine = () => en('instance-profile-entry-model-layers', '49', '65')
 
 // ── CM128.1, CM128.2: the field ─────────────────────────────────────────
 
-test('128 CM128.1: Model profile is the first field, between the summary and the name, holding the saved model, with both hint lines', async () => {
+test('128 CM128.1: Model profile is the first field, between the summary and the name, holding the saved model, with both hint sentences', async () => {
   const { main } = await open()
   const box = select(main)
   expect(box.value).toBe(A)
@@ -285,11 +287,11 @@ test('128 CM128.1: Model profile is the first field, between the summary and the
       Node.DOCUMENT_POSITION_FOLLOWING,
   ).toBeTruthy()
   const listed = en('instance-profile-entry-model-listed', 'llama.cpp')
-  expect(lines(main)).toEqual([hint(), listed])
-  expect(described(box).join(' ')).toContain(hint())
+  expect(lines(main)).toEqual([`${hint()} ${listed}`])
+  expect(described(box)).toContain(`${hint()} ${listed}`)
 })
 
-test('128 CM128.1: on a llama.cpp-only node the hint has no second line', async () => {
+test('128 CM128.1: on a llama.cpp-only node the hint has the first sentence alone', async () => {
   const { main } = await open({ options: { engines: ENGINES_ONE } })
   expect(lines(main)).toEqual([hint()])
 })
@@ -829,7 +831,8 @@ test('128 CM128.6: the settings the picked Strata model does not take are named,
   openCards(main)
   await picked(page, B)
   openCards(main)
-  const lead = en('instance-profile-entry-model-dropped', NAMES[B]!, '')
+  // 131 UL131.3: after the kept line it says "the new model".
+  const lead = en('instance-profile-entry-model-dropped-next', '')
     .replace(/\.$/, '')
     .trim()
   const dropped = lines(main).find((l) => l!.startsWith(lead))
@@ -1042,4 +1045,92 @@ test('128 CM128.3: a failed read after a landed pick returns to that pick, not t
   fireEvent.click(button(main, 'save-button'))
   await waitFor(() => expect(puts(bff)).toHaveLength(1))
   expect(puts(bff)[0]).toMatchObject({ 'same-as': B })
+})
+
+// ── Brief 131 (fe/briefs/131-web-ui-leftovers.md), part 1 ───────────────
+
+/** The line that says Save removes settings, whichever of the two texts. */
+const lossLine = (main: HTMLElement) =>
+  [...field(main).querySelectorAll('p.field-hint')].find((p) =>
+    p.textContent!.includes('so Save removes them'),
+  )!
+
+test('131 UL131.2: the Notice of the removed settings is in the text colour, not muted (design review, sheet cascade)', async () => {
+  const page = await strataPage()
+  const { main } = page
+  openCards(main)
+  await picked(page, B)
+  const el = lossLine(main)
+  const css = readFileSync(join(import.meta.dirname, 'index.css'), 'utf8')
+  let winner: { part: string; color: string } | undefined
+  for (const r of rulesOf(css).filter((r) => !r.inAt)) {
+    const color = declOf(r.body, 'color')
+    if (color === undefined) continue
+    for (const part of parts(r.selector))
+      if (
+        !part.includes('::') &&
+        el.matches(part) &&
+        (winner === undefined || !beats(winner.part, part))
+      )
+        winner = { part, color }
+  }
+  expect(winner?.color).toBe('var(--text)')
+})
+
+test('131 UL131.2: the removed settings are a Notice with a hidden icon and the words in one span, last of the field lines, described and not live; the other lines stay plain', async () => {
+  const page = await strataPage()
+  const { main } = page
+  openCards(main)
+  await picked(page, B)
+  const loss = lossLine(main)
+  expect(loss.classList.contains('notice')).toBe(true)
+  const icon = loss.querySelector('svg.icon')
+  expect(icon, 'the triangle-alert icon').not.toBeNull()
+  expect(icon!.getAttribute('aria-hidden')).toBe('true')
+  expect([...loss.children].map((c) => c.tagName.toLowerCase())).toEqual([
+    'svg',
+    'span',
+  ])
+  expect(loss.querySelector('span')!.textContent).toBe(loss.textContent)
+  const all = [...field(main).querySelectorAll('p.field-hint')]
+  expect(all.at(-1)).toBe(loss)
+  expect(all.filter((p) => p.classList.contains('notice'))).toEqual([loss])
+  expect(described(select(main)).at(-1)).toBe(loss.textContent)
+  expect(loss.closest('[aria-live], [role="status"]')).toBeNull()
+})
+
+test('131 UL131.3: after a kept line the removed line says "the new model", and the hidden status gets the same words', async () => {
+  const page = await strataPage()
+  const { main } = page
+  openCards(main)
+  await picked(page, B)
+  const loss = lossLine(main).textContent!
+  const [before] = en(
+    'instance-profile-entry-model-dropped-next',
+    '\u0000',
+  ).split('\u0000')
+  expect(loss.startsWith(before!)).toBe(true)
+  expect(loss).not.toContain(NAMES[B])
+  await waitFor(() =>
+    expect(
+      [...field(main).querySelectorAll('[role="status"].visually-hidden')]
+        .map((el) => el.textContent)
+        .join(''),
+    ).toContain(loss),
+  )
+})
+
+test('131 UL131.3: with no kept line the removed line names the picked model', async () => {
+  const page = await strataPage({ held: { kv: 'q4_0', 'layer-split': '24' } })
+  const { main } = page
+  openCards(main)
+  await picked(page, B)
+  expect(field(main).textContent).not.toContain('Kept from')
+  const [before] = en(
+    'instance-profile-entry-model-dropped',
+    NAMES[B]!,
+    '\u0000',
+  ).split('\u0000')
+  expect(lossLine(main).textContent!.startsWith(before!)).toBe(true)
+  expect(lossLine(main).classList.contains('notice')).toBe(true)
 })

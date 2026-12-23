@@ -57,8 +57,9 @@ export default function ModelPick({
   selectId,
   options,
   value,
-  hints,
+  hint,
   lines,
+  loss,
   error,
   reading,
   heard,
@@ -72,9 +73,11 @@ export default function ModelPick({
   selectId: string
   options: { id: string; name: string }[]
   value: string
-  hints: string[]
-  /** What the pick keeps and removes (CM128.5 to 7). */
+  hint: string
+  /** What the pick keeps (CM128.5, CM128.7). */
   lines: string[]
+  /** What the pick removes (CM128.6), shown as a Notice (UL131.2). */
+  loss: string | undefined
   error: string | undefined
   /** The status while the picked model is read, else ''. */
   reading: string
@@ -90,9 +93,11 @@ export default function ModelPick({
 }) {
   const uid = useId()
   const errorId = `${uid}-error`
-  const texts = [...hints, ...lines]
+  const texts = [hint, ...lines]
+  const lossId = `${uid}-loss`
   const describedBy = [
     ...texts.map((_, i) => `${uid}-${i}`),
+    ...(loss === undefined ? [] : [lossId]),
     ...(error === undefined ? [] : [errorId]),
   ].join(' ')
   return (
@@ -133,6 +138,12 @@ export default function ModelPick({
             {text}
           </p>
         ))}
+        {loss !== undefined && (
+          <p id={lossId} className="notice field-hint">
+            <Icon name="triangle-alert" />
+            <span>{loss}</span>
+          </p>
+        )}
         <span role="status" className="visually-hidden">
           {heard}
         </span>

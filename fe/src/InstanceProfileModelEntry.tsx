@@ -1630,32 +1630,30 @@ function Content({
           kept.join(', '),
         ),
       )
-    if (removed.length > 0)
-      pickLines.push(
-        t(
-          'instance-profile-entry-model-dropped',
-          pickedName,
-          removed.map(([k, v]) => strataRemovedText(k, v)).join(', '),
-        ),
-      )
     if (
       kept.length > 0 &&
       savedBlocks !== undefined &&
       pickedBlocks !== undefined &&
       savedBlocks !== pickedBlocks
     )
-      pickLines.splice(
-        1,
-        0,
+      pickLines.push(
         t(
           'instance-profile-entry-model-layers',
-          pickedName,
           `${pickedBlocks}`,
-          nameOfModel(originalId),
           `${savedBlocks}`,
         ),
       )
   }
+  // After the kept line the picked model is already named (UL131.3).
+  const removedText = removed
+    .map(([k, v]) => strataRemovedText(k, v))
+    .join(', ')
+  const loss =
+    sameAs === undefined || removed.length === 0
+      ? undefined
+      : kept.length > 0
+        ? t('instance-profile-entry-model-dropped-next', removedText)
+        : t('instance-profile-entry-model-dropped', pickedName, removedText)
   const keptName =
     sameAs !== undefined && !nameDirtyNow
       ? t(
@@ -2981,7 +2979,7 @@ function Content({
               name: modelName || originalId,
             })}
             value={pick}
-            hints={[
+            hint={[
               t('instance-profile-entry-model-hint'),
               ...(engines.showEngine(doc.engine)
                 ? [
@@ -2991,8 +2989,9 @@ function Content({
                     ),
                   ]
                 : []),
-            ]}
+            ].join(' ')}
             lines={pickLines}
+            loss={loss}
             error={fields.errors['same-as']}
             reading={
               reading
@@ -3002,7 +3001,7 @@ function Content({
             heard={
               heardAt === null
                 ? ''
-                : [...pickLines, ...(keptName ? [keptName] : [])].join(' ')
+                : [...pickLines, loss, keptName].filter(Boolean).join(' ')
             }
             unfit={modelUnfit.map((row) =>
               t('unfit-row', nameOf(row.instance), reasonWords(row, nameOf)),

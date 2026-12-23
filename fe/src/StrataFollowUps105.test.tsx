@@ -298,6 +298,7 @@ function doneRow(
     engine: 'strata',
     phase: null,
     shadow,
+    shadowName: shadow === null ? null : 'Qwen strata',
   }
 }
 

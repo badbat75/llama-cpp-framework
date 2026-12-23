@@ -325,11 +325,6 @@ test.each<[string, Instance[], string | null]>([
     'gateway-routes-blocked',
   ],
   [
-    'the running member of its group is marked',
-    rowsWith('z9', { startOnRequest: true }),
-    null,
-  ],
-  [
     "the running member's mark was not read",
     rowsWith('z9', { startOnRequest: null }),
     null,
@@ -344,6 +339,26 @@ test.each<[string, Instance[], string | null]>([
   ['it has no mark', rowsWith('a1', { startOnRequest: false }), null],
 ])('GW10.20: a stopped instance when %s', async (_, rows, key) => {
   await open([stopped], { instances: rows })
+  expect(reasons('m')).toEqual([
+    ['Alpha', key === null ? null : en(key, 'Zulu')],
+  ])
+})
+
+test.each<[string, Model[], string | null]>([
+  [
+    'serves a model, so a switch can stop it',
+    [model('m', [off()]), model('n', [inst({ id: 'z9', label: 'Zulu' })])],
+    null,
+  ],
+  [
+    'serves no model, so nothing can stop it',
+    [model('m', [off()])],
+    'gateway-routes-blocked',
+  ],
+])('GW10.20: a marked running member of its group %s', async (_, ms, key) => {
+  await open([routes(...ms)], {
+    instances: rowsWith('z9', { startOnRequest: true }),
+  })
   expect(reasons('m')).toEqual([
     ['Alpha', key === null ? null : en(key, 'Zulu')],
   ])

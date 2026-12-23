@@ -285,7 +285,7 @@ function showTab(state: 'visible' | 'hidden') {
   })
 }
 
-test('GW10.16: while a switch is listed the Overview reads every second, and stops at the first good read with none', async () => {
+test('GW10.16: while a switch is listed the Overview reads every second, and every 5 s from the first good read with none', async () => {
   const { bff, reads } = await clocked(SWITCHING)
   const first = reads()
   await advance(1000)
@@ -302,8 +302,9 @@ test('GW10.16: while a switch is listed the Overview reads every second, and sto
   await advance(1000)
   expect(reads()).toBe(first + 5)
   expect(lines(tileOf('a1')!)).toEqual([])
-  await advance(20_000)
-  expect(reads()).toBe(first + 5)
+  // 131 UL131.8: the switch over, the Overview reads every 5 s.
+  for (let i = 0; i < 4; i++) await advance(5000)
+  expect(reads()).toBe(first + 9)
 })
 
 test('GW10.16: a hidden page sends no read of the switch, and reads again when shown', async () => {

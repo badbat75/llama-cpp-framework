@@ -985,8 +985,14 @@ export default function LogScreen({
             {status}
           </p>
           <div className="logs-strip">
-            {strip !== '' && <Icon name="triangle-alert" />}
-            <span role="status">{strip}</span>
+            <span role="status">
+              {strip !== '' && (
+                <>
+                  <Icon name="triangle-alert" />
+                  {strip}
+                </>
+              )}
+            </span>
             {sessionLost && (
               <button
                 type="button"

@@ -23,6 +23,17 @@ function shown(sec: number): string {
   })
 }
 
+/** The two times under a chart (UL131.5): the time alone at 1 h and 4 h when
+ * both moments fall on one local day, else `shown` for both. */
+function ends(range: HistoryRange, from: number, to: number): [string, string] {
+  const day = (sec: number) => new Date(sec * 1000).toDateString()
+  if ((range !== '1h' && range !== '4h') || day(from) !== day(to))
+    return [shown(from), shown(to)]
+  const time = (sec: number) =>
+    new Date(sec * 1000).toLocaleTimeString(undefined, { timeStyle: 'short' })
+  return [time(from), time(to)]
+}
+
 /** The UTC ISO moment a `time` element carries (MT.18, MT.21). */
 function iso(sec: number): string {
   return new Date(sec * 1000).toISOString()
@@ -314,10 +325,17 @@ export function Chart({
                 )}
               </svg>
               <div className="node-history-times">
-                <time dateTime={iso(drawn[0].t)}>{shown(drawn[0].t)}</time>
-                <time dateTime={iso(drawn[drawn.length - 1].t + step)}>
-                  {shown(drawn[drawn.length - 1].t + step)}
-                </time>
+                {(() => {
+                  const from = drawn[0].t
+                  const to = drawn[drawn.length - 1].t + step
+                  const [first, last] = ends(range, from, to)
+                  return (
+                    <>
+                      <time dateTime={iso(from)}>{first}</time>
+                      <time dateTime={iso(to)}>{last}</time>
+                    </>
+                  )
+                })()}
               </div>
             </div>
           </div>

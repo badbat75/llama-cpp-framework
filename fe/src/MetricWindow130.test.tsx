@@ -563,6 +563,18 @@ test.each(['100dvh', '8rem'])(
   },
 )
 
+test('131 design review: the live updates row wraps, its label beside the switch (sheet text)', () => {
+  const css = readFileSync(join(import.meta.dirname, 'index.css'), 'utf8')
+  const last = (selector: string, prop: string) =>
+    rulesOf(css)
+      .filter((r) => r.selector === selector)
+      .map((r) => declOf(r.body, prop))
+      .filter((v) => v !== undefined)
+      .at(-1)
+  expect(last('.metric-bar > .check', 'flex-wrap')).toBe('wrap')
+  expect(last('.metric-bar > .check > label', 'flex')).toBe('1 1 min-content')
+})
+
 // ── .9 Range change ─────────────────────────────────────────────────────
 
 test('NC130.9: a range change reads both again without poll', async () => {
@@ -833,7 +845,12 @@ test('NC130.12: the strip says since when, unchanged by later tries, and empties
   await tick(5000)
   const lost = en('metric-lost', clock(NOW))
   expect(strip()).toBe(lost)
-  expect(main().querySelector('div.logs-strip svg')).not.toBeNull()
+  // 131 UL131.6: the icon is inside the status span, before the text.
+  expect(
+    main().querySelector(
+      'div.logs-strip span[role="status"] > svg:first-child',
+    ),
+  ).not.toBeNull()
   expect(updatedLine().textContent).toBe(updated(NOW))
   await tick(5000)
   expect(strip()).toBe(lost)
@@ -841,6 +858,10 @@ test('NC130.12: the strip says since when, unchanged by later tries, and empties
   await tick(5000)
   expect(strip()).toBe('')
   expect(main().querySelector('div.logs-strip svg')).toBeNull()
+  // 131 UL131.6: with no text the span is empty (`:has(> span:empty)`).
+  expect(
+    main().querySelector('div.logs-strip span[role="status"]')!.childNodes,
+  ).toHaveLength(0)
 })
 
 // ── .13 The session ends ────────────────────────────────────────────────

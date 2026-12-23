@@ -66,11 +66,7 @@ export default function PrepareDone({
         <p>
           {lead}
           <a href={instanceProfileModelHref(shadow.profile, shadow.model)}>
-            {row.shadowName !== undefined &&
-            row.shadowName !== null &&
-            row.shadowName !== ''
-              ? row.shadowName
-              : (names.nameOf('model', shadow.model) ?? shadow.model)}
+            {row.shadowName || shadow.model}
           </a>
           {tail}
         </p>

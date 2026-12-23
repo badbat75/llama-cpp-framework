@@ -465,6 +465,17 @@ test.each([
   },
 )
 
+test('131 UL131.13: with no shadowName the link shows the entry id, never the name a model profile of that id has', async () => {
+  const { main } = await listWith([doneJob({ shadow: SHADOW })], {
+    profileNames: {
+      ...NAMES,
+      model: { ...NAMES.model, zz99yy88: 'Another profile' },
+    },
+  })
+  await sectionOf(main)
+  expect(configLink(main)!.textContent).toBe('zz99yy88')
+})
+
 test('107 107.13: the name comes from the row, with no read of the instance profile for it', async () => {
   const { bff, main } = await listWith([
     doneJob({ shadow: SHADOW, shadowName: 'Qwen 27B' }),

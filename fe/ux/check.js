@@ -947,8 +947,8 @@ const ENTRY_MODEL_STATES = [
     hash: MODEL_ENTRY,
     expect: [
       { selector: MODEL_SELECT, count: 1 },
-      { selector: `${MODEL_FIELD} :text-is("${S['instance-profile-entry-model-hint']}")`, count: 1 },
-      { selector: `${MODEL_FIELD} :text-is("${S['instance-profile-entry-model-listed']?.replace('{0}', 'llama.cpp')}")`, count: 1 },
+      // Brief 131 UL131.1: the two sentences are one hint.
+      { selector: `${MODEL_FIELD} p.field-hint:text-is("${S['instance-profile-entry-model-hint']} ${S['instance-profile-entry-model-listed']?.replace('{0}', 'llama.cpp')}")`, count: 1 },
       { selector: `${MODEL_FIELD} :has-text("${S['instance-profile-entry-model-kept']?.split('{0}')[0]}")`, absent: true },
     ],
   },
@@ -959,7 +959,7 @@ const ENTRY_MODEL_STATES = [
     expect: [{ selector: MODEL_SELECT, count: 1 }],
     opens: [
       pick128('b0000128', `${MODEL_FIELD} p.field-hint:has-text("${lead128('instance-profile-entry-model-kept')}")`),
-      { wait: `${MODEL_FIELD} p.field-hint:has-text("layers")` },
+      { wait: `${MODEL_FIELD} p.field-hint:has-text("${S['instance-profile-entry-model-layers']?.split('{0}')[0]}")` },
       { wait: `main p:has-text("${lead128('instance-profile-entry-name-other-model')}")` },
     ],
   },
@@ -1031,7 +1031,7 @@ const ENTRY_MODEL_STATES = [
     hash: STRATA_MODEL_ENTRY,
     expect: [{ selector: MODEL_SELECT, count: 1 }],
     opens: [
-      pick128('c0000128', `${MODEL_FIELD} p.field-hint:has-text("${S['instance-profile-entry-model-dropped']?.split('{0}')[1]?.split('{1}')[0]}")`),
+      pick128('c0000128', `${MODEL_FIELD} p.notice.field-hint:has(svg.icon):has-text("${S['instance-profile-entry-model-dropped-next']?.split('{0}')[0]}")`),
       { wait: `main :text-is("${fillS('strata-shape-removed', 'nemochonk')}")` },
     ],
   },
@@ -1041,7 +1041,7 @@ const ENTRY_MODEL_STATES = [
     hash: STRATA_MODEL_ENTRY,
     expect: [{ selector: MODEL_SELECT, count: 1 }],
     opens: [
-      pick128('c0000128', `${MODEL_FIELD} p.field-hint:has-text("${S['instance-profile-entry-model-dropped']?.split('{0}')[1]?.split('{1}')[0]}")`),
+      pick128('c0000128', `${MODEL_FIELD} p.notice.field-hint:has(svg.icon):has-text("${S['instance-profile-entry-model-dropped-next']?.split('{0}')[0]}")`),
       { click: SAVE_128, then: `${MODEL_FIELD} select[aria-invalid="true"]` },
       { wait: `${MODEL_FIELD} .field-error:has-text("${S['api-strata-expert-profile-save-twice']?.split('{0}')[0]}")` },
     ],
@@ -1050,8 +1050,9 @@ const ENTRY_MODEL_STATES = [
 
 // Brief 130 section 8 (the states `metric-*`): a metric's window, which has
 // no shell. The stub's history answers the series each asks for.
-const metric = ({ name, hash, expect, history = 'ok', opens }) => ({
+const metric = ({ name, hash, expect, history = 'ok', opens, probe }) => ({
   name,
+  ...(probe ? { probe } : {}),
   set: `session=admin&node=live&history=${history}`,
   hash,
   expect: [
@@ -1079,11 +1080,22 @@ const METRIC_BAR = [
   { selector: '#metric-live' },
 ]
 const METRIC_STATES = [
-  metric({ name: 'metric-cpu', hash: '#/metrics/cpu', expect: [...METRIC_BAR, metricCharts(2)] }),
+  metric({ name: 'metric-cpu', hash: '#/metrics/cpu', expect: [...METRIC_BAR, metricCharts(2)], probe: 'metric-axes' }),
+  // Brief 131 UL131.5: the dated times of 24 hours, the widest case.
+  metric({
+    name: 'metric-cpu-day',
+    hash: '#/metrics/cpu',
+    expect: [metricCharts(2)],
+    probe: 'metric-times-inside',
+    opens: [
+      { click: `.metric-bar label:has-text("${S['node-history-range-24h']}")`, then: '.metric-chart svg' },
+    ],
+  }),
   metric({ name: 'metric-gpu', hash: '#/metrics/gpu/0000:03:00.0', expect: [...METRIC_BAR, metricCharts(2)] }),
   metric({
     name: 'metric-ram',
     hash: '#/metrics/ram',
+    probe: 'metric-axes',
     expect: [
       metricCharts(1),
       { selector: `h2:has-text("${S['metric-temperature']}")`, absent: true },
@@ -1102,6 +1114,7 @@ const METRIC_STATES = [
   metric({
     name: 'metric-lost',
     hash: '#/metrics/cpu',
+    probe: 'strip-icon',
     expect: [metricCharts(2)],
     history: 'late',
     opens: [METRIC_STRIP('metric-lost')],
@@ -1109,6 +1122,7 @@ const METRIC_STATES = [
   metric({
     name: 'metric-session-ended',
     hash: '#/metrics/cpu',
+    probe: 'strip-icon',
     expect: [metricCharts(2)],
     history: '401',
     opens: [METRIC_STRIP('metric-session-ended'), { wait: '#session-sign-in' }],
@@ -7085,6 +7099,25 @@ const STATES = [
     ],
   },
   {
+    // Brief 131 UL131.11: the Overview's first read of the list answers, every
+    // later one is 503: the tiles stay, the line 15 s later.
+    name: 'instances-stale',
+    set: 'session=admin&stale=on',
+    hash: '#/',
+    clock: true,
+    opens: [
+      { wait: 'li.tile' },
+      {
+        forward: 5000,
+        response: '/api/instances',
+        until: 'div.stale-state[role="status"] p.notice',
+        max: 6,
+      },
+      { wait: `div.stale-state p.notice:has-text("${S['stale-state'].split('{0}')[0]}") time[datetime]` },
+    ],
+    expect: [{ selector: 'li.tile' }],
+  },
+  {
     name: 'instance-stale',
     // 63 SL.8, SL.12: the instance page's first read of GET /api/instances
     // answers, every later one is 503: the idle poll's read 15 s after it
@@ -7571,6 +7604,7 @@ const STATES = [
     // Brief 129 LW129.21 to .23: a stream that ends and whose next try is
     // refused: the strip, the switch still On.
     name: 'logs-follow-lost',
+    probe: 'strip-icon',
     set: 'session=admin&logs=lines&logstream=lost503',
     hash: '#/logs/instance/default',
     hold: true,
@@ -7583,6 +7617,7 @@ const STATES = [
   {
     // Brief 129 LW129.25: the session's streams are taken (429).
     name: 'logs-follow-full',
+    probe: 'strip-icon',
     set: 'session=admin&logs=lines&logstream=429',
     hash: '#/logs/instance/default',
     opens: [
@@ -7594,6 +7629,7 @@ const STATES = [
   {
     // Brief 129 LW129.28: the session ended under the lines.
     name: 'logs-session-ended',
+    probe: 'strip-icon',
     set: 'session=admin&logs=lines&logstream=401',
     hash: '#/logs/instance/default',
     expect: [{ selector: '.log-line' }],
@@ -11880,7 +11916,66 @@ async function offerBesideBox(page) {
     : ['offer-beside-box: the text does not start right of its box']
 }
 
+/** Brief 131 UL131.4: below 45em the plot takes the chart's width, the top
+ *  label above it and the 0 under it; from there both labels stand left of it. */
+async function metricAxes(page, width) {
+  const bad = await page.evaluate((narrow) => {
+    const out = []
+    for (const plot of document.querySelectorAll('.metric-chart .node-history-plot')) {
+      const box = (s) => plot.querySelector(s).getBoundingClientRect()
+      const whole = plot.getBoundingClientRect()
+      const svg = box(':scope > svg')
+      const top = box('.node-history-axis-top')
+      const zero = box('.node-history-axis-zero')
+      if (narrow) {
+        if (Math.abs(svg.left - whole.left) > 1) out.push('the plot does not start at the chart')
+        if (top.bottom > svg.top + 1) out.push('the top label does not end above the plot')
+        if (zero.top < svg.bottom - 1) out.push('the 0 does not start under the plot')
+      } else if (top.right > svg.left + 1 || zero.right > svg.left + 1) {
+        out.push('an axis label is not left of the plot')
+      }
+    }
+    return out
+  }, width < 720)
+  return bad.map((why) => `metric-axes: ${why}`)
+}
+
+/** Brief 131 UL131.5: the two times stay inside their chart. */
+async function metricTimesInside(page) {
+  const bad = await page.evaluate(() =>
+    [...document.querySelectorAll('.metric-chart')].filter((chart) => {
+      const whole = chart.getBoundingClientRect()
+      return [...chart.querySelectorAll('.node-history-times time')].some((time) => {
+        const r = time.getBoundingClientRect()
+        return r.left < whole.left - 1 || r.right > whole.right + 1
+      })
+    }).length,
+  )
+  return bad ? ['metric-times-inside: a time leaves its chart'] : []
+}
+
+/** Brief 131 UL131.6: the strip icon's centre is within the first line of its text. */
+async function stripIcon(page) {
+  const why = await page.evaluate(() => {
+    const span = document.querySelector('.logs-strip > span[role="status"]')
+    const icon = span?.querySelector(':scope > svg.icon')
+    if (!icon) return 'no icon inside the strip text'
+    const text = [...span.childNodes].find((n) => n.nodeType === Node.TEXT_NODE && n.textContent.trim())
+    if (!text) return 'the strip has no text'
+    const range = document.createRange()
+    range.selectNodeContents(text)
+    const line = range.getClientRects()[0]
+    const r = icon.getBoundingClientRect()
+    const centre = r.top + r.height / 2
+    return centre < line.top || centre > line.bottom ? 'the icon is off the first line of the text' : null
+  })
+  return why ? [`strip-icon: ${why}`] : []
+}
+
 const PROBES = {
+  'metric-axes': metricAxes,
+  'metric-times-inside': metricTimesInside,
+  'strip-icon': stripIcon,
   'origin-button-room': originButtonRoom,
   'default-box': defaultBox,
   'configurations-actions-stacked': configurationsActionsStacked,

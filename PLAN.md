@@ -107,19 +107,12 @@ The Settings menu (Network, System, Gateway) and every slice listed here before 
 
 Open work, by area (each small; take them as one slice per area, a designer brief first where the user sees it):
 
-- **Changing a configuration's model** (built 2026-12-23; the designer's advice): "Save removes them" as a notice with the warning icon,
-  being the only loss; "the new model" after its name's first mention; the two hint sentences in one paragraph; a save bar taller than
-  half the view is not sticky (320 px at 200 % text).
 - **BL leftovers**: BL3d and BLs6 are Windows only, type-checked, a Stop during the up-to-30 s wait is refused (worth a line in the docs), checked only on a real machine (`installer/TEST-PLAN.md`).
 - **Devices (DV)**: DV1 seen live 2026-12-23 for a model's own pin (no server profile sets `Devices` here, so its bound was not); the write-time startup count in `pai server set` counts the pool on every backend, macOS-specific only in consequence.
 - **Failed starts (BLs)**: BLs1 seen live 2026-12-23 (a held port reads `failed` after 2.1 s, with the reason). `pai` now says starting, and `pai instance list` shows each instance's state.
 - **sccache and nvcc** (seen 2026-12-23): rebuilding llama.cpp v1.2.0, already built on 2026-12-20, hit the cache for HIP and most C++, but
   at least 144 of the 172 CUDA files were compiled again (up to 42 s each, `.ninja_log`). To find: what changes in nvcc's key (build
   twice in a row and compare sccache's debug log).
-- **Metric window** (built 2026-12-23; the designer's advice): at 320 px the axis labels above and below the plot, and the strip's
-  warning icon on one line with its text (`.logs-strip`, shared with the log window); at 1 h and 4 h the axis with times only; one order
-  for the Live updates switch and its label, on the page and in the window.
-
 - **"Default" ticked on the older Gateway fields** shows the figure in use, not the default (designer, 2026-12-23; moves pins of briefs 68, 75, 77).
 
 Done when each category's keys are read and saved from its page, each save checked as `pai` checks it, and the web UI's own move ends on the new address.
@@ -445,7 +438,6 @@ record: `git log`). Its open items were rechecked against the code on 2026-12-23
   added and then completed); it fails at the start until prefill is set or it is switched off and on.
 - Not now, for NemoChonk: DMTP5, `nemochonk_vision_ram_gib`, `--vision-mode auto`, the scan and the fit estimate.
 - `Conflicts` and `Breaks` of the Strata packages name the version being packaged, not the first framework release that runs Strata.
-- Small: `fe/src/PrepareDone.tsx`'s fallback label reads an entry id as a model id (brief 131).
 - `pai bench`: the `[*]` keys of models.ini reach the engine and are not recorded.
 - Optional: "Serve this one", swapping the served Strata configuration in one click (brief 98d, section 5).
 - The instance list's unit reads: each bff poll reads every unit's state three times; a short cache if the polling ever shows.
@@ -537,7 +529,6 @@ Open work (rechecked 2026-12-23; GW1 to GW5, the metrics, the keepalive and the 
 - GW10b (the instance page's section) and GW10c (the switch shown, the gateway's page), brief `fe/briefs/127-engine-switching.md`, GW6a to GW6d (the switch at idle), GW6e (none during a llama.cpp upgrade), GW7a1, GW7a2, GW7b1, GW7b2 (the gateway's sync, hold, keep-alive, log and metrics) and
   GW10a (the page's data) built and installed on this node 2026-12-23. The
   real run on this node passed all its steps, (a) to (j), on 2026-12-23 (NemoChonk on llama.cpp and Swift on Strata, never both up in 3389 samples; evidence in `~/.cache/private-ai/switching-run-20261223/`). Accepted from it: after a llama.cpp upgrade the restarted engine gets no new 120 s stay, so a waiting request is served sooner. Not tried there: a person's Stop or Start during a switch, a failed stop, a streamed held request, the cap of 16, a reboot. GW8 (Windows), designed 2026-12-23 in slices GW8a to GW8h: the client's owner check of GW8d, GW8a and GW8b are built and green in the Windows CI (run 51305071193, with Strata's stand-in, no real engine). Small, with GW8d's rest: `windows/job.rs` `resume()` skips a thread it cannot open once one is resumed; the pipe server creates its next instance before it hands off the connected one. The rest waits for a Windows machine to run it on (coordinator's choice, the user can change it). GW9 (tags in the model list, `tag:<tag>` served by a running engine only, never a switch) is built 2026-12-23; the trusted proxies of that slice wait until the user says whether they are still wanted (the architect advises to wait for a proxy in front: the address is only logged). The slices' Done-whens are in ARCHITECTURE.md.
-- After GW10c: an Overview already open when a switch begins shows it only at its next read; a slow poll (5 s, as the gateway page) would show it (designer, 2026-12-23; brief 1c.41 ruled no idle poll there).
 - Accepted: at the affinity's 4096 cap the oldest inserted key goes, and an evicted held entry can cost one stickiness miss.
 - The benchmark portal: slices not yet written.
 

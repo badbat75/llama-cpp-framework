@@ -840,6 +840,9 @@ test('MT.12: a switch named Live updates, On at every arrival, with the word On 
   expect(sw.checked).toBe(true)
   const holder = sw.parentElement!
   expect(holder.textContent).toContain(en('node-usage-live-on'))
+  // 131 UL131.7: label, Switch, word.
+  expect(sw.previousSibling?.textContent).toBe(en('node-usage-live'))
+  expect(sw.nextElementSibling?.textContent).toBe(en('node-usage-live-on'))
   expect(usage()[0]!.contains(sw)).toBe(true)
 })
 

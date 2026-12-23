@@ -595,13 +595,13 @@ function Usage({
                 </p>
               )}
             <label className="check" data-copy="skip">
+              {t('node-usage-live')}
               <input
                 type="checkbox"
                 role="switch"
                 checked={liveOn}
                 onChange={(e) => onToggle(e.target.checked)}
               />
-              {t('node-usage-live')}
               <span aria-hidden="true">
                 {liveOn ? t('node-usage-live-on') : t('node-usage-live-off')}
               </span>

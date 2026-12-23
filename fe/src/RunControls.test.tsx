@@ -733,9 +733,10 @@ test('1c.41: opening the Overview signed in sends exactly one GET /api/instances
   const nav = screen.getByRole('navigation', { name: en('nav-label') })
   expect(within(nav).getByRole('link', { name: 'coder' })).toBeTruthy()
   expect(reads(bff)).toBe(1)
-  // The Overview is not polled (41b).
-  await advance(10_000)
-  expect(reads(bff)).toBe(1)
+  // 131 UL131.8: then the Overview's own poll, 5 s after each answer.
+  await advance(5000)
+  await advance(5000)
+  expect(reads(bff)).toBe(3)
 })
 
 test('1c.41: a read asked while one runs gets its answer, with no second request', async () => {

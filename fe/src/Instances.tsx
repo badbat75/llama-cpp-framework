@@ -52,6 +52,7 @@ import { addressOfRow } from './instanceAddress.ts'
 import { ReadAgain, focusHeading } from './ReadAgain.tsx'
 import { Loading, Lines } from './Skeleton.tsx'
 import { StateShape, stateLabel } from './StateBadge.tsx'
+import { StaleLine, useStaleState } from './StaleState.tsx'
 import { t } from './strings.ts'
 import {
   FailureText,
@@ -61,6 +62,10 @@ import {
   type RunGate,
 } from './InstanceFailure.tsx'
 import { revealForm } from './revealForm.ts'
+
+/** The wait of the Overview's poll between an answer and the next read
+ * (fe/briefs/131-web-ui-leftovers.md, UL131.8). */
+const POLL_MS = 5000
 
 /**
  * An instance (fe/briefs/12-instance-tags.md): the id, the engine and the
@@ -583,41 +588,64 @@ export default function Instances({
     }
   }, [store, onSignedOut])
 
-  // A tile's write settles on a fresh read of the shared list (23 A1.2, and
-  // 1c.41 leaves the Overview unpolluted): its answer reaches the watcher, so
-  // every tile redraws with it. A later read that fails leaves the tiles the
-  // first read drew: the Overview's own message is the first read's (S1b.2).
+  // Every answer reaches the watcher, whoever asked for it, so every tile
+  // redraws with a tile's write's fresh read (23 A1.2). A later read that
+  // fails leaves the tiles: the Overview's own message is the first read's
+  // (S1b.2), and the stale-state line says the rest (UL131.11).
+  const { stale, good, failed } = useStaleState()
   useEffect(
     () =>
       store.watch((a) => {
-        if (Array.isArray(a)) setAnswer(a)
+        if (!Array.isArray(a)) {
+          failed()
+          return
+        }
+        good()
+        setAnswer(a)
       }),
-    [store],
+    [store, good, failed],
   )
 
-  // While a switch is listed the list is read again (GW10.16), until the first
-  // good read with none; not while the page is hidden.
-  const switching =
+  // The poll (UL131.8, UL131.9): once the list is on screen, the next read
+  // goes a wait after the last answer heard, shorter while a switch is listed
+  // (GW10.16); no timer while the page is hidden, one read on the return.
+  const listed = Array.isArray(answer)
+  const wait =
     Array.isArray(answer) && answer.some((i) => i.switching !== null)
+      ? ACTION_MS
+      : POLL_MS
+  const formOpenRef = useRef(false)
   useEffect(() => {
-    if (!switching) return
-    let live = true
+    if (!listed) return
     let timer: ReturnType<typeof setTimeout> | undefined
-    const next = () => {
+    const arm = () => {
       clearTimeout(timer)
-      if (live) timer = setTimeout(read, ACTION_MS)
+      if (document.visibilityState !== 'hidden')
+        timer = setTimeout(() => void store.read(), wait)
     }
-    const read = () => {
-      if (document.visibilityState !== 'hidden') void store.read().then(next)
+    const unwatch = store.watch((a) => {
+      // UL131.12: a session gone signs out, unless the New instance form holds
+      // something to lose.
+      if (
+        !Array.isArray(a) &&
+        a.error === 'session-required' &&
+        !formOpenRef.current
+      )
+        onSignedOut('ended')
+      else arm()
+    })
+    const shown = () => {
+      if (document.visibilityState === 'hidden') clearTimeout(timer)
+      else void store.read()
     }
-    document.addEventListener('visibilitychange', next)
-    next()
+    document.addEventListener('visibilitychange', shown)
+    arm()
     return () => {
-      live = false
+      unwatch()
       clearTimeout(timer)
-      document.removeEventListener('visibilitychange', next)
+      document.removeEventListener('visibilitychange', shown)
     }
-  }, [store, switching])
+  }, [store, listed, wait, onSignedOut])
 
   /** Read again, after a failed read (23 A9.2): the answer on screen, then the
    * focus on the h1. */
@@ -634,8 +662,10 @@ export default function Instances({
   return (
     <section>
       <h2>{host ?? t('instances-title')}</h2>
+      {listed && <StaleLine since={stale} />}
       <Body
         answer={answer}
+        formOpenRef={formOpenRef}
         store={store}
         onRenewed={onRenewed}
         onReadAgain={readAgain}
@@ -656,8 +686,11 @@ function Body({
   store,
   onRenewed,
   onReadAgain,
+  formOpenRef,
 }: {
   answer: Answer | undefined
+  /** Set while the New instance form is open (UL131.12). */
+  formOpenRef: { current: boolean }
   /** The app's list, so a tile's write settles on its fresh read (23 A1.2). */
   store: InstancesStore
   onReadAgain: () => Promise<void>
@@ -717,7 +750,7 @@ function Body({
       )}
       {/* The list's + (16 17c.1a): never while the list loads or after it
           failed, both returning above. */}
-      <Create store={store} onRenewed={onRenewed} />
+      <Create store={store} formOpenRef={formOpenRef} onRenewed={onRenewed} />
     </>
   )
 }
@@ -959,10 +992,9 @@ function Tile({
     // answer starts no follow and sets no state.
     if (!mounted.current) return
     if (result === 'ok') {
-      // 67 SF.8: the tile follows its own run. The Overview has no idle poll
-      // (1c.41): this is the action poll of the instance page (fe/DESIGN.md
-      // 6 Live state), and each read redraws every tile through the store's
-      // watcher.
+      // 67 SF.8: the tile follows its own run. This is the action poll of the
+      // instance page (fe/DESIGN.md 6 Live state): each read redraws every
+      // tile through the store's watcher and holds the Overview's poll off.
       followRun(action, gateNow)
       return
     }
@@ -1314,15 +1346,23 @@ const CREATE_REFUSALS: RefusalTable = {
  * everything the reader typed. */
 function Create({
   store,
+  formOpenRef,
   onRenewed,
 }: {
   store: InstancesStore
+  formOpenRef: { current: boolean }
   onRenewed: (session: Session) => boolean
 }) {
   const opener = useRef<HTMLButtonElement>(null)
   const [open, setOpen] = useState(false)
   // A create is in flight: the form stays open with it, as 17b's does.
   const sendingRef = useRef(false)
+  useEffect(() => {
+    formOpenRef.current = open
+    return () => {
+      formOpenRef.current = false
+    }
+  }, [open, formOpenRef])
 
   /** Cancel, or the opener pressed again: the form goes and the focus returns
    * to the opener (17b.2). */

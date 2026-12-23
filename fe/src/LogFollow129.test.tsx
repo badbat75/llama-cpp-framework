@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 // fe/briefs/129-log-window.md, slice W2 (LW129.17 to .32): Follow in the log
 // window. "LW129.n" is the brief's criterion n. .18 is brief 71's LG.24 and
 // LG.25 (LogFollow71c.test.tsx, now with Follow on at arrival), and so is Off
@@ -649,6 +651,10 @@ test('LW129.28: a 401 to the stream keeps lines, filter and switch, stops trying
   expect(strip()).toBe(en('logs-session-ended'))
   expect(signInButton().classList.contains('secondary')).toBe(true)
   expect(signInButton().closest('.logs-strip')).not.toBeNull()
+  // 131 UL131.6: the icon inside the status span, the button its sibling.
+  const span = main().querySelector('.logs-strip span[role="status"]')!
+  expect(span.querySelector(':scope > svg:first-child')).not.toBeNull()
+  expect(span.contains(signInButton())).toBe(false)
   expect(document.activeElement).toBe(download)
   await tick(120_000)
   expect(ctx.asked).toHaveLength(2)
@@ -854,4 +860,16 @@ test('LW129.17: Off closes the stream and says so; On again opens and says so', 
   fireEvent.click(follow())
   await waitFor(() => expect(status()).toBe(en('logs-follow-started')))
   expect(asked).toHaveLength(2)
+})
+
+test('131 UL131.6: the sheet gives the icon inside the strip text the alert icon rule (sheet text)', () => {
+  const css = readFileSync(
+    join(import.meta.dirname, 'index.css'),
+    'utf8',
+  ).replace(/\/\*[\s\S]*?\*\//g, '')
+  const heads = [...css.matchAll(/([^{}]+)\{/g)].map((m) =>
+    m[1]!.split(',').map((s) => s.trim().replace(/\s+/g, ' ')),
+  )
+  const rule = heads.find((s) => s.includes('.logs-alert > .icon'))
+  expect(rule).toContain('.logs-strip > span > .icon')
 })

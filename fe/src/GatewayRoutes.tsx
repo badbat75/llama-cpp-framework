@@ -163,16 +163,22 @@ const mayBeBlocked = (i: RouteInstance, model: RouteModel) =>
   !model.instances.some((one) => one.routed) &&
   (i.state === 'inactive' || i.state === 'failed')
 
-/** For an instance marked and in a group, the first unmarked member up, which
- * keeps a request from starting it (GW10.20); else undefined. */
-function blockerOf(id: string, rows: Instance[]): Instance | undefined {
+/** For an instance marked and in a group, the first member up that no request
+ * can stop, unmarked or serving no model, which keeps a request from starting
+ * it (GW10.20); else undefined. */
+function blockerOf(
+  id: string,
+  rows: Instance[],
+  serving: Set<string>,
+): Instance | undefined {
   const self = rows.find((row) => row.id === id)
   if (self?.startOnRequest !== true || self.group === null) return undefined
   return rows.find(
     (row) =>
       row.id !== id &&
       row.group === self.group &&
-      row.startOnRequest === false &&
+      (row.startOnRequest === false ||
+        (row.startOnRequest === true && !serving.has(row.id))) &&
       (row.state === 'active' || row.state === 'activating'),
   )
 }
@@ -183,6 +189,7 @@ function lineReason(
   model: RouteModel,
   old: boolean,
   rows: Instance[] | null,
+  serving: Set<string>,
 ): string | null {
   // Before the first good read of the list there are no names to say.
   const switching =
@@ -191,7 +198,7 @@ function lineReason(
   if (i.startable) return t('gateway-routes-startable')
   const blocker =
     !old && rows !== null && mayBeBlocked(i, model)
-      ? blockerOf(i.id, rows)
+      ? blockerOf(i.id, rows, serving)
       : undefined
   if (blocker !== undefined)
     return t('gateway-routes-blocked', instanceName(blocker))
@@ -234,9 +241,19 @@ function InstanceLine({
   )
 }
 
-type LineFacts = { old: boolean; rows: Instance[] | null }
+type LineFacts = {
+  old: boolean
+  rows: Instance[] | null
+  /** The instances any path's model lists. */
+  serving: Set<string>
+}
 
-function ModelItem({ model, old, rows }: { model: RouteModel } & LineFacts) {
+function ModelItem({
+  model,
+  old,
+  rows,
+  serving,
+}: { model: RouteModel } & LineFacts) {
   const word = wordOf(model, old)
   return (
     <li>
@@ -260,7 +277,7 @@ function ModelItem({ model, old, rows }: { model: RouteModel } & LineFacts) {
           <InstanceLine
             key={i.id}
             item={i}
-            reason={lineReason(i, model, old, rows)}
+            reason={lineReason(i, model, old, rows, serving)}
           />
         ))}
       </ul>
@@ -268,7 +285,12 @@ function ModelItem({ model, old, rows }: { model: RouteModel } & LineFacts) {
   )
 }
 
-function PathBlock({ item, old, rows }: { item: RoutePath } & LineFacts) {
+function PathBlock({
+  item,
+  old,
+  rows,
+  serving,
+}: { item: RoutePath } & LineFacts) {
   return (
     <>
       <h3 className="gateway-routes-path">
@@ -288,7 +310,13 @@ function PathBlock({ item, old, rows }: { item: RoutePath } & LineFacts) {
       {item.models.length > 0 && (
         <ul className="gateway-routes" role="list">
           {[...item.models].sort(byName).map((m) => (
-            <ModelItem key={m.name} model={m} old={old} rows={rows} />
+            <ModelItem
+              key={m.name}
+              model={m}
+              old={old}
+              rows={rows}
+              serving={serving}
+            />
           ))}
         </ul>
       )}
@@ -640,9 +668,14 @@ function LiveRoutes({
     body = <Empty whole />
   } else {
     const old = isOld(read.paths)
+    const serving = new Set(
+      read.paths.flatMap((p) =>
+        p.models.flatMap((m) => m.instances.map((i) => i.id)),
+      ),
+    )
     body = read.paths.map((p) => (
       <div key={p.path}>
-        <PathBlock item={p} old={old} rows={rows} />
+        <PathBlock item={p} old={old} rows={rows} serving={serving} />
         {p.models.length === 0 && <Empty />}
       </div>
     ))
@@ -680,6 +713,7 @@ function LiveRoutes({
           </p>
         )}
         <label className="check" data-copy="skip">
+          {t('node-usage-live')}
           <input
             id="gateway-routes-live"
             type="checkbox"
@@ -693,7 +727,6 @@ function LiveRoutes({
               setLiveOn(e.target.checked)
             }}
           />
-          {t('node-usage-live')}
           <span aria-hidden="true">
             {liveOn ? t('node-usage-live-on') : t('node-usage-live-off')}
           </span>

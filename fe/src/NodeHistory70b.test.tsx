@@ -83,6 +83,9 @@ const shown = (sec: number) =>
     dateStyle: 'medium',
     timeStyle: 'short',
   })
+/** 131 UL131.5: the time alone. */
+const timeOnly = (sec: number) =>
+  new Date(sec * 1000).toLocaleTimeString(undefined, { timeStyle: 'short' })
 
 // ── MT.18: axes ─────────────────────────────────────────────────────────────
 
@@ -103,9 +106,10 @@ test('MT.18: under the plot the range start (first t) and end (last t + step) ar
     new Date(T0 * 1000).toISOString(),
     new Date((T0 + 3 * 5) * 1000).toISOString(),
   ])
+  // 131 UL131.5: the 1 h range inside one day shows the times alone.
   expect(times.map((t) => t.textContent)).toEqual([
-    shown(T0),
-    shown(T0 + 3 * 5),
+    timeOnly(T0),
+    timeOnly(T0 + 3 * 5),
   ])
 })
 
@@ -541,8 +545,8 @@ test('MT.18 (NH70c): the times row is a child of the plot grid, not a sibling af
     new Date((T0 + 3 * 5) * 1000).toISOString(),
   ])
   expect(moments.map((t) => t.textContent)).toEqual([
-    shown(T0),
-    shown(T0 + 3 * 5),
+    timeOnly(T0),
+    timeOnly(T0 + 3 * 5),
   ])
   expect(
     times[0]!.closest('[aria-hidden="true"]'),
@@ -589,4 +593,124 @@ test('MT.18 (NH70c): the times rule stands in the plot grid at row 3, column 2, 
   ).not.toMatch(
     /grid-(?:column|area)\s*:\s*[^;{}]*\b(?:1\s*\/\s*(?:-1|3)|span\s+2)\b/,
   )
+})
+
+// ── Brief 131 (fe/briefs/131-web-ui-leftovers.md), UL131.4 and UL131.5 ──
+
+/** A moment built from local parts, so midnight is local. */
+const local = (day: number, h: number, m: number, s: number) =>
+  new Date(2026, 11, day, h, m, s).getTime() / 1000
+
+/** The two times under the CPU's plot with `range` chosen, three points of
+ * `step` seconds from `start`. */
+async function ends(range: string, start: number, step: number) {
+  const points: Pt[] = [0, 1, 2].map((i) => ({
+    t: start + i * step,
+    min: 100,
+    avg: 200,
+    max: 300,
+  }))
+  historyBff((read) =>
+    reply(200, {
+      range: read.range,
+      step: read.range === range ? step : 5,
+      series: read.series === 'cpu' ? [{ name: 'cpu', points }] : [],
+    }),
+  )
+  render(<App />)
+  await screen.findByRole('heading', { level: 2 })
+  await settle(3)
+  if (range !== '1h') {
+    fireEvent.click(
+      screen.getByRole('radio', { name: en(`node-history-range-${range}`) }),
+    )
+    await settle(5)
+  }
+  return [...chart().querySelectorAll('.node-history-times time')].map(
+    (t) => t.textContent,
+  )
+}
+
+test.each([
+  ['1h', 5],
+  ['4h', 20],
+])(
+  '131 UL131.5: at %s inside one local day both ends show the time alone',
+  async (range, step) => {
+    const start = local(11, 10, 14, 0)
+    expect(await ends(range, start, step)).toEqual([
+      timeOnly(start),
+      timeOnly(start + 3 * step),
+    ])
+  },
+)
+
+test.each([
+  ['1h across local midnight', '1h', local(11, 23, 59, 50), 5],
+  ['1h ending exactly at 00:00', '1h', local(11, 23, 59, 45), 5],
+  ['24h inside one day', '24h', local(11, 10, 14, 0), 120],
+])(
+  '131 UL131.5: %s shows both ends dated (guard)',
+  async (_n, range, start, step) => {
+    expect(await ends(range, start, step)).toEqual([
+      shown(start),
+      shown(start + 3 * step),
+    ])
+  },
+)
+
+test('131 UL131.5: the last moment is right-aligned when it wraps (sheet text)', () => {
+  expect(
+    declared(
+      declsOf('.node-history-times > :last-child'),
+      'text-align',
+      'right',
+    ),
+  ).toBe(true)
+})
+
+test('131 UL131.5: each moment under the plot balances its lines (design review, sheet text)', () => {
+  expect(
+    declared(declsOf('.node-history-times > time'), 'text-wrap', 'balance'),
+  ).toBe(true)
+})
+
+test('131 UL131.4: below 45em the plot takes the whole width, the labels above and under it, in a block after the plot svg rule (sheet text)', () => {
+  const sheet = SHEET.replace(/\s+/g, ' ')
+  const base = sheet.indexOf('.metric-chart .node-history-plot > svg {')
+  expect(base).toBeGreaterThan(-1)
+  const blocks: Array<{ at: number; body: string }> = []
+  const head = '@media (max-width: 44.99875em) {'
+  for (
+    let at = sheet.indexOf(head);
+    at >= 0;
+    at = sheet.indexOf(head, at + 1)
+  ) {
+    let depth = 1
+    let i = at + head.length
+    while (depth > 0 && i < sheet.length) {
+      if (sheet[i] === '{') depth += 1
+      if (sheet[i] === '}') depth -= 1
+      i += 1
+    }
+    blocks.push({ at, body: sheet.slice(at + head.length, i - 1) })
+  }
+  const mine = blocks.find((b) =>
+    b.body.includes('.metric-chart .node-history-plot'),
+  )
+  expect(mine, 'the narrow block of the metric chart').toBeDefined()
+  expect(mine!.at).toBeGreaterThan(base)
+  const rule = (selector: string) =>
+    new RegExp(`${selector.replace(/[.>]/g, '\\$&')} \\{([^{}]*)\\}`).exec(
+      mine!.body,
+    )?.[1] ?? ''
+  const plot = rule('.metric-chart .node-history-plot')
+  expect(declared(plot, 'grid-template-columns', '1fr')).toBe(true)
+  expect(declared(plot, 'grid-template-rows', 'auto 1fr auto auto')).toBe(true)
+  for (const [selector, area] of [
+    ['.metric-chart .node-history-plot > svg', '2 / 1'],
+    ['.metric-chart .node-history-axis-zero', '3 / 1'],
+    ['.metric-chart .node-history-times', '4 / 1'],
+  ])
+    expect(declared(rule(selector!), 'grid-area', area!), selector).toBe(true)
 })

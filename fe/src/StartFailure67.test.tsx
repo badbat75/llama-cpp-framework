@@ -536,8 +536,10 @@ test('67 SF.8: the tile follows its run: after Start the tile reads once per sec
   expect(alerts, 'the tile alert').toHaveLength(1)
   expectOutcomeAlert(alerts[0]!, LINE)
   expect(reads(bff), 'the outcome read is the last one').toBe(n + 4)
-  await advance(10_000)
-  expect(reads(bff), 'no read in the next 10 s').toBe(n + 4)
+  // 131 UL131.8: the follow is over; the Overview's own poll, every 5 s.
+  await advance(5000)
+  await advance(5000)
+  expect(reads(bff), 'the Overview poll in the next 10 s').toBe(n + 6)
 })
 
 test('67 SF.8: the tile follows its run to active: the status reads run-started', async () => {
@@ -579,8 +581,11 @@ test('67 SF.9: answers that stay activating for 60 s after the 204 end the tile 
   expect(link, 'the line links the instance page').not.toBeNull()
   expect(link!.textContent).toBe(en('run-open-page'))
   expect(reads(bff), 'no read at the deadline or after').toBe(n + 59)
-  await advance(10_000)
-  expect(reads(bff)).toBe(n + 59)
+  // 131 UL131.8: the last answer came at 59 s: the poll reads at 64 and 69 s.
+  await advance(4000)
+  expect(reads(bff)).toBe(n + 60)
+  await advance(6000)
+  expect(reads(bff)).toBe(n + 61)
 })
 
 test('67 SF.9: the tile reads stop when the Overview is left: after unmount no read is sent', async () => {

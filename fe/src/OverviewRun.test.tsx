@@ -2,8 +2,8 @@
 // the instance page's run controls on the Overview's tiles. The whole app
 // renders at #/ against a fake bff (mocked fetch) on fake timers, so a write's
 // chain (POST, fresh read of the shared store, render) lands on flush; "24 A1.n"
-// names the brief's criterion. The Overview is not polled (1c.41): the tile's
-// write settles on the shared store's fresh read, never a poll of its own.
+// names the brief's criterion. The tile's write settles on the shared store's
+// fresh read; the Overview's poll is 5 s after it (131 UL131.8).
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
@@ -339,7 +339,7 @@ test('24 A1.2: one write at a time per tile: while it runs the tile verbs are ar
   expect(tileStatus(coder).textContent).toBe(en('run-starting'))
 })
 
-test('24 A1.2: Start settles on the shared store fresh read: one fresh GET, the badge redraws Running, the status reads run-started, the verbs follow the new state, focus stays on Start, and the Overview sends no poll', async () => {
+test('24 A1.2: Start settles on the shared store fresh read: one fresh GET, the badge redraws Running, the status reads run-started, the verbs follow the new state, focus stays on Start, and the Overview polls 5 s after that answer', async () => {
   const { bff, main } = await open({ instances: list('inactive') })
   // The read the write asks for answers active (the manager started it).
   bff.setInstances(list('active'))
@@ -360,9 +360,10 @@ test('24 A1.2: Start settles on the shared store fresh read: one fresh GET, the 
   ).toEqual([true, false, false])
   expect(document.activeElement, 'focus stayed on the pressed verb').toBe(start)
   expect(tileAlerts(tile)).toEqual([])
-  // The Overview is not polled (1c.41): the settling read is the last.
-  await advance(10_000)
-  expect(reads(bff), 'no poll of its own').toBe(2)
+  // 131 UL131.8: the next read goes 5 s after the last answer.
+  await advance(5000)
+  await advance(5000)
+  expect(reads(bff), 'the Overview poll').toBe(4)
 })
 
 test('24 A1.2: a failed write answers in the tile alert under the buttons with the instance page text; the status stays empty, focus stays on the pressed verb, the verbs follow the last state', async () => {
@@ -416,14 +417,15 @@ test('24 A1.2: a 504 on a tile re-reads the instances at once and redraws the ba
     inactiveSet(tile, 'default'),
     'active: Start aria-disabled, Stop and Restart live',
   ).toEqual([true, false, false])
-  // The fresh read is the 504's own, not a poll: the Overview is not polled
-  // (1c.41), so the clock brings nothing more.
-  await advance(10_000)
-  expect(reads(bff), 'no poll of its own').toBe(2)
+  // The fresh read is the 504's own; then the poll, 5 s after each answer
+  // (131 UL131.8).
+  await advance(5000)
+  await advance(5000)
+  expect(reads(bff), 'the Overview poll').toBe(4)
 })
 
 test('24 A1.2 D2: a Start the manager accepted, with the fresh read still saying Starting, leaves the tile status reading run-requested with the run-open-page link, not empty', async () => {
-  // The Overview is not polled (1c.41), so the write's one fresh read usually
+  // The write's one fresh read usually
   // finds the instance starting: `settledText` gives nothing and the line was
   // left empty (24 A1.2 D2). The line says the write went, and that the state
   // shown is as of now.

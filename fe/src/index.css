@@ -2371,6 +2371,12 @@ fieldset.field > .notice + .section-save {
   font-size: var(--fs-sm);
 }
 
+/* UL131.2: what a Save removes reads in the text colour; the other notices
+   of the field keep the hint's. */
+.notice.field-hint[id$='-loss'] {
+  color: var(--text);
+}
+
 /* The clash line (brief 41, DESIGN.md 5.2): its value wraps anywhere, and its
    Use this value button keeps its own width. */
 .field-elsewhere {
@@ -5559,7 +5565,8 @@ main:has(> .logs-bar) > button {
 /* The refusal's icon (71 review LG.19): as the field error's (H8b.6), the
    shared circle-alert before the words, taking the text's colour and keeping
    the space the drawn icon's rule gave it. */
-.logs-alert > .icon {
+.logs-alert > .icon,
+.logs-strip > span > .icon {
   margin-right: var(--space-1);
   vertical-align: -0.25em;
 }
@@ -5758,6 +5765,15 @@ main:has(> .logs-bar) > button {
   color: var(--muted);
 }
 
+.node-history-times > time {
+  text-wrap: balance;
+}
+
+/* UL131.5: the last moment keeps to the right when it wraps. */
+.node-history-times > :last-child {
+  text-align: right;
+}
+
 /* The marks (MT.19): the average as the accent line, the band's two edges as
    the control's, the band's fill between them decoration, and the two lines at
    y 0 and 100 the sheet's line colour. Every stroke keeps its width under the
@@ -5886,9 +5902,14 @@ main:has(> .metric-bar) {
   min-height: 100dvh;
 }
 
-/* The label and the switch wrap apart at large text (1.4.10). */
+/* At large text the label wraps beside its switch; the On or Off word wraps
+   under them only when it does not fit (1.4.10). */
 .metric-bar > .check {
   flex-wrap: wrap;
+}
+
+.metric-bar > .check > label {
+  flex: 1 1 min-content;
 }
 
 .metric-updated {
@@ -5937,6 +5958,27 @@ main:has(> .metric-bar) {
   align-self: stretch;
   height: auto;
   min-height: 8rem;
+}
+
+/* UL131.4: in a narrow window the plot takes the chart's whole width, the top
+   label above it, the zero and the times under it. */
+@media (max-width: 44.99875em) {
+  .metric-chart .node-history-plot {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto 1fr auto auto;
+  }
+
+  .metric-chart .node-history-plot > svg {
+    grid-area: 2 / 1;
+  }
+
+  .metric-chart .node-history-axis-zero {
+    grid-area: 3 / 1;
+  }
+
+  .metric-chart .node-history-times {
+    grid-area: 4 / 1;
+  }
 }
 
 /* The Strata prepare card (brief 106, 106.1 to 106.7): the Download panel's
