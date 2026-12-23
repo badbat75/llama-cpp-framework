@@ -73,7 +73,7 @@ render. Do not redo its arithmetic.
 | context | `ctx-size`, `parallel`, `kv-unified`, `kv-unified-per-slot`, `cache-type-k/v`; `fit = off` once the context is set by hand |
 
 Two refusals of the estimate itself: a looped architecture (`*.loop.*`) whose split the
-estimate does not model (PLAN step 16); an engine too old for the architecture (check
+estimate does not model; an engine too old for the architecture (check
 `llama-server --version` against the model's requirement: the keys write, the load waits
 for the engine).
 
@@ -81,7 +81,7 @@ for the engine).
 
 Run `pai model-profile fit <path>` first (step 40): it is the same estimate a download
 gets, for the file's own header. Hand-compute only when that answer is not enough (its
-known gaps: the looped architectures, PLAN step 16 IK2; the budget ignores what runs).
+known gaps: the looped architectures, what was measured in `git show 5678e943:PLAN.md` step 16; the budget ignores what runs).
 The expensive path, last resort. Read only the sources of the formulas:
 `crates/app/src/hf_fit.rs`'s module header (what the estimate assumes, its constants),
 `crates/core/src/gguf_shape.rs` (`shape_of`, `kv_per_token`, `full_gpu_bytes`), and

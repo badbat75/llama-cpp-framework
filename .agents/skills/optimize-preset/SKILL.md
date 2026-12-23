@@ -98,7 +98,7 @@ apply.
    `failed to allocate compute pp buffers` after the weights fit. Budget the global layers' KV
    first (8 704 MiB for 2 slots at 262 144 tokens, q8_0). The manager's fit check models a layer
    split over `n_layer_all + 1` positions, so it passes a looped entry that does not fit
-   (`PLAN.md` step 16, IK2): for a looped model trust the load log, not the check.
+   (a known gap, `git show 5678e943:PLAN.md` step 16): for a looped model trust the load log, not the check.
    The `compute pp` reserve scales with **`ubatch-size`** (the reserve graph is
    `min(n_ctx, n_ubatch)` tokens, `src/llama-context.cpp:812`) and with the FULL-context layers, but
    it does **not** scale linearly, so never size it from a ratio: measured on Inkling-2-Mini-Q8_0

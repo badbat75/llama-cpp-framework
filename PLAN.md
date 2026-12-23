@@ -547,53 +547,6 @@ how the first administrator is created (the group `pai`) and how the node is rea
 installed.
 
 
-### 16. Inkling-2-Mini on the two R9700s, and the looped-model estimate
-
-Opened 2026-11-29 by the first real load of the `inkling` instance (llama.cpp v1.1.0 b12774,
-`inkling2_loop`, 128 experts, 24 blocks with `loop.start 6`, `loop.end 18`, `loop.count 3`); it failed in the
-compute buffers, not in the weights. The measurements are from the journal of `llama.cpp@inkling`; the
-placement campaign is not yet in `benchmarks/bench.db`.
-
-What is known:
-
-- `split-mode tensor` is refused for this architecture (`LLAMA_SPLIT_MODE_TENSOR not implemented for
-  architecture 'inkling2_loop'`, a whitelist in `src/llama-model.cpp:419`).
-- `split-mode layer` cannot balance a looped model: 36 of the 48 logical layers run the same 12 physical
-  blocks and a layer split hands each card a contiguous logical range, so the loop's weights live on one card.
-  With no override all 25 581 MiB of Q8_0 weights land on ROCm0 and the compute buffers cannot be allocated
-  (pipeline parallelism, on when no tensor override is set, asks ~19 GiB; ~7 GiB without). The `override-tensor`
-  is a capacity requirement for this model, not an optimization.
-- The reserve graph is `min(n_ctx, n_ubatch)` tokens (`src/llama-context.cpp:812`): KV follows `n_ctx`, the
-  reserve follows the batch, `parallel` is not a memory lever, and the reserve is not linear in the batch
-  (`ubatch` 128 = 2 314 MiB, 512 = 7 472, 768 = 19 832, which failed to allocate).
-- Q8_0 on two cards: `split-mode layer` + `override-tensor` (blocks 0 to 11 loaded, 1 032.8 MiB of experts
-  each, on ROCm1) ran at 183 to 248 t/s of prefill and 19 to 24 t/s of decode; the last shape applied (not
-  confirmed by a load here) is blocks 0 to 17 on ROCm1, `ubatch-size 256`, `ctx-size 262144`, `parallel 2`,
-  `no-host = true`, `load-on-startup = true` (the user's); the bytes per token (~3.05 GiB of expert weights, 8 of 128
-  experts) are the wall, 44 to 64 % of one card's peak bandwidth.
-- Resolution 2026-11-30: the bottleneck was the SPLIT, not the kernels. The IQ4_NL on ONE card
-  (`device = ROCm0`, no override, `ubatch 384`) ran a 12 743-token prompt at 792 to 1013 t/s (3.4 to 4.4x the
-  two-card 186 to 234), `splits` 595 to 2, reserve 9 664 MiB; `ubatch 512` OOMs on one card, 384 fits with
-  ~2 GiB headroom. Q8_0 cannot take the single-card shape, so its two-card entry stays ~200 t/s. A second
-  slot starves the first while a large prompt holds the batch: a single client stream wants `parallel 1`.
-- Still to try: `flash-attn` (already enabled for the quantized V cache), a smaller quantization (only Q8_0
-  and the IQ4_NL are on disk), prefix caching (the server reuses a cached prompt prefix, so a 20k prompt's
-  prefill is paid once per prefix).
-
-Slices:
-
-- IK1, the placement campaign for the `inkling` entry with the `optimize-preset` procedure, all on the GPUs
-  (the user, 2026-11-29: keep the two cards working together, no expert weights in RAM; the user's GPU
-  window, memory "Inkling tuning pending"): read the real numbers from the load log, sweep `ubatch-size` and
-  `ctx-size` for speed, record the campaign in `benchmarks/bench.db`. `n-cpu-moe` stays the fallback.
-- IK2, the estimator: the full-GPU memory estimate the manager checks before applying a profile models a
-  layer split over `n_layer_all + 1` positions (`crates/app/src/gpu_split.rs`), which is not what llama.cpp
-  does for a looped architecture, so the manager accepted this entry as fitting. Read the `*.loop.*` keys
-  with the model info (`ModelInfoAs`), account for the loop in the split, and name it in the check's reason.
-
-Done when: inkling starts and answers a completion on the two cards with its campaign in `bench.db`, and the
-estimate refuses a looped entry whose real split does not fit, pinned by a test.
-
 ### 44. Change the model of a configuration (user, 2026-12-23)
 
 Covers: the instance profiles' page. "Be able to change the model inside a configuration of the instance": today the only way is to
