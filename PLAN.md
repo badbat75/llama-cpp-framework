@@ -119,8 +119,8 @@ Open work, by area (each small; take them as one slice per area, a designer brie
 
 - **NS6w** (user, 2026-12-11): save the models folder on Windows. Designed 2026-12-23 (ARCHITECTURE.md "NS6w: the models folder
   saved on Windows"): the folder is accepted when the services' accounts can already read it, the manager never sets rights.
-  Slices: NS6w-1, a delete also needs the services' own `DELETE` on the open file, green in Windows CI before the next; NS6w-2,
-  the save in the manager and `pai node set`; NS6w-3, the page (designer brief first). If NS6w-1 fails in CI, today's refusal stays.
+  NS6w-1 (a delete also needs the services' own `DELETE`) is done, green in CI 51236592484. Left: NS6w-2,
+  the save in the manager and `pai node set`; NS6w-3, the page (designer brief first).
 - **BL leftovers**: BL3d and BLs6 are Windows only, type-checked, a Stop during the up-to-30 s wait is refused (worth a line in the docs), checked only on a real machine (`installer/TEST-PLAN.md`).
 - **Devices (DV)**: DV1's live check; the write-time startup count in `pai server set` counts the pool on every backend, macOS-specific only in consequence.
 - **Failed starts (BLs)**: BLs1's live check.
@@ -713,10 +713,8 @@ estimate refuses a looped entry whose real split does not fit, pinned by a test.
 
 S10 designed 2026-12-23 (ARCHITECTURE.md "Strata as the second engine", section (12)): upstream runs natively on Windows; the
 manager finds a machine-wide tree through `HKLM\Software\strata`, runs `strata_<id>` under its own virtual account and stops it by
-closing a pipe. S10a done: the real Terminal of 0.2.38 with its mock engine started,
-stopped cleanly in 1.1 s on the closed pipe and started again on Windows (CI 51207602220). S10b done (install record,
-paths, render; its 20 tests green on Windows, CI 51208993430). S10c done (service `strata_<id>`, folder rights; green on Windows, CI 51212563774). S10d done (launch, stop on the pipe, logs, scan;
-start, restart and boot on work), not yet seen on Windows. Slice left: S10e a fake Strata instance end to end in CI. S10f, our MSI of
+closing a pipe. S10a to S10e are done, green in one Windows CI run
+(51236592484), an instance with a fake server from creation to removal among them: no real engine, model or GPU was seen there. S10f, our MSI of
 upstream's archives, waits for the user (with a Windows machine to run it on; which HIP card families); until then Windows has no
 supported way to install Strata.
 
@@ -724,8 +722,7 @@ S11: archive the strata-framework repo, on the user's yes. Nothing here builds, 
 cites by that repo's file and line are carried over or dropped, the coordinator playbook's addressee for Strata's agent is
 replaced; on this node (go-ahead needed) the disabled `/etc/systemd/system/strata.service` and `/opt/strata-hip/`.
 
-- Done when: S10a to S10e green in one Windows CI run (which proves no real engine, model or GPU access from a service); S11 the
-  repo archived and nothing in this repo points into it.
+- Done when: the strata-framework repo is archived (S11) and nothing in this repo points into it.
 
 ## Waiting for the user
 

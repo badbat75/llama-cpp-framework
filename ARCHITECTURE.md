@@ -4763,7 +4763,7 @@ has gone missing since it was saved.
 2. **Windows.** **(a) Refused, `not-on-this-os`, until CM's Windows path (chosen).** (b) Allowed with the existence check only: the
    LocalSystem walk then lists files the virtual accounts may not read.
 
-### NS6w: the models folder saved on Windows (designed 2026-12-23, not built)
+### NS6w: the models folder saved on Windows (designed 2026-12-23; NS6w-1 built, green in CI 51236592484)
 
 **What the manager does in the folder on Windows, read in the code.** It lists names and sizes, and deletes a profile's files by handle
 (CM9w). It **writes nothing** there: the download job, the adoption and Strata's prepare answer `not-on-this-os`, and
@@ -4800,8 +4800,7 @@ DACL, and rights change later. So the bound is on each delete.
 3. **The services' identity** is an Authz client context made of SIDs, no process and no logon: `AuthzInitializeContextFromSid` with
    `AUTHZ_SKIP_TOKEN_GROUPS` ("contains only the SID specified", which "can be an arbitrary" one [5]) for `S-1-5-80-0`, then `AuthzAddSidsToContext` [6] for the groups an
    instance's token also carries: Everyone, Authenticated Users, `SERVICE`, `BUILTIN\Users`. `AuthzAccessCheck` [7] on the object's owner, group and DACL, so
-   deny entries count. Any failure is a no. That a virtual account's token holds these four is **inferred** from Microsoft's
-   descriptions [1]; the CI reads a real one (NS6w-1), and a group not there leaves the set. An entry naming one instance's own account is not seen.
+   deny entries count. Any failure is a no. A virtual account's token holds all five: read from a real service's in CI (51236592484). An entry naming one instance's own account is not seen.
 4. **The manager sets no rights**, on the folder or on what it holds. `secure_folder` would replace the DACLs of the user's files, and a SYSTEM
    grant on a path a `pai` member names opens any folder to every service. The refusal gives an administrator the command
    (`*` before a numeric SID, permissions added to those there [8]): `icacls "D:\models" /grant "*S-1-5-80-0:(OI)(CI)RX"`, or `M` in place of
@@ -4838,7 +4837,7 @@ that changes after the save.
   `HandleRemover`, one text. No page change, and good alone. Linux: with the scripted seam an object the services may not delete is never marked, is
   reported `failed` with the new reason, the others go, the folder walk stops at one. Glue: check and clippy for the Windows target. **CI only**: on NTFS a file
   granting the services modify goes; one granting `RX`, one with a deny entry and one with no entry stay; the tests of `remove_by_handle` grant `S-1-5-80-0` on their
-  temporary root first, or they turn red; a throwaway service under a virtual account writes `whoami /groups`, which must hold the five SIDs; the CM9w step still passes in the default folder.
+  temporary root first, or they turn red; a throwaway service under a virtual account writes the groups of its own token, which must hold the five SIDs (they do); the CM9w step still passes in the default folder.
 - **NS6w-2, the save in the manager.** One `set_models_dir` for both systems; `ModelsDirProbe` answers `Result<(), Refusal>`; the text rule and the verdict on the facts read from the
   handle are pure functions; the glue in `windows/models_folder.rs`; the three texts in `cli.toml`. `pai node set models-dir` works with it. Linux: every row
   of the table and their order, a share refused with the disk never asked, the blank value unchecked, `Changed`, Linux's own tests unchanged. **CI only**: as a fresh `pai`
@@ -8558,7 +8557,7 @@ and this node's real Strata model profile `5e1a6831` (its `native` header only).
   with two different names draws "Card 0" and "Card 1" with no name; two equal names draw the names); no row of the
   backend falls back to the number field. The brief's SG109 criteria otherwise.
 
-### (12) Strata on Windows (S10; designed 2026-12-23; S10a to S10d built, S10c and S10d not yet run on Windows; S10e and S10f not built)
+### (12) Strata on Windows (S10; designed 2026-12-23; S10a to S10e built and green in one Windows CI run, 51236592484; S10f, our MSI, waits for the user)
 
 **Upstream, read 2026-12-23.** Strata runs natively on Windows 10 and 11 x86-64; it does not need WSL.
 

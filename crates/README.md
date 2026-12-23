@@ -185,7 +185,7 @@ Built (S10b to S10e; the design in [ARCHITECTURE.md](../ARCHITECTURE.md) "Strata
 - **Folders**: `%ProgramData%\private-ai\strata\{config,logs,state}`, their protected rights set at every manager start and before a save writes there; `state\<id>\` is for SYSTEM, Administrators and that instance's account alone.
 - **Service**: `strata_<id>`, `pai-manager run-instance strata <id>`, account `NT SERVICE\strata_<id>`. Start, stop, restart, boot on and remove work. It runs Strata's server with a pipe on its standard input and stops it by closing the pipe; after `ShutdownTimeout` + 60 s, at most 345 s, the process tree is ended with `taskkill`. The output is in `logs\strata@<id>.log` (the previous run in `.previous.log`), which the web UI's log screen reads.
 - **Not on Windows** (`not-on-this-os`): `pai strata import`, the model scan and the prepare.
-- **CI**: the pinned Terminal stops cleanly on a closed pipe (S10a, run 51207602220); the S10b and S10c tests passed (runs 51208993430, 51212563774). The launch and stop (S10d) and the end-to-end instance with a fake server (S10e, `installer/ci/strata_instance.ps1`) are not yet run.
+- **CI**: the pinned Terminal stops cleanly on a closed pipe (S10a, run 51207602220); the S10b and S10c tests passed (runs 51208993430, 51212563774). S10a to S10e are green in one run, 51236592484: the launch and stop (S10d) and an instance from creation to removal through the installed framework, with a fake server (S10e, `installer/ci/strata_instance.ps1`).
 
 ### Migration from 2.4
 
