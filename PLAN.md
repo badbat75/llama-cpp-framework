@@ -621,9 +621,14 @@ without a request that uses it (`IDLE` in `crates/bff/src/session.rs`), the only
   entry the instance serves).
 - Today the gateway reads each answer's own timings, but its totals end with its process, and the observer's `metrics.db` holds the
   node's figures alone. What goes around the gateway is not counted there.
-- First the architect's design, then the designer's brief for where it is shown, after the traffic window (step 49).
+- Added by the user (2026-12-23): "nel gateway a questo punto metti i grafici di prefill e generation degli ultimi 5 minuti ogni 5
+  secondi come nelle istanze. e cliccando sui grafici si va allo storico": the gateway's view has live charts of prefill and generation,
+  the last 5 minutes, a point every 5 s, as the node page's charts; a click opens the history in its own window, as theirs does.
+- First the architect's design, then the designer's brief for where it is shown (the charts most likely in the live traffic window, since
+  Settings > Gateway keeps only its link), after the traffic window (step 49).
 - Done when: after a gateway restart, the web UI still shows the prefill and generation speed of the last days for a chosen
-  configuration, instance and engine, equal to what the answers' timings say, and no prompt or answer text is stored.
+  configuration, instance and engine, equal to what the answers' timings say, and no prompt or answer text is stored; and the live
+  charts move every 5 s while an engine reads or answers, and open that history at a click.
 
 ### 38. Strata on Windows: our MSI (S10f) (user, 2026-12-17)
 
