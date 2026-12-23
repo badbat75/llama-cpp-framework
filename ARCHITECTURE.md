@@ -4501,7 +4501,7 @@ Nothing else learns a port: the shortcuts and the desktop file run `pai web`, wh
 
 Built: P1 `node_config::engine_ports`, P2 the manager's proposal and refusals, P3 the shipped defaults (each pinned by a test: `instances.ini` 23620, `gateway.ini` 23600, `DEFAULT_LISTEN` 8590, `DEFAULT_PORT` 9931, they are promises), P4 the first install's `bff.ini` (b9349c21); P5 the web UI's `instance-new-note` names no number ("the node's engine range"); P6 the docs.
 
-## Settings for PAI's own components (`PLAN.md` step 13f, user 2026-12-04): built (NS1 42d9be94 to NS7c 9982f41f, 2026-12-04 to 2026-12-10); NS6 amended 2026-12-10; Windows `node.models-dir` waits (`PLAN.md` NS6w)
+## Settings for PAI's own components (`PLAN.md` step 13f, user 2026-12-04): built (NS1 42d9be94 to NS7c 9982f41f, 2026-12-04 to 2026-12-10); NS6 amended 2026-12-10; the Windows save of `node.models-dir` designed 2026-12-23, not built (NS6w below)
 
 The web UI's Settings menu sets the framework's own files, not the engines': Network (the web UI's address in `bff.ini` `[Bff]`, the
 gateway's in `gateway.ini` `[Gateway]`, the engines' range `manager.ini` `[Node] EnginePorts`), System (`manager.ini` `[Node] ModelsDir`)
@@ -4741,7 +4741,7 @@ as that account, so no right is added beyond that account's. Root writes nothing
 **Windows** (decision 2): `set_node_setting` answers `not-on-this-os` for `node.models-dir`, as CM's downloads, adoption and file delete
 do: the probe cannot run as an instance's virtual account (each instance has its own, none can be logged on to from the manager), and
 without it the LocalSystem walk would list files the instances cannot read. `GET /api/settings` still shows the value; a hand edit of
-`manager.ini` sets it. Open: `PLAN.md` NS6w (user, 2026-12-11) asks for the Windows save, to be designed with CM's Windows path.
+`manager.ini` sets it. The Windows save (user, 2026-12-11) is designed in "NS6w" below, not built.
 
 | Crossing | Authenticated by | An attacker there can | Fails closed |
 | --- | --- | --- | --- |
@@ -4762,6 +4762,102 @@ has gone missing since it was saved.
      fails at the instance's load.
 2. **Windows.** **(a) Refused, `not-on-this-os`, until CM's Windows path (chosen).** (b) Allowed with the existence check only: the
    LocalSystem walk then lists files the virtual accounts may not read.
+
+### NS6w: the models folder saved on Windows (designed 2026-12-23, not built)
+
+**What the manager does in the folder on Windows, read in the code.** It lists names and sizes, and deletes a profile's files by handle
+(CM9w). It **writes nothing** there: the download job, the adoption and Strata's prepare answer `not-on-this-os`, and
+`pai model-profile download` runs as the user who typed it. So a save changes one line of `manager.ini`, no SYSTEM write exists to
+redirect, and "one account to probe as" is not needed: what every instance holds is the group `NT SERVICE\ALL SERVICES` (`S-1-5-80-0`,
+"all service processes that are configured on the system" [1]), `llama.cpp_<id>` and `strata_<id>`, today's and later ones.
+
+**What the save would newly allow, and why the delete changes first.** Today only an administrator picks the folder (users have no entry
+on `config\`). Once a `pai` member can, the delete's rule "below the folder's four subfolders" is chosen by the caller: with the folder set to
+a program's directory that everyone may read, a profile naming `<dir>\models\x` would make SYSTEM delete a file the member could not. On
+Linux the delete runs as `private-ai` and the kernel refuses. A check of the folder at the save cannot replace that: a subfolder may have its own
+DACL, and rights change later. So the bound is on each delete.
+
+**Decisions**
+
+1. **The delete takes only what the services may delete themselves.** On the handle CM9w already checked (opened with `READ_CONTROL` added),
+   the object's own security descriptor must grant `DELETE` to the *services' identity* (3). No: `failed`, with a reason of its own, the file kept. The
+   same for an emptied folder. No exception for the default folder: its files inherit modify for `S-1-5-80-0`. A file *moved* there from
+   elsewhere on the same volume keeps its old DACL ("not when it is renamed or moved" [2]) and may now be kept; stated, not worked around. The parent's
+   delete-child right is not counted (stricter than Windows). This holds for a hand-edited folder too.
+2. **Which folders a save accepts**, in this order, each refusal writing nothing:
+
+   | Check | How | Refusal |
+   | --- | --- | --- |
+   | A drive path, `X:\...`: no share, `\\?\`, `..` or second `:` | On the text, **before the path is touched**: a share would make SYSTEM sign in to a machine the caller names | `node-models-dir-not-local` |
+   | A fixed drive | `GetDriveTypeW` answers `DRIVE_FIXED` [3]; mapped, removable and optical drives are out | the same |
+   | An existing folder | opened once, `FILE_FLAG_OPEN_REPARSE_POINT` and `FILE_FLAG_BACKUP_SEMANTICS`; the next three use this handle | `node-models-dir-missing` |
+   | The real path: no junction, link, mount folder or `subst` anywhere in it | not a reparse point, and `same_final` against its final path, a trailing separator aside; CM9w deletes nothing through a link, so such a folder would half work | `node-models-dir-link`, naming the real path to type |
+   | A file system that keeps rights | `FILE_PERSISTENT_ACLS` ("the FAT file system does not" [4]) | `node-models-dir-not-local` |
+   | The services can list and read it | (3), asking `0x1200a9`, the read and execute the MSI's SDDL uses | `node-models-dir-services-no-read`, with the command below |
+
+   No list of forbidden trees, as NS6 rejected it: a folder in a user's profile normally fails the last check, and one an administrator opened to the
+   services is his choice. An empty value still removes the line unchecked, the way back. Busy, `expected` and the write are NS6's, the same code.
+3. **The services' identity** is an Authz client context made of SIDs, no process and no logon: `AuthzInitializeContextFromSid` with
+   `AUTHZ_SKIP_TOKEN_GROUPS` ("contains only the SID specified", which "can be an arbitrary" one [5]) for `S-1-5-80-0`, then `AuthzAddSidsToContext` [6] for the groups an
+   instance's token also carries: Everyone, Authenticated Users, `SERVICE`, `BUILTIN\Users`. `AuthzAccessCheck` [7] on the object's owner, group and DACL, so
+   deny entries count. Any failure is a no. That a virtual account's token holds these four is **inferred** from Microsoft's
+   descriptions [1]; the CI reads a real one (NS6w-1), and a group not there leaves the set. An entry naming one instance's own account is not seen.
+4. **The manager sets no rights**, on the folder or on what it holds. `secure_folder` would replace the DACLs of the user's files, and a SYSTEM
+   grant on a path a `pai` member names opens any folder to every service. The refusal gives an administrator the command
+   (`*` before a numeric SID, permissions added to those there [8]): `icacls "D:\models" /grant "*S-1-5-80-0:(OI)(CI)RX"`, or `M` in place of
+   `RX` if files are also to be deleted from PAI.
+5. **Read is required, write is not** (a default; the user may overrule it). NS6 asks for write on Linux because downloads land there as
+   `private-ai`; on Windows no service writes there. A read-only folder serves models, and a delete with files keeps them and says so. The day
+   downloads come to Windows, their save check asks for write.
+6. **Everything else is NS6's**: no instance restarts or notices (profiles name full paths), new instances are covered by the group, the old folder
+   and its files are untouched, and its profiles keep loading.
+
+| Option | Cost and risk | Verdict |
+| --- | --- | --- |
+| **A. Rights computed from the descriptor (Authz)** | One small Win32 module, used by the save and the delete. A computed answer, not a real open | **Chosen** |
+| B. `GetEffectiveRightsFromAcl` | One call, but "may be altered or unavailable", leaves out authenticated users, and fails on an inherited deny entry [9] | Rejected |
+| C. A probe service with its own virtual account | The real answer. A service to install, upgrade and remove, for a yes or no | Rejected here; it is the shape for Windows downloads, below |
+| D. Keep the refusal | No work; an administrator edits `manager.ini`, and nothing is checked | The fallback if NS6w-1's CI is not green |
+
+**A future SYSTEM write is ruled out, not solved.** When downloads come to Windows they run as a service with a virtual account of their own, never in the
+manager: a planted junction then reaches only what that account may write. The handle check does not carry over to creating files.
+
+**Trust boundaries**
+
+| Boundary | Who is checked | What an attacker on the near side can do | Fails closed |
+| --- | --- | --- | --- |
+| A `pai` member to the manager (pipe or bff) | `configure`, as every node setting | Name any local folder the services can read: SYSTEM then lists its `.gguf` names and sizes, also in subfolders the services cannot open (names only, as root on Linux: accepted). Delete there only what the services could | the six checks, then 1 |
+| The folder's writers (services, `pai`, whoever the administrator allowed) to the manager | Nobody | Swap the folder for a junction after the save: the listing may show another folder's `.gguf` names; a delete stops at the final path and at the services' right | CM9w, 1 |
+
+**Not checked, said in the docs**: files inside with rights of their own (the load then fails with the engine's message), free space, a folder
+that changes after the save.
+
+**Slices**
+
+- **NS6w-1, the bound on the delete.** `windows/service_rights.rs` (new: the context and the check), `Handles::services_may_delete`,
+  `HandleRemover`, one text. No page change, and good alone. Linux: with the scripted seam an object the services may not delete is never marked, is
+  reported `failed` with the new reason, the others go, the folder walk stops at one. Glue: check and clippy for the Windows target. **CI only**: on NTFS a file
+  granting the services modify goes; one granting `RX`, one with a deny entry and one with no entry stay; the tests of `remove_by_handle` grant `S-1-5-80-0` on their
+  temporary root first, or they turn red; a throwaway service under a virtual account writes `whoami /groups`, which must hold the five SIDs; the CM9w step still passes in the default folder.
+- **NS6w-2, the save in the manager.** One `set_models_dir` for both systems; `ModelsDirProbe` answers `Result<(), Refusal>`; the text rule and the verdict on the facts read from the
+  handle are pure functions; the glue in `windows/models_folder.rs`; the three texts in `cli.toml`. `pai node set models-dir` works with it. Linux: every row
+  of the table and their order, a share refused with the disk never asked, the blank value unchecked, `Changed`, Linux's own tests unchanged. **CI only**: as a fresh `pai`
+  member, a plain folder with the grant is saved and listed; the same folder without the grant, a junction to it, a folder below a junction, and `\\localhost\c$\...` are
+  refused with their keys and `manager.ini` keeps its bytes; the folder's DACL is the same before and after; a profile's file there is deleted; the blank value restores the default. Starts only after NS6w-1 is green in CI.
+- **NS6w-3, the page.** After a designer's brief: the bff stops sending `readOnly`, the page's read-only branch and `settings-models-dir-by-hand` go, the three refusals get
+  their text, the invalid-path example is a Windows one there, the note says downloads from the page do not exist on Windows. All of it testable on Linux; CI adds one `PUT /api/settings/node.models-dir`. Then the docs that say Windows refuses.
+
+**Unchecked after all three**: a real Windows machine, ReFS, a folder with a million files, a real model loading from the chosen folder.
+
+Sources: [1] https://learn.microsoft.com/en-us/windows-server/identity/ad-ds/manage/understand-security-identifiers;
+[2] https://learn.microsoft.com/en-us/windows/win32/fileio/file-security-and-access-rights;
+[3] https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-getdrivetypew;
+[4] https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-getvolumeinformationbyhandlew;
+[5] https://learn.microsoft.com/en-us/windows/win32/api/authz/nf-authz-authzinitializecontextfromsid;
+[6] https://learn.microsoft.com/en-us/windows/win32/api/authz/nf-authz-authzaddsidstocontext;
+[7] https://learn.microsoft.com/en-us/windows/win32/api/authz/nf-authz-authzaccesscheck;
+[8] https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/icacls;
+[9] https://learn.microsoft.com/en-us/windows/win32/api/aclapi/nf-aclapi-geteffectiverightsfromaclw. The final path and the open flags: CM9w's sources.
 
 ### What `pai` gets
 
@@ -5354,7 +5450,7 @@ racing the delete (argued from the handle, not raced), a file held by a real lla
 web UI, folders on ReFS, exFAT or a share, and a real user's machine. Microsoft's pages read do not say that marking a full folder fails: hence the
 emptiness check first and the test.
 
-**NS6w** meets the same threat for a write; the handle and final path check is reusable there, its identity question is not settled here.
+**NS6w** ("Settings for PAI's own components") adds one check to this delete: the services must hold `DELETE` on the object themselves.
 
 Sources: [1] https://learn.microsoft.com/en-us/windows/win32/secauthz/impersonation-levels;
 [2] https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-createfilew;

@@ -147,7 +147,10 @@ The Settings menu (Network, System, Gateway) and every slice listed here before 
 
 Open work, by area (each small; take them as one slice per area, a designer brief first where the user sees it):
 
-- **NS6w** (user, 2026-12-11): save the models folder on Windows. The architect designs the access check per instance account (each instance its own `NT SERVICE\llama.cpp_<id>`, the manager LocalSystem, so no single account to probe as) and a write into a folder those accounts may modify without a planted junction redirecting a SYSTEM write or delete; then the manager, the bff's `readOnly` dropped, the field shown on Windows, checked in Windows CI. Then **NS8** (not designed in this file).
+- **NS6w** (user, 2026-12-11): save the models folder on Windows. Designed 2026-12-23 (ARCHITECTURE.md "NS6w: the models folder
+  saved on Windows"): the folder is accepted when the services' accounts can already read it, the manager never sets rights.
+  Slices: NS6w-1, a delete also needs the services' own `DELETE` on the open file, green in Windows CI before the next; NS6w-2,
+  the save in the manager and `pai node set`; NS6w-3, the page (designer brief first). If NS6w-1 fails in CI, today's refusal stays.
 - **BL leftovers**: BL3d and BLs6 are Windows only, type-checked, a Stop during the up-to-30 s wait is refused (worth a line in the docs), checked only on a real machine (`installer/TEST-PLAN.md`).
 - **Devices (DV)**: DV1's live check; the write-time startup count in `pai server set` counts the pool on every backend, macOS-specific only in consequence; the test helper `render_bound` copied into three test modules could be one shared helper or `render_instance` made `pub(crate)`.
 - **Failed starts (BLs)**: BLs1's live check.
