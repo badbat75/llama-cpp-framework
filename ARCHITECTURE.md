@@ -268,7 +268,7 @@ action does not change the answer; a principal's `ReadFileAs` of an instance fil
 asked for a principal: its subjects are a process, a session or a bus name
 ([polkit Authority interface](https://www.freedesktop.org/software/polkit/docs/latest/eggdbus-interface-org.freedesktop.PolicyKit1.Authority.html),
 "Subject"), and the only one at hand is the bff's, so asking would authorize the bff, not the user. The password
-polkit's `auth_self_keep` would ask was checked by the manager at sign-in; the session (30 minutes idle) stands in for
+polkit's `auth_self_keep` would ask was checked by the manager at sign-in; the session (30 minutes idle; with step 45 no end while a log window follows, "Log windows") stands in for
 polkit's keep. (The group `pai-automation` and the right `tune` came later: "Unattended clients".)
 
 **A principal call does not need the bff's own rights**, and the bff keeps none: the right is the pair (the bff's
@@ -6095,11 +6095,11 @@ All behind the session and the `Host` guard; `{log}` is `instance/{id}`, `gatewa
 | `GET /api/logs/{log}/stream` | `peeked`, then `alive(id)` at each batch and every 15 s | `text/event-stream`: `event: lines` with `id:` the batch's last cursor, `event: gap`, `event: restarted` (Windows: a new run's file), a comment every 15 s; `Last-Event-ID` resumes after that cursor (HTML standard, server-sent events, https://html.spec.whatwg.org/multipage/server-sent-events.html) |
 | `GET /api/logs/{log}/download` | `current` | `text/plain; charset=utf-8`, `Content-Disposition: attachment; filename="<log>-<host>-<UTC>.log"`, `Cache-Control: no-store`; the same masked lines asked as `lines: 10000`, one per line as `<UTC time> <text>`, at most 10 000 lines or 5 MiB, a last line saying so when cut |
 
-- **Follow never renews the session.** The stream ends when `alive` turns false (sign-out, the 30 min idle, another
+- **Follow never renews the session** (step 45 changes it: the followed window does, "Log windows" below). The stream ends when `alive` turns false (sign-out, the 30 min idle, another
   route's refusal) or when the observer refuses the principal (403, the session ended), so a Follow left on in an idle
-  tab ends with the session. The page closes the `EventSource` while the tab is hidden and reopens it with
-  `Last-Event-ID` (`fe/DESIGN.md` section 6).
-- **Limits**: 2 streams per session (a third is 429 `log-streams-full`), 8 per bff; each stream's buffer 1 000 lines, a
+  tab ends with the session. The page closes its stream while the tab is hidden and reopens it with
+  `Last-Event-ID` (`fe/DESIGN.md` section 6), until step 45's W2 keeps it open.
+- **Limits**: 2 streams per session (a third is 429 `log-streams-full`), 8 per bff (4 and 12 with step 45); each stream's buffer 1 000 lines, a
   slow browser past it gets `gap`. One upstream `Follow` per stream (each principal checked by the observer on its own
   connection).
 - **The filter is the page's**, over the lines it holds: no server-side `--grep` (a client pattern in the reader's argv,
@@ -6116,6 +6116,85 @@ All behind the session and the `Host` guard; `{log}` is `instance/{id}`, `gatewa
   race that kill), and 10 s to a stream's first frame, which the opening heartbeat meets.
 - **The gateway's log, Linux.** No 404 and no manager call: a gateway never installed reads an empty journal. Whether the
   page lists it is the web UI's, from `GET /api/gateway`'s `installed`.
+
+### Log windows: a followed log keeps the session (`PLAN.md` step 45, user 2026-12-23): designed
+
+Each log opens in a browser window of its own that follows by default, in the background too (client:
+`fe/briefs/129-log-window.md`). The user, against the designer's advice: "if a log is open in tail, the session should
+not expire". No absolute limit exists and he asked for none. It replaces "Follow never renews the session" once built.
+
+**Who renews: the window, on bytes it received.** When a chunk of the stream arrives (a batch, or the 15 s heartbeat)
+and the window's last renewal, or the tail at its arrival, is 5 minutes old or more, the page reads `GET /api/logs/{log}`
+once more: it is already a `current` use, and it already asks for the signed-in user's right (the instance list as that
+user, or the observer's membership check). The lines are thrown away. No timer, so a browser's throttling does not matter.
+
+| | Renewed by the window (chosen) | Renewed by the bff as it writes |
+| --- | --- | --- |
+| Dead or suspended client | Sends nothing: the session ends 30 min after its last renewal, as after any last click | A write into a socket whose peer is gone succeeds until TCP gives up, 13 to 30 min on Linux (`tcp_retries2`, tcp(7), https://man7.org/linux/man-pages/man7/tcp.7.html): a socket option per OS to bound it |
+| A second sign-in in the same browser | The cookie names the new session; the old one idles out, its stream ends and is reopened under the new one | The old session, that no page uses, lives as long as the stream |
+| Removed from `pai` | The read is refused, 403, the session ends, on both systems | On Windows, where a follow does not re-check the membership, nothing would end it |
+| Cost | A few lines in the page, a tail every 5 min per window | A new session verb, the socket options, their tests |
+| Against | A page the browser froze (Chrome's Energy Saver) does not renew and asks for the sign-in when it wakes | None of that |
+
+`GET /api/session` was the lighter read, rejected for the removal row: it asks nobody. The stream itself stays `peeked`
+and `alive`: opened by a script that never renews, it still ends at 30 min.
+
+- **Ends as today.** A sign-out in any window ends the stream at its next batch or heartbeat (15 s at most): a renewal
+  never recreates a session, it finds none (401). A removal from `pai` ends stream and session at the observer's 60 s re-check on Linux;
+  on Windows at the next renewal, 5 min at most.
+- **The manager holds no session or token** with a clock: each call names the user and is checked then. Nothing to renew.
+- **The web UI's pages beside it** have no timer of their own: they return to the sign-in page when a polled read answers
+  401 (`peek`), and all windows of a browser share the cookie. While one followed window renews, those reads answer 200.
+- **Follow off, a refused stream (429), a lost connection**: no bytes, no renewal; the 30 min run.
+- **A restart of the bff still ends every session** (in memory): the window keeps its lines and asks for the sign-in, then
+  goes on from its cursor.
+
+**The consequence, plainly.** A browser with a followed log window stays signed in as an administrator without end: for
+days, with nobody there. Whoever reaches that computer can change every setting, and a stolen cookie (plain HTTP) stays good as
+long as the window is open. Closing the window, Follow off, Sign out, a locked screen are the protection; the 30 min are
+not any more. A page script could always renew a session, so no new power crosses the browser's boundary; what goes
+is the time limit on an unattended one. User's choice (2026-12-23).
+
+**The bounds: 4 streams a session, 12 a bff** (`SESSION_STREAMS`, `BFF_STREAMS`; from 2 and 8; the brief's 16 refused).
+- 4: over HTTP/1.1 a browser holds 6 connections to an address, all windows together (MDN `EventSource`,
+  https://developer.mozilla.org/en-US/docs/Web/API/EventSource); 2 stay for the pages, the tails and the renewals.
+- 12: the observer takes 16 connections, shared with the tails, the downloads and the node page's metrics: 16 streams
+  would blind them all. 12 leave 4. A stream costs the observer one connection and 3 tasks (two threads and a `journalctl -f`,
+  `TasksMax=64`; the child about 1.2 MiB of its own memory, read on this node 2026-12-23), the bff one blocking thread; on Windows one
+  thread and one file read a second. Neither unit changes.
+- A stream whose client vanished holds its place until TCP gives up (above), so a laptop that changed network may meet 429
+  for some minutes; its window asks again every 30 s by itself. Accepted.
+
+**Resuming: nothing is missing in the route.** `Last-Event-ID` resumes on both systems, and the client already sends it.
+- Linux: the journal's cursor outlives a restart of the bff, of the observer and a rotation. `journalctl --after-cursor=<c> -f`
+  gives every line since, not only the last 10 (checked on this node, systemd 259: 59 of 59). More than 1 000 lines in a batch:
+  the newest behind `gap`. A cursor whose entry was vacuumed starts at the oldest entry left (checked the same day with
+  a made-up cursor), so nothing kept is skipped.
+- Windows: the same file resumes at the offset. When the instance restarted meanwhile the new file is read from its start
+  behind `restarted`; the old run's lines after the cursor are only in the download. The page ignores `restarted` today: W2 shows
+  it as `gap`. Reading `.previous.log` from the offset waits until someone needs it. Both files gone: 404 `log-unknown`.
+
+**A stop of the bff must end the streams (missing today).** Both serve loops stop with axum's graceful shutdown, which waits for
+every open answer (`axum::serve`, `with_graceful_shutdown`), and a stream has no end: with a window following, `systemctl stop` or
+an upgrade would wait systemd's 90 s and be killed, and Windows' stop would time out. So `serve.rs` layers each socket's own stop
+flag on the router as an extension, `logs.rs` hands it to `SseStream`, and a raised flag ends the stream at once; every
+other open request keeps its grace. A router with no flag (the tests') never ends a stream by it.
+
+**The page and its assets need nothing new.** The window is `/` with a fragment, same origin: the `Host` guard, the CSP
+(it restricts no `window.open`), `X-Frame-Options` and the `SameSite=Strict` cookie hold as they are, no
+`Cross-Origin-Opener-Policy` is sent that would cut the handle, and the bytes of `/` and `/assets/*` carry no log and no session.
+
+**Slices.**
+1. **LW-S (bff)**: `crates/bff/src/logs.rs`, `serve.rs`; tests `tests/lv5_stream.rs`, `tests/bind_serve.rs`; `crates/bff/README.md`. Done when:
+   (a) a session's 4th stream is 200, its 5th 429, a closed one frees a place; (b) the 12th of the bff is 200, the 13th 429 for any
+   session, the observer not connected for a refused one; (c) with a stream open, a raised stop ends its body and `serve_set` (and `serve`)
+   returns within 5 s, no batch or heartbeat needed; (d) at the same stop a slower ordinary request still gets its whole answer;
+   (e) with the fake clock: a stream alone ends past 30 min as today; with a tail read every 5 min it still delivers
+   after 2 h, and a polled `GET /api/instances` answers 200 beside it; (f) a sign-out ends it at the next heartbeat though a tail came
+   just before, and the next tail is 401.
+2. **W1 (client)**: the brief's section 3. Independent of LW-S, before or after it.
+3. **W2 (client)**: the brief's section 4, LW129.31 and .32 with it. May be written before LW-S against its stub; **deployed only
+   with or after LW-S**, or every deploy with a window open waits 90 s, and a third window is refused.
 
 ### Windows (type-checked; nothing ran on Windows)
 
@@ -6167,7 +6246,7 @@ models folder. The manager has no log verb, no follower and no sampler.
 
 | Crossing | Authenticated by | An attacker there can | Fails closed |
 | --- | --- | --- | --- |
-| Browser to bff | the session (a `pai` member), the `Host` guard | with a session: read the four masked logs, 2 streams | 401; a dead session ends the stream |
+| Browser to bff | the session (a `pai` member), the `Host` guard | with a session: read the four masked logs, 2 streams (4 with step 45); with step 45 a followed window keeps the session, so an unattended browser stays an administrator | 401; a dead session ends the stream |
 | bff to observer | socket mode 0660 group `private-ai-bff`, then `SO_PEERCRED` uid | as the bff: name any current `pai` member, read the four masked logs; no other unit, path or option | peer closed; `not-authorized` for a non-member; 16 connections |
 | Observer to the journal | its account in `systemd-journal` | a compromised observer reads the whole system journal, with no network, no device, no write, its only peer the bff | a child past 5 s killed; caps |
 | bff to the files (Windows) | its service SID, read only | what every local user already reads | read refused: 503 |
