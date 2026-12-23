@@ -1,6 +1,6 @@
-//! Tokens per second (ARCHITECTURE.md, "The live traffic of each path", 2b): the
-//! engines' counters, read while somebody watches and this gateway has a request
-//! under way at a model, and the arithmetic over them. Only numbers are kept of
+//! Tokens per second (ARCHITECTURE.md, "The live traffic of each path", 2b) and the
+//! tokens of one request (2c): the engines' counters, read while somebody watches
+//! and this gateway has a request under way at a model, and the arithmetic over them. Only numbers are kept of
 //! an answer: llama.cpp's slots may hold prompt and answer text.
 
 use std::collections::{BTreeMap, VecDeque};
@@ -8,7 +8,9 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use serde::de::IgnoredAny;
 use serde::Deserialize;
+use serde_json::Value;
 use tokio::task::{AbortHandle, JoinSet};
 use tokio::time::MissedTickBehavior;
 
@@ -37,12 +39,30 @@ struct Request {
     /// length (Strata). Two prompts of equal length, one after the other on one
     /// Strata slot, are not told apart.
     id: (u64, i64),
+    /// The counter the reading speed is taken from.
     read: Option<u64>,
     written: Option<u64>,
+    /// Whether it writes its answer, else reads its prompt; `None`: unknown.
+    writes: Option<bool>,
+    /// How far into its prompt it is, the part kept from earlier included.
+    prompt_read: Option<u64>,
+    prompt_total: Option<u64>,
 }
 
 /// What one reading of an engine's counters shows.
-pub(crate) struct Reading(Vec<Request>);
+pub(crate) struct Reading {
+    requests: Vec<Request>,
+    /// No count can be told to be one request's.
+    untold: bool,
+}
+
+/// The tokens of the one request reading and of the one writing.
+#[derive(Clone, Copy, Default, PartialEq)]
+pub(crate) struct Counts {
+    pub prompt_read: Option<u64>,
+    pub prompt_total: Option<u64>,
+    pub written: Option<u64>,
+}
 
 #[derive(Deserialize)]
 struct LlamaSlot {
@@ -50,6 +70,7 @@ struct LlamaSlot {
     is_processing: bool,
     id_task: Option<i64>,
     n_prompt_tokens_processed: Option<u64>,
+    n_prompt_tokens_cache: Option<Value>,
     #[serde(default)]
     next_token: Vec<NextToken>,
 }
@@ -71,7 +92,11 @@ struct StrataLive {
     state: Option<String>,
     prompt_tokens: Option<i64>,
     prompt_read: Option<u64>,
+    prompt_total: Option<Value>,
     generated: Option<u64>,
+    running: Option<Value>,
+    outside_slots: Option<Value>,
+    replicas: Option<IgnoredAny>,
 }
 
 #[derive(Deserialize)]
@@ -91,38 +116,101 @@ impl Reading {
             .into_iter()
             .filter(|slot| slot.is_processing)
             .map(|slot| {
+                let written = slot.next_token.first().and_then(|next| next.n_decoded);
+                let cached = slot.n_prompt_tokens_cache.as_ref().and_then(Value::as_u64);
+                let processed = slot.n_prompt_tokens_processed;
                 Some(Request {
                     id: (slot.id.unwrap_or(0), slot.id_task?),
-                    read: slot.n_prompt_tokens_processed,
-                    written: slot.next_token.first().and_then(|next| next.n_decoded),
+                    read: processed,
+                    written,
+                    writes: Some(written.is_some_and(|n| n > 0)),
+                    prompt_read: cached
+                        .zip(processed)
+                        .map(|(cached, processed)| cached.saturating_add(processed)),
+                    prompt_total: None,
                 })
             })
             .collect::<Option<_>>()
-            .map(Reading)
+            .map(|requests| Reading {
+                requests,
+                untold: false,
+            })
     }
 
     /// The body of Strata's `GET /metrics`; `None` for another shape.
     pub fn strata(body: &[u8]) -> Option<Reading> {
         let live = serde_json::from_slice::<StrataMetrics>(body).ok()?.live;
+        // A 0 is read before the reused part of the prompt is known, so it is no
+        // start of a speed.
+        let request = |id, state: &str, read: Option<u64>, total, written| Request {
+            id,
+            read: read.filter(|n| *n > 0),
+            written,
+            writes: match state {
+                "reading" => Some(false),
+                "decoding" | "generating" => Some(true),
+                _ => None,
+            },
+            prompt_read: read,
+            prompt_total: total,
+        };
         let mut requests: Vec<Request> = live
             .slots
             .iter()
             .filter(|slot| slot.state != "idle")
-            .map(|slot| Request {
-                id: (slot.slot, slot.prompt_tokens.unwrap_or(0)),
-                read: slot.prompt_read,
-                written: slot.generated,
+            .map(|slot| {
+                request(
+                    (slot.slot, slot.prompt_tokens.unwrap_or(0)),
+                    &slot.state,
+                    slot.prompt_read,
+                    slot.prompt_tokens.and_then(|n| u64::try_from(n).ok()),
+                    slot.generated,
+                )
             })
             .collect();
+        let above = |value: &Option<Value>, least| {
+            value
+                .as_ref()
+                .and_then(Value::as_u64)
+                .is_some_and(|n| n > least)
+        };
+        let mut untold = above(&live.outside_slots, 0);
         // With no slot serving, the request is in `live` itself.
-        if requests.is_empty() && live.state.as_deref() != Some("idle") {
-            requests.push(Request {
-                id: (u64::MAX, live.prompt_tokens.unwrap_or(0)),
-                read: live.prompt_read,
-                written: live.generated,
-            });
+        if requests.is_empty() {
+            untold = above(&live.running, 1) || (live.running.is_none() && live.replicas.is_some());
+            let state = live.state.as_deref();
+            if state != Some("idle") {
+                requests.push(request(
+                    (u64::MAX, live.prompt_tokens.unwrap_or(0)),
+                    state.unwrap_or_default(),
+                    live.prompt_read,
+                    live.prompt_total.as_ref().and_then(Value::as_u64),
+                    live.generated,
+                ));
+            }
         }
-        Some(Reading(requests))
+        Some(Reading { requests, untold })
+    }
+
+    /// Each phase by itself: its count with exactly one request in it, never a
+    /// sum; none at all with a request of unknown phase.
+    pub fn counts(&self) -> Counts {
+        if self.untold || self.requests.iter().any(|r| r.writes.is_none()) {
+            return Counts::default();
+        }
+        let only = |writes| {
+            let mut of = self.requests.iter().filter(|r| r.writes == Some(writes));
+            of.next().filter(|_| of.next().is_none())
+        };
+        let reader = only(false);
+        let prompt_read = reader.and_then(|r| r.prompt_read);
+        Counts {
+            prompt_read,
+            prompt_total: reader
+                .and_then(|r| r.prompt_total)
+                .filter(|total| prompt_read.is_some_and(|read| *total >= read)),
+            written: only(true).and_then(|r| r.written),
+        }
     }
 }
 
@@ -157,7 +245,7 @@ impl Meter {
     fn rate(&self, window: Duration, counter: fn(&Request) -> Option<u64>) -> Option<f64> {
         let (now, newest) = self.0.back()?;
         let mut sum = 0.0;
-        for request in &newest.0 {
+        for request in &newest.requests {
             let Some(last) = counter(request) else {
                 continue;
             };
@@ -165,7 +253,7 @@ impl Meter {
             for (then, reading) in self.0.iter().rev().skip(1) {
                 let age = now.duration_since(*then);
                 let count = reading
-                    .0
+                    .requests
                     .iter()
                     .find(|r| r.id == request.id)
                     .and_then(counter);
@@ -239,21 +327,31 @@ async fn read_engine(
 ) {
     if backend.starts_with(pai_core::gateway_cfg::STRATA_ROW_PREFIX) {
         // One answer for the engine, whatever the name.
+        let asked: Vec<u64> = models
+            .iter()
+            .map(|model| shared.traffic.generation(&backend, model))
+            .collect();
         let body = get(address, "/metrics").await;
         let at = Instant::now();
-        for model in &models {
-            let reading = body.as_deref().and_then(Reading::strata);
-            shared.traffic.read(&backend, model, at, reading);
+        for (model, generation) in models.iter().zip(asked) {
+            let mut reading = body.as_deref().and_then(Reading::strata);
+            if let Some(reading) = &mut reading {
+                reading.untold |= models.len() > 1;
+            }
+            shared
+                .traffic
+                .read(&backend, model, generation, at, reading);
         }
     } else {
         for model in &models {
             let name = pai_core::hf::percent_encode(model);
             let path = format!("/slots?model={name}&autoload=false");
+            let generation = shared.traffic.generation(&backend, model);
             let body = get(address, &path).await;
             let reading = body.as_deref().and_then(Reading::llama);
             shared
                 .traffic
-                .read(&backend, model, Instant::now(), reading);
+                .read(&backend, model, generation, Instant::now(), reading);
         }
     }
 }

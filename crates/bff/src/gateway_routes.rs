@@ -559,6 +559,8 @@ mod traffic {
             "lastAnsweringRate",
         ];
         copy(&mut out, from, &rates, rate);
+        let counts = ["promptRead", "promptTotal", "written"];
+        copy(&mut out, from, &counts, count);
         Some(Value::Object(out))
     }
 

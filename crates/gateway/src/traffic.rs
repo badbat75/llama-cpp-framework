@@ -9,7 +9,7 @@ use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Instant;
 
-use crate::speed::{Meter, Rates, Reading};
+use crate::speed::{Counts, Meter, Rates, Reading};
 use crate::{router, Shared};
 
 #[derive(Clone, Copy)]
@@ -32,12 +32,24 @@ struct Row {
     answered: u64,
 }
 
-/// The speeds of one model at one backend.
+/// The speeds and counts of one model at one backend.
 #[derive(Default)]
 struct Speeds {
     meter: Meter,
     live: Rates,
     last: Rates,
+    counts: Counts,
+    /// Grows when a request enters or leaves the model there.
+    generation: u64,
+}
+
+/// The backend and model a request counted at `at` is sent to.
+fn sent_to(at: &Option<(Key, Phase)>) -> Option<(String, String)> {
+    let ((_, model, backend), phase) = at.as_ref()?;
+    if (*phase as usize) < Phase::Reading as usize {
+        return None;
+    }
+    Some((backend.clone()?, model.clone()?))
 }
 
 /// Whether a request of `model` is sent to `backend` and not over yet.
@@ -90,9 +102,25 @@ impl Traffic {
         serving
     }
 
+    /// Taken before a reading is asked for, for `read`.
+    pub fn generation(&self, backend: &str, model: &str) -> u64 {
+        self.speeds()
+            .entry((backend.to_string(), model.to_string()))
+            .or_default()
+            .generation
+    }
+
     /// The reading of `model` at `backend` made at `at`; dropped when the model
-    /// has no request there any more.
-    pub fn read(&self, backend: &str, model: &str, at: Instant, reading: Option<Reading>) {
+    /// has no request there any more. Its counts are dropped when a request
+    /// entered or left since `generation`: they may be another's.
+    pub fn read(
+        &self,
+        backend: &str,
+        model: &str,
+        generation: u64,
+        at: Instant,
+        reading: Option<Reading>,
+    ) {
         let rows = self.lock();
         if !serves(&rows, backend, model) {
             return;
@@ -101,9 +129,15 @@ impl Traffic {
         let entry = speeds
             .entry((backend.to_string(), model.to_string()))
             .or_default();
+        let counts = reading
+            .as_ref()
+            .filter(|_| entry.generation == generation)
+            .map(Reading::counts)
+            .unwrap_or_default();
         let live = entry.meter.add(at, reading);
-        let changed = live != entry.live;
+        let changed = live != entry.live || counts != entry.counts;
         entry.live = live;
+        entry.counts = counts;
         drop(speeds);
         drop(rows);
         if changed {
@@ -111,14 +145,15 @@ impl Traffic {
         }
     }
 
-    /// Drops the readings and the live figures of the backends not `read` now.
+    /// Drops the readings, the live figures and the counts of the backends not `read` now.
     pub fn forget_live(&self, read: impl Fn(&str) -> bool) {
         let mut changed = false;
         for ((backend, _), speeds) in self.speeds().iter_mut() {
             if !read(backend) {
-                changed |= speeds.live != (None, None);
+                changed |= speeds.live != (None, None) || speeds.counts != Counts::default();
                 speeds.meter = Meter::default();
                 speeds.live = (None, None);
+                speeds.counts = Counts::default();
             }
         }
         if changed {
@@ -174,12 +209,18 @@ impl Traffic {
         let engines: Vec<serde_json::Value> = self
             .speeds()
             .iter()
-            .filter(|(_, speeds)| (speeds.live, speeds.last) != Default::default())
+            .filter(|(_, speeds)| {
+                (speeds.live, speeds.last) != Default::default()
+                    || speeds.counts != Counts::default()
+            })
             .map(|((backend, model), speeds)| {
                 json!({
                     "backend": backend, "model": model,
                     "readingRate": speeds.live.0, "answeringRate": speeds.live.1,
                     "lastReadingRate": speeds.last.0, "lastAnsweringRate": speeds.last.1,
+                    "promptRead": speeds.counts.prompt_read,
+                    "promptTotal": speeds.counts.prompt_total,
+                    "written": speeds.counts.written,
                 })
             })
             .collect();
@@ -250,6 +291,17 @@ impl Flow {
                 if let Some(speeds) = traffic.speeds().get_mut(&at) {
                     speeds.meter = Meter::default();
                     speeds.live = (None, None);
+                }
+            }
+        }
+        // A request entering or leaving a model there: the counts are another's.
+        let (from, to) = (sent_to(&left), sent_to(&next));
+        if from != to {
+            let mut speeds = traffic.speeds();
+            for at in [from, to].into_iter().flatten() {
+                if let Some(speeds) = speeds.get_mut(&at) {
+                    speeds.counts = Counts::default();
+                    speeds.generation += 1;
                 }
             }
         }

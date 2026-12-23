@@ -4739,7 +4739,7 @@ readings of (2b): no new request to an engine, no change to a client's stream, n
 - An entry exists also with a count alone, and a changed count is a change like a rate's: at most one frame more per reading.
 - **Versions**: a bff without them drops the fields; from a gateway without them the bff gives `null` for each; a page without them ignores them. All three cases show the speeds as before.
 - **Trust**: two sizes of a single request, new in this channel, to a signed-in member of `pai` only; no text, key or client. The rule "never a request's token count" of (2) holds for `traffic`, not here.
-- Known limit of (2b), not part of this: a Strata reading taken before `RESUME` is 0, so the next one counts the reused part as read and the reading speed is too high for up to 10 s.
+- A Strata reading taken before `RESUME` is 0: it is a count but no baseline of the reading speed, so the reused part never shows as speed (LT6a).
 
 **(3) The channel**
 
@@ -4836,7 +4836,7 @@ unknown bff account is refused everything, as today.
   heartbeat; the stop ends it at once; two log streams and two traffic streams fill the session's 4 and closing any frees one.
 - **LT4, the page** (`fe`), after the designer's sketch and the user's choice; it may be split by the brief. Done when a real request on this node is seen in and out, in the drawing and in words, with its tokens per second.
 - Docs after LT3: `crates/bff/README.md`, `crates/README.md` "The gateway", `fe/briefs/api-contract.md`.
-- **LT6a, the counts in the frame** (`crates/gateway` `speed.rs`, `traffic.rs`; `crates/bff` `gateway_routes.rs`), one slice. Done when, on given bodies: for each engine one reader gives its count, cached part in, and one writer `written`; Strata has the total, from the slot and from
+- **LT6a, the counts in the frame** (`crates/gateway` `speed.rs`, `traffic.rs`; `crates/bff` `gateway_routes.rs`), one slice, built 2026-12-23 (a reading under way when a request enters or leaves gives no count: a generation per backend and model). Done when, on given bodies: for each engine one reader gives its count, cached part in, and one writer `written`; Strata has the total, from the slot and from
   `live`, llama.cpp never; one reads and one writes, all three; two in a phase, an unknown state, a request outside the slots, `running` 2, two names on a Strata, a missing `n_prompt_tokens_cache` give `null` with the speeds unchanged; a total below the read is `null`; a count shows at the first reading, with no speed;
   a failed reading, and a second request entering or one leaving, take the counts away before the next reading; the bff passes the three, and `null` for text, a negative, a fraction and a missing one. The exact key lists of `lt1b_speeds.rs` and `lt3_gateway_traffic.rs` grow by three.
   `fe/briefs/api-contract.md`, the traffic row: `engines` items gain `"promptRead", "promptTotal", "written"`, "whole numbers, `null` unless the engine reads, or writes, exactly one request of the model; `promptRead` includes the cached part, `promptTotal` from Strata only". Before the page is closed: one real chat on each engine, one with a reused prompt.

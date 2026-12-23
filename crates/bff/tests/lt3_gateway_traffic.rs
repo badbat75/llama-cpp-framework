@@ -732,6 +732,7 @@ async fn lt3_only_the_known_fields_pass_with_backend_as_engine_and_id() {
                 "engine": "strata", "id": "0f902a3d", "model": "Swift",
                 "readingRate": null, "answeringRate": 41.5,
                 "lastReadingRate": 0.0, "lastAnsweringRate": 44.0,
+                "promptRead": null, "promptTotal": null, "written": null,
             }],
         })
     );
@@ -753,8 +754,52 @@ async fn lt3_a_rate_that_is_not_a_number_of_zero_or_more_is_null() {
         json!({
             "engine": "strata", "id": "0f902a3d", "model": "Swift", "readingRate": null,
             "answeringRate": null, "lastReadingRate": null, "lastAnsweringRate": 3.5,
+            "promptRead": null, "promptTotal": null, "written": null,
         })
     );
+}
+
+/// LT6a: the three counts pass as whole numbers only; anything else, or no
+/// field at all (an older gateway), is `null`.
+#[tokio::test]
+async fn lt6a_the_counts_pass_as_whole_numbers_and_nothing_else() {
+    let (gw, script) = scripted();
+    let app = app(gw);
+    let cookie = app.sign_in().await;
+    let item = |model: &str, counts: Value| {
+        let mut item = json!({"backend": "strata-0f902a3d", "model": model});
+        for (key, value) in counts.as_object().expect("an object") {
+            item[key] = value.clone();
+        }
+        item
+    };
+    script.send(json!({"traffic": [], "engines": [
+        item("good", json!({"promptRead": 0, "promptTotal": 9000, "written": 41})),
+        item("bad", json!({"promptRead": "sk-SECRET", "promptTotal": -1, "written": 1.5})),
+        item("older", json!({})),
+    ]}));
+    let mut events = app.get(TRAFFIC, Some(&cookie)).await.events();
+    let got = events.traffic().await.expect("a frame");
+    let counts: Vec<Value> = got["engines"]
+        .as_array()
+        .expect("engines")
+        .iter()
+        .map(|e| {
+            let e = e.as_object().expect("an entry");
+            // `get`, so a field left out is not taken for a `null` one.
+            json!([e.get("promptRead"), e.get("promptTotal"), e.get("written")])
+        })
+        .collect();
+    assert_eq!(
+        counts,
+        [
+            json!([0, 9000, 41]),
+            json!([null, null, null]),
+            json!([null, null, null])
+        ],
+        "{got}"
+    );
+    assert!(!got.to_string().contains("SECRET"), "{got}");
 }
 
 #[tokio::test]

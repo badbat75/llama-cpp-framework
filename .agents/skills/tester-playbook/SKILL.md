@@ -209,3 +209,4 @@ the isolated e2e phases, `PAI_TEST_ISOLATED_BOUND_MS`) is in `crates/README.md` 
 - Split a CSS selector list only at top-level commas (`:has()` and `:not()` hold lists); a test reading `fe/dist` from pai-bff is red until the binary is recompiled after a rebuild of it.
 - A gateway test's readiness wait must reject the `not-ready` answer; its `post` gives up at 10 s (`send_within` for a longer hold). A field that rounds its file value: test retype, then a 409.
 - To find the pins a changed condition breaks, run the suite on a scratch copy of `fe/` with that one-line mutant.
+- A worktree or scratch copy built with the shared `CARGO_TARGET_DIR` overwrites the tree's artifacts, which cargo then takes as fresh: after a mutant run there, touch the built crates' sources in the tree. Gateway frame tests script any engine body with `Counters::Body` (`tests/lt1b_speeds.rs`).

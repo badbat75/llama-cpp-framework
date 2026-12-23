@@ -265,3 +265,13 @@ fn lt1b_the_last_speed_comes_from_the_timings() {
     assert_eq!(last(&timings(Some(8), Some(0.0), Some(8), None)), NONE);
     assert_eq!(last(&Timings::default()), NONE);
 }
+
+/// LT6a: a reading taken before Strata's `RESUME` says 0 read; the reused part
+/// of the prompt then arriving at once was not read, so it gives no speed.
+#[test]
+fn lt6a_strata_a_reused_prompt_arriving_at_once_is_no_speed() {
+    let at = |read| strata(vec![strata_slot(0, 30000, Some(read), 0)]);
+    let got = rates(vec![(0, at(0)), (2000, at(20480)), (4000, at(24576))]);
+    assert_eq!(got[1], NONE, "the reused part");
+    reading(got[2], 2048.0);
+}

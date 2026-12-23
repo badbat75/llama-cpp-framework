@@ -40,12 +40,16 @@ const STRATA: &str = "strata-0f902a3d";
 const EVERY: Duration = Duration::from_millis(50);
 
 /// What the engine answers to a read of its counters.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 enum Counters {
     Growing,
     Hang,
     NotImplemented,
     TooLong,
+    /// This body, whatever the engine.
+    Body(Value),
+    /// This body, once told.
+    Gated(Value, Arc<Notify>),
 }
 
 /// How the engine ends a chat.
@@ -74,10 +78,15 @@ impl Engine {
     async fn answer(&self, query: Option<String>, body: impl Fn(u64) -> Value) -> Response {
         self.reads.fetch_add(1, Ordering::SeqCst);
         *self.query.lock().unwrap() = query.unwrap_or_default();
-        let counters = *self.counters.lock().unwrap();
+        let counters = self.counters.lock().unwrap().clone();
         // 100 tokens a second, so every figure is above 0.
         let body = body(self.born.elapsed().as_millis() as u64 / 10);
         match counters {
+            Counters::Body(set) => set.to_string().into_response(),
+            Counters::Gated(set, gate) => {
+                gate.notified().await;
+                set.to_string().into_response()
+            }
             Counters::Growing => body.to_string().into_response(),
             Counters::Hang => std::future::pending().await,
             Counters::NotImplemented => StatusCode::NOT_IMPLEMENTED.into_response(),
@@ -147,6 +156,10 @@ impl hyper::body::Body for Parts {
 }
 
 async fn engine(how: Chat) -> (SocketAddr, Engine) {
+    engine_listing(how, &["alpha"]).await
+}
+
+async fn engine_listing(how: Chat, names: &'static [&'static str]) -> (SocketAddr, Engine) {
     let engine = Engine {
         counters: Arc::new(Mutex::new(Counters::Growing)),
         chat: Arc::new(Mutex::new(how)),
@@ -159,7 +172,7 @@ async fn engine(how: Chat) -> (SocketAddr, Engine) {
     let app = Router::new()
         .route(
             "/v1/models",
-            get(|| async { axum::Json(listing_body(&["alpha"])) }),
+            get(move || async move { axum::Json(listing_body(names)) }),
         )
         .route("/v1/chat/completions", post(chat))
         .route("/slots", get(slots))
@@ -199,6 +212,7 @@ async fn node(row: GatewayBackend, listed: bool) -> Node {
 
 /// One start over a chosen port; `Err` with the service's end when it ended.
 async fn start(row: GatewayBackend, listed: bool) -> Result<Node, Ended> {
+    let names: Vec<String> = row.models.iter().map(|m| m.name.clone()).collect();
     let dir = tempfile::tempdir().unwrap();
     let port = TcpListener::bind("127.0.0.1:0")
         .unwrap()
@@ -264,7 +278,7 @@ async fn start(row: GatewayBackend, listed: bool) -> Result<Node, Ended> {
             && match node.read("routes").await {
                 Some(mut stream) => read_frame(&mut stream)
                     .await
-                    .is_some_and(|r| !listed || r["available"] == json!(["alpha"])),
+                    .is_some_and(|r| !listed || r["available"] == json!(names)),
                 None => false,
             };
         if up {
@@ -306,7 +320,11 @@ impl Node {
     }
 
     async fn post(&self, stream: bool) -> TcpStream {
-        let body = json!({"model": "alpha", "stream": stream, "messages": []}).to_string();
+        self.post_to("alpha", stream).await
+    }
+
+    async fn post_to(&self, model: &str, stream: bool) -> TcpStream {
+        let body = json!({"model": model, "stream": stream, "messages": []}).to_string();
         let mut client = TcpStream::connect(self.addr).await.unwrap();
         let request = format!(
             "POST /v1/chat/completions HTTP/1.1\r\nHost: gateway\r\nAuthorization: Bearer {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
@@ -406,7 +424,10 @@ async fn live_figure(name: &str) -> String {
             "lastAnsweringRate",
             "lastReadingRate",
             "model",
-            "readingRate"
+            "promptRead",
+            "promptTotal",
+            "readingRate",
+            "written"
         ]
     );
     assert_eq!(
@@ -572,7 +593,8 @@ async fn lt1b_the_last_answers_speed_stays_and_a_cut_answer_leaves_it() {
     let node = node(row(LLAMA, addr, "running"), true).await;
     assert!(answer_of(node.post(false).await).await.contains("200"));
     let want = json!([{"backend": LLAMA, "model": "alpha", "readingRate": null,
-        "answeringRate": null, "lastReadingRate": 800.0, "lastAnsweringRate": 44.0}]);
+        "answeringRate": null, "lastReadingRate": 800.0, "lastAnsweringRate": 44.0,
+        "promptRead": null, "promptTotal": null, "written": null}]);
     let mut watcher = node.watch().await;
     watcher
         .until("the last speed", |f| f["engines"] == want)
@@ -607,4 +629,388 @@ async fn lt1b_a_backend_that_leaves_the_answer_loses_its_live_figure() {
             working(f) && f["engines"] == json!([])
         })
         .await;
+}
+
+// LT6a (ARCHITECTURE.md, "The live traffic of each path", 2c): the tokens of the
+// one request reading and of the one writing, judged from the engine's slots.
+
+/// `promptRead`, `promptTotal`, `written` of each entry; all `null` with no entry.
+fn counts(frame: &Value) -> Value {
+    let got = entry(frame);
+    json!([got["promptRead"], got["promptTotal"], got["written"]])
+}
+
+/// A llama.cpp slot reading (`written` 0) or writing: 700 tokens kept, 500 read.
+fn llama_slot(id: u64, written: u64) -> Value {
+    json!({"id": id, "is_processing": true, "id_task": id + 1, "n_prompt_tokens": 1200,
+        "n_prompt_tokens_cache": 700, "n_prompt_tokens_processed": 500,
+        "prompt": "slot-secret", "generated": "slot-secret",
+        "next_token": [{"n_decoded": written}]})
+}
+
+fn strata_reading(slot: u64, total: u64) -> Value {
+    json!({"slot": slot, "state": "reading", "prompt_tokens": total, "prompt_read": 1200,
+        "generated": 0})
+}
+
+fn strata_writing(slot: u64, written: u64) -> Value {
+    json!({"slot": slot, "state": "decoding", "prompt_tokens": 9000, "prompt_read": null,
+        "generated": written})
+}
+
+/// Strata's `/metrics` with parallel slots; `more` is laid over `live`.
+fn strata_body(slots: Vec<Value>, more: Value) -> Value {
+    let mut live = json!({"state": "generating", "running": slots.len(), "outside_slots": 0,
+        "slots": slots});
+    for (key, value) in more.as_object().expect("an object") {
+        live[key] = value.clone();
+    }
+    json!({"live": live, "requests": [{"prompt": "slot-secret"}]})
+}
+
+/// Each body in turn, at one engine serving one request: the frame comes to say
+/// its counts. Two neighbours never expect the same, so none passes unread.
+async fn counts_of(name: &str, cases: &[(&str, Value, Value)]) {
+    let (addr, engine) = engine(Chat::Gated).await;
+    *engine.counters.lock().unwrap() = Counters::Body(cases[0].1.clone());
+    let node = node(row(name, addr, "running"), true).await;
+    let mut watcher = node.watch().await;
+    let _client = node.post(false).await;
+    for (what, body, want) in cases {
+        *engine.counters.lock().unwrap() = Counters::Body(body.clone());
+        let frame = watcher
+            .until(what, |f| working(f) && counts(f) == *want)
+            .await;
+        assert!(!frame.to_string().contains("slot-secret"), "{frame}");
+    }
+    assert!(!node.log.lines().join("\n").contains("slot-secret"));
+}
+
+#[tokio::test]
+async fn lt6a_llama_cpp_counts_one_reader_and_one_writer() {
+    let mut no_cache = llama_slot(0, 0);
+    no_cache
+        .as_object_mut()
+        .expect("a slot")
+        .remove("n_prompt_tokens_cache");
+    let none = json!([null, null, null]);
+    counts_of(
+        LLAMA,
+        &[
+            (
+                "one reads, one writes, the cached part in, no total",
+                json!([llama_slot(0, 0), llama_slot(1, 40)]),
+                json!([1200, null, 40]),
+            ),
+            (
+                "no cached count, no promptRead",
+                json!([no_cache, llama_slot(1, 41)]),
+                json!([null, null, 41]),
+            ),
+            (
+                "two read",
+                json!([llama_slot(0, 0), llama_slot(1, 42), llama_slot(2, 0)]),
+                json!([null, null, 42]),
+            ),
+            (
+                "two write",
+                json!([llama_slot(0, 0), llama_slot(1, 43), llama_slot(2, 44)]),
+                json!([1200, null, null]),
+            ),
+            ("nothing served", json!([]), none),
+        ],
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn lt6a_strata_counts_come_from_the_slots() {
+    let both = |total, written| {
+        strata_body(
+            vec![strata_reading(0, total), strata_writing(1, written)],
+            json!({}),
+        )
+    };
+    let none = json!([null, null, null]);
+    let unknown = json!({"slot": 2, "state": "queued", "prompt_tokens": 10,
+        "prompt_read": null, "generated": 0});
+    counts_of(
+        STRATA,
+        &[
+            (
+                "one reads, one writes",
+                both(9000, 40),
+                json!([1200, 9000, 40]),
+            ),
+            (
+                "a total below the read",
+                both(100, 41),
+                json!([1200, null, 41]),
+            ),
+            (
+                "an unknown state",
+                strata_body(vec![strata_writing(0, 42), unknown], json!({})),
+                none.clone(),
+            ),
+            (
+                "two read",
+                strata_body(
+                    vec![
+                        strata_reading(0, 9000),
+                        strata_reading(1, 9000),
+                        strata_writing(2, 43),
+                    ],
+                    json!({}),
+                ),
+                json!([null, null, 43]),
+            ),
+            (
+                "two write",
+                strata_body(
+                    vec![
+                        strata_reading(0, 9000),
+                        strata_writing(1, 44),
+                        strata_writing(2, 45),
+                    ],
+                    json!({}),
+                ),
+                json!([1200, 9000, null]),
+            ),
+            (
+                "a request outside the slots",
+                strata_body(
+                    vec![strata_reading(0, 9000), strata_writing(1, 46)],
+                    json!({"running": 3, "outside_slots": 1}),
+                ),
+                none,
+            ),
+        ],
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn lt6a_strata_counts_come_from_live_when_no_slot_serves() {
+    let live = |state: &str, more: Value| {
+        let mut live = json!({"state": state, "prompt_tokens": 7000, "prompt_read": null,
+            "prompt_total": null, "generated": 0});
+        for (key, value) in more.as_object().expect("an object") {
+            live[key] = value.clone();
+        }
+        json!({"live": live, "requests": []})
+    };
+    let idle = json!([{"slot": 0, "state": "idle", "held_tokens": 5}]);
+    let reading = live(
+        "reading",
+        json!({"prompt_read": 300, "prompt_total": 9100, "running": 1, "slots": idle}),
+    );
+    let none = json!([null, null, null]);
+    counts_of(
+        STRATA,
+        &[
+            (
+                "reading, the total of the same pair",
+                reading.clone(),
+                json!([300, 9100, null]),
+            ),
+            (
+                "writing",
+                live("generating", json!({"generated": 55})),
+                json!([null, null, 55]),
+            ),
+            (
+                "an unknown state",
+                live("unloaded", json!({"generated": 56, "prompt_read": 300})),
+                none.clone(),
+            ),
+            ("reading again", reading.clone(), json!([300, 9100, null])),
+            (
+                "two running",
+                live(
+                    "generating",
+                    json!({"generated": 57, "running": 2, "slots": idle}),
+                ),
+                none.clone(),
+            ),
+            ("reading once more", reading, json!([300, 9100, null])),
+            (
+                "replicas and no running",
+                live("generating", json!({"generated": 58, "replicas": [{}, {}]})),
+                none,
+            ),
+        ],
+    )
+    .await;
+}
+
+/// One Strata answer is for the whole engine: with two names served there, no
+/// count can be told to be either's.
+#[tokio::test]
+async fn lt6a_two_names_on_a_strata_have_no_counts() {
+    let (addr, engine) = engine_listing(Chat::Gated, &["alpha", "beta"]).await;
+    *engine.counters.lock().unwrap() =
+        Counters::Body(strata_body(vec![strata_writing(0, 40)], json!({})));
+    let both = backend(STRATA, addr, "running", &[("alpha", "p1"), ("beta", "p2")]);
+    let node = node(both, true).await;
+    let mut watcher = node.watch().await;
+    let _alpha = node.post(false).await;
+    watcher
+        .until("one name, its count", |f| entry(f)["written"] == 40)
+        .await;
+    let _beta = node.post_to("beta", false).await;
+    watcher
+        .until("two names, no entry", |f| f["engines"] == json!([]))
+        .await;
+}
+
+#[tokio::test]
+async fn lt6a_a_failed_reading_takes_the_counts_away() {
+    let (addr, engine) = engine(Chat::Gated).await;
+    let body = Counters::Body(json!([llama_slot(0, 40)]));
+    *engine.counters.lock().unwrap() = body;
+    let node = node(row(LLAMA, addr, "running"), true).await;
+    let mut watcher = node.watch().await;
+    let _client = node.post(false).await;
+    // A count alone is an entry, with no speed yet or ever.
+    let frame = watcher
+        .until("a count", |f| entry(f)["written"] == 40)
+        .await;
+    for rate in [
+        "readingRate",
+        "answeringRate",
+        "lastReadingRate",
+        "lastAnsweringRate",
+    ] {
+        assert_eq!(entry(&frame)[rate], Value::Null, "{frame}");
+    }
+    *engine.counters.lock().unwrap() = Counters::NotImplemented;
+    watcher
+        .until("no count", |f| working(f) && f["engines"] == json!([]))
+        .await;
+}
+
+/// The requests of the model this gateway has at the engine, as the frame says.
+fn under_way(frame: &Value) -> u64 {
+    frame["traffic"].as_array().map_or(0, |rows| {
+        rows.iter().filter_map(|r| r["working"].as_u64()).sum()
+    })
+}
+
+/// A request that enters or leaves the model takes the counts away before the
+/// next reading: that reading is held here, so no reading does it.
+#[tokio::test]
+async fn lt6a_a_request_entering_or_leaving_takes_the_counts_away() {
+    let (addr, engine) = engine(Chat::Gated).await;
+    let body = Counters::Body(json!([llama_slot(0, 40)]));
+    *engine.counters.lock().unwrap() = body.clone();
+    let node = node(row(LLAMA, addr, "running"), true).await;
+    let mut watcher = node.watch().await;
+    let reads = || engine.reads.load(Ordering::SeqCst);
+    let hold = || async {
+        *engine.counters.lock().unwrap() = Counters::Hang;
+        let before = reads();
+        until("a held read", || async { reads() > before }).await;
+    };
+    let first = node.post(false).await;
+    watcher
+        .until("a count", |f| entry(f)["written"] == 40)
+        .await;
+
+    hold().await;
+    let _second = node.post(false).await;
+    let frame = watcher.until("the second", |f| under_way(f) == 2).await;
+    assert_eq!(counts(&frame), json!([null, null, null]), "{frame}");
+
+    // The engine shows one slot for the two: it is the judge.
+    *engine.counters.lock().unwrap() = body;
+    watcher
+        .until("a count again", |f| entry(f)["written"] == 40)
+        .await;
+    hold().await;
+    engine.release.notify_one();
+    let frame = watcher.until("one left", |f| under_way(f) == 1).await;
+    assert_eq!(counts(&frame), json!([null, null, null]), "{frame}");
+    answer_of(first).await;
+}
+
+/// The next reading is held, so none can give the count again.
+#[tokio::test]
+async fn lt6a_the_last_watcher_leaving_takes_the_counts_away() {
+    let (addr, engine) = engine(Chat::Gated).await;
+    *engine.counters.lock().unwrap() = Counters::Body(json!([llama_slot(0, 40)]));
+    let node = node(row(LLAMA, addr, "running"), true).await;
+    let mut watcher = node.watch().await;
+    let _client = node.post(false).await;
+    watcher
+        .until("a count", |f| entry(f)["written"] == 40)
+        .await;
+    *engine.counters.lock().unwrap() = Counters::Hang;
+    let reads = || engine.reads.load(Ordering::SeqCst);
+    let before = reads();
+    until("a held read", || async { reads() > before }).await;
+    drop(watcher);
+    // As for the reads: the closed watcher is seen within a few periods.
+    tokio::time::sleep(EVERY * 4).await;
+    let frame = node.watch().await.until("a first frame", |_| true).await;
+    assert!(working(&frame), "{frame}");
+    assert_eq!(counts(&frame), json!([null, null, null]), "{frame}");
+}
+
+/// A backend that left the answer is read no more, so only dropping its counts
+/// takes them away.
+#[tokio::test]
+async fn lt6a_a_backend_that_leaves_the_answer_loses_its_counts() {
+    let (addr, engine) = engine(Chat::Gated).await;
+    *engine.counters.lock().unwrap() = Counters::Body(json!([llama_slot(0, 40)]));
+    let node = node(row(LLAMA, addr, "running"), true).await;
+    let mut watcher = node.watch().await;
+    let _client = node.post(false).await;
+    watcher
+        .until("a count", |f| entry(f)["written"] == 40)
+        .await;
+    node.source.set(Ok(config(&[&node.key], vec![])));
+    watcher
+        .until("no count, the request still working", |f| {
+            working(f) && f["engines"] == json!([])
+        })
+        .await;
+}
+
+/// A reading asked while one request was served, landing when another is, shows
+/// the engine as it was then: its count is not the new one's.
+#[tokio::test]
+async fn lt6a_a_reading_under_way_while_one_request_replaces_another_gives_no_count() {
+    let (addr, engine) = engine(Chat::Gated).await;
+    let body = json!([llama_slot(0, 40)]);
+    *engine.counters.lock().unwrap() = Counters::Body(body.clone());
+    let node = node(row(LLAMA, addr, "running"), true).await;
+    let mut watcher = node.watch().await;
+    let first = node.post(false).await;
+    watcher
+        .until("a count", |f| entry(f)["written"] == 40)
+        .await;
+
+    let gate = Arc::new(Notify::new());
+    *engine.counters.lock().unwrap() = Counters::Gated(body, gate.clone());
+    let reads = || engine.reads.load(Ordering::SeqCst);
+    let before = reads();
+    until("a held read", || async { reads() > before }).await;
+    let held = Instant::now();
+    engine.release.notify_one();
+    assert!(answer_of(first).await.contains("200"));
+    watcher.until("the first over", |f| under_way(f) == 0).await;
+    let _second = node.post(false).await;
+    watcher.until("the second", |f| under_way(f) == 1).await;
+    *engine.counters.lock().unwrap() = Counters::Hang;
+    // Within the bound of a reading, or the gateway has given it up.
+    assert!(held.elapsed() < Duration::from_millis(800), "too slow");
+    gate.notify_one();
+
+    let end = tokio::time::Instant::now() + EVERY * 10;
+    while let Ok(frame) = tokio::time::timeout_at(end, read_frame(&mut watcher.0)).await {
+        let frame = frame.expect("the stream ended");
+        if frame.get("heartbeat").is_none() {
+            assert_eq!(counts(&frame), json!([null, null, null]), "{frame}");
+        }
+    }
 }
