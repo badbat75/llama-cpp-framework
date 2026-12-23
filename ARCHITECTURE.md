@@ -5025,16 +5025,66 @@ the refused configuration in the third.
 
 A client can write nothing here: a request's text reaches the line only as its user agent, inside a JSON string of a field nobody reads.
 
-**(9) The past.** What the journals still hold, read only and with the lines naming a key, token, secret or bearer left out:
+**(9) The past (SH9)**: approved by the user and designed 2026-12-23, not built. One run of a program of the repository puts the answers before the first line with `config` into the same tables. Nothing new is installed, and the page does not change.
 
-| Source | Recoverable |
+What the journals hold (this node, read only, 2026-12-23; keys, tokens, secrets and bearers filtered out; not a benchmark, no campaign):
+
+| Source | Holds | Misses |
+| --- | --- | --- |
+| llama.cpp, from 2026-11-14 | For each ended answer `slot print_timing`: `prompt eval time` (tokens read, the reused ones out, and ms) and `eval time`, one text in every version so far; then `stop processing: n_tokens`. 6 547 answers. The model by its served name, from `spawning server instance with name=.. on port ..` and the `[port]` before each child line | the configuration's id; an aborted answer has no timing (`release()` alone, `server-context.cpp`); embeddings have none |
+| Strata, from 2026-12-17 | `[strata] done: N tokens in S s (R tok/s) (<finish>, cancel=..)`, R = tokens over decode time, rounded to 0.1 (`answer_speed`, `serve/server_parts/core.py`). 2 656 lines | prefill time, reused and prompt tokens, the model |
+| The gateway, from 2026-12-10 13:17 | each answer's `backend`, served name, whole prompt, tokens written, `ms`, outcome | engine times; `config` before 2026-12-23 19:59:51 |
+
+**An engine line and a gateway line are the same answer** when the instance and the tokens written are equal and they are at most 3 s apart, one to one. 2 455 of the 2 656 Strata lines have exactly one, 0.02 s before to 1.4 s after; for llama.cpp the two prompts then agree within 1 token in all 1 276 cases (measured).
+
+**What goes in**
+- **From the gateway's first line on, only an answer with its one gateway line**, `done`, without `config`. So a recovered answer means what a recorded one does: it passed through the gateway. Benchmarks and direct requests have no such line and stay out, as do aborted answers and doubtful matches.
+- **Before the gateway existed**, llama.cpp's answers all count: clients had only the port. They are conversations of whole days, and `bench.db` has no run from 6 to 10 December; a tuning test by hand among them cannot be told apart. An argument gives that moment, so a rotated journal cannot move it.
+- **The cut** is the first gateway line with `config`: only answers that ended before it. The observer counts every line from there on, so nothing counts twice.
+- **The figures** go through `pai_core::speeds::spread`, the observer's own function. llama.cpp: tokens and ms as printed, `cache_n` = the gateway's `prompt_tokens` less the tokens read (before the gateway: `n_tokens` + 1 - written - read), never below 0. Strata: `predicted_ms` = N / R, the context from the gateway's `prompt_tokens`, no prefill and `cached_tokens` 0: its prefill chart
+  begins with the record. `ms` is the gateway's, before it the two phases together. An answer `spread` would call untimed, or a Strata line with no speed, is left out.
+- **Steps**: all six, each within its life, by the observer's own rule. Rows from 6 December stay in the 1 hour step until early January and in the 1 day step for a year.
+
+**Which configuration**: told, never deduced. The operator gives one `--tie <config>,<engine>-<instance>,<from>[,<served name>]` for each configuration; what falls under none is listed and left out. The evidence is the manager's journal (`add_instance_profile_shadow`, `set_instance_profile_model`) and the pool:
+
+| Tie | From | Why |
+| --- | --- | --- |
+| `17bb7add`, `llama.cpp-e3c2f44b`, NemoChonk-Nano-95B-A7B | 2026-12-21 10:25:37 | the entry was added then. 92 earlier answers of that name were `97a667d6`, another model file, removed in the same second: out |
+| `0de0c63e`, `llama.cpp-e3c2f44b`, Swift-Qwen4-35B-A3B-Q8_K_XL | 2026-12-17 12:03:23 | added then |
+| `ff9d9a4a`, `strata-0f902a3d`, any name | 2026-12-17 15:05:26 | the only entry this instance has served; the name changed letter case |
+| `5742ca71`, `llama.cpp-e3c2f44b`, Qwen4-35B-A3B-Q8_0 | 2026-12-06 09:16:16 | **by name, model file and instance, not by an unbroken id**: until the Shadow migration the entry was `[8af019de/1ffa699d]`, the model profile's own id, today this entry's `same-as`. On 2026-12-16 two entries were added and one removed, and the journal does not say which. The user may leave this tie out |
+
+Out for want of a configuration that still exists: DeepSeek, the Inkling instance, the trial instances (`609b1812`, `a17105a4`, `c4ed3154`, `2492d910`). `cced4b83` (NemoChonk on Strata) has 6 answers, none through the gateway: out.
+
+**The yield**, from a trial of these rules: 8 335 answers. By day of December:
+
+| Configuration | Answers | Days | Prefill |
+| --- | --- | --- | --- |
+| `17bb7add` NemoChonk, llama.cpp | 1 113 | 3: 21 (663), 22 (250), 23 (200) | yes |
+| `ff9d9a4a` Swift, Strata | 2 448 | 5: 17 (82), 18 (66), 20 (1 280), 21 (1 011), 23 (9) | no |
+| `5742ca71` Qwen4, llama.cpp, switched off today | 4 701 | 8: 6 (1 891), 7 (205), 8 (1 657), 9 (834), 10 (57), 13 (21), 16 (26), 17 (10) | yes |
+| `0de0c63e` Swift, llama.cpp, switched off today | 73 | 2: 17 (45), 20 (28) | yes |
+
+Worth one small slice, no more: 17 days at most, thin for the two configurations in use (3 and 5 days), and it is the only comparison there will be with the two switched off. It should run soon: the journals are 2.8 GB and lose their oldest first.
+
+**What does it**
+
+| Option | Verdict |
 | --- | --- |
-| llama.cpp, `slot print_timing` | Exactly, both speeds and the context: 6 432 answers of `e3c2f44b` since 2026-12-06, a few dozen of older instances. The model from the router's `spawning server instance` line, by name |
-| Strata, `[strata] done:` | Generation alone, from a speed rounded to 0.1: about 2 650 answers since 2026-12-17. Prefill and cached tokens no: only progress lines in whole seconds |
-| The gateway's old lines | Nothing: token counts, no engine time |
+| **`crates/manager/examples/recover-speeds.rs`, run once, removed in a later commit (chosen)** | `spread` and the steps are the observer's own, so equal figures by construction; `rusqlite` is already there; tests as everywhere; no package carries it (Linux only, an empty `main` elsewhere) |
+| A Python script in `tools/` | shorter to run, but a second copy of the spread and of the steps, which must agree with the first |
+| A verb of `pai-manager` or `pai` | shipped, documented and kept on every node for one run on this one |
+| The observer does it by itself | the parser of two engines' texts for good, and it would have to guess the ties |
 
-Worth one script run once, not code we ship: a file in `tools/`, given the store's directory, with the observer stopped, writing (3)'s sums for answers **before the first line with `config`**, so nothing counts twice. Names are matched to today's Shadows; what matches none is left out and listed. These figures hold the direct traffic and benchmarks too, and only the 1 hour
-and 1 day steps are worth it. The oldest lines go when journald needs their room (2.8 GB now), so it should not wait months. User's choice.
+- **Who runs it**: the operator, as the observer's account with the journal's group, not as root, so the files keep their owner: `sudo setpriv --reuid private-ai-observer --regid private-ai-observer --groups systemd-journal <copy>` (reading the journals so was tried). The binary is copied to `/var/tmp`, since that account cannot enter the build tree. The program starts `journalctl` itself, `--since` the earliest tie.
+- **A dry run unless `--write`**: it opens the store read only and prints, for each configuration and day, the answers, both speeds and the hours touched, then what is left out, by reason. No message is ever printed, only ids, served names and counts.
+- **`--write`, beside the running observer**: stopping it would cut the node's history, and SQLite takes two writers in turn. It reads and folds everything first, writes `metrics.db.before-sh9` with `VACUUM INTO` (a consistent copy of a live database; it fails when the file is there: `sqlite.org/lang_vacuum.html`), then adds all the sums in one `BEGIN IMMEDIATE`, waiting 5 s at most.
+  The observer waits 250 ms and, if refused, commits a minute later. The cursor and the marks are not touched. A store whose tables are not today's is refused, never set aside.
+- **Twice changes nothing**: a series whose `first` is before the cut is already recovered and is skipped, judged inside the transaction. No table and no column more. A recovered series keeps the recorded `name` and `last`, and takes the earlier `first`; a new one takes the last served name.
+- **Undone** within minutes by putting the copy back with the observer stopped; later that would lose what was recorded since.
+- **The page does not tell recovered points from recorded ones**: same meaning, same engine figures. What differs shows by itself: Strata has no prefill before the record. Changes of settings and of version before it have no mark: a jump there cannot be explained by the page.
+- **A lost store** is rebuilt by the observer from the lines with `config` alone; the past would need this run again, while the journals last.
+- **Trust**: no new boundary. It reads what the observer's account may read and writes what it owns. Text a client can influence reaches it only as numbers and as a served name, compared and never run; an engine line counts only when the journal's own `_SYSTEMD_UNIT` is the tied instance's. Whatever does not parse is skipped.
 
 **Slices**, each test first. SH1 and SH2 first and soon: the record starts with them.
 - **SH1, the configuration's id on the wire** (`pai-core` `client.rs`; `pai-manager` `manager/gateway.rs`, `manager.rs` `StrataServing`). Done when: two instances of one instance profile answer the same `config`, one model in two profiles two; a renamed Shadow keeps it; Strata's row has it; an answer without it still parses.
@@ -5052,7 +5102,10 @@ and 1 day steps are worth it. The oldest lines go when journald needs their room
   names the old id until the restart, then the new; a change the fit check refuses keeps all three, also after a restart; a Shadow replaced by one with the same keys
   is the new id at once; an `applied` of three lines whose pair stands gives `config` and `settings` and no version, and one whose pair moved gives none; a `[*]` key marks, one
   the section sets again does not, nor does the port; no instance reads "restart pending" because of the upgrade; the first, second and last for Strata too.
-- **SH8, the page** (`fe`), after the designer's brief: the live charts after SH5, the window after SH4. **SH9, the past** (`tools/`), if the user wants it, after SH3.
+- **SH8, the page** (`fe`), after the designer's brief: the live charts after SH5, the window after SH4.
+- **SH9, the past** (approved by the user, 2026-12-23; (9); not built) (`crates/manager/examples/recover-speeds.rs` with its tests, `crates/manager/Cargo.toml`). Done when, on given journal lines and a store in a temporary directory: a llama.cpp answer and its gateway line give the sums the observer makes of the same answer's line with `config`; two engine lines for one gateway line, or two gateway lines for one, give none;
+  an answer with no gateway line counts before the gateway's moment and not after; Strata gives generation with its context, and no prefill or cached token; an answer after the cut, before its tie's time, under no tie, cancelled or in error is left out and listed; the model follows a child's restart on another port; a second `--write` changes no row; the day of the cut holds both parts; without `--write` the file is untouched; the copy is there before the first write, and one already there stops the run;
+  a store another process holds beyond the wait is left as it was; cursor and marks are the same after. Then on this node: the dry run read against the table of (9), `--write`, and the page shows it with the observer never restarted.
 - Docs with SH4 and SH5: `crates/README.md` "The observer" and "The gateway", `crates/bff/README.md`, `fe/briefs/api-contract.md`, the routes of `docs/architecture/system.html`.
 
 **Can wait**: traffic that goes round the gateway, speeds in `pai`, drafts' acceptance over time, the whole card's throughput.

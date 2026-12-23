@@ -180,3 +180,4 @@ does not hold, stop and report rather than widening the scope or guessing a valu
 - VRAM per unit without root: `/sys/class/kfd/kfd/proc/<pid>/vram_*`, grouped by the pid's cgroup. After instances are marked to start on request, the first switch comes 120 s later at the earliest.
 - `DynamicPort = true` draws the port at create or save only, not at start: a held port fails the start.
 - Stopping `private-ai-observer.service` leaves its socket active, so a client starts it again: check `is-active` after each run that needs it stopped.
+- `sudo -u <account> -g <group>` is refused on this node: read as a service account with `sudo setpriv --reuid .. --regid .. --groups ..`.
