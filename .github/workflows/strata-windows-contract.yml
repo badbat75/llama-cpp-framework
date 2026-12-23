@@ -1,0 +1,48 @@
+# Does the Terminal of a pinned Strata release, with its mock engine, start the
+# way the Windows service will launch it, answer over HTTP and stop cleanly when
+# its `--owner-fd 0` pipe is closed, twice (ARCHITECTURE.md, "Strata as the
+# second engine", section (12); PLAN.md step 38, S10a)? No engine, no model, no
+# GPU. The expectations are in installer/ci/strata_contract.py. The SHA-256 is
+# the one GitHub publishes for the release asset.
+#
+# Started by hand only: every run needs the user's go-ahead.
+name: Strata contract (Windows)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  contract:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: The Terminal of Strata v0.2.38, checked
+        timeout-minutes: 8
+        env:
+          URL: https://github.com/Niko1221/Strata/releases/download/v0.2.38/strata-control-0.1.90-windows-x86_64.zip
+          SHA256: c0f413bd9fbdcb667bf7b19e3c4a9fdba8c4b8e616a0cee4444f024c6a8958cc
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $zip = "$env:RUNNER_TEMP\strata-terminal.zip"
+          Invoke-WebRequest -Uri $env:URL -OutFile $zip -TimeoutSec 300
+          $hash = (Get-FileHash -Algorithm SHA256 $zip).Hash
+          if ($hash -ne $env:SHA256) { throw "the Terminal zip is $hash, not $env:SHA256" }
+          # The design's layout, with a space in the path as under Program Files.
+          Expand-Archive -Path $zip -DestinationPath "$env:RUNNER_TEMP\strata tree\hip\terminal\current"
+
+      - name: Start, answer, stop on a closed pipe, start again
+        timeout-minutes: 6
+        run: |
+          $terminal = "$env:RUNNER_TEMP\strata tree\hip\terminal\current"
+          & "$terminal\python\python.exe" -I installer\ci\strata_contract.py $terminal "$env:RUNNER_TEMP\strata work"
+          exit $LASTEXITCODE
