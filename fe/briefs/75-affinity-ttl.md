@@ -95,7 +95,7 @@ wrapping on two lines at most in the stacked layout.
   without it, or with `effective` not a number or `value` not a number or null, fails the page's read
   (68 GQ.1's rule). A test per shape (missing, `effective` a string).
 - **75 AT.3, loaded, whole minutes.** `value` absent or `null`: the box ticked, the input disabled
-  showing `effective / 60` (`60` for the default). A `value` that is a multiple of 60: the box
+  showing `effective / 60` (`60` for the default). A `value` that is a multiple of 60: the box **[Superseded: a ticked field shows its default, not the figure in use; see `fe/DESIGN.md` "Default box" and brief 133.]**
   unticked, the input holding `value / 60` (`7200` shows `120`).
 - **75 AT.4, loaded, not whole minutes** (written in seconds by `pai node set` or a hand edit, e.g.
   `90`). The box unticked; the input holds `Math.round(value / 60)`, at least `1` (`90` shows `2`,
@@ -108,7 +108,7 @@ wrapping on two lines at most in the stacked layout.
   field clean (GW5g). Typing into the input is an edit, even the shown number typed back (clearing
   `2` and typing `2` over `90`): the field stays dirty and the line stays away, the user having set
   that many minutes (GW5f). Same for an `effective` that is not whole minutes while ticked (not expected:
-  the default is 3600), shown rounded, no line.
+  the default is 3600), shown rounded, no line. **[Superseded: a ticked field shows its default, not the figure in use; see `fe/DESIGN.md` "Default box" and brief 133.]**
 - **75 AT.5, dirty and what is sent** (68 GQ.5 extended). The field is dirty by `figIsDirty` as the
   others (the box differs, or the unticked input's number differs from the loaded text's number), and,
   over a line that is not whole minutes, once the input has been typed into (AT.4, GW5f: the shown

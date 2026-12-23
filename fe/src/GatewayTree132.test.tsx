@@ -835,7 +835,7 @@ test('132 LT132.11: the focused row under Paths not known that moves to a path l
   expect(document.activeElement).toBe(section().querySelector('h2'))
 })
 
-test('132 LT132.11: Tab: the links follow the Switch in reading order', async () => {
+test('132 LT132.11: Tab: Live updates, Animation, then the links in reading order', async () => {
   const { main } = await drawn()
   const all = Array.from(
     main.querySelectorAll<HTMLElement>(
@@ -843,7 +843,8 @@ test('132 LT132.11: Tab: the links follow the Switch in reading order', async ()
     ),
   )
   const i = all.indexOf(main.querySelector('#gateway-routes-live')!)
-  expect(all.slice(i + 1, i + 3).map((a) => a.getAttribute('href'))).toEqual([
+  expect(all[i + 1]?.id).toBe('gateway-traffic-animation')
+  expect(all.slice(i + 2, i + 4).map((a) => a.getAttribute('href'))).toEqual([
     '#/instances/0f902a3d',
     '#/instances/39740683',
   ])

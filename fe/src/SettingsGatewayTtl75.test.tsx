@@ -137,7 +137,9 @@ test('75 AT.1: the field comes last, after the memory line and before Save, with
   expect(input().getAttribute('inputmode')).toBe('numeric')
   expect(input().getAttribute('type') ?? 'text').toBe('text')
   expect(document.getElementById('gateway-settings-affinity-ttl-box')).toBe(
-    body_.getByRole('checkbox', { name: en('field-default') }),
+    body_.getByRole('checkbox', {
+      name: en('settings-default-is', '60 min'),
+    }),
   )
   expect(
     document.getElementById(describedBy(input())[0]!)?.textContent,
@@ -259,10 +261,10 @@ test('75 AT.4 (GW5f): the line goes when the text differs from the loaded state;
   expect(exact(), 'box ticked').toBeNull()
 })
 
-test('75 AT.4: an effective that is not whole minutes while ticked shows rounded minutes and no line', async () => {
+test('75 AT.4: ticked, the field shows the default whatever the row has in use, and no line', async () => {
   await loaded({ settings: body(null, 'inactive', 'g1', 90) })
   expect(box().checked).toBe(true)
-  expect(input().value).toBe('2')
+  expect(input().value).toBe('60')
   expect(exact()).toBeNull()
 })
 
@@ -392,7 +394,7 @@ test('GW5g: ticking Default and unticking it again over a 90 s line leaves the f
   expect(dirty(), 'the loaded state is clean').toBe(false)
   fireEvent.click(box())
   expect(box().checked, 'the first click ticks the box').toBe(true)
-  expect(input().value, 'ticked shows the figure in use').toBe('2')
+  expect(input().value, 'ticked shows the default').toBe('60')
   fireEvent.click(box())
   expect(box().checked, 'the second click unticks the box').toBe(false)
   expect(input().value, 'the shown number stands').toBe('2')

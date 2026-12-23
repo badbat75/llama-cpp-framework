@@ -839,7 +839,7 @@ test('111b GS111.19: the first answer after the Switch turns On is a baseline an
 
 // ── GS111.20: tab order ─────────────────────────────────────────────────
 
-test('111b GS111.20: Copy, the Live updates Switch, the instance links in order, then Address and limits; the stale line and status take no focus', async () => {
+test('111b GS111.20 (as 132 LT132.11 amends it): Copy, the Live updates and Animation Switches, the instance links in order, then Address and limits; the stale line and status take no focus', async () => {
   const { main } = await open({ gatewayRoutes: routesSeq(TWO) })
   const all = Array.from(
     main.querySelectorAll<HTMLElement>(
@@ -856,7 +856,9 @@ test('111b GS111.20: Copy, the Live updates Switch, the instance links in order,
   const i = (el: HTMLElement) => all.indexOf(el)
   expect(i(copy)).toBeGreaterThanOrEqual(0)
   expect(i(switchOf())).toBe(i(copy) + 1)
-  expect(links.map(i)).toEqual(links.map((_l, k) => i(switchOf()) + 1 + k))
+  const motion = main.querySelector<HTMLElement>('#gateway-traffic-animation')!
+  expect(i(motion)).toBe(i(switchOf()) + 1)
+  expect(links.map(i)).toEqual(links.map((_l, k) => i(motion) + 1 + k))
   const after = all[i(links[links.length - 1]!) + 1]!
   expect(sectionOf().contains(after)).toBe(false)
   expect(after.closest('#gateway-routes-status, .stale-state')).toBeNull()

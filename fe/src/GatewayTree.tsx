@@ -4,6 +4,7 @@
 // to work out; the lines' geometry is gatewayLines.ts's.
 import { useEffect, useId, useLayoutEffect, useRef } from 'react'
 import { nodeLine, rowLine, type Box } from './gatewayLines.ts'
+import { Motion } from './gatewayMotion.ts'
 import { at, type Counts, type Live, type Rates } from './gatewayTraffic.ts'
 import { instanceName, type Switching } from './Instances.tsx'
 import { StateShape, stateLabel } from './StateBadge.tsx'
@@ -38,8 +39,9 @@ export type Block = {
   rows: Row[]
 }
 
-/** Draws one line per path node and per row, reusing the elements there. */
-function draw(tree: HTMLElement, svg: SVGSVGElement) {
+/** Draws one line per path node and per row, reusing the elements there, and
+ * tells the waves where they run. */
+function draw(tree: HTMLElement, svg: SVGSVGElement, motion: Motion) {
   const origin = svg.getBoundingClientRect()
   const box = (el: Element): Box => {
     const r = el.getBoundingClientRect()
@@ -51,9 +53,13 @@ function draw(tree: HTMLElement, svg: SVGSVGElement) {
     }
   }
   const clients = box(tree.querySelector(':scope > .gateway-node')!)
-  const lines: { d: string; state: string | null }[] = []
+  const lines: { key: string; d: string; state: string | null }[] = []
   const add = (d: string, of: Element) =>
-    lines.push({ d, state: of.getAttribute('data-state') })
+    lines.push({
+      key: of.getAttribute('data-line')!,
+      d,
+      state: of.getAttribute('data-state'),
+    })
   for (const path of tree.querySelectorAll(':scope > .gateway-path')) {
     const element = path.querySelector(':scope > .gateway-node')!
     const node = box(element)
@@ -64,12 +70,15 @@ function draw(tree: HTMLElement, svg: SVGSVGElement) {
   // A waiting or working line goes above the plain ones that share its trunk.
   const rank = [null, 'working', 'waiting']
   lines.sort((a, b) => rank.indexOf(a.state) - rank.indexOf(b.state))
+  const drawn = svg.querySelectorAll(':scope > .gateway-line')
+  // The waves stand above every plain line.
+  const above = svg.querySelector(':scope > :not(.gateway-line)')
   lines.forEach(({ d, state }, i) => {
-    let line = svg.children[i]
+    let line: Element | undefined = drawn[i]
     if (line === undefined) {
       line = document.createElementNS('http://www.w3.org/2000/svg', 'path')
       line.setAttribute('class', 'gateway-line')
-      svg.appendChild(line)
+      svg.insertBefore(line, above)
     }
     if (line.getAttribute('d') !== d) line.setAttribute('d', d)
     if (line.getAttribute('data-state') !== state) {
@@ -77,7 +86,8 @@ function draw(tree: HTMLElement, svg: SVGSVGElement) {
       else line.setAttribute('data-state', state)
     }
   })
-  while (svg.children.length > lines.length) svg.lastElementChild!.remove()
+  for (const line of Array.from(drawn).slice(lines.length)) line.remove()
+  motion.layout(lines)
 }
 
 type Kind = 'in' | 'out' | 'working' | 'waiting'
@@ -249,17 +259,24 @@ function Speed({ counts, rates }: { counts?: Counts; rates?: Rates }) {
 }
 
 function Leaf({
+  line,
   row,
   counts,
   rates,
 }: {
+  /** The key of the row's line. */
+  line: string
   row: Row
   counts?: Counts
   rates?: Rates
 }) {
   const { instance } = row
   return (
-    <li className="gateway-leaf" data-state={lineState(counts)}>
+    <li
+      className="gateway-leaf"
+      data-line={line}
+      data-state={lineState(counts)}
+    >
       <span className="gateway-leaf-name mono">{row.model}</span>
       <span
         className="gateway-leaf-state"
@@ -297,6 +314,7 @@ export default function GatewayTree({
   blocks,
   live,
   legend,
+  motion,
 }: {
   /** The path the Gateway node shows. */
   path: string
@@ -305,6 +323,8 @@ export default function GatewayTree({
   live: Live | null
   /** The legend and the speed note: not against an older gateway. */
   legend: boolean
+  /** The Animation switch. */
+  motion: boolean
 }) {
   const id = useId()
   const tree = useRef<HTMLDivElement>(null)
@@ -315,9 +335,17 @@ export default function GatewayTree({
 
   // New content is drawn before it is painted; a change of size once a frame.
   const content = JSON.stringify([blocks, live])
+  const waves = useRef<Motion | null>(null)
   useLayoutEffect(() => {
-    draw(tree.current!, svg.current!)
-  }, [content])
+    waves.current = new Motion(svg.current!)
+    return () => waves.current!.stop()
+  }, [])
+  useLayoutEffect(() => {
+    draw(tree.current!, svg.current!, waves.current!)
+    waves.current!.update(live, motion)
+    // `content` stands for `live`, which is a new object at every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [content, motion])
   useEffect(() => {
     const element = tree.current!
     let frame: number | null = null
@@ -326,7 +354,8 @@ export default function GatewayTree({
       if (!shown || frame !== null) return
       frame = requestAnimationFrame(() => {
         frame = null
-        draw(element, svg.current!)
+        draw(element, svg.current!, waves.current!)
+        waves.current!.run()
       })
     }
     const observer =
@@ -362,7 +391,7 @@ export default function GatewayTree({
           <p className="muted">{t('gateway-traffic-note-speed')}</p>
         </>
       )}
-      <div className="gateway-board">
+      <div className="gateway-board" data-motion={motion ? 'on' : 'off'}>
         <div className="gateway-tree" ref={tree}>
           <svg
             className="gateway-lines"
@@ -391,7 +420,11 @@ export default function GatewayTree({
             const own = live?.rows[at(block, null)]
             return (
               <div className="gateway-path" key={block.key}>
-                <div className="gateway-node" data-state={lineState(node?.own)}>
+                <div
+                  className="gateway-node"
+                  data-line={block.key}
+                  data-state={lineState(node?.own)}
+                >
                   <h3 id={`${id}-${n}`}>
                     {block.endpoint === null ? (
                       t('gateway-traffic-unknown-paths')
@@ -414,7 +447,7 @@ export default function GatewayTree({
                 {(block.self || block.rows.length > 0 || !unknown) && (
                   <ul role="list" aria-labelledby={`${id}-${n}`}>
                     {block.self ? (
-                      <li data-self="">
+                      <li data-self="" data-line={at(block, null)}>
                         {t('gateway-traffic-self')}
                         {own && <Chips counts={own} />}
                       </li>
@@ -424,6 +457,7 @@ export default function GatewayTree({
                       block.rows.map((row) => (
                         <Leaf
                           key={row.key}
+                          line={at(block, row)}
                           row={row}
                           counts={live?.rows[at(block, row)]}
                           rates={live?.speeds[row.key]}

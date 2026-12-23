@@ -509,8 +509,9 @@ type FigureName =
   | SwitchName
 
 /** One limit's control state: the Default box ticked (the input disabled,
- * showing the figure in use) or not (the input holds the typed text). */
-type FigureState = { ticked: boolean; text: string }
+ * showing the default) or not (the input holds the typed text). `held` is the
+ * text the input held before the tick, the one unticking brings back. */
+type FigureState = { ticked: boolean; text: string; held?: string }
 
 /** The keepalive switch's control state (77 KA.4): the Default box ticked,
  * "On" disabled and showing the state in use, or not, "On" enabled over the
@@ -531,21 +532,39 @@ const FIGURE_IDS: Record<FigureName, string> = {
   ...ofSwitch((s) => s.id),
 }
 
-/** Each limit's bounds and default, the page's constants from the architecture's
- * table (the row carries none, GQ.2, 77 section 0.3); the server checks again
- * (principle 2). The stickiness's bounds are minutes (75 section 1); the file
- * and the API carry its figure in whole seconds. The three keepalive figures
- * read seconds (77 KA.3, decision 1d). */
-const FIGURE_BOUNDS: Record<FigureName, { min: number; max: number }> = {
-  inFlight: { min: 1, max: 1024 },
-  queueLength: { min: 0, max: 4096 },
-  queueWait: { min: 1, max: 3600 },
-  bodySize: { min: 1, max: 1024 },
-  affinityTtl: { min: 1, max: 1440 },
-  keepaliveIdle: { min: 10, max: 7200 },
-  keepaliveInterval: { min: 1, max: 300 },
-  keepaliveCount: { min: 1, max: 127 },
-  ...ofSwitch(({ min, max }) => ({ min, max })),
+/** Each limit's bounds, default and unit (a count has none), the page's
+ * constants from the architecture's table (the row carries none, GQ.2, 77
+ * section 0.3); the defaults are those of pai-core's `gateway_cfg.rs`; the
+ * server checks the bounds again (principle 2). The stickiness's figures are
+ * minutes (75 section 1); the file and the API carry its figure in whole
+ * seconds. The three keepalive figures read seconds (77 KA.3, decision 1d). */
+const FIGURE_BOUNDS: Record<
+  FigureName,
+  { min: number; max: number; def: number; unit?: 's' | 'MiB' | 'min' }
+> = {
+  inFlight: { min: 1, max: 1024, def: 32 },
+  queueLength: { min: 0, max: 4096, def: 256 },
+  queueWait: { min: 1, max: 3600, def: 30, unit: 's' },
+  bodySize: { min: 1, max: 1024, def: 32, unit: 'MiB' },
+  affinityTtl: { min: 1, max: 1440, def: 60, unit: 'min' },
+  keepaliveIdle: { min: 10, max: 7200, def: 30, unit: 's' },
+  keepaliveInterval: { min: 1, max: 300, def: 10, unit: 's' },
+  keepaliveCount: { min: 1, max: 127, def: 3 },
+  ...ofSwitch(({ min, max, def, unit }) => ({
+    min,
+    max,
+    def,
+    unit: unit === 'requests' ? undefined : unit,
+  })),
+}
+
+/** A limit's Default box label: its default, a count without its unit
+ * (133.13). */
+function boxLabel(name: FigureName): string {
+  const { def, unit } = FIGURE_BOUNDS[name]
+  return unit === undefined
+    ? t('settings-default-is', String(def))
+    : defaultIs(String(def), unit)
 }
 
 /** The limits and the keepalive figures in the order the section shows them
@@ -681,10 +700,10 @@ function figText(name: FigureName, value: number): string {
   return String(Math.max(1, Math.round(value / 60)))
 }
 
-/** The text the input shows while the Default box ticks: the figure in use
- * (GQ.2), for a switching figure its default (133.14). */
-function figShown(name: FigureName, f: Figure): string {
-  return isSwitch(name) ? String(SWITCH[name].def) : figText(name, f.effective)
+/** The text the input shows while the Default box ticks: the default
+ * (133.14). */
+function figShown(name: FigureName): string {
+  return String(FIGURE_BOUNDS[name].def)
 }
 
 /** The clash line's value words of one limit (GQ.9): the fresh figure with
@@ -710,7 +729,7 @@ function figState(name: FigureName, f: Figure): FigureState {
   // checks the one that says so.
   if (typeof f.value === 'string') return { ticked: false, text: f.value }
   return f.value === null
-    ? { ticked: true, text: figShown(name, f) }
+    ? { ticked: true, text: figShown(name) }
     : { ticked: false, text: figText(name, f.value) }
 }
 
@@ -741,16 +760,15 @@ function kaIsDirty(st: KeepaliveControl, base: KeepaliveControl): boolean {
   return !st.ticked && st.on !== base.on
 }
 
-/** The figure a control state reads for the memory line (GQ.3): the box's
- * effective figure when ticked, else the input's number when it is a whole
+/** The figure a control state reads for the memory line (GQ.3): the default
+ * when the box is ticked, else the input's number when it is a whole
  * number within the bounds, null when it is not (the line then reads
  * incomplete). */
 function figValue(
-  f: Figure,
   st: FigureState,
-  bounds: { min: number; max: number },
+  bounds: { min: number; max: number; def: number },
 ): number | null {
-  if (st.ticked) return f.effective
+  if (st.ticked) return bounds.def
   const trimmed = st.text.trim()
   if (!/^\d+$/.test(trimmed)) return null
   const n = Number(trimmed)
@@ -1119,17 +1137,16 @@ export function GatewayBindSection({
     if (askOpen && !busy) setAskOpen(false)
   }
 
-  /** Ticking a limit's Default box shows the figure in use and disables the
-   * input; unticking it enables the input over the text it held (GQ.2). The
-   * stickiness shows the figure in use in minutes (75 AT.3), a switching
-   * figure its default (133.14). */
+  /** Ticking a limit's Default box shows the default and disables the input
+   * (133.14); unticking it enables the input over the text it held before the
+   * tick (GQ.2), the default for a field loaded on it. */
   const onFigTick = (name: FigureName, ticked: boolean) => {
     editFig(name)
     setFigStates((prev) => ({
       ...prev,
       [name]: ticked
-        ? { ticked: true, text: figShown(name, figures[name]) }
-        : { ticked: false, text: prev[name].text },
+        ? { ticked: true, text: figShown(name), held: prev[name].text }
+        : { ticked: false, text: prev[name].held ?? prev[name].text },
     }))
   }
 
@@ -1174,16 +1191,8 @@ export function GatewayBindSection({
   // The memory line (GQ.3): the product of the in-flight and body size figures,
   // or the incomplete line while either does not hold a whole number in its
   // bounds. The no-queue line shows only while the queue length holds 0.
-  const inFlightFigure = figValue(
-    figures.inFlight,
-    figStates.inFlight,
-    FIGURE_BOUNDS.inFlight,
-  )
-  const bodySizeFigure = figValue(
-    figures.bodySize,
-    figStates.bodySize,
-    FIGURE_BOUNDS.bodySize,
-  )
+  const inFlightFigure = figValue(figStates.inFlight, FIGURE_BOUNDS.inFlight)
+  const bodySizeFigure = figValue(figStates.bodySize, FIGURE_BOUNDS.bodySize)
   const memoryComplete = inFlightFigure !== null && bodySizeFigure !== null
   const queueOff =
     !figStates.queueLength.ticked && figStates.queueLength.text.trim() === '0'
@@ -1217,7 +1226,7 @@ export function GatewayBindSection({
     if (st.ticked) return SWITCH[name].def * scale(name)
     const line = figures[name].value
     if (typeof line === 'number' && !figDirty(name)) return line
-    const n = figValue(figures[name], st, FIGURE_BOUNDS[name])
+    const n = figValue(st, FIGURE_BOUNDS[name])
     return n === null ? null : n * scale(name)
   }
   const [stay, idle, wait] = SHORT_WAIT.map(switchSeconds)
@@ -1237,22 +1246,19 @@ export function GatewayBindSection({
 
   // The derived keepalive line (77 KA.10): the seconds to notice a vanished
   // peer, idle + interval x count while keepalive is on and the three figures
-  // are readable (figValue's rule: ticked, the effective figure; unticked, a
+  // are readable (figValue's rule: ticked, the default; unticked, a
   // whole number within the bounds). The incomplete line while a figure is not
   // readable, the off line while keepalive is off. It follows typing, as the
   // memory line does.
   const kaIdleFigure = figValue(
-    figures.keepaliveIdle,
     figStates.keepaliveIdle,
     FIGURE_BOUNDS.keepaliveIdle,
   )
   const kaIntervalFigure = figValue(
-    figures.keepaliveInterval,
     figStates.keepaliveInterval,
     FIGURE_BOUNDS.keepaliveInterval,
   )
   const kaCountFigure = figValue(
-    figures.keepaliveCount,
     figStates.keepaliveCount,
     FIGURE_BOUNDS.keepaliveCount,
   )
@@ -1375,8 +1381,7 @@ export function GatewayBindSection({
   /** The base a landed write makes of the five limits and the keepalive
    * switch (GQ.7, GQ.10, GQ5a review S1, 77 KA.6): each figure the write sent
    * becomes the base as the file now holds it, a null as the line it removed
-   * and the figure the control shows its figure in use, a number as the line
-   * it wrote; the others keep their loaded base. The controls keep what the
+   * with the default in use, a number as the line it wrote; the others keep their loaded base. The controls keep what the
    * user typed, so the section is not dirty on what it wrote. */
   const sentBase = (sent: Record<string, unknown>): Figures => {
     const out: Figures = { ...figures }
@@ -1386,10 +1391,9 @@ export function GatewayBindSection({
       if (member === null)
         out[name] = {
           value: null,
-          // The control's text, in the file's unit: a minutes field's file
-          // holds seconds (75 section 1).
-          effective:
-            Number(figStatesLive.current[name].text.trim()) * scale(name),
+          // In the file's unit: a minutes field's file holds seconds (75
+          // section 1).
+          effective: FIGURE_BOUNDS[name].def * scale(name),
         }
       else if (typeof member === 'number')
         out[name] = { value: member, effective: member }
@@ -2120,12 +2124,7 @@ export function GatewayBindSection({
           id={fieldId}
           label={s.label()}
           hint={s.hint()}
-          box={
-            // A count's default says no unit (133.13).
-            s.unit === 'requests'
-              ? t('settings-default-is', String(s.def))
-              : defaultIs(String(s.def), s.unit)
-          }
+          box={boxLabel(name)}
           ticked={figStates[name].ticked}
           text={figStates[name].text}
           numeric
@@ -2243,7 +2242,7 @@ export function GatewayBindSection({
         id={`${id}-in-flight`}
         label={t('settings-gateway-in-flight')}
         hint={t('settings-gateway-in-flight-hint')}
-        box={t('field-default')}
+        box={boxLabel('inFlight')}
         ticked={figStates.inFlight.ticked}
         text={figStates.inFlight.text}
         numeric
@@ -2258,7 +2257,7 @@ export function GatewayBindSection({
         id={`${id}-queue-length`}
         label={t('settings-gateway-queue-length')}
         hint={t('settings-gateway-queue-length-hint')}
-        box={t('field-default')}
+        box={boxLabel('queueLength')}
         ticked={figStates.queueLength.ticked}
         text={figStates.queueLength.text}
         numeric
@@ -2278,7 +2277,7 @@ export function GatewayBindSection({
         id={`${id}-queue-wait`}
         label={t('settings-gateway-queue-wait')}
         hint={t('settings-gateway-queue-wait-hint')}
-        box={t('field-default')}
+        box={boxLabel('queueWait')}
         ticked={figStates.queueWait.ticked}
         text={figStates.queueWait.text}
         numeric
@@ -2292,7 +2291,7 @@ export function GatewayBindSection({
         id={`${id}-body-size`}
         label={t('settings-gateway-body-size')}
         hint={t('settings-gateway-body-size-hint')}
-        box={t('field-default')}
+        box={boxLabel('bodySize')}
         ticked={figStates.bodySize.ticked}
         text={figStates.bodySize.text}
         numeric
@@ -2343,7 +2342,7 @@ export function GatewayBindSection({
         id={`${id}-affinity-ttl`}
         label={t('settings-gateway-affinity-ttl')}
         hint={t('settings-gateway-affinity-ttl-hint')}
-        box={t('field-default')}
+        box={boxLabel('affinityTtl')}
         ticked={figStates.affinityTtl.ticked}
         text={figStates.affinityTtl.text}
         numeric
@@ -2408,7 +2407,7 @@ export function GatewayBindSection({
         id={`${id}-keepalive-idle`}
         label={t('settings-gateway-keepalive-idle')}
         hint={t('settings-gateway-keepalive-idle-hint')}
-        box={t('field-default')}
+        box={boxLabel('keepaliveIdle')}
         ticked={figStates.keepaliveIdle.ticked}
         text={figStates.keepaliveIdle.text}
         numeric
@@ -2424,7 +2423,7 @@ export function GatewayBindSection({
         id={`${id}-keepalive-interval`}
         label={t('settings-gateway-keepalive-interval')}
         hint={t('settings-gateway-keepalive-interval-hint')}
-        box={t('field-default')}
+        box={boxLabel('keepaliveInterval')}
         ticked={figStates.keepaliveInterval.ticked}
         text={figStates.keepaliveInterval.text}
         numeric
@@ -2440,7 +2439,7 @@ export function GatewayBindSection({
         id={`${id}-keepalive-count`}
         label={t('settings-gateway-keepalive-count')}
         hint={t('settings-gateway-keepalive-count-hint')}
-        box={t('field-default')}
+        box={boxLabel('keepaliveCount')}
         ticked={figStates.keepaliveCount.ticked}
         text={figStates.keepaliveCount.text}
         numeric

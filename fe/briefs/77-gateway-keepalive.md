@@ -161,7 +161,7 @@ At 200 % text the same, a label wrapping on two lines at most. No sideways scrol
 - **77 KA.4, loaded.** Switch: `value` null or absent: the box ticked, "On" disabled, `checked` =
   `effective`; `value` a boolean: the box unticked, "On" enabled, `checked` = `value`. Unticking the
   box keeps "On" as it showed (Default box rule: ticking by mistake loses nothing); ticking it again
-  shows `effective`. The three figures load as the five do (`figState`: ticked showing `effective`,
+  shows `effective`. The three figures load as the five do (`figState`: ticked showing `effective`, **[Superseded: a ticked field shows its default, not the figure in use; see `fe/DESIGN.md` "Default box" and brief 133.]** (The three figures; "On" is unchanged.)
   or unticked holding the line), no conversion.
 - **77 KA.5, off disables the three.** The page's keepalive state is `effective` while the box is
   ticked, else "On"'s `checked`. While it is off, each of the three fields is rendered with
@@ -210,7 +210,7 @@ At 200 % text the same, a label wrapping on two lines at most. No sideways scrol
 - **77 KA.10, the time to notice a vanished peer** (decision 1e). One `p.intro`
   `#gateway-settings-keepalive-time` after the count field, before the restart note, in the three
   figure inputs' `aria-describedby` after their unit (as the memory line, `sectionNoteId`), no live
-  region. Keepalive on and the three figures readable (ticked: `effective`; unticked: a whole number
+  region. Keepalive on and the three figures readable (ticked: `effective`; unticked: a whole number **[Superseded: a ticked field counts its default, not the figure in use; see `fe/DESIGN.md` "Default box" and brief 133.]**
   within the bounds, `figValue`'s rule): `settings-gateway-keepalive-time` with `{0}` =
   idle + interval x count (`60` with the defaults; `120`, `15`, `5` give `195`). On and a figure not
   readable: `settings-gateway-keepalive-time-incomplete`. Off: `settings-gateway-keepalive-time-off`.

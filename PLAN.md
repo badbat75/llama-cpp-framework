@@ -114,7 +114,6 @@ Open work, by area (each small; take them as one slice per area, a designer brie
   at least 144 of the 172 CUDA files were compiled again (up to 42 s each, `.ninja_log`). To find: what changes in nvcc's key (build
   twice in a row and compare sccache's debug log).
 - `crates/gateway/src/lib.rs` takes the most requests held by position (`SWITCH_KEYS[7]`): look it up by name, as `sync.rs` does.
-- **"Default" ticked on the older Gateway fields** shows the figure in use, not the default (designer, 2026-12-23; moves pins of briefs 68, 75, 77).
 
 Done when each category's keys are read and saved from its page, each save checked as `pai` checks it, and the web UI's own move ends on the new address.
 
@@ -568,8 +567,8 @@ restart of the node, in step 42's order.
   addresses (user, 2026-12-23: not that much detail on the client); the same facts in words
   beside the drawing, and still lines under `prefers-reduced-motion`; the animation costs nothing with the window hidden.
 - Designed (ARCHITECTURE.md "The live traffic of each path (LT)"), brief 132. Built 2026-12-23: the gateway's counting and speeds, the paths
-  and service names, the bff's stream, and the page's tree with its live words and tokens per second (LT1 to LT4b). Left: LT4c, the waves
-  and the Animation switch.
+  and service names, the bff's stream, and the page's tree with its live words, tokens per second and waves (LT1 to LT4c). Left: LT5 with
+  LT7 (the window, its link, the session), LT6a (the token counts in the frame) and LT6b (their page).
 - The look chosen by the user on the animated sketch (2026-12-23): the tree by path with wave lines, in place of the "Models offered"
   list (brief 132).
 - Added by the user (2026-12-23): in the box also the tokens per second of each engine (the concurrent sessions are the sketch's "N serving").

@@ -102,12 +102,19 @@ test('77 KA.10: a ticked Default box counts its effective figure: idle unticked 
   ).toBe(en('settings-gateway-keepalive-time', '150'))
 })
 
-test('77 KA.10: a ticked figure counts its effective figure over the default: interval effective 45 reads 165', async () => {
-  await loaded('inactive', { keepaliveInterval: { effective: 45 } })
-  expect(
-    lineText(),
-    '30 + 45 x 3, the effective 45 counted, not the default 10',
-  ).toBe(en('settings-gateway-keepalive-time', '165'))
+test('77 KA.10: a ticked figure counts the default, not the figure in use: interval line 45 ticked reads 60', async () => {
+  await loaded('inactive', {
+    keepaliveInterval: { value: 45, effective: 45 },
+  })
+  expect(lineText(), 'unticked: 30 + 45 x 3').toBe(
+    en('settings-gateway-keepalive-time', '165'),
+  )
+  fireEvent.click(
+    document.getElementById('gateway-settings-keepalive-interval-box')!,
+  )
+  expect(lineText(), '30 + 10 x 3').toBe(
+    en('settings-gateway-keepalive-time', '60'),
+  )
 })
 
 test('77 KA.10: typing the three figures updates the line live, 120 15 5 read 195', async () => {

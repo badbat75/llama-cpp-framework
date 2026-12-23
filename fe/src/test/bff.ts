@@ -1974,6 +1974,7 @@ export const EN: Record<string, string> = {
   'gateway-routes-intro':
     'Who answers each path, and what each one is serving now.',
   // Brief 132 (LT4a): the still tree.
+  'gateway-traffic-animation': 'Animation',
   'gateway-traffic-clients': 'Clients',
   'gateway-traffic-self': 'The gateway itself',
   'gateway-traffic-none': 'No model answers here.',

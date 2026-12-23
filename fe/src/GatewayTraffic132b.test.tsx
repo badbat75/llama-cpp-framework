@@ -1217,7 +1217,13 @@ test('132 LT132.23: the board is no live region; a frame replaces no element and
   const link = leaf.querySelector('a')!
   act(() => link.focus())
   let changes = 0
-  const watch = new MutationObserver((r) => (changes += r.length))
+  // The lines' layer is left out: a lit line's wave moves of itself (LT4c).
+  const watch = new MutationObserver(
+    (r) =>
+      (changes += r.filter(
+        (m) => !(m.target as Element).closest?.('svg.gateway-lines'),
+      ).length),
+  )
   watch.observe(board, {
     subtree: true,
     childList: true,

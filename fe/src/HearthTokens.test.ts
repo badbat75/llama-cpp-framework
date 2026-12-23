@@ -570,7 +570,9 @@ test('H1a.8: cards and the save bar sit on --bg, enabled fields and the unchecke
   ).toBe('1px solid var(--line)')
 })
 
-test('H1a.11: the only motion is the U17g fade of four placeholders, inside the one no-preference block', () => {
+// Brief 132 LT132.26 adds one more: the ring of a working row, under the
+// board's data-motion="on" (GatewayWaves132c.test.tsx pins it).
+test('H1a.11: the only motion is the U17g fade of four placeholders, inside the one no-preference block, and the working ring of brief 132', () => {
   const FOUR = ['.chip-full', '.hint-tip', '.skeleton', '.skeleton-box']
   const moving: string[] = []
   for (const r of RULES)
@@ -579,12 +581,20 @@ test('H1a.11: the only motion is the U17g fade of four placeholders, inside the 
       if (i < 0) continue
       const name = d.slice(0, i).trim()
       if (/^(transition|animation)(-|$)/.test(name))
-        for (const s of r.sel.split(',')) moving.push(`${s.trim()}: ${name}`)
+        for (const s of r.sel.split(','))
+          moving.push(`${s.trim().replaceAll('"', "'")}: ${name}`)
     }
   expect(
     moving.sort(),
-    'Hearth adds motion only as the U17g fade, of four placeholders',
-  ).toEqual(FOUR.map((s) => `${s}: animation`).sort())
+    'Hearth adds motion only as the U17g fade, of four placeholders, and the ring of brief 132',
+  ).toEqual(
+    [
+      ...FOUR,
+      ".gateway-board[data-motion='on'] .gateway-leaf[data-state='working']::after",
+    ]
+      .map((s) => `${s}: animation`)
+      .sort(),
+  )
   expect(
     CSS.match(/prefers-reduced-motion/g)?.length ?? 0,
     'the fade sits in the one no-preference query (U17g.1)',

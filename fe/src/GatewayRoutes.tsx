@@ -348,6 +348,22 @@ const lostText = (lost: Lost) =>
       ? t('api-gateway-traffic-unsupported')
       : t('gateway-traffic-lost')
 
+const reducedMotion = () =>
+  window.matchMedia?.('(prefers-reduced-motion: reduce)')
+
+/** The Animation switch (brief 132 LT132.27): Off under reduced motion, it
+ * follows the system when that changes, and is not stored. */
+function useMotion() {
+  const [motion, setMotion] = useState(() => !reducedMotion()?.matches)
+  useEffect(() => {
+    const query = reducedMotion()
+    const follow = (e: MediaQueryListEvent) => setMotion(!e.matches)
+    query?.addEventListener('change', follow)
+    return () => query?.removeEventListener('change', follow)
+  }, [])
+  return [motion, setMotion] as const
+}
+
 function Heading() {
   return (
     <>
@@ -415,6 +431,7 @@ function LiveRoutes({
   const [read, setRead] = useState<Read>({ kind: 'pending' })
   const [updated, setUpdated] = useState<Date | null>(null)
   const [liveOn, setLiveOn] = useState(true)
+  const [motion, setMotion] = useMotion()
   const [said, setSaid] = useState('')
   // The rows the stream has shown, kept until the page is left.
   const [seen, setSeen] = useState<Seen[]>([])
@@ -673,6 +690,7 @@ function LiveRoutes({
         path={read.paths[0]!.path}
         blocks={blocks}
         live={liveOf(blocks, traffic)}
+        motion={motion}
         // An older gateway says no endpoints, or has no stream (LT132.22).
         legend={
           traffic.lost !== 'unsupported' &&
@@ -729,6 +747,19 @@ function LiveRoutes({
           />
           <span aria-hidden="true">
             {liveOn ? t('node-usage-live-on') : t('node-usage-live-off')}
+          </span>
+        </label>
+        <label className="check" data-copy="skip">
+          {t('gateway-traffic-animation')}
+          <input
+            id="gateway-traffic-animation"
+            type="checkbox"
+            role="switch"
+            checked={motion}
+            onChange={(e) => setMotion(e.target.checked)}
+          />
+          <span aria-hidden="true">
+            {motion ? t('node-usage-live-on') : t('node-usage-live-off')}
           </span>
         </label>
       </div>

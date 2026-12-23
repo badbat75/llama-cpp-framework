@@ -1843,8 +1843,13 @@ table.used-by {
 
   /* The tree's lines (brief 132 LT132.10): an svg stroke keeps its author
      colour here. */
-  .gateway-tree .gateway-lines .gateway-line {
+  .gateway-tree .gateway-lines .gateway-line,
+  .gateway-tree .gateway-lines .gateway-wave {
     stroke: CanvasText;
+  }
+  .gateway-tree .gateway-lines .gateway-head {
+    fill: CanvasText;
+    stroke: Canvas;
   }
   .gateway-chips [data-kind] > svg,
   .gateway-legend [data-kind] > svg {
@@ -6113,6 +6118,11 @@ main:has(> .metric-bar) {
   margin: 0;
 }
 
+/* A switch's word goes under its label where large text leaves no room. */
+.gateway-routes-live > .check {
+  flex-wrap: wrap;
+}
+
 /* The tree of Live traffic (brief 132 LT132.10): the board is the box the
    narrow layout asks its width of, with the table box's lift. The nodes and
    rows cover the lines, which the svg draws behind them. */
@@ -6142,6 +6152,36 @@ main:has(> .metric-bar) {
   fill: none;
   stroke: var(--control);
   stroke-width: var(--border-w);
+}
+
+/* The waves of what is served (brief 132 LT132.24): in and out differ by
+   lane and arrowhead too. Their width is an attribute. */
+.gateway-wave {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.gateway-wave[data-direction='in'] {
+  stroke: var(--accent);
+}
+
+.gateway-wave[data-direction='out'] {
+  stroke: var(--success);
+}
+
+.gateway-head {
+  stroke: var(--bg);
+  stroke-width: var(--border-w);
+  paint-order: stroke;
+}
+
+.gateway-head[data-direction='in'] {
+  fill: var(--accent);
+}
+
+.gateway-head[data-direction='out'] {
+  fill: var(--success);
 }
 
 .gateway-node,
@@ -6343,6 +6383,27 @@ main:has(> .metric-bar) {
 .gateway-tree .gateway-leaf[data-state='working'] {
   border-color: var(--accent);
   background: var(--accent-soft);
+}
+
+/* A working row breathes (LT132.26): no direction is known. */
+.gateway-board[data-motion='on'] .gateway-leaf[data-state='working']::after {
+  content: '';
+  position: absolute;
+  inset: -5px;
+  border: 3px solid var(--accent);
+  border-radius: calc(var(--radius) + var(--space-1));
+  pointer-events: none;
+  animation: gateway-breathe 1.6s ease-in-out infinite;
+}
+
+@keyframes gateway-breathe {
+  0%,
+  100% {
+    opacity: 0.1;
+  }
+  50% {
+    opacity: 0.75;
+  }
 }
 
 .gateway-line[data-state='waiting'] {

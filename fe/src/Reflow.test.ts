@@ -756,9 +756,10 @@ test('10 R1.8 (amended by 64 LO.8: command-word, the words of the moved command;
   const ofMetric = (c: string) => /^metric(-[-a-z0-9]*)?$/.test(c)
   // Brief 132 (LT4a, LT4b): the tree's and the live words' classes, named by
   // the brief; their rules are pinned in GatewayTree132.test.tsx and
-  // GatewayTraffic132b.test.tsx.
+  // GatewayTraffic132b.test.tsx; LT4c's wave and head in
+  // GatewayWaves132c.test.tsx.
   const ofTree = (c: string) =>
-    /^gateway-(board|tree|lines|line|node|path|leaf|serving|chips|legend)(-[a-z]+)*$/.test(
+    /^gateway-(board|tree|lines|line|node|path|leaf|serving|chips|legend|wave|head)(-[a-z]+)*$/.test(
       c,
     )
   const ofTensorCard = (id: string) => /tensor|\bot\b/.test(id)

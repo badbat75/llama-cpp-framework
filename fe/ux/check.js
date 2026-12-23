@@ -6733,10 +6733,35 @@ const STATES = [
     opens: [
       { wait: '#gateway-routes .gateway-chips >> nth=0' },
       { wait: `#gateway-routes .gateway-leaf-speed:has-text("${fillS('gateway-traffic-speed-answering', '41.7')}") >> nth=0` },
+      // 132 section 7: the Animation switch Off for the picture: a moving wave
+      // would make two runs differ.
+      { click: '#gateway-traffic-animation', then: '#gateway-traffic-animation:not(:checked)' },
+      { wait: '#gateway-routes .gateway-board[data-motion="off"]' },
     ],
     expect: [
       { selector: '#gateway-routes ul.gateway-legend li', count: 4 },
       { selector: '#gateway-routes .gateway-board .gateway-serving', count: 7 },
+      // 132 LT132.25, .28: with Animation Off the waves stand still (the
+      // board's off marker is awaited after the click, above).
+      { selector: '#gateway-routes path.gateway-wave[data-direction="in"][d^="M"]', count: 1 },
+      { selector: '#gateway-routes path.gateway-wave[data-direction="out"][d^="M"]', count: 1 },
+    ],
+  },
+  {
+    name: 'settings-gateway-traffic-reduced',
+    // 132 LT132.27, .28: the system asks for reduced motion: the Switch is Off
+    // at arrival, the waves stand.
+    set: 'session=admin&settings=gwactive&gwkeys=empty&gwroutes=two&traffic=mix',
+    hash: '#/settings/gateway',
+    reducedMotion: true,
+    probe: 'gateway-tree',
+    opens: [{ wait: '#gateway-routes .gateway-chips >> nth=0' }],
+    expect: [
+      { selector: '#gateway-traffic-animation:not(:checked)', count: 1 },
+      { selector: '#gateway-routes label.check', text: S['gateway-traffic-animation'] + S['node-usage-live-off'], count: 1 },
+      { selector: '#gateway-routes .gateway-board[data-motion="off"]', count: 1 },
+      { selector: '#gateway-routes path.gateway-wave[data-direction="in"][d^="M"]', count: 1 },
+      { selector: '#gateway-routes path.gateway-wave[data-direction="out"][d^="M"]', count: 1 },
     ],
   },
   {
@@ -11791,7 +11816,11 @@ async function defaultBox(page, width) {
         found.push(`default box: select ${select.id || select.name || '?'} lists a "${word}" option at ${w} px (DB108a.3)`)
     }
     for (const fs of document.querySelectorAll('main fieldset')) {
-      const box = [...fs.querySelectorAll('input[type=checkbox]')].find((c) => c.closest('label')?.textContent.trim() === boxWord)
+      // The word alone, or with what it stands for: "default (600 s)".
+      const box = [...fs.querySelectorAll('input[type=checkbox]')].find((c) => {
+        const said = c.closest('label')?.textContent.trim()
+        return said === boxWord || said?.startsWith(`${boxWord} (`)
+      })
       if (!box || !box.checked || box.disabled) continue
       const open = [...fs.querySelectorAll('select, input[type=text], input:not([type])')].find((c) => c !== box && !c.disabled)
       if (open) found.push(`default box: the box is checked and enabled while ${open.tagName.toLowerCase()} ${open.id || '?'} is enabled at ${w} px (DB108a.2)`)
@@ -11829,7 +11858,11 @@ async function defaultWordsFit(page, width) {
       if (el.scrollWidth > el.clientWidth + 1)
         found.push(`default words: ${el.tagName.toLowerCase()}.${el.className} scrolls sideways (${el.scrollWidth} px over ${el.clientWidth} px) at ${w} px (DB108e.4b)`)
     for (const fs of document.querySelectorAll('main fieldset')) {
-      const box = [...fs.querySelectorAll('input[type=checkbox]')].find((c) => c.closest('label')?.textContent.trim() === boxWord)
+      // The word alone, or with what it stands for: "default (600 s)".
+      const box = [...fs.querySelectorAll('input[type=checkbox]')].find((c) => {
+        const said = c.closest('label')?.textContent.trim()
+        return said === boxWord || said?.startsWith(`${boxWord} (`)
+      })
       if (!box || !box.checked) continue
       for (const input of fs.querySelectorAll('input[type=text]'))
         if (input.disabled && wordList.some((x) => input.value.startsWith(x)))
@@ -12421,6 +12454,9 @@ async function load(page, state, base) {
       }
     })
   }
+  // Brief 132: a state's `reducedMotion` asks for it as the system does; set
+  // both ways, the page being shared between states.
+  await page.emulateMedia({ reducedMotion: state.reducedMotion === true ? 'reduce' : 'no-preference' })
   await page.goto('about:blank')
   // A `hold` state: the stub keeps its reads open for seconds, so the network
   // never goes idle and 'networkidle' would only end at the navigation timeout.

@@ -161,7 +161,8 @@ replaces no element, moves no focus and scrolls nothing. A frame equal to the la
 # LT4c: the waves
 
 **LT132.24 The wave.** A pure function of (points, direction, time, stretch) giving `d`: a sine of 24 px length and 3.6 px height, in a lane 5.5 px to one side of the line for in and to the other for out, moving 70 px a second, in towards the engine, out towards the clients, flattening over the last 10 px of each end. Colour `--accent` in,
-`--success` out; 2.2 px wide, 3.2 with more than one request. Filled arrowheads each 96 px along it, none on a corner. In and out together: both lanes. Tests: the same time gives the same `d`; the phase moves the right way; no point leaves its lane.
+`--success` out; 2.2 px wide, 3.2 with more than one request. Filled arrowheads each 96 px along it, none on a corner. In and out together: both lanes. A **pulse** (LT132.25) swells to 1.5 times that height, 5.4 px, in its middle and is flat at both ends, as in the approved sketch: it still stays
+on its own side of the line (5.4 under the lane's 5.5), and a short wave seen for a second needs the extra height to be noticed. Tests: the same time gives the same `d`; the phase moves the right way; no point leaves its lane.
 
 **LT132.25 Which lines.** In: `receiving` (to the path's node) and `reading`. Out: `answering`. Waiting and working move no wave. When `sent` grows and the row has nothing `reading`, one **pulse** in; when `answered` grows and nothing is `answering`, one pulse out: an 80 px stretch of wave that crosses the line in 1.1 s; out starts
 0.8 s after in when both come in one frame. At most one pulse of a direction on a line at a time: a burst reads as steady traffic, not as flicker.
@@ -170,6 +171,7 @@ replaces no element, moves no focus and scrolls nothing. A frame equal to the la
 
 **LT132.27 The Animation switch.** In `.gateway-routes-live`, after Live updates: `label.check` with `gateway-traffic-animation`, `input#gateway-traffic-animation` (`type="checkbox" role="switch"`), then the word `node-usage-live-on` or `-off`, `aria-hidden` (order of UL131.7). At arrival checked, unless
 `(prefers-reduced-motion: reduce)` matches; when the system's choice changes, it follows it; the user's click wins until then. It sets `data-motion` on the board. It is the way to stop motion that starts by itself ([2.2.2](https://www.w3.org/TR/WCAG22/#pause-stop-hide)); the numbers' own is Live updates. No `matchMedia`: checked.
+Its label, and Live updates', wrap (`.gateway-routes-live > .check { flex-wrap: wrap }`): at 320 px with 200 % text and the [1.4.12](https://www.w3.org/TR/WCAG22/#text-spacing) spacing "Animation", its track and its word are 362 px on one line.
 
 **LT132.28 Off.** Waves stand at time 0 with their arrowheads while something is in or out; a pulse is the whole line, shown still for 1.1 s; no ring. Words and still lines as in LT4b.
 
@@ -217,7 +219,7 @@ The existing `settings-gateway-routes*` states move from `ul.gateway-routes > li
 | `settings-gateway-routes` (and `-down`, `-multi`, `-on-request`, `-blocked`, `-wait`, `-stop`, `-start`, `-long`, `-flip`, `-stale`) | a | the tree; `-multi`: one model on two instances |
 | `settings-gateway-routes-many` (`gwroutes=many`, 20 text models) | a | 60 rows, no sideways scroll |
 | `settings-gateway-routes-unknown` (`gwroutes=old`, `traffic=old`) | a, b | Paths not known; b: the sentence, no `.gateway-serving` |
-| `settings-gateway-traffic-mix` | b, c | in, out, working and both live speeds at once; the Animation switch Off for the picture |
+| `settings-gateway-traffic-mix` | b, c | in, out, working and both live speeds at once; the Animation switch Off for the picture (what Off shows is awaited in `opens`: `expect` is read before the click) |
 | `settings-gateway-traffic-wait` | b | one held on its row, one on the path's node (two stopped instances) |
 | `settings-gateway-traffic-last` | b | nothing served, the last answer's speed |
 | `settings-gateway-traffic-lost`, `-full` | b | the sentence, no number |

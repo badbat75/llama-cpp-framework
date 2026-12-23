@@ -9,6 +9,7 @@ import {
   sessionRevoked,
   type Reply,
 } from './api.ts'
+import type { Direction } from './gatewayLines.ts'
 import type { Block, Row } from './GatewayTree.tsx'
 import { followStream } from './logStream.ts'
 import type { SignedOut } from './session.ts'
@@ -109,10 +110,12 @@ export type Traffic = {
   frame: Frame | null
   /** What `answered` grew by lately, row by row. */
   answered: Growth[]
+  /** The rows whose totals grew with the last frame, each way. */
+  pulses: { row: TrafficRow; direction: Direction }[]
   lost: Lost | null
 }
 
-const NONE: Traffic = { frame: null, answered: [], lost: null }
+const NONE: Traffic = { frame: null, answered: [], pulses: [], lost: null }
 
 const trafficKey = (r: TrafficRow) =>
   JSON.stringify([r.path, r.model, r.engine, r.id])
@@ -172,6 +175,7 @@ export function useTraffic(
           grace = undefined
           refused = null
           const active: TrafficRow[] = []
+          const pulses: Traffic['pulses'] = []
           const totals = new Map<string, number>()
           const sent = new Map<string, number>()
           for (const row of frame.traffic) {
@@ -184,6 +188,8 @@ export function useTraffic(
             sent.set(`sent${key}`, row.sent)
             if (grew > 0 || tried || PHASES.some((k) => row[k] > 0))
               active.push(row)
+            if (tried) pulses.push({ row, direction: 'in' })
+            if (grew > 0) pulses.push({ row, direction: 'out' })
             if (grew > 0 && row.answering === 0) {
               const growth = {
                 key,
@@ -199,7 +205,7 @@ export function useTraffic(
           }
           before = new Map([...totals, ...sent])
           seen(active)
-          setTraffic({ frame, answered: growths, lost: null })
+          setTraffic({ frame, answered: growths, pulses, lost: null })
         },
       })
       if (signal.aborted) return
@@ -268,6 +274,9 @@ export type Live = {
   gateway: Counts
   /** By row key. */
   speeds: Record<string, Rates>
+  /** The frame said, and the lines its grown totals pulse. */
+  frame: Frame
+  pulses: { line: string; direction: Direction }[]
 }
 
 export const at = (block: Block, row: Row | null) =>
@@ -285,9 +294,16 @@ function heldOn(rows: Row[], model: string): Row | undefined {
   return coming.length === 1 ? coming[0] : undefined
 }
 
-export function liveOf(blocks: Block[], { frame, answered }: Traffic) {
+export function liveOf(blocks: Block[], { frame, answered, pulses }: Traffic) {
   if (frame === null) return null
-  const live: Live = { rows: {}, nodes: {}, gateway: none(), speeds: {} }
+  const live: Live = {
+    rows: {},
+    nodes: {},
+    gateway: none(),
+    speeds: {},
+    frame,
+    pulses: [],
+  }
   for (const block of blocks) {
     live.nodes[block.key] = { all: none(), own: none() }
     for (const row of block.rows) live.rows[at(block, row)] = none()
@@ -295,22 +311,23 @@ export function liveOf(blocks: Block[], { frame, answered }: Traffic) {
   }
   const unknown = blocks.find((b) => b.path === null)
 
-  /** The place of a frame's row: its counts, or none when only the path's
-   * node can say it. */
+  /** The place of a frame's row: its key in `rows`, or none when only the
+   * path's node can say it. */
   const placeOf = (r: TrafficRow, block: Block | undefined) => {
-    if (block?.self) return live.rows[at(block, null)]
+    if (block?.self) return at(block, null)
     if (r.model === null || r.engine === null || r.id === null) return
     const key = rowKey(r.model, r.engine, r.id)
     for (const b of [block, unknown]) {
       const row = b?.rows.find((one) => one.key === key)
-      if (b !== undefined && row !== undefined) return live.rows[at(b, row)]
+      if (b !== undefined && row !== undefined) return at(b, row)
     }
   }
 
   for (const r of frame.traffic) {
     const block = blocks.find((b) => b.path === r.path)
     const node = block && live.nodes[block.key]
-    const place = placeOf(r, block)
+    const key = placeOf(r, block)
+    const place = key === undefined ? undefined : live.rows[key]
     const held =
       r.engine === null && r.model !== null && block !== undefined
         ? heldOn(block.rows, r.model)
@@ -330,11 +347,16 @@ export function liveOf(blocks: Block[], { frame, answered }: Traffic) {
     }
   }
   for (const g of answered) {
-    const place = placeOf(
+    const key = placeOf(
       g.row,
       blocks.find((b) => b.path === g.row.path),
     )
-    if (place) place.answered += g.n
+    if (key !== undefined) live.rows[key]!.answered += g.n
+  }
+  for (const { row, direction } of pulses) {
+    const block = blocks.find((b) => b.path === row.path)
+    const line = placeOf(row, block) ?? block?.key
+    if (line !== undefined) live.pulses.push({ line, direction })
   }
   for (const s of frame.engines)
     live.speeds[rowKey(s.model, s.engine, s.id)] = s

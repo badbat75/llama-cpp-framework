@@ -292,7 +292,10 @@ test.each(FIELDS)(
     await loaded()
     const group = field(f.name)
     const checkbox = within(group).getByRole('checkbox', {
-      name: en('field-default'),
+      name: en(
+        'settings-default-is',
+        f.unit === 'requests' ? String(f.def) : `${f.def} ${f.unit}`,
+      ),
     }) as HTMLInputElement
     expect(checkbox.checked, 'ticked: no line in the file').toBe(true)
     const i = input(f.name)

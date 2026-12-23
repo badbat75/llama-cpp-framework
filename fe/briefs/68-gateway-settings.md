@@ -91,7 +91,7 @@ Grounded in (read 2026-12-11, HEAD 6999c8c6 plus the uncommitted NK2 and 66b wor
 5. **The four figures use the Default box** (`fe/DESIGN.md` 5.2): ticked, the line is absent and the
    default applies, which is exactly the API's `null`; the row gives `value` (the line) and
    `effective`. Same pattern as Network's port range.
-6. **The memory line is computed live from the boxes** (the effective figure where a box is ticked),
+6. **The memory line is computed live from the boxes** (the effective figure where a box is ticked), **[Superseded: a ticked field counts its default, not the figure in use; see `fe/DESIGN.md` "Default box" and brief 133.]**
    as the Bind choice's reach line follows the selection: it answers "what does this cost" while the
    user types, not after the save.
 7. **The last key's delete** keeps the Confirm in place and adds one Notice between the question and
@@ -265,13 +265,13 @@ intro and its other sections unchanged.
   | `bodySize` | `settings-gateway-body-size` | `MiB` (literal unit) | 1 to 1024 | 32 | `gateway.bodySize` |
 
   Loaded: a member whose `value` is absent or `null` has its box ticked and the input disabled
-  showing `effective`; a `value` unticks the box and fills the input. The bounds and defaults are the
+  showing `effective`; a `value` unticks the box and fills the input. The bounds and defaults are the **[Superseded: a ticked field shows its default, not the figure in use; see `fe/DESIGN.md` "Default box" and brief 133.]**
   page's constants from the architecture's table (the row carries no bounds); the server checks
   again (principle 2).
 - **68 GQ.3, the live lines.** While the queue length's input holds `0` (unticked), one `p.intro`
   `settings-gateway-queue-off` shows under that field, in its input's `aria-describedby`. After the
   body size field, one `p.intro#gateway-settings-memory` shows `settings-gateway-memory` with `{0}`
-  the product of the in-flight and body size figures (each the box's effective figure when ticked,
+  the product of the in-flight and body size figures (each the box's effective figure when ticked, **[Superseded: a ticked field counts its default, not the figure in use; see `fe/DESIGN.md` "Default box" and brief 133.]**
   the input's number when unticked) formatted as below, `{1}` the in-flight figure, `{2}` the body
   size; while either input does not hold a whole number in its bounds it shows
   `settings-gateway-memory-incomplete`. It is in the `aria-describedby` of both inputs, not a live

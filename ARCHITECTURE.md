@@ -4668,7 +4668,7 @@ the counter. `Flow` is moved where the code already sets `line.backend`, `Held` 
 - **A short request is never lost**: an embedding that came and went between two frames leaves the phases at 0 but moved `sent` and `answered`, and the page draws one pulse for it.
 - Names come only from the source's answer: a held or chosen model is one it lists, and a refused name never makes a row. So a client cannot create rows. As in "Metrics", a row stays until
   the restart.
-- Never in it: a prompt, an answer, a request's size or token count, a key or its id, a client address, a user agent, a user's name, a backend's address.
+- Never in it: a prompt, an answer, a request's size or token count (the engine's counts of (2c) are apart), a key or its id, a client address, a user agent, a user's name, a backend's address.
 
 **Its cost.** A mutex of its own, never taken with the table's lock held; four or five short sections per request, none per token, no timer, no task. With nobody watching, no frame is built.
 
@@ -4716,6 +4716,31 @@ The frame gains a list beside `traffic`, one entry per (backend, model) with a f
 - A model being answered whole (`working`) shows which of the two it is doing by which figure it has; its line stays without direction, as chosen.
 - A new figure is a change like any other: the same frames, at most 4 a second. When a model has no request left, its live figures go to `null` at once.
 
+**(2c) The tokens of the one request** (LT6, designed 2026-12-23; user: only what the engine exposes itself). An entry of `engines` gains three whole numbers or `null`, from the
+readings of (2b): no new request to an engine, no change to a client's stream, no guess of an answer's length.
+
+| Field | Meaning | llama.cpp `/slots` | Strata `/metrics` |
+| --- | --- | --- | --- |
+| `promptRead` | how far into its prompt the engine is, **the part kept from earlier included** | `n_prompt_tokens_cache` + `n_prompt_tokens_processed`; one missing, `null` | the slot's `prompt_read`, or `live.prompt_read` |
+| `promptTotal` | the whole prompt | always `null`: `n_prompt_tokens` is what the slot holds so far | the slot's `prompt_tokens`; with `live`, its `prompt_total` (the pair of `live.prompt_read`) |
+| `written` | the answer's tokens so far, thinking included | `next_token[0].n_decoded` | `generated` |
+
+- **Why the cached part is added**: Strata's figure is a place in the prompt. Its engine first says `RESUME <reused>`, which sets `prompt_read`, then `PP <done> <total>` with `done` counted from the prompt's start
+  (0.2.40, `terminal/serve/server.py` `_control` and `note_progress`; `test_resume_progress.py`: reused 20,480, then 24,576 of 30,000), and `/metrics` does not give the reused part per slot.
+  llama.cpp sets the cached count and a processed count of 0 when the slot starts (b13550, `server-context.cpp`). Without the sum the same word would mean two things. Read in the sources, not yet seen on a run.
+  The reading **speed** stays without the cached part. The page's note should say that the tokens include what was kept from an earlier request.
+- **Which phase**: llama.cpp, a processing slot with `n_decoded` above 0 writes, else it reads. Strata, `decoding` writes and `reading` reads; in `live`, `generating` and `reading`. Any other word is a request of unknown phase.
+- **Exactly one, judged by the gateway** from the engine's slots: the page sees only this gateway's requests, not those sent straight to the engine's port. One request reading gives `promptRead` and `promptTotal`,
+  one writing gives `written`, each phase by itself: one reads while another writes, all three are set. Two in a phase, or a request of unknown phase (both counts): `null`, never a sum. One request with several answers (`n`) fills several slots, so it has none.
+  Strata's cases with no count at all: a slot serves and `outside_slots` is above 0; no slot serves and `running` is above 1, or `running` is missing beside `replicas`; this gateway serves two model names there (one answer for the whole engine).
+- **Null rules**: `promptTotal` only beside a `promptRead`, and `null` when it is below it. 0 is a number; whether it is shown is the page's matter. `null`, missing or another shape all mean not known.
+- **Age**: a count is the last reading's, up to 3 s old (2 s and the reading's bound). It goes to `null` with a failed reading, with the last watcher or a backend that leaves, and **when any request enters or leaves that model there**, until the next reading: else a new request would show the old one's count. No last count is kept.
+  When the answer starts, the count of the prompt may stay until the next reading; the page shows a count only on a row in its phase (LT134.23).
+- An entry exists also with a count alone, and a changed count is a change like a rate's: at most one frame more per reading.
+- **Versions**: a bff without them drops the fields; from a gateway without them the bff gives `null` for each; a page without them ignores them. All three cases show the speeds as before.
+- **Trust**: two sizes of a single request, new in this channel, to a signed-in member of `pai` only; no text, key or client. The rule "never a request's token count" of (2) holds for `traffic`, not here.
+- Known limit of (2b), not part of this: a Strata reading taken before `RESUME` is 0, so the next one counts the reused part as read and the reading speed is too high for up to 10 s.
+
 **(3) The channel**
 
 | | **A stream of whole snapshots (chosen)** | A poll each second | A stream of single events |
@@ -4731,10 +4756,10 @@ The frame gains a list beside `traffic`, one entry per (backend, model) with a f
 - **Its own places**: at most 8 streams. A stream gives back its connection place (one of 4) once accepted, or the watchers would starve the `routes` read. The ninth gets `{"error": "traffic-full"}`.
 - **bff**: `GET /api/gateway/traffic`, `text/event-stream`: `event: traffic` with the frame, a comment at each heartbeat. The bff rebuilds each row field by field, `backend` turned into `engine` and
   `id` by `row_of`; a row whose name does not parse is dropped, a field it does not know never passes. `engines` the same way, a rate only as a finite number
-  not below 0; a frame without the list, from an older gateway, gives `engines: null`, no speed known. It keeps the newest frame only (a `watch` channel), so a slow
+  not below 0, a count of (2c) only as a whole one; a frame without the list, from an older gateway, gives `engines: null`, no speed known. It keeps the newest frame only (a `watch` channel), so a slow
   browser skips frames and holds nobody back.
-- **The session**: opened with `peeked`, checked with `alive` at each frame and heartbeat, never renewed: a page that only watches ends at 30 minutes idle, unlike a followed
-  log. It ends with the socket's stop flag too (`Stopping`), or a restart of the bff would wait for it.
+- **The session**: the stream is opened with `peeked`, checked with `alive` at each frame and heartbeat, and renews nothing by itself; **the window renews it** (3b). It ends with the socket's stop flag too
+  (`Stopping`), or a restart of the bff would wait for it.
 - **Its limits**: 8 streams a bff. Per session it shares the **4** of the log windows, one count for both: a browser opens 6 connections to an address over HTTP/1.1, and the count of
   "Log windows" leaves 2 for the pages. The page closes its stream when hidden, so only a visible one holds a place.
 - **Reconnecting** is the page's: 1 s, doubled up to 30 s. No `Last-Event-ID`. The totals are compared within one stream only, the first frame being the zero, so a restarted gateway
@@ -4749,6 +4774,29 @@ The frame gains a list beside `traffic`, one entry per (backend, model) with a f
 | 502 `client-other` | a first frame of another shape |
 
 On Windows it answers 422 `gateway-not-installed` until GW8e, whose pipe then carries both reads.
+
+**(3b) An open traffic window keeps the session** (LT7, designed 2026-12-23; the user the same day, "si aggiorna la sessione": as a followed log does). It replaces "the traffic stream does not count as use", whose reason was
+that a page which only watches is no sign of a user there. Built until then: the window ends with the session at the idle limit.
+
+**The rule.** While the traffic window is open with Live updates on, seen or hidden, it reads `GET /api/logs/gateway` at its arrival, each time Live updates is turned on, and every 5 minutes, and drops the lines. This is the read a
+followed gateway log makes ("Log windows"): it is a `current` use and the observer checks that the user is still in `pai`. **The bff's code does not change.**
+
+| Who renews | Verdict |
+| --- | --- |
+| **The window, on a 5 minute timer (chosen)** | Goes on hidden, and with the gateway off or its stream lost, as the user's words ask. A closed, crashed or suspended window sends nothing |
+| The window, on bytes received, as the log | The stream would have to stay open hidden: a reading of each serving engine every 2 s and one of the browser's 6 connections, for a tree nobody sees. With the gateway off nothing renews |
+| The bff, as it writes the stream | The same cost, and a vanished client keeps its session until TCP gives up ("Log windows") |
+| `GET /api/session` or the routes' poll made `current` | Neither checks the group: a removed member would stay signed in |
+
+- **Hidden, the stream and the poll stay closed**, as brief 134 has them: only the timer runs. Browsers slow hidden timers, Chrome to one check a minute ([timer throttling](https://developer.chrome.com/blog/timer-throttling-in-chrome-88)), so 6 minutes at worst;
+  with the least idle limit, 15 minutes, one lost read is still survived. A page the browser froze or a sleeping computer does not renew, as for the log. Safari: not verified.
+- **A failed read** (503, no network) is tried at the next turn, 5 minutes later. An observer that stays down lets the session end, as for the log.
+- **Sign-out**: a renewal never recreates a session. The stream ends at its next frame or heartbeat, 15 s at most; the read or the poll gets 401 and the window goes to its session-ended state (LT134.15), where the timer stops.
+- **Out of `pai`**: the read is refused, 403, the session ends, 6 minutes at most after the removal, and the stream at its next heartbeat; the window shows the sign-in page (LT134.16). Today's stream ran on until the idle limit.
+- **Live updates off, or the window closed**: no read; the idle limit runs from the last use.
+- **The consequence, plainly.** An open traffic window with Live updates on, which is how it opens, keeps the web administration signed in **without end**, also in the background, for days, with nobody there, as a followed log does. Whoever reaches
+  that browser can change every setting, and a stolen cookie (plain HTTP) stays good as long. **There is no absolute limit** to a session, only the idle one. Live updates off, closing the window, Sign out and a locked screen are the protection. User's choice.
+- Windows: nothing until GW8, the window having no gateway to show; the observer that this read asks is on Linux only, so GW8 must choose the read there.
 
 **(4) What `GET /api/gateway/routes` gains.** Per path `answeredByGateway` (`["/v1/models"]`); per instance of a model `endpoints` (a list, or `null`) and `service`. The endpoints are the instance's
 and not the model's: one name on llama.cpp and on Strata answers different paths. Nothing is removed.
@@ -4766,8 +4814,8 @@ predicted. Each instance's number is `reading` + `working` + `answering`; `queue
 
 **(6) Trust.** No new listener, account or caller. A compromised bff learns how many requests run and when, for which model: new to it, and less than the gateway's log it may already ask the observer for.
 A compromised gateway can draw false traffic. The page's user is a signed-in member of `pai`, as for the synopsis, which does not re-check the membership either.
-The log's follow on Linux does, each 60 s: it carries log lines and keeps its session alive. This stream carries counts and never renews the session, so a member removed from `pai`
-keeps it no longer than the session, which ends at 30 minutes idle or at the first guarded call refused. Accepted: the admin socket takes no principal. An
+The log's follow on Linux does, each 60 s. This stream carries counts; until LT7 a member removed from `pai` keeps it no longer than the session, which ends at the idle limit or at the first guarded call refused; with LT7
+the window's renewal is refused, 6 minutes at most ((3b)). Accepted: the admin socket takes no principal. An
 unknown bff account is refused everything, as today.
 
 **Slices**, each test first; LT1 (8bd253fc), LT1b (63a5de25), LT2 (8299efdc) and LT3 (338b6bdf) are built. LT1 and LT2 do not depend on each other, and all three may be deployed before the page.
@@ -4788,6 +4836,15 @@ unknown bff account is refused everything, as today.
   heartbeat; the stop ends it at once; two log streams and two traffic streams fill the session's 4 and closing any frees one.
 - **LT4, the page** (`fe`), after the designer's sketch and the user's choice; it may be split by the brief. Done when a real request on this node is seen in and out, in the drawing and in words, with its tokens per second.
 - Docs after LT3: `crates/bff/README.md`, `crates/README.md` "The gateway", `fe/briefs/api-contract.md`.
+- **LT6a, the counts in the frame** (`crates/gateway` `speed.rs`, `traffic.rs`; `crates/bff` `gateway_routes.rs`), one slice. Done when, on given bodies: for each engine one reader gives its count, cached part in, and one writer `written`; Strata has the total, from the slot and from
+  `live`, llama.cpp never; one reads and one writes, all three; two in a phase, an unknown state, a request outside the slots, `running` 2, two names on a Strata, a missing `n_prompt_tokens_cache` give `null` with the speeds unchanged; a total below the read is `null`; a count shows at the first reading, with no speed;
+  a failed reading, and a second request entering or one leaving, take the counts away before the next reading; the bff passes the three, and `null` for text, a negative, a fraction and a missing one. The exact key lists of `lt1b_speeds.rs` and `lt3_gateway_traffic.rs` grow by three.
+  `fe/briefs/api-contract.md`, the traffic row: `engines` items gain `"promptRead", "promptTotal", "written"`, "whole numbers, `null` unless the engine reads, or writes, exactly one request of the model; `promptRead` includes the cached part, `promptTotal` from Strata only". Before the page is closed: one real chat on each engine, one with a reused prompt.
+- **LT6b, the page's counts** (`fe`): brief 134, LT134.21 to .27. After LT5 and LT6a.
+- **LT7, the window keeps the session** (`fe`, one bff test; no bff code), with LT5 or right after it. Brief 134 changes first: section 1 "The session", LT134.6 (the read joins the list), LT134.15 and LT134.17. Done when, in `fe`: the read goes at arrival, at Live updates on and every 5 minutes, hidden and with the gateway off too, its lines unused;
+  none with Live updates off, after the session's end or after the window closes; 401 and 403 lead to LT134.15 and .16; 503 changes nothing and the next turn asks again. In `lt3_gateway_traffic.rs`, on the fake clock: a stream beside a `GET /api/logs/gateway` every 5 minutes is open past the idle limit; one refused by the observer (403) ends the session
+  and the stream at its next heartbeat. They pin routes already built, so they are green from the start. `lt3_the_stream_never_renews_the_session_and_ends_at_the_idle_limit` stays as it is: the stream alone still renews nothing.
+  Docs: `crates/bff/README.md`, `fe/DESIGN.md` "Live state", the Settings > System words if they name the log as the only exception.
 
 **Can wait**: a history, the director's gateways on other machines, the engine's own queue (`/slots`).
 
@@ -5511,7 +5568,7 @@ The web UI's address keeps its own revision (`Bind`, `Port` and `Listen` only), 
 
 **Other places that say 30 minutes** follow by themselves, and their "30 minutes" now reads "the idle limit, 30 minutes by default":
 - the traffic stream, the log stream and the Hugging Face flow (`alive`), the metric windows and every polled read (`peek`);
-- the 5 minute renewal of the log window stays a constant: the floor is chosen for it;
+- the 5 minute renewal of the log window, and of the traffic window (LT7), stays a constant: the floor is chosen for it;
 - the manager keeps no session and no clock: each call names the user and is checked then. The cookie has no `Max-Age`, so it needs no change;
 - in the documents: `crates/bff/README.md` ("A session ends after 30 minutes"), `fe/briefs/api-contract.md`. The other 30 minutes in the code (a Strata prepare's silence, an llama.cpp upgrade's hold) are other rules.
 
@@ -6586,7 +6643,7 @@ models folder. The manager has no log verb, no follower and no sampler.
 
 | Crossing | Authenticated by | An attacker there can | Fails closed |
 | --- | --- | --- | --- |
-| Browser to bff | the session (a `pai` member), the `Host` guard | with a session: read the four masked logs, 4 streams; with step 45's W2 a followed window keeps the session, so an unattended browser stays an administrator | 401; a dead session ends the stream |
+| Browser to bff | the session (a `pai` member), the `Host` guard | with a session: read the four masked logs, 4 streams; with step 45's W2 a followed window keeps the session, as an open traffic window does (LT7), so an unattended browser stays an administrator | 401; a dead session ends the stream |
 | bff to observer | socket mode 0660 group `private-ai-bff`, then `SO_PEERCRED` uid | as the bff: name any current `pai` member, read the four masked logs; no other unit, path or option | peer closed; `not-authorized` for a non-member; 16 connections |
 | Observer to the journal | its account in `systemd-journal` | a compromised observer reads the whole system journal, with no network, no device, no write, its only peer the bff | a child past 5 s killed; caps |
 | bff to the files (Windows) | its service SID, read only | what every local user already reads | read refused: 503 |
@@ -6874,7 +6931,7 @@ reason folds nothing, a gap. New series beside `cpu`, `ram` and `vram:<pci>`:
   `gpu-temp:`, `vram-temp:` with a PCI address `0000:03:00.0`, `%3A` read as `:` (what `encodeURIComponent` writes), else
   400 `metrics-bad-series` with the observer not asked. With a pair that is exactly `poll=1`, whatever other `poll=` stands beside it (the reading that
   renews less), the session is `peeked`, so a page or a
-  window that refreshes by itself never keeps a session alive (step 45's exception is for a followed log only); without
+  window that refreshes by itself never keeps a session alive (the exceptions: a followed log, step 45, and the traffic window, LT7); without
   it `current`, the user's act. The answer's shape is unchanged.
 
 The caps hold: 132 series of 720 points at about 55 bytes are about 5.2 MB, under the bff's 8 MiB.

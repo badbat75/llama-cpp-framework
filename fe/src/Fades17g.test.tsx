@@ -4,6 +4,9 @@
 // their own (.skeleton, .skeleton-box, .chip-full, .hint-tip). No transition
 // anywhere. Pinned as stylesheet text, as HearthTokens.test.ts does (jsdom
 // draws no boxes and runs no animation).
+// Brief 132 (LT4c) adds the one exception: the ring of a working row of the
+// traffic tree, under the board's data-motion="on", with its own keyframes,
+// outside the media block since a user may turn it on.
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test } from 'vitest'
@@ -32,6 +35,9 @@ const decls = (body: string): { name: string; value: string }[] =>
     }))
 
 const FOUR = ['.chip-full', '.hint-tip', '.skeleton', '.skeleton-box']
+
+const RING =
+  ".gateway-board[data-motion='on'] .gateway-leaf[data-state='working']::after"
 
 // The one block: its header, and its body between the braces.
 const fadeBlock = (): { open: number; close: number; body: string } => {
@@ -81,7 +87,7 @@ test('U17g.1: the only prefers-reduced-motion query is the no-preference one, an
   ).toEqual(['@media (prefers-reduced-motion: no-preference) {'])
 })
 
-test("U17g.1: the block holds the sheet's only animation, and no animation-* longhand exists", () => {
+test("U17g.1: the block holds the fade, the only animation beside brief 132's ring, and no animation-* longhand exists", () => {
   const anim = RULES.flatMap((r) =>
     decls(r.body)
       .filter((d) => /^animation(-|$)/.test(d.name))
@@ -89,20 +95,23 @@ test("U17g.1: the block holds the sheet's only animation, and no animation-* lon
   )
   expect(
     anim.map((a) => a.name),
-    'one animation declaration, written as the shorthand (no animation-name, -duration and so on)',
-  ).toEqual(['animation'])
+    'two animation declarations, written as the shorthand (no animation-name, -duration and so on)',
+  ).toEqual(['animation', 'animation'])
   const block = fadeBlock()
+  const inside = anim.filter((a) => a.at > block.open && a.at < block.close)
+  const outside = anim.filter((a) => !inside.includes(a))
+  expect(inside, 'the fade is inside the block').toHaveLength(1)
   expect(
-    anim[0]!.at > block.open && anim[0]!.at < block.close,
-    'the animation is inside the block, not beside it',
-  ).toBe(true)
+    outside.map((a) => a.sel.replaceAll('"', "'")),
+    'the other one is the ring, only under [data-motion="on"]',
+  ).toEqual([RING])
 })
 
-test('U17g.1: the one @keyframes is from { opacity: 0 } and nothing else', () => {
+test('U17g.1: the fade @keyframes is from { opacity: 0 } and nothing else; the one other is the ring’s gateway-breathe', () => {
   expect(
-    CSS.match(/@keyframes/g)?.length ?? 0,
-    'one @keyframes in the sheet',
-  ).toBe(1)
+    [...CSS.matchAll(/@keyframes\s+([\w-]+)/g)].map((m) => m[1]).slice(1),
+    'two @keyframes in the sheet',
+  ).toEqual(['gateway-breathe'])
   const frames = [
     ...CSS.matchAll(
       /@keyframes\s+([\w-]+)\s*\{\s*from\s*\{\s*opacity:\s*0;?\s*\}\s*\}/g,
@@ -138,10 +147,10 @@ test('U17g.2: the block selects exactly the four placeholders, each once', () =>
 })
 
 test('U17g.2: each of the four gets 150ms ease-out and a name, with no fill mode, delay or iteration', () => {
-  const name = RULES.flatMap((r) =>
+  const name = blockRules().flatMap((r) =>
     decls(r.body).filter((d) => d.name === 'animation'),
   )[0]
-  const keyframes = CSS.match(/@keyframes\s+([\w-]+)/)
+  const keyframes = fadeBlock().body.match(/@keyframes\s+([\w-]+)/)
   expect(keyframes, 'the keyframes name is readable').not.toBeNull()
   const frame = keyframes![1]!
   expect(name, 'the animation declaration exists').toBeDefined()
