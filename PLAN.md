@@ -120,6 +120,8 @@ Open work, by area (each small; take them as one slice per area, a designer brie
   warning icon on one line with its text (`.logs-strip`, shared with the log window); at 1 h and 4 h the axis with times only; one order
   for the Live updates switch and its label, on the page and in the window.
 
+- **"Default" ticked on the older Gateway fields** shows the figure in use, not the default (designer, 2026-12-23; moves pins of briefs 68, 75, 77).
+
 Done when each category's keys are read and saved from its page, each save checked as `pai` checks it, and the web UI's own move ends on the new address.
 
 **Bugs first (user, 2026-12-01):** the open defects come before any other step but 13f. What is left of them:
@@ -588,7 +590,8 @@ configurabili nei settaggi del gateway". Today they are constants (`crates/manag
 - Designed 2026-12-23 (ARCHITECTURE.md "The switching figures as settings (SW)"): nine keys of `gateway.ini`, read live, no restart; the
   stop and start limits take narrow ranges, since the engines' own limits end them first. Slices: SW1 the setting end to end (core,
   manager, bff); SW2 the manager obeys; SW3 the gateway obeys; SW4 `SwitchIdle`, a wait after the last answer, 0 by default (offered,
-  not asked by the user: dropped if he says so); SW5 `pai node set gateway` and the docs; SW6 the page, brief first. SW2 and SW3 need
+  not asked by the user: dropped if he says so); SW5 `pai node set gateway` and the docs; SW6 the page
+  (`fe/briefs/133-switching-figures-and-session-timeout.md`, 133b). SW2 and SW3 need
   SW1, SW4 needs SW2.
 - Done when: each figure the design makes a setting is read and changed in Settings > Gateway and from `pai`, a wrong value is refused with
   a clear text, and a changed stay is seen to rule a switch on this node.
@@ -600,7 +603,7 @@ without a request that uses it (`IDLE` in `crates/bff/src/session.rs`), the only
 
 - Designed 2026-12-23 (ARCHITECTURE.md "The session's idle limit as a setting (ST)"): `bff.ini` `[Bff] SessionIdle`, minutes, 30 by
   default, 15 to 1440 (no "never"), read live, nobody signed out by a change but the sessions already idle past it. Settings > System and
-  `pai node set session-idle`. Slices: ST1 the bff obeys the key; ST2 the manager, the route and `pai` (after SW1); ST3 the page, brief first.
+  `pai node set session-idle`. Slices: ST1 the bff obeys the key; ST2 the manager, the route and `pai` (after SW1); ST3 the page (brief 133, 133a).
 - Done when: the timeout is read and changed in the Settings menu and from `pai`, a wrong value is refused with a clear text, and a
   shortened one is seen to end an idle session on this node.
 
