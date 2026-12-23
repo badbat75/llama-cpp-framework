@@ -635,7 +635,8 @@ test('132 LT132.10: the board is a size container with no lift of its own (134 L
   const leaf = leafOf('/chat/completions', SWIFT)
   expect(styled(leaf, 'display')).toBe('grid')
   expect(styled(leaf, 'grid-template-columns')).toBe(
-    'minmax(0, 1fr) 6rem 11.25rem 4.75rem',
+    // The chips' column as the design review of brief 134 widens it.
+    'minmax(0, 1fr) 6rem 12.75rem 4.75rem',
   )
   const gap = styled(leaf, 'column-gap') ?? styled(leaf, 'gap') ?? ''
   expect(gap.split(/\s+/).at(-1)).toBe('10px')
@@ -827,14 +828,20 @@ test('132 LT132.11 (as 134 LT134.19): Tab: Live updates, Animation, the box, the
       'a[href], button:not([disabled]), input:not([disabled]), select, textarea, [tabindex]:not([tabindex="-1"])',
     ),
   )
-  const i = all.indexOf(main.querySelector('#gateway-routes-live')!)
-  expect(i).toBe(0)
-  expect(all[1]?.id).toBe('gateway-traffic-animation')
-  expect(all[2]?.id).toBe('gateway-routes')
-  expect(all.slice(3).map((a) => a.getAttribute('href'))).toEqual([
-    '#/instances/0f902a3d',
-    '#/instances/39740683',
+  // 135 LT135.7: Collapse all first, and each path's button among the links.
+  expect(all.slice(0, 4).map((e) => e.id)).toEqual([
+    'gateway-traffic-fold',
+    'gateway-routes-live',
+    'gateway-traffic-animation',
+    'gateway-routes',
   ])
+  expect(all.slice(4).some((e) => e.matches('h2 > button'))).toBe(true)
+  expect(
+    all
+      .slice(4)
+      .filter((e) => e.matches('a'))
+      .map((a) => a.getAttribute('href')),
+  ).toEqual(['#/instances/0f902a3d', '#/instances/39740683'])
 })
 
 // ── Strings (section 6) ─────────────────────────────────────────────────

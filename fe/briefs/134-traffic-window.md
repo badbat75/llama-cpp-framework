@@ -148,18 +148,19 @@ The gateway already reads both every 2 s while watched (`crates/gateway/src/spee
 | reading only | `promptRead` and `promptTotal` | `gateway-traffic-count-reading-of`, then the speed when there is one |
 | reading only | `promptRead` alone | `gateway-traffic-count-reading`, then the speed when there is one |
 | answering only | `written` | `gateway-traffic-count-answering`, then the speed when there is one |
-| reading and answering | `promptRead` and `promptTotal` | `gateway-traffic-count-reading-of` with no reading speed, then the answering speed: one line has room for that, and of a long prompt the way it has come says more than its speed |
+| reading and answering | `promptRead` and `promptTotal` | `gateway-traffic-count-reading-of-short` with no reading speed, then the answering speed: one line has room for that, and of a long prompt the way it has come says more than its speed |
 | reading and answering | otherwise | the two speeds, as LT5 |
 | no count | | as LT5 |
 
   A count shows from its first reading, before there is a speed, in place of "Last answer" (which is another request's). Reading 0 is shown with a total ("0 of 43,000"), not without; `written` 0 is not shown.
 - **LT134.24 No guess.** No percentage, no bar, no time left, no expected length of an answer, no count carried on between two readings. `promptRead` above `promptTotal`: the count alone. The figures go with the frame (LT132.15) and with the request: no "last answer" count.
-- **LT134.25 One line.** The number in a `strong`, `tabular-nums`, grouped in the browser's locale, each part (`count`, `speed`) an item that wraps whole. At 960 and 1280 px every row of the table stays 64 px high, up to `163,840 of 163,840` and `1,240 tokens/s`; at 320 px at most one line more. Nothing is announced (LT132.23).
+- **LT134.25 One line.** The number in a `strong`, `tabular-nums`, grouped in the browser's locale, each part (`count`, `speed`) an item that wraps whole. At 960 and 1280 px every row of the table stays 64 px high, up to `163,840 of 163,840` and `1,240 tokens/s`; at 320 px at most one line more. A row is as high idle as with a count, a 27-character label included: the tree never moves when a figure arrives. Nothing is announced (LT132.23).
 - **LT134.26 Strings**: a count and a speed on one line are two items, so a speed after a count of the same phase loses its verb.
 
 | Key | English |
 | --- | --- |
 | `gateway-traffic-count-reading-of` | `Reading {0} of {1} tokens` |
+| `gateway-traffic-count-reading-of-short` | `Reading {0} of {1}` (reading and answering together, so the line fits: design review, 2026-12-23) |
 | `gateway-traffic-count-reading` | `Reading {0} tokens so far` |
 | `gateway-traffic-count-answering` | `Answering, {0} tokens so far` |
 | `gateway-traffic-speed-alone` | `{0} tokens/s` |

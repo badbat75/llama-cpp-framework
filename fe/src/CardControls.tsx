@@ -9,22 +9,34 @@ import { flushSync } from 'react-dom'
 import { Icon } from './Icon.tsx'
 import { t } from './strings.ts'
 
+/** The list of ids stored under `key`, null when there is none to be read. */
+export function readList(key: string): string[] | null {
+  try {
+    const raw = localStorage.getItem(key)
+    if (raw === null) return null
+    const value: unknown = JSON.parse(raw)
+    return Array.isArray(value) &&
+      value.every((one): one is string => typeof one === 'string')
+      ? value
+      : null
+  } catch {
+    return null
+  }
+}
+
+export function writeList(key: string, ids: string[]) {
+  try {
+    localStorage.setItem(key, JSON.stringify(ids))
+  } catch {
+    // The layout is a convenience: the page works without a memory.
+  }
+}
+
 /** The closed cards the page starts with: what is stored, or the defaults. An
  * id the page does not know is ignored. */
 function readClosed(key: string, ids: string[], defaults: string[]): string[] {
-  try {
-    const raw = localStorage.getItem(key)
-    if (raw === null) return defaults
-    const value: unknown = JSON.parse(raw)
-    if (
-      !Array.isArray(value) ||
-      !value.every((one): one is string => typeof one === 'string')
-    )
-      return defaults
-    return ids.filter((id) => value.includes(id))
-  } catch {
-    return defaults
-  }
+  const value = readList(key)
+  return value === null ? defaults : ids.filter((id) => value.includes(id))
 }
 
 export type CardMemory = {
@@ -54,11 +66,7 @@ export function useCardMemory(
   /** Puts the closed set in order and stores it. */
   const keep = (next: string[]): string[] => {
     const ordered = ids.filter((id) => next.includes(id))
-    try {
-      localStorage.setItem(key, JSON.stringify(ordered))
-    } catch {
-      // The layout is a convenience: the page works without a memory.
-    }
+    writeList(key, ordered)
     return ordered
   }
 

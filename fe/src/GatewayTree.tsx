@@ -5,7 +5,15 @@
 import { useEffect, useId, useLayoutEffect, useRef } from 'react'
 import { nodeLine, rowLine, type Box } from './gatewayLines.ts'
 import { Motion } from './gatewayMotion.ts'
-import { at, type Counts, type Live, type Rates } from './gatewayTraffic.ts'
+import {
+  at,
+  branchOf,
+  foldLive,
+  type Counts,
+  type Live,
+  type Rates,
+} from './gatewayTraffic.ts'
+import { Icon } from './Icon.tsx'
 import { instanceName, type Switching } from './Instances.tsx'
 import { instanceHref } from './route.ts'
 import { StateShape, stateLabel } from './StateBadge.tsx'
@@ -134,23 +142,20 @@ const lineState = (c: Counts | undefined) =>
         ? 'working'
         : undefined
 
-/** A text with one `{0}`, the value in its place in a `strong`. */
-function Strong({ text, value }: { text: string; value: string }) {
-  const [before, after] = text.split('{0}')
-  return (
-    <>
-      {before}
-      <strong>{value}</strong>
-      {after}
-    </>
-  )
+/** A text with `{0}`, `{1}`, each value in its place in a `strong`. */
+function Strong({ text, values }: { text: string; values: string[] }) {
+  return text
+    .split(/\{(\d)\}/)
+    .map((part, i) =>
+      i % 2 === 0 ? part : <strong key={i}>{values[Number(part)]}</strong>,
+    )
 }
 
 function Serving({ counts }: { counts: Counts }) {
   const n = counts.reading + counts.working + counts.answering
   return (
     <span className={n === 0 ? 'gateway-serving muted' : 'gateway-serving'}>
-      <Strong text={t('gateway-traffic-serving')} value={String(n)} />
+      <Strong text={t('gateway-traffic-serving')} values={[String(n)]} />
     </span>
   )
 }
@@ -209,36 +214,87 @@ function rate(n: number) {
   })
 }
 
-/** The figure that fits what the row does, else the last answer's, labelled
- * (LT132.20). One line high when it has none. */
+/** A figure of the speed's line, an item that wraps whole. */
+function Figure({ text, values }: { text: string; values: string[] }) {
+  return (
+    <span>
+      <Strong text={text} values={values} />
+    </span>
+  )
+}
+
+/** The count and speed that fit what the row does (brief 134 LT134.23), else
+ * the last answer's speed, labelled (LT132.20). One line high when it has
+ * none. */
 function Speed({ counts, rates }: { counts?: Counts; rates?: Rates }) {
   let body = null
   let last: string | null = null
   if (counts !== undefined && rates !== undefined) {
-    const { readingRate, answeringRate } = rates
-    const reading = counts.reading + counts.working > 0 ? readingRate : null
-    const answering =
-      counts.answering + counts.working > 0 ? answeringRate : null
+    const reading = counts.reading + counts.working > 0
+    const answering = counts.answering + counts.working > 0
+    const both = reading && answering
+    const readingRate = reading ? rates.readingRate : null
+    const answeringRate = answering ? rates.answeringRate : null
+    const read = reading ? rates.promptRead : null
+    const total =
+      read !== null && rates.promptTotal !== null && read <= rates.promptTotal
+        ? rates.promptTotal
+        : null
+    let count = null
+    if (read !== null && total !== null)
+      count = (
+        <Figure
+          text={
+            both
+              ? t('gateway-traffic-count-reading-of-short')
+              : t('gateway-traffic-count-reading-of')
+          }
+          values={[read.toLocaleString(), total.toLocaleString()]}
+        />
+      )
+    else if (!both && read !== null && read > 0)
+      count = (
+        <Figure
+          text={t('gateway-traffic-count-reading')}
+          values={[read.toLocaleString()]}
+        />
+      )
+    else if (!reading && answering && rates.written)
+      count = (
+        <Figure
+          text={t('gateway-traffic-count-answering')}
+          values={[rates.written.toLocaleString()]}
+        />
+      )
+    // Beside a count of its own phase a speed needs no verb.
+    const alone =
+      count !== null && !both ? (readingRate ?? answeringRate) : null
+    const withVerb = count === null || both
+    const readingSaid = count === null ? readingRate : null
+    const answeringSaid = withVerb ? answeringRate : null
     const before = rates.lastReadingRate
     const after = rates.lastAnsweringRate
-    if (reading !== null || answering !== null)
+    if (count !== null || readingSaid !== null || answeringSaid !== null)
       body = (
         <>
-          {reading !== null && (
-            <span>
-              <Strong
-                text={t('gateway-traffic-speed-reading')}
-                value={rate(reading)}
-              />
-            </span>
+          {count}
+          {alone !== null && (
+            <Figure
+              text={t('gateway-traffic-speed-alone')}
+              values={[rate(alone)]}
+            />
           )}
-          {answering !== null && (
-            <span>
-              <Strong
-                text={t('gateway-traffic-speed-answering')}
-                value={rate(answering)}
-              />
-            </span>
+          {readingSaid !== null && (
+            <Figure
+              text={t('gateway-traffic-speed-reading')}
+              values={[rate(readingSaid)]}
+            />
+          )}
+          {answeringSaid !== null && (
+            <Figure
+              text={t('gateway-traffic-speed-answering')}
+              values={[rate(answeringSaid)]}
+            />
           )}
         </>
       )
@@ -256,6 +312,104 @@ function Speed({ counts, rates }: { counts?: Counts; rates?: Rates }) {
       }
     >
       {last ?? body}
+    </span>
+  )
+}
+
+/** The states a folded path counts its rows by, in the order said (brief 135
+ * LT135.9); any other state comes after. */
+const STATES = [
+  'failed',
+  'activating',
+  'deactivating',
+  'active',
+  'on-request',
+  'inactive',
+]
+
+const rank = (state: string) => {
+  const i = STATES.indexOf(state)
+  return i < 0 ? STATES.length : i
+}
+
+function FoldStates({ rows }: { rows: Row[] }) {
+  const states = new Map<string, number>()
+  for (const row of rows) {
+    const state = row.onRequest ? 'on-request' : row.instance.state
+    states.set(state, (states.get(state) ?? 0) + 1)
+  }
+  const notes = rows.filter((row) => row.reason !== null).length
+  return (
+    <>
+      <span className="gateway-fold-states">
+        {[...states]
+          .sort(([a], [b]) => rank(a) - rank(b))
+          .map(([state, n]) => {
+            const onRequest = state === 'on-request'
+            return (
+              <span key={state} data-word={onRequest ? state : undefined}>
+                <StateShape state={onRequest ? 'inactive' : state} />
+                {t(
+                  'gateway-traffic-fold-state',
+                  String(n),
+                  onRequest
+                    ? t('gateway-routes-on-request')
+                    : stateLabel(state),
+                )}
+              </span>
+            )
+          })}
+      </span>
+      {notes > 0 && (
+        <span className="muted">
+          {t('gateway-traffic-fold-notes', String(notes))}
+        </span>
+      )}
+    </>
+  )
+}
+
+/** A folded path's speeds, each phase apart: the sum over the rows in it, none
+ * when one of them has no rate, or a request no row carries is in the phase
+ * (LT135.11). */
+function FoldSpeed({
+  own,
+  rows,
+}: {
+  /** The path's own counts: the requests no row carries. */
+  own?: Counts
+  rows: { counts?: Counts; rates?: Rates }[]
+}) {
+  const sum = (
+    phase: 'reading' | 'answering',
+    key: 'readingRate' | 'answeringRate',
+  ) => {
+    const of = rows.filter(
+      ({ counts }) => counts && counts[phase] + counts.working > 0,
+    )
+    return (own !== undefined && own[phase] + own.working > 0) ||
+      of.length === 0 ||
+      of.some(({ rates }) => (rates?.[key] ?? null) === null)
+      ? null
+      : of.reduce((all, { rates }) => all + rates![key]!, 0)
+  }
+  const reading = sum('reading', 'readingRate')
+  const answering = sum('answering', 'answeringRate')
+  if (reading === null && answering === null) return null
+  return (
+    <span className="gateway-leaf-speed">
+      {reading !== null && (
+        <Figure
+          text={t('gateway-traffic-speed-reading')}
+          values={[rate(reading)]}
+        />
+      )}
+      {answering !== null && (
+        <Figure
+          text={t('gateway-traffic-speed-answering')}
+          values={[rate(answering)]}
+        />
+      )}
     </span>
   )
 }
@@ -317,6 +471,8 @@ export default function GatewayTree({
   live,
   legend,
   motion,
+  folded,
+  onFold,
 }: {
   /** The path the Gateway node shows. */
   path: string
@@ -327,6 +483,9 @@ export default function GatewayTree({
   legend: boolean
   /** The Animation switch. */
   motion: boolean
+  /** The folded branches (`branchOf`), and a press on one's button. */
+  folded: string[]
+  onFold: (branch: string) => void
 }) {
   const id = useId()
   const tree = useRef<HTMLDivElement>(null)
@@ -336,7 +495,8 @@ export default function GatewayTree({
   const unknown = blocks.some((block) => block.path === null)
 
   // New content is drawn before it is painted; a change of size once a frame.
-  const content = JSON.stringify([blocks, live])
+  const shown = live && foldLive(live, blocks, folded)
+  const content = JSON.stringify([blocks, shown, folded])
   const waves = useRef<Motion | null>(null)
   useLayoutEffect(() => {
     waves.current = new Motion(svg.current!)
@@ -344,8 +504,8 @@ export default function GatewayTree({
   }, [])
   useLayoutEffect(() => {
     draw(tree.current!, svg.current!, waves.current!)
-    waves.current!.update(live, motion)
-    // `content` stands for `live`, which is a new object at every render.
+    waves.current!.update(shown, motion)
+    // `content` stands for `shown`, which is a new object at every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [content, motion])
   useEffect(() => {
@@ -414,9 +574,19 @@ export default function GatewayTree({
             {live && <Chips counts={live.gateway} />}
           </div>
           {blocks.map((block, n) => {
+            const branch = branchOf(block)
+            const closed = branch !== null && folded.includes(branch)
             const node =
-              block.path === null ? undefined : live?.nodes[block.key]
+              block.path === null && !closed
+                ? undefined
+                : shown?.nodes[block.key]
             const own = live?.rows[at(block, null)]
+            const name =
+              block.endpoint === null ? (
+                t('gateway-traffic-unknown-paths')
+              ) : (
+                <code className="mono">{block.endpoint}</code>
+              )
             return (
               <div className="gateway-path" key={block.key}>
                 <div
@@ -425,10 +595,22 @@ export default function GatewayTree({
                   data-state={lineState(node?.own)}
                 >
                   <h2 id={`${id}-${n}`}>
-                    {block.endpoint === null ? (
-                      t('gateway-traffic-unknown-paths')
+                    {branch === null ? (
+                      name
                     ) : (
-                      <code className="mono">{block.endpoint}</code>
+                      <button
+                        type="button"
+                        aria-expanded={!closed}
+                        aria-controls={closed ? undefined : `${id}-${n}-rows`}
+                        onClick={(e) => {
+                          // Safari leaves a clicked button unfocused (LT135.6).
+                          e.currentTarget.focus()
+                          onFold(branch)
+                        }}
+                      >
+                        {name}
+                        <Icon name="chevron-down" />
+                      </button>
                     )}
                   </h2>
                   {block.endpoint === null && (
@@ -436,35 +618,50 @@ export default function GatewayTree({
                       {t('gateway-traffic-unknown-paths-hint')}
                     </p>
                   )}
+                  {closed && <FoldStates rows={block.rows} />}
                   {node && !block.self && (
                     <>
                       <Serving counts={node.all} />
                       <Chips counts={node.own} />
                     </>
                   )}
+                  {closed && (
+                    <FoldSpeed
+                      own={live?.nodes[block.key]?.own}
+                      rows={block.rows.map((row) => ({
+                        counts: live?.rows[at(block, row)],
+                        rates: live?.speeds[row.key],
+                      }))}
+                    />
+                  )}
                 </div>
-                {(block.self || block.rows.length > 0 || !unknown) && (
-                  <ul role="list" aria-labelledby={`${id}-${n}`}>
-                    {block.self ? (
-                      <li data-self="" data-line={at(block, null)}>
-                        {t('gateway-traffic-self')}
-                        {own && <Chips counts={own} />}
-                      </li>
-                    ) : block.rows.length === 0 ? (
-                      <li className="muted">{t('gateway-traffic-none')}</li>
-                    ) : (
-                      block.rows.map((row) => (
-                        <Leaf
-                          key={row.key}
-                          line={at(block, row)}
-                          row={row}
-                          counts={live?.rows[at(block, row)]}
-                          rates={live?.speeds[row.key]}
-                        />
-                      ))
-                    )}
-                  </ul>
-                )}
+                {!closed &&
+                  (block.self || block.rows.length > 0 || !unknown) && (
+                    <ul
+                      id={`${id}-${n}-rows`}
+                      role="list"
+                      aria-labelledby={`${id}-${n}`}
+                    >
+                      {block.self ? (
+                        <li data-self="" data-line={at(block, null)}>
+                          {t('gateway-traffic-self')}
+                          {own && <Chips counts={own} />}
+                        </li>
+                      ) : block.rows.length === 0 ? (
+                        <li className="muted">{t('gateway-traffic-none')}</li>
+                      ) : (
+                        block.rows.map((row) => (
+                          <Leaf
+                            key={row.key}
+                            line={at(block, row)}
+                            row={row}
+                            counts={live?.rows[at(block, row)]}
+                            rates={live?.speeds[row.key]}
+                          />
+                        ))
+                      )}
+                    </ul>
+                  )}
               </div>
             )
           })}

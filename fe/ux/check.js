@@ -6804,15 +6804,93 @@ const STATES = [
     opens: [{ wait: `#gateway-traffic-note:has-text("${sentence}")` }],
     expect: [{ selector: '#gateway-routes .gateway-serving', absent: true }],
   })),
+  // Brief 135 section 7: folded branches. `script` presses, as a click would.
+  ...[
+    ['traffic-folded', 'gwroutes=two&traffic=mix', '#gateway-traffic-fold', [
+      { selector: '#gateway-routes li.gateway-leaf', absent: true },
+      { selector: '#gateway-traffic-fold', text: S['cards-expand-all'] },
+      { selector: '#gateway-routes .gateway-fold-states >> nth=0', count: 1 },
+      { selector: '#gateway-routes .gateway-path .gateway-serving >> nth=0', count: 1 },
+      { selector: '#gateway-routes .gateway-path .gateway-chips >> nth=0', count: 1 },
+      { selector: '#gateway-routes path.gateway-wave[data-direction="in"][d^="M"] >> nth=0', count: 1 },
+      { selector: '#gateway-routes path.gateway-wave[data-direction="out"][d^="M"] >> nth=0', count: 1 },
+    ]],
+    ['traffic-folded-one', 'gwroutes=two&traffic=mix', '#gateway-routes h2 button:has-text("/chat/completions")', [
+      { selector: '#gateway-routes h2 button[aria-expanded="false"]', count: 1 },
+      { selector: '#gateway-routes li.gateway-leaf >> nth=0', count: 1 },
+      { selector: '#gateway-traffic-fold', text: S['cards-collapse-all'] },
+    ]],
+    ['traffic-folded-down', 'gwroutes=down', '#gateway-traffic-fold', [
+      { selector: '#gateway-routes .gateway-fold-states >> nth=0', text: fillS('gateway-traffic-fold-state', '1', S['instance-state-failed']) },
+    ]],
+    ['traffic-folded-notes', 'turns=wait&gwroutes=wait', '#gateway-traffic-fold', [
+      { selector: '#gateway-routes .gateway-path span.muted >> nth=0', text: fillS('gateway-traffic-fold-notes', '2') },
+    ]],
+    ['traffic-folded-many', 'gwroutes=many', '#gateway-traffic-fold', [
+      { selector: '#gateway-routes .gateway-fold-states >> nth=0', text: fillS('gateway-traffic-fold-state', '20', S['instance-state-active']) },
+    ]],
+    ['traffic-folded-unknown', 'gwroutes=old&traffic=old', '#gateway-traffic-fold', [
+      { selector: '#gateway-routes p.muted', text: S['gateway-traffic-unknown-paths-hint'], count: 1 },
+      { selector: '#gateway-routes .gateway-fold-states', count: 1 },
+      { selector: '#gateway-routes .gateway-serving', absent: true },
+    ]],
+  ].map(([name, extra, press, expect]) => ({
+    name,
+    set: `session=admin&settings=gwactive&gwkeys=empty&${extra}`,
+    hash: '#/traffic',
+    probe: ['gateway-tree', 'gateway-fold-states', 'gateway-fold-ring'],
+    opens: [
+      { wait: '#gateway-routes li.gateway-leaf >> nth=0' },
+      { click: '#gateway-traffic-animation', then: '#gateway-traffic-animation:not(:checked)' },
+      { click: press, then: '#gateway-routes h2 button[aria-expanded="false"] >> nth=0' },
+      // `expect` is read before `opens`: what the press makes is waited for here.
+      ...expect.map((want) =>
+        want.absent
+          ? { gone: want.selector }
+          : { wait: want.text === undefined ? want.selector : `${want.selector.replace(/ >> nth=0$/, '')}:has-text("${want.text}") >> nth=0` },
+      ),
+    ],
+    expect: [],
+  })),
+  // Design review of brief 134 (LT134.25): a 27-character label; the chat row
+  // has a count, the same instance's other rows are idle.
+  ...['count-read', 'count-write', 'count-both'].map((traffic) => ({
+    name: `traffic-label-${traffic}`,
+    set: `session=admin&settings=gwactive&gwkeys=empty&gwroutes=label27&traffic=${traffic}`,
+    hash: '#/traffic',
+    probe: ['gateway-tree', 'gateway-rows-960'],
+    opens: [
+      { wait: '#gateway-routes .gateway-leaf-speed strong >> nth=0' },
+      { click: '#gateway-traffic-animation', then: '#gateway-traffic-animation:not(:checked)' },
+    ],
+    expect: [],
+  })),
+  // Brief 134 LT134.27: the engine's own counts.
+  ...[
+    ['traffic-count-read', 'count-read', fillS('gateway-traffic-count-reading-of', '12,400', '43,000')],
+    ['traffic-count-write', 'count-write', fillS('gateway-traffic-count-answering', '1,204')],
+    ['traffic-count-both', 'count-both', fillS('gateway-traffic-count-reading-of-short', '163,840', '163,840')],
+  ].map(([name, traffic, words]) => ({
+    name,
+    set: `session=admin&settings=gwactive&gwkeys=empty&gwroutes=two&traffic=${traffic}`,
+    hash: '#/traffic',
+    probe: 'gateway-tree',
+    opens: [
+      { wait: `#gateway-routes .gateway-leaf-speed:has-text("${words}") >> nth=0` },
+      { click: '#gateway-traffic-animation', then: '#gateway-traffic-animation:not(:checked)' },
+    ],
+    expect: [{ selector: '#gateway-routes li.gateway-leaf', count: 4 }],
+  })),
   {
     name: 'traffic-off',
     // 134 LT134.11: the gateway stopped: the words, both switches, no board.
     set: 'session=admin&settings=ok&gwroutes=unreachable',
     hash: '#/traffic',
-    probe: 'gateway-tree',
+    probe: ['gateway-tree', 'gateway-settings-link'],
     opens: [{ wait: '#gateway-routes-message' }],
     expect: [
       { selector: '#gateway-routes-message', text: S['gateway-routes-off'] },
+      { selector: '#gateway-routes-message a[href="#/settings/gateway"][target="_blank"]', text: S['gateway-traffic-open-settings'], count: 1 },
       { selector: '.traffic-bar input[role="switch"]', count: 2 },
       { selector: '#gateway-routes .gateway-board', absent: true },
     ],
@@ -10745,6 +10823,33 @@ async function gatewayTree(page, width) {
         found.push(`gateway-tree: a link is ${Math.round(r.width)} x ${Math.round(r.height)} px (132 LT132.10)`)
     }
     if (tree === null) return found
+    // Brief 135 section 7: the branch buttons, and the line to each path.
+    for (const b of tree.querySelectorAll('h2 > button')) {
+      const r = b.getBoundingClientRect()
+      const node = b.closest('.gateway-node').getBoundingClientRect()
+      if (r.height < 28) found.push(`gateway-tree: a branch button is ${Math.round(r.height)} px high (135 LT135.2)`)
+      if (r.left < node.left - 1 || r.right > node.right + 1 || r.top < node.top - 1 || r.bottom > node.bottom + 1)
+        found.push('gateway-tree: a branch button leaves its node (135 LT135.2)')
+      const name = (b.querySelector('code') ?? b).getBoundingClientRect()
+      const chevron = b.querySelector('svg').getBoundingClientRect()
+      const oneLine = name.height < 2 * parseFloat(getComputedStyle(b).fontSize)
+      if (oneLine && b.querySelector('code') !== null && Math.abs(name.top + name.height / 2 - chevron.top - chevron.height / 2) > 1)
+        found.push('gateway-tree: the chevron is not centred on the name (135 section 7)')
+    }
+    if (w >= 1280) {
+      const at = tree.querySelector('svg.gateway-lines').getBoundingClientRect()
+      const tips = [...tree.querySelectorAll('svg.gateway-lines path.gateway-line')]
+        .filter((p) => p.getAttribute('d'))
+        .map((p) => {
+          const end = p.getPointAtLength(p.getTotalLength())
+          return [at.left + end.x, at.top + end.y]
+        })
+      for (const n of tree.querySelectorAll('.gateway-path > .gateway-node')) {
+        const r = n.getBoundingClientRect()
+        if (!tips.some(([x, y]) => Math.abs(x - r.left) <= 1 && Math.abs(y - r.top - r.height / 2) <= 1))
+          found.push('gateway-tree: no line ends at the left edge of a path node (135 section 7)')
+      }
+    }
     const rights = [...tree.querySelectorAll('li.gateway-leaf .gateway-serving')].map((e) => e.getBoundingClientRect().right)
     if (w >= 1280 && rights.length > 0 && Math.max(...rights) - Math.min(...rights) > 1)
       found.push('gateway-tree: the right edges of the numbers differ (132 section 7)')
@@ -10781,6 +10886,100 @@ async function gatewayTree(page, width) {
     }
     return found
   }, width)
+}
+
+/** Design review of brief 134 (LT134.25): at 960 px the rows of one instance
+ *  are as high idle as with a count, 64 px with the name on one line. */
+async function gatewayRows960(page, width) {
+  if (width !== 1280) return []
+  const size = page.viewportSize()
+  await page.setViewportSize({ width: 960, height: size.height })
+  await page.waitForTimeout(200)
+  const found = await page.evaluate(() => {
+    const found = []
+    const rows = [...document.querySelectorAll('li.gateway-leaf')].filter((l) =>
+      l.textContent.includes('Strata Swift'),
+    )
+    if (rows.length < 2) return ['gateway-rows-960: not two rows of the labelled instance']
+    const heights = rows.map((l) => Math.round(l.getBoundingClientRect().height))
+    if (Math.max(...heights) - Math.min(...heights) > 1)
+      found.push(`gateway-rows-960: rows of ${heights.join(', ')} px, idle and counting (134 LT134.25)`)
+    if (Math.max(...heights) > 66)
+      found.push(`gateway-rows-960: a row is ${Math.max(...heights)} px high at 960 px, not 64 (134 LT134.25)`)
+    return found
+  })
+  await page.setViewportSize(size)
+  return found
+}
+
+/** Design review (LT135.5): reached by Tab, the fold button's focus ring is
+ *  whole inside the window, the bar 56 px at most. */
+async function gatewayFoldRing(page) {
+  const button = page.locator('#gateway-traffic-fold')
+  if ((await button.count()) === 0) return []
+  await page.evaluate(() => document.querySelector('main h1').focus())
+  await page.keyboard.press('Tab')
+  return page.evaluate((wide) => {
+    const found = []
+    const b = document.querySelector('#gateway-traffic-fold')
+    if (document.activeElement !== b) return ['gateway-fold-ring: Tab from the h1 did not reach the button']
+    const cs = getComputedStyle(b)
+    const ring = parseFloat(cs.outlineWidth) + parseFloat(cs.outlineOffset)
+    const r = b.getBoundingClientRect()
+    if (cs.outlineStyle === 'none') found.push('gateway-fold-ring: no focus ring')
+    if (r.top - ring < -0.5 || r.left - ring < -0.5 || r.right + ring > window.innerWidth + 0.5)
+      found.push(`gateway-fold-ring: the ring passes the window, top at ${(r.top - ring).toFixed(1)} px`)
+    const bar = document.querySelector('.traffic-bar').getBoundingClientRect()
+    if (wide && bar.height > 56) found.push(`gateway-fold-ring: the bar is ${Math.round(bar.height)} px high`)
+    b.blur()
+    return found
+  }, page.viewportSize().width >= 960)
+}
+
+/** Design review: the off Message's link keeps its icon on the row of its last
+ *  words. */
+async function gatewaySettingsLink(page) {
+  return page.evaluate(() => {
+    const a = document.querySelector('#gateway-routes-message a')
+    if (a === null) return ['gateway-settings-link: no link']
+    const words = document.createTreeWalker(a, NodeFilter.SHOW_TEXT)
+    let last = null
+    for (let n = words.nextNode(); n !== null; n = words.nextNode())
+      if (n.textContent.trim() !== '' && n.parentElement.closest('.visually-hidden') === null) last = n
+    const range = document.createRange()
+    range.selectNodeContents(last)
+    const line = [...range.getClientRects()].filter((r) => r.width > 0).at(-1)
+    const icon = a.querySelector('svg').getBoundingClientRect()
+    const mid = icon.top + icon.height / 2
+    return mid > line.top && mid < line.bottom && icon.left >= line.left
+      ? []
+      : [`gateway-settings-link: the icon (${Math.round(mid)} px) is off the row of the last words (${Math.round(line.top)} to ${Math.round(line.bottom)})`]
+  })
+}
+
+/** Design review: a folded path's dot stands clearly nearer its own word than
+ *  the item before it. */
+async function gatewayFoldStates(page) {
+  return page.evaluate(() => {
+    const found = []
+    for (const list of document.querySelectorAll('.gateway-fold-states')) {
+      const items = [...list.children]
+      for (let i = 1; i < items.length; i++) {
+        const dot = items[i].querySelector('.shape').getBoundingClientRect()
+        const before = items[i - 1].getBoundingClientRect()
+        if (Math.abs(before.top - items[i].getBoundingClientRect().top) > 1) continue
+        const range = document.createRange()
+        range.setStartAfter(items[i].querySelector('.shape'))
+        range.setEnd(items[i], items[i].childNodes.length)
+        const word = [...range.getClientRects()].find((r) => r.width > 0)
+        const own = word.left - dot.right
+        const other = dot.left - before.right
+        if (own + 4 > other)
+          found.push(`gateway-fold-states: a dot is ${Math.round(own)} px from its word, ${Math.round(other)} px from the one before`)
+      }
+    }
+    return found
+  })
 }
 
 async function gatewayKeysTable(page, width) {
@@ -12460,6 +12659,10 @@ const PROBES = {
   'gateway-switching': gatewaySwitching,
   'gateway-url-port': gatewayUrlPort,
   'gateway-tree': gatewayTree,
+  'gateway-rows-960': gatewayRows960,
+  'gateway-fold-ring': gatewayFoldRing,
+  'gateway-settings-link': gatewaySettingsLink,
+  'gateway-fold-states': gatewayFoldStates,
   'strip-icon-row': stripIconRow,
   'draft-rows': draftRows,
   'ngram': ngramCard,

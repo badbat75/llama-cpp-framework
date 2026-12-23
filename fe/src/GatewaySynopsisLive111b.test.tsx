@@ -371,7 +371,9 @@ test('111b GS111.13a (as 134 LT134.11): active with a list, off, then answering 
   expect(
     sectionOf().querySelector('#gateway-routes-message')?.textContent,
     'the off Message',
-  ).toBe(en('gateway-routes-off'))
+  ).toBe(
+    `${en('gateway-routes-off')} ${en('gateway-traffic-open-settings')} ${en('gateway-traffic-opens-tab')}`,
+  )
   expect(sectionOf().querySelector('.gateway-board')).toBeNull()
   expect(liveOf()!.querySelector('time'), 'no old Updated time').toBeNull()
   await step(5000)
@@ -641,7 +643,7 @@ test('111b GS111.18 (as 134 LT134.11): when the gateway stops the window shows t
   await step(5000)
   const n = reads(bff)
   expect(text(sectionOf().querySelector('#gateway-routes-message'))).toBe(
-    en('gateway-routes-off'),
+    `${en('gateway-routes-off')} ${en('gateway-traffic-open-settings')} ${en('gateway-traffic-opens-tab')}`,
   )
   await step(10_000)
   expect(reads(bff)).toBe(n + 2)
@@ -806,11 +808,19 @@ test('111b GS111.20 (as 134 LT134.19): the Live updates and Animation Switches, 
     main.querySelectorAll<HTMLElement>('a[href^="#/instances/"]'),
   )
   expect(links.length).toBeGreaterThan(1)
+  // 135 LT135.7: Collapse all first, then each path's button before its links.
+  const branches = Array.from(
+    main.querySelectorAll<HTMLElement>('.gateway-path'),
+  ).flatMap((p) =>
+    Array.from(p.querySelectorAll<HTMLElement>('h2 button, a[href]')),
+  )
+  expect(branches.filter((e) => e.tagName === 'BUTTON')).not.toEqual([])
   expect(all).toEqual([
+    main.querySelector('#gateway-traffic-fold'),
     switchOf(),
     main.querySelector('#gateway-traffic-animation'),
     main.querySelector('#gateway-routes'),
-    ...links,
+    ...branches,
   ])
   expect(statusOf().getAttribute('tabindex')).toBeNull()
 })

@@ -72,6 +72,10 @@ export class Motion {
     }
     for (const line of before.values())
       for (const direction of DIRECTIONS) this.drop(line, direction)
+    // A pulse on a line that is gone ends with it.
+    for (const pulse of this.pulses.keys())
+      if (!this.lines.has(pulse.slice(pulse.indexOf(' ') + 1)))
+        this.pulses.delete(pulse)
   }
 
   /** What the frame held says, and whether it moves. */

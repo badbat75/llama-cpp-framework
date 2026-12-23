@@ -17,9 +17,11 @@ import {
   sessionRevoked,
 } from './api.ts'
 import GatewayTree, { type Block, type Row } from './GatewayTree.tsx'
+import { readList, writeList } from './CardControls.tsx'
 import { NewTabLink } from './WindowLink.tsx'
 import { Icon } from './Icon.tsx'
 import {
+  branchOf,
   liveOf,
   rowKey,
   useTraffic,
@@ -392,6 +394,9 @@ async function readUnit() {
   }
 }
 
+/** Where the folded branches are remembered (brief 135 LT135.16). */
+const FOLDED_KEY = 'pai-cards:traffic'
+
 const hasModels = (paths: RoutePath[]) => paths.some((p) => p.models.length > 0)
 
 export default function GatewayRoutes({
@@ -414,6 +419,8 @@ export default function GatewayRoutes({
   const [ended, setEnded] = useState(false)
   const [notInstalled, setNotInstalled] = useState(false)
   const signIn = useSignInDialog('session-sign-in')
+  // Read once, before the tree is first drawn (LT135.17).
+  const [folded, setFolded] = useState(() => readList(FOLDED_KEY) ?? [])
   // The rows the stream has shown, kept until the window is left.
   const [seen, setSeen] = useState<Seen[]>([])
   const see = useCallback((traffic: Frame['traffic']) => {
@@ -490,10 +497,15 @@ export default function GatewayRoutes({
     [clearTimer],
   )
 
-  /** Notes a focused row link, before an answer that may take its row. */
+  /** Notes a focused row link or fold button, before an answer that may take
+   * it away. */
   const holdFocus = useCallback(() => {
     const active = document.activeElement
-    focused.current = active?.closest('li.gateway-leaf') ? active : null
+    focused.current = active?.closest(
+      'li.gateway-leaf, .gateway-path h2, #gateway-traffic-fold, #gateway-routes-message',
+    )
+      ? active
+      : null
   }, [])
 
   const uninstalled = useCallback(() => {
@@ -636,6 +648,7 @@ export default function GatewayRoutes({
       }
     }
     if (hasGood.current) failed()
+    holdFocus()
     setRead((prev) =>
       prev.kind === 'paths'
         ? prev
@@ -737,7 +750,7 @@ export default function GatewayRoutes({
     if (active === null || active === document.body) focusHeading()
   }, [])
 
-  // The focused link's row left with the answer: the focus goes to the h1
+  // The focused link's row or button left with the answer: the focus goes to the h1
   // (GS111.17, LT132.11).
   useEffect(() => {
     const link = focused.current
@@ -772,6 +785,11 @@ export default function GatewayRoutes({
     void readNow()
   }
 
+  function keepFolded(next: string[]) {
+    setFolded(next)
+    writeList(FOLDED_KEY, next)
+  }
+
   const title = t('gateway-routes-title')
   if (notInstalled)
     return (
@@ -785,6 +803,13 @@ export default function GatewayRoutes({
         </p>
       </>
     )
+
+  const blocks =
+    read.kind === 'paths' && hasModels(read.paths)
+      ? blocksOf(read.paths, rows, seen)
+      : []
+  const branches = blocks.map(branchOf).filter((b) => b !== null)
+  const allFolded = branches.every((b) => folded.includes(b))
 
   let body
   // GW10.26: the way to Start on request, once an instance is listed.
@@ -813,12 +838,19 @@ export default function GatewayRoutes({
           : read.kind === 'starting'
             ? t('gateway-routes-starting')
             : t('gateway-routes-off')}
+        {read.kind === 'off' && (
+          <>
+            {' '}
+            <NewTabLink href="#/settings/gateway">
+              {t('gateway-traffic-open-settings')}
+            </NewTabLink>
+          </>
+        )}
       </p>
     )
   } else if (!hasModels(read.paths)) {
     body = <Empty />
   } else {
-    const blocks = blocksOf(read.paths, rows, seen)
     listed = read.paths.some((p) =>
       p.models.some((m) => m.instances.length > 0),
     )
@@ -828,6 +860,14 @@ export default function GatewayRoutes({
         blocks={blocks}
         live={liveOf(blocks, traffic)}
         motion={motion}
+        folded={folded}
+        onFold={(branch) =>
+          keepFolded(
+            folded.includes(branch)
+              ? folded.filter((b) => b !== branch)
+              : [...folded, branch],
+          )
+        }
         // An older gateway says no endpoints, or has no stream (LT132.22).
         legend={
           traffic.lost !== 'unsupported' &&
@@ -852,6 +892,31 @@ export default function GatewayRoutes({
     <>
       <div className="logs-bar traffic-bar">
         <PageHeading text={title} title={title} />
+        {branches.length > 0 && (
+          <button
+            type="button"
+            id="gateway-traffic-fold"
+            className="secondary"
+            data-turn={allFolded ? undefined : ''}
+            onClick={(e) => {
+              e.currentTarget.focus()
+              if (allFolded) keepFolded([])
+              else
+                keepFolded([
+                  ...folded,
+                  ...branches.filter((b) => !folded.includes(b)),
+                ])
+              say(
+                allFolded
+                  ? t('gateway-traffic-all-open')
+                  : t('gateway-traffic-all-folded'),
+              )
+            }}
+          >
+            <Icon name="chevron-down" />
+            {allFolded ? t('cards-expand-all') : t('cards-collapse-all')}
+          </button>
+        )}
         <div className="gateway-routes-live">
           {updated !== null && (
             <p>

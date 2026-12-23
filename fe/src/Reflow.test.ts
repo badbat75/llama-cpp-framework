@@ -757,7 +757,7 @@ test('10 R1.8 (amended by 64 LO.8: command-word, the words of the moved command;
   // GatewayTraffic132b.test.tsx; LT4c's wave and head in
   // GatewayWaves132c.test.tsx.
   const ofTree = (c: string) =>
-    /^gateway-(board|tree|lines|line|node|path|leaf|serving|chips|legend|wave|head)(-[a-z]+)*$/.test(
+    /^gateway-(board|tree|lines|line|node|path|leaf|serving|chips|legend|wave|head|fold)(-[a-z]+)*$/.test(
       c,
     )
   const ofTensorCard = (id: string) => /tensor|\bot\b/.test(id)

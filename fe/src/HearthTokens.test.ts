@@ -800,8 +800,16 @@ test('H1a.12 guard: the sizes that moved are the controls, and H2a draws with th
       Math.max(px(prop(checkbox, floor)), px(prop(checkbox, size))),
       `108b DB108b.7: the checkbox's own ${size} is at least 24px (2.5.8 by size, not by spacing)`,
     ).toBeGreaterThanOrEqual(24)
+  // Brief 135 (LT135.2): the button of a path that folds is 28 px high at
+  // least, under a selector of the gateway's tree.
+  const foldSizes = sizes.filter((s) => /gateway.*\bbutton\b/.test(s))
+  expect(
+    foldSizes.map((s) => s.slice(s.lastIndexOf(': min-') + 2)),
+    '135 LT135.2: the branch button carries min-height 28px and no other size',
+  ).toEqual(['min-height: 28px'])
   const rest = sizes.filter(
     (s) =>
+      !/gateway.*\bbutton\b/.test(s) &&
       // Brief 132: the tree's sizes are pinned by the cascade
       // (GatewayTree132.test.tsx, LT132.10).
       !/\.gateway-(board|tree|node|path|leaf)|\.gateway-routes-reason/.test(

@@ -5631,9 +5631,35 @@ main:has(> .logs-bar) > button {
   outline-offset: calc(-1 * var(--ring-w));
 }
 
+/* The fold button is a control's height: less room above and below keeps the
+   one row low (brief 134 LT134.7). */
+.traffic-bar {
+  padding-block: 6px;
+}
+
 .traffic-content {
   max-width: 80rem;
   margin-inline: auto;
+}
+
+/* The link after a message's sentence stays with its icon. */
+.traffic-content > p a {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  vertical-align: bottom;
+}
+
+/* Collapse all turns its chevron up (brief 135 LT135.4). */
+.traffic-bar button[data-turn] .icon {
+  rotate: 180deg;
+}
+
+/* Below 45em the heading shares its row with that button (LT135.5). */
+@media (max-width: 44.99875em) {
+  .traffic-bar h1 {
+    flex: 1 1 8rem;
+  }
 }
 
 /* 71 D5: the pending placeholder stands in the box's place and size. */
@@ -6250,6 +6276,53 @@ main:has(> .metric-bar) {
   font-size: var(--fs-md);
 }
 
+/* A path that folds (brief 135 LT135.2): its name is the button, the chevron
+   beside it, with no box of its own. */
+.gateway-path button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  max-width: 100%;
+  min-height: 28px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  color: var(--text);
+  text-align: left;
+}
+
+.gateway-path button:focus-visible {
+  outline-offset: 1px;
+}
+
+.gateway-path button .icon {
+  flex: none;
+}
+
+/* The chevron turns with the state, and nothing is animated. */
+.gateway-path button[aria-expanded='true'] .icon {
+  rotate: 180deg;
+}
+
+/* What a folded path says of its rows (LT135.9): items that wrap whole. */
+.gateway-fold-states {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0 14px;
+  font-size: var(--fs-sm);
+}
+
+.gateway-fold-states > span {
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+}
+
+.gateway-path > .gateway-node > span.muted {
+  font-size: var(--fs-sm);
+}
+
 .gateway-path > ul {
   list-style: none;
   display: grid;
@@ -6266,7 +6339,7 @@ main:has(> .metric-bar) {
    line, which keeps its height. */
 .gateway-tree .gateway-leaf {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 6rem 11.25rem 4.75rem;
+  grid-template-columns: minmax(0, 1fr) 6rem 12.75rem 4.75rem;
   align-content: center;
   align-items: center;
   gap: 0 10px;

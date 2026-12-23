@@ -157,7 +157,10 @@ test.each(['inactive', 'deactivating', 'failed', 'weird'])(
   async (state) => {
     const { main } = await open(notServing(state))
     await waitFor(() => expect(message(main)).not.toBeNull())
-    expect(text(message(main))).toBe(en('gateway-routes-off'))
+    // The link to the gateway's settings follows the sentence.
+    expect(text(message(main))).toBe(
+      `${en('gateway-routes-off')} ${en('gateway-traffic-open-settings')} ${en('gateway-traffic-opens-tab')}`,
+    )
     expect(message(main)!.tagName).toBe('P')
     expect(main.querySelector('h2'), 'no path').toBeNull()
     expect(main.querySelector('ul'), 'no list').toBeNull()

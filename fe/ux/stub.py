@@ -503,13 +503,15 @@ STATE = {
     # `multi` (a second embedder instance, Swift not listed under its new name,
     # a second Swift name not available), `empty` (the path with no model),
     # `unreachable` (503 gateway-unreachable) or `long` (a 64-character model
-    # name served by an instance labelled with 48 characters), `many` (20 text
+    # name served by an instance labelled with 48 characters), `label27`
+    # (Swift's instance labelled with 27), `many` (20 text
     # models, 60 rows), `old` (no instance says its paths, 132 LT4a) or `ended`
     # (401 session-required, brief 134).
     "gwroutes": "two",
     # Brief 132 (LT4b) section 7: `traffic=` shapes the gateway's live stream:
     # `idle` (one frame, zeros), `mix`, `wait` (with gwroutes=twostopped),
-    # `last`, `lost` (503), `full` (429) or `old` (422, an older gateway).
+    # `last`, `lost` (503), `full` (429), `old` (422, an older gateway), or
+    # `count-read`, `count-write`, `count-both` (brief 134 LT134.27).
     "traffic": "idle",
     # Brief 68 section 8.2: `gwopen=` sets the gateway's `open` word in
     # GET /api/settings and in the GET and the PUT 200 of
@@ -637,6 +639,8 @@ def gw_routes(mode):
     elif mode == "long":
         models = [{"name": "Swift-Qwen4-35B-A3B-Q8_K_XL-" + "x" * 36, "available": True, "instances": [
             gw_inst("0f902a3d", "strata", 23622, label="L" * 48)]}]
+    elif mode == "label27":
+        models[1]["instances"][0]["label"] = "Strata Swift 35B long ctx 1"
     elif mode == "onrequest":
         models[0]["instances"][0].update(startable=False, switching=None)
         models[1]["instances"] = [dict(gw_inst("0f902a3d", "strata", 8580, label="NemoChonk Strata", state="inactive",
@@ -678,8 +682,21 @@ def gw_traffic(mode):
         out.update(rates)
         return {"engine": engine, "id": iid, "model": model, **out}
 
+    llama = ("llama.cpp", "39740683", "Qwen3-Embedding-0.6B-Q8_0")
     traffic, engines = [], []
-    if mode == "mix":
+    # Brief 134 LT134.27: the engine's own counts.
+    if mode == "count-read":
+        traffic = [row("/v1/chat/completions", swift, reading=1), row("/v1/embeddings", llama, reading=1)]
+        engines = [speed(swift, readingRate=1240.0, promptRead=12400, promptTotal=43000, written=None),
+                   speed(llama, promptRead=5120, promptTotal=None, written=None)]
+    elif mode == "count-write":
+        traffic = [row("/v1/chat/completions", swift, answering=1)]
+        engines = [speed(swift, answeringRate=41.8, promptRead=None, promptTotal=None, written=1204)]
+    elif mode == "count-both":
+        traffic = [row("/v1/chat/completions", swift, reading=1, answering=1)]
+        engines = [speed(swift, readingRate=1240.0, answeringRate=41.8, promptRead=163840,
+                         promptTotal=163840, written=None)]
+    elif mode == "mix":
         traffic = [row("/v1/chat/completions", swift, reading=1, answering=2),
                    row("/v1/responses", swift, working=1),
                    row("/v1/embeddings", embed, working=1, held=1)]

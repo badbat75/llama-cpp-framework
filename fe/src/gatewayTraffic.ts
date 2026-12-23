@@ -41,8 +41,14 @@ const RATES = [
   'lastAnsweringRate',
 ] as const
 
-/** Tokens per second, null when not known. */
-export type Rates = Record<(typeof RATES)[number], number | null>
+/** The engine's token counts for its one request (brief 134 LT134.21). */
+const TOKENS = ['promptRead', 'promptTotal', 'written'] as const
+
+/** Tokens per second and token counts, null when not known. */
+export type Rates = Record<
+  (typeof RATES)[number] | (typeof TOKENS)[number],
+  number | null
+>
 
 type Speed = Rates & { engine: string; id: string; model: string }
 
@@ -68,9 +74,13 @@ function speedIn(v: unknown): Speed[] {
     typeof v.model !== 'string'
   )
     return []
-  const rates = Object.fromEntries(
-    RATES.map((k) => [k, isCount(v[k]) ? v[k] : null]),
-  ) as Rates
+  const rates = Object.fromEntries([
+    ...RATES.map((k) => [k, isCount(v[k]) ? v[k] : null]),
+    ...TOKENS.map((k) => [
+      k,
+      Number.isInteger(v[k]) && isCount(v[k]) ? v[k] : null,
+    ]),
+  ]) as Rates
   return [{ ...rates, engine: v.engine, id: v.id, model: v.model }]
 }
 
@@ -361,4 +371,35 @@ export function liveOf(blocks: Block[], { frame, answered, pulses }: Traffic) {
   for (const s of frame.engines)
     live.speeds[rowKey(s.model, s.engine, s.id)] = s
   return live
+}
+
+/** What a branch is remembered by (brief 135 LT135.16), null for a path that
+ * does not fold. */
+export const branchOf = (block: Block) =>
+  block.self || block.rows.length === 0 ? null : (block.path ?? 'unknown')
+
+/** The frame as the folded tree says it: a folded path's node holds its own
+ * counts and its rows', and its rows' pulses cross its line (LT135.10, .12). */
+export function foldLive(live: Live, blocks: Block[], folded: string[]): Live {
+  const nodes = { ...live.nodes }
+  const moved = new Map<string, string>()
+  for (const block of blocks) {
+    const branch = branchOf(block)
+    if (branch === null || !folded.includes(branch)) continue
+    const node = live.nodes[block.key]!
+    const own = { ...node.own }
+    for (const row of block.rows) {
+      const line = at(block, row)
+      moved.set(line, block.key)
+      const counts = live.rows[line]!
+      for (const k of [...PHASES, 'answered'] as const) own[k] += counts[k]
+    }
+    // Paths not known has no path of its own to say what is open.
+    nodes[block.key] = { own, all: block.path === null ? own : node.all }
+  }
+  const pulses = live.pulses.map((p) => ({
+    ...p,
+    line: moved.get(p.line) ?? p.line,
+  }))
+  return { ...live, nodes, pulses }
 }

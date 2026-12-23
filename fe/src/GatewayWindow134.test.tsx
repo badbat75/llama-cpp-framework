@@ -604,7 +604,9 @@ test.each<[string, () => Response | Promise<Response>, string]>([
       gatewayEnabled: answer,
     })
     expect(w.enabled()).toBe(1)
-    expect(text(message())).toBe(en(key))
+    expect(text(message())).toBe(
+      key === 'gateway-routes-off' ? offMessage() : en(key),
+    )
     expect(w.traffic()).toBe(0)
     await tick(5000)
     expect(w.routes()).toBe(2)
@@ -628,7 +630,7 @@ test('134 LT134.11: a tree gives way at once when the gateway stops, the stream 
   })
   on = false
   await tick(5000)
-  expect(text(message())).toBe(en('gateway-routes-off'))
+  expect(text(message())).toBe(offMessage())
   expect(tree()).toBeNull()
   expect(w.streams.at(-1)!.closed).toBe(true)
   expect(bar().querySelector('time')).toBeNull()
@@ -638,6 +640,10 @@ test('134 LT134.11: a tree gives way at once when the gateway stops, the stream 
   expect(w.traffic()).toBe(2)
   expect(text(document.querySelector('#gateway-routes-status'))).toBe('')
 })
+
+/** The off Message: the sentence, then the link to the gateway's settings. */
+const offMessage = () =>
+  `${en('gateway-routes-off')} ${en('gateway-traffic-open-settings')} ${en('gateway-traffic-opens-tab')}`
 
 async function expectNotInstalled(w: ReturnType<typeof wire>) {
   expect(document.body.textContent).toContain(
@@ -739,11 +745,14 @@ test('134 LT134.19: with the session ended, Tab: Live updates, Animation, Sign i
   })
   over = true
   await tick(5000)
+  // 135 LT135.7: Collapse all first, the path's button before its link.
   expect(tabStops()).toEqual([
+    document.querySelector('#gateway-traffic-fold'),
     liveSwitch(),
     document.querySelector('#gateway-traffic-animation'),
     signInButton(),
     box(),
+    box().querySelector('h2 button'),
     box().querySelector('a'),
   ])
 })
@@ -803,7 +812,11 @@ test('134 LT134.16: after the dialog’s sign-in the strip empties, the routes a
   await flush()
   await flush()
   expect(text(note())).toBe('')
-  expect(within(main()).queryByRole('button')).toBeNull()
+  // The strip's Sign in is gone: the tree's buttons (brief 135) are all.
+  expect(within(main()).getAllByRole('button')).toEqual([
+    document.querySelector('#gateway-traffic-fold'),
+    box().querySelector('h2 > button'),
+  ])
   expect(w.routes()).toBe(routes + 1)
   expect(w.traffic()).toBe(traffic + 1)
   // Its 5 minutes start again: at most one renewal with the sign-in, then one
