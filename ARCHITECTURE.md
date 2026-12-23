@@ -6647,7 +6647,7 @@ first free `_cpNN`; a new name may equal no entry id, original id or display nam
 by `resolve_entry` (Shadow id, then display-name and `same-as` matches together, several refused); `shadowOf` is `{id, name}`,
 `shadows` absent when none.
 
-## Strata as the second engine (`PLAN.md` steps 13c and 11, R8 and R12; user 2026-11-17, 2026-11-24, 2026-12-16): designed 2026-12-16, four choices decided by the user the same day; S0 to S9 built on Linux 2026-12-16 and 17 (S1 163913b2 to S8c b6b4b1dc, the :8580 switch S9 closed in 6f5a20fc), OOM1 4e0f5684; S10 (Windows) and S11 (the archive) not built, `PLAN.md` step 38
+## Strata as the second engine (`PLAN.md` steps 13c and 11, R8 and R12; user 2026-11-17, 2026-11-24, 2026-12-16): designed 2026-12-16, four choices decided by the user the same day; S0 to S9 built on Linux 2026-12-16 and 17 (S1 163913b2 to S8c b6b4b1dc, the :8580 switch S9 closed in 6f5a20fc), OOM1 4e0f5684; S10 (Windows) designed 2026-12-23 (section (12)), S11 (the archive) open, `PLAN.md` step 38
 
 The user's ask (2026-12-16): "start working to bring in the Strata engine: build, services, packages and configuration
 management". Already decided by the user, not reopened here (`PLAN.md` 13c): the manager writes and launches Strata's own run
@@ -6729,7 +6729,7 @@ What an engine provides (each a method of `Engine`, in `pai-core` unless marked;
 | What | llama.cpp | Strata |
 | --- | --- | --- |
 | Name (the `Engine` record key, `unknown-engine`) | `llama.cpp` | `strata` |
-| Config folder | `/etc/llama.cpp/`, `%ProgramData%\llama.cpp\config\` | `/etc/strata/`, `%ProgramData%\strata\config\` |
+| Config folder | `/etc/llama.cpp/`, `%ProgramData%\llama.cpp\config\` | `/etc/strata/`, `%ProgramData%\private-ai\strata\config\` (section (12), decision 2) |
 | Installed (`versions::installed`) | `/usr/share/private-ai/llama.cpp/versions/llama.cpp` | `/usr/share/private-ai/strata/versions/strata`, `strata-hip`, `strata-cuda` |
 | Unit or service (manager, `ServiceControl` takes `(engine, id)`) | `llama.cpp@<id>.service`, `llama.cpp_<id>` | `strata@<id>.service`, `strata_<id>` |
 | Server profile keys (typed struct, its render and checks) | `ServerConfig`, `[Server]` | `StrataServer`, `[Server]`: below |
@@ -6763,8 +6763,8 @@ holds `/opt/strata/hip/bin/strata` and the file `strata-hip`, section (4)'s tabl
 They differ only on a broken or hand-made install, and each difference fails closed: a version file without its binary
 is offered by the bff and refused by the manager (`strata-backend-not-installed`, relayed); a binary without its version
 file is refused by the bff (`unknown-engine`) before the manager is asked. A rule for later readers: what is shown or
-offered reads the version files; what the manager writes or launches reads the tree. Not on Windows yet (S10): both are
-`None` there today (`versions_dir_of`, `strata_install_dir`).
+offered reads the version files; what the manager writes or launches reads the tree. Not on Windows yet: both are
+`None` there until S10b (`versions_dir_of`, `strata_install_dir`; section (12)).
 
 **Rules that become node-wide** (each read in both folders under `writing`): an instance id, a server profile id and an
 instance profile id are drawn skipping both engines' (DATA-MODEL.md section 1's table gains the second folder); **a port
@@ -7406,11 +7406,8 @@ engine runs from, so its install would itself be the switch. Decided: the separa
 `xtask install strata --backend <b>` installs the newest `strata` and `strata-<b>` of `.\dist\`; an install is an action with
 real effects and needs the user's go-ahead each time (the standing go-ahead covers only the framework's packages).
 
-**Windows.** Strata builds there (strata-framework's `.ps1` scripts, a zip per backend). The design keeps the same shape:
-the service `strata_<id>` created by the manager, `pai-manager run-instance strata <id>` as `NT SERVICE\strata_<id>`,
-`%ProgramData%\strata\config\`, the run config's `exe` and `cwd` from the install. The installer (an MSI per backend, or one
-with both) and the Terminal's per-user component folder under a virtual account are open and designed after the Linux
-milestone runs; until then the Windows code is type-checked only, as `PLAN.md` W15 asks. **macOS**: no Strata (no manager, and
+**Windows**: section (12) (designed 2026-12-23): an administrator's tree found by `HKLM\Software\strata`, the service `strata_<id>` as
+`NT SERVICE\strata_<id>`, our MSI later. **macOS**: no Strata (no manager, and
 strata-framework builds none).
 
 ### (5) Ports, keys, the gateway, the web UI
@@ -8464,6 +8461,114 @@ and this node's real Strata model profile `5e1a6831` (its `native` header only).
   with two different names draws "Card 0" and "Card 1" with no name; two equal names draw the names); no row of the
   backend falls back to the number field. The brief's SG109 criteria otherwise.
 
+### (12) Strata on Windows (S10; designed 2026-12-23, not built)
+
+**Upstream, read 2026-12-23.** Strata runs natively on Windows 10 and 11 x86-64; it does not need WSL.
+
+| Question | Answer | Source |
+| --- | --- | --- |
+| Builds published | Release v0.2.38: an app installer, the Terminal ("Control") as `strata-control-0.1.90-windows-x86_64.zip`, and the engines the release's signed feed names, CUDA (`cuda12`, `cuda13`), HIP (`rdna2`, `rdna3`, `rx9070`, `strixpoint`) and SYCL, one package per card family. The main engine there is 0.1.84, the same version the feed names for Linux; Hy4, Inkling, NemoChonk and q4_lite have CUDA and HIP packages of their own | [the release](https://github.com/Niko1221/Strata/releases/tag/v0.2.38), its `strata-feed.json`; `docs/INSTALL.md`, `docs/AMD_HIP.md` |
+| What builds them | Visual Studio 2022 Build Tools with AMD's TheRock wheels (`terminal/tools/hip/build_windows.bat`) or CUDA (`tools/packaging/build_cuda_windows.py`), on the owner's PC (the `rdna2` package's `BUILD.json`). Upstream's Windows CI runs the CPU preset and the Python tests, no GPU | the same files; `.github/workflows/check.yml` |
+| Layout | Terminal zip: `python\python.exe` (a private CPython), `strata.py`, `serve\`, `bin\strata.cmd`. Engine archive, flat: `strata.exe`, `strata-vision.exe`, `strata-vision-hip.exe`, the HIP runtime, `rocm\bin\`, `rocm\.kpack\`, `licenses\`, and `BUILD.json` whose `lib_dirs` (`rocm/bin`) must be on the engine's `PATH` | the archives' own file lists (Terminal 0.1.90, `hip-rdna2` 0.1.84) |
+| Installed where | Per user, `%LOCALAPPDATA%\Strata\{terminal,components}`, no administrator rights; `terminal\current` is a junction | `install.ps1` of the release; `docs/INSTALL.md` |
+| Stop | No SIGTERM. Ctrl+C, Ctrl+Break and the console's close stop it cleanly. Strata's own background host does it another way: it starts `python.exe -m serve.server ... --owner-fd 0` with a pipe as standard input and closes the pipe; the server then drains and ends its engine | `docs/CLOSING.md`; `terminal/serve/owner_guard.py`; `terminal/strata_control/runtime.py` `_launch` |
+| Orphans | The engine sits in a kill-on-close job object the server holds: it ends when the server ends, however that happens | `terminal/serve/winjob.py` |
+| As a Windows service | Not offered: the request is open, "We have not scheduled it", the command line is the supported path. One user runs the CUDA engine under a service wrapper and reports an access violation in `strata.exe` at each stop, with the next start healthy (0.1.77, open) | [#7077](https://github.com/Niko1221/Strata/issues/7077), [#8999](https://github.com/Niko1221/Strata/issues/8999) |
+
+So S10 is possible, and nothing in it waits for upstream. What stays unproven here is everything a GPU does: no Windows
+machine is available, and the CI runner has no card.
+
+**What this keeps**: the engine enum, Strata's keys, checks and render, the pool verbs, the wire. **What it adds**: the
+found install, the service `strata_<id>`, a launch and a stop of their own, three machine folders. **What it replaces**:
+`%ProgramData%\strata\config\` of sections (1) and (4), where nothing was ever written (decision 2).
+
+**Decisions**
+
+1. **Who installs Strata: an administrator's machine-wide tree, found by a record; our MSI is a later slice.**
+
+   | Option | Cost | Risk | Verdict |
+   | --- | --- | --- | --- |
+   | (a) The user's own upstream install, found by a record | Least code | It sits in one user's profile: a virtual account cannot read it, and widening its rights would let any program of that user replace what a service runs. `strata update` removes the version folder a running instance uses | Rejected |
+   | (b) A tree in our layout, named by `HKLM\Software\strata` `InstallDir`, as llama.cpp's MSI registers itself | One registry read | A tree laid by hand is as safe as its folder's rights; only an administrator can write the record | **Taken, for S10** |
+   | (c) Our MSI, per backend, made from upstream's published archives checked against pinned SHA-256 values: no compile, so the GPU-less runner can build it | An installer source, pins at each Strata release, one card family per HIP package, licence texts | Large downloads; the payload is never run on a card here | **Next, S10f**, writing the same record: no code changes when it lands |
+   | (d) Our MSI, compiled from source as on Linux | A Windows ROCm or CUDA build | Nothing here can compile it or run it | Rejected |
+
+   The tree is Linux's: `<InstallDir>\<hip or cuda>\{engine,shapes,terminal\current}` and `<InstallDir>\share\versions\{strata,strata-<backend>}`.
+   `terminal\current` is a plain folder holding the Terminal zip. `engine\` holds one HIP card family, the installer's choice.
+   A backend is installed when `<b>\terminal\current\python\python.exe` is a file (Linux: `<b>/bin/strata`). With no record,
+   `strata` stays `unknown-engine` as today: every slice below is inert on a node without Strata.
+2. **Folders: `%ProgramData%\private-ai\strata\{config,logs,state}`**, made by the manager. Its parent has the framework MSI's protected DACL, so
+   no user can create the folder first; a new folder directly under `%ProgramData%` has no such protection without an MSI.
+   `config\`: SYSTEM and Administrators full, services (`S-1-5-80-0`) read, users nothing. `logs\`: services modify, users read, as
+   llama.cpp's. `state\`: SYSTEM and Administrators full, services read. **`state\<id>\` is the instance's own**: SYSTEM, Administrators, and modify for
+   `NT SERVICE\strata_<id>` alone. Reason: the render `run@<id>.json` lives there and names the program the server starts, so in a folder
+   every service may write (llama.cpp's `state\`) another instance's account could change it between the write and the read. The manager makes it when it creates the
+   service, before the first start. The DACL is given at creation. The paths go through functions that take the engine
+   (`paths::instance_state_of(engine, id)`, `instance_log_of(engine, id)`), Linux's values unchanged.
+3. **The service.** `strata_<id>`, `pai-manager.exe run-instance strata <id>`, account `NT SERVICE\strata_<id>`, demand start until boot is enabled, as
+   llama.cpp's. `service_name`, `instance_of_service`, `service_spec` and `service_plan` take the engine. **The sync at the manager's start plans each engine
+   from its own record**: a record that is unreadable or names no instance plans nothing for that engine, so it deletes nothing; a missing Strata record is not an error.
+4. **The launch** is a second launch form, not a translation of the Linux one: `<b>\terminal\current\python\python.exe -m serve.server --engine strata
+   --config <run@id.json> --host <h> --port <p> --offline --shutdown-timeout <s> --owner-fd 0`, current directory `terminal\current`, no console window, standard input a pipe the service holds.
+
+   | Way to stop | Verdict |
+   | --- | --- |
+   | Close the pipe of `--owner-fd 0` | **Taken**: the way Strata's own Windows host does it; a crash of `pai-manager` closes the pipe too, so the server still stops cleanly. Cost: `--owner-fd` is hidden from the help, so a release may change it; S10a checks it against the pinned release |
+   | `strata.cmd serve` and Ctrl+Break | Rejected: a service must first give itself a console, and `cmd.exe` stays between the two and handles the break itself |
+   | End the process | Only after the deadline: requests are cut and the engine's memory is not released in order |
+
+   Environment: what `strata.cmd` sets for its private Python (`PYTHONUTF8=1`, `PYTHONNOUSERSITE=1`, no `PYTHONHOME` or `PYTHONPATH`), `STRATA_NO_ACQUIRE=1`
+   (a start never downloads), and `LOCALAPPDATA` and `APPDATA` set to `state\<id>\home`, the counterpart of the Linux unit's `XDG_STATE_HOME`. `STRATA_R9700_Q4_EXACT` as on Linux;
+   `ROCM_KPACK_PATH` is not set (upstream's package finds its own `rocm\.kpack`; unverified without a card).
+   The launch is built inside the service's main, after it has registered: a bind's 30 s wait ahead of the dispatcher would pass the SCM's start limit.
+5. **The render** is `render_run`'s, with three differences on Windows: program names end in `.exe`; `cwd` is resolved without the `\\?\` prefix; `lib_dirs`
+   for hip is the engine folder's `BUILD.json` `lib_dirs` joined to it (an absolute entry or one with `..` is refused, a missing file gives `[]`), since the ROCm DLLs are not beside `strata.exe`. The differences are inputs of the function, so
+   Linux's tests cover them.
+6. **Stop.** The service reports stop pending with a checkpoint every `STOP_TICK`, closes the pipe, and waits `ShutdownTimeout` + 60 s (the server's own steps
+   after the drain take up to 50 s: `docs/CLOSING.md`; the 10 s are a preference). Past it, it ends the server, and the job object ends the engine. No snapshot is saved. A Strata service's preshutdown time and the restart's
+   wait become 360 s (the 300 s maximum of `ShutdownTimeout` + 60); llama.cpp's stay.
+7. **Logs.** The server's output goes to `logs\strata@<id>.log`, the previous run's to `strata@<id>.previous.log`, through llama.cpp's `open_instance_log`; the bff's log route picks the file by engine. The engine's
+   own `strata.log` stays in `state\<id>\`, as on Linux.
+8. **Stays `not-on-this-os`**: the scan and the prepare (Strata's own tools run as a separate low-privilege job, and Windows has no such job, not even llama.cpp's
+   download), `pai strata import` (`strata.conf` is a Linux file). The scan answers `unknown-engine` off Linux today: on Windows it must say `not-on-this-os`, since Strata may be there. The administrator prepares a model with upstream's tools and
+   copies it under the node's models folder; the profile names its files. The gateway has no Windows package (GW8).
+
+**Trust boundaries**
+
+| Boundary | Who is checked | What an attacker on the near side can do | Fails closed |
+| --- | --- | --- | --- |
+| A user to the manager's pipe | the caller's token, `configure` for members of `pai`, as today | a `pai` member writes Strata profiles within the closed lists; no key names a program | an unknown key, no record, no backend: refused before a write |
+| The registry record to the manager | only an administrator writes `HKLM` | an administrator can point it anywhere, as llama.cpp's | no record or no tree: `unknown-engine` or `strata-backend-not-installed` |
+| One instance's account to another's | the DACL of `state\<id>\` | write its own state and the shared `logs\` and models folder, as a llama.cpp instance can | the render of another instance cannot be read or changed |
+| The network to the instance's port | none (no key), Strata's `Host` check | use the model; `--offline` refuses image URLs and tool programs | as Linux |
+
+**Slices**, in order, each test first. "Linux" tests run here; Windows-only code is type-checked here for `x86_64-pc-windows-gnu`.
+
+| Slice | Files | Tests on Linux | What the Windows CI shows | Size |
+| --- | --- | --- | --- | --- |
+| **S10a the contract with the real Terminal** | `installers-windows.yml`, `xtask/src/ci_windows.rs` | the workflow text: pinned URL and SHA-256, the step's order | the Terminal zip of v0.2.38, checked, runs `python.exe -m serve.server --engine mock ... --owner-fd 0`; `/health` says `loaded: true`; closing its standard input ends it with exit code 0. **If this fails, stop and revise decision 4** | S |
+| **S10b install, paths, render** | `core`: `paths.rs`, `bff_cfg.rs`, `strata_cfg.rs`; `manager.rs` `strata_installed_backends` | the Windows render from a fake tree (`.exe`, `lib_dirs`, no `\\?\`), the refused `lib_dirs`, the launch arguments and environment, the backend's marker, the folders per engine; every Linux golden unchanged | those tests on NTFS | M |
+| **S10c the service** | `manager/windows.rs`, `windows/scm.rs`, `windows/entry.rs` `run_manager`, a small `windows/` file for the folders' DACLs | names, spec and plan per engine: a `strata_` service is never in llama.cpp's plan, an empty or unreadable record of one engine deletes nothing of either; the three DACL texts | the DACL of `state\<id>\` read back from a real service's account | M |
+| **S10d launch, stop, logs** | `windows/entry.rs` (a Strata main beside `instance_main`), `manager.rs` `strata_run`, `strata_scan.rs`, `bff/src/logs.rs` | the stop as a pure loop: pipe closed first, checkpoints, killed only past the deadline; the log's file per engine; the scan's key | type and link only | M |
+| **S10e a Strata instance in CI** | `installers-windows.yml`, `ci_windows.rs`, a fake `serve\server.py` for CI | the workflow text | the record, a tree of the real Python and the fake server, and the config files laid by the step; then `pai` starts, reads and stops the instance: the service runs as `NT SERVICE\strata_<id>`, `/health` answers, the log shows the arguments and the clean stop, a second service account cannot read `state\<id>\`, llama.cpp's services are untouched, a manager restart keeps both | M |
+| **S10f the MSI** (the user's choice, below) | `installer/strata.wxs`, `installer/dist-sources.psd1`, `xtask/src/windows/`, `licenses.rs`, the workflow | pins, staging plan, the MSI's text as the other two are pinned | silent install, repair, upgrade and uninstall with a small stand-in payload; services stopped and removed | L |
+
+S10 is done with S10a to S10e green in one Windows CI run. **Not shown by any of it**: an engine start, a model, a GPU seen from a service account, speed, the HIP DLL path,
+Smart App Control (which can refuse Strata's unsigned programs: `docs/TROUBLESHOOTING.md`), a real `ShutdownTimeout` drain. The docs say "never run on a real machine" for Strata too, and
+describe the hand-laid tree as a test layout, not an install guide, until S10f.
+
+**For the user**: (1) S10f now, or when a Windows machine with a supported card exists. Recommended: then. Its payload would be the
+first thing nobody could check, and S10a to S10e need nothing from it. Until then no supported way to install Strata on Windows exists. (2) Only with S10f: which HIP card families to package.
+
+### S11: what still points into strata-framework (read 2026-12-23)
+
+- **Content to carry first**: `PLAN.md` 13c "Carried from strata-framework" names open items by that repo's file and line (the owner's choices, its steps 1b to 7, findings lines); each needs its text here, or a word that it is dropped.
+- **Live pointer**: the coordinator playbook's line 174 sends Strata trouble to the agent working in that repo. It needs a new addressee, the user's choice.
+- **Sources cited**: briefs 98c, 98d and 109 cite its `docs/findings.md`; point them to `docs/strata.md` or leave them as history.
+- **History only, nothing to move**: "ported from" comments in `xtask/src/common/strata*.rs`, `xtask/src/linux/build_strata.rs` and `docs/build-compiling.md`, `/opt/strata-hip` as a fixture path in the import's tests and one help example (`crates/cli/src/cli.rs`), this file's records. No build, test or package reads that repo or its folders.
+- **On this node** (the user's go-ahead): the package `strata-framework-hip` is already gone; left are the disabled hand-written `/etc/systemd/system/strata.service` and `/opt/strata-hip/` (old `strata.conf` files, which can hold the API key, and two old Terminals).
+- **In that repo**: one untracked file (`ink250_B.time`), then the README that points here; archiving waits for the user.
+
 ### Trust boundaries and what fails closed
 
 | Boundary | Who authenticates whom | What the attacker on the outer side can do | Fails closed |
@@ -8544,10 +8649,11 @@ S8d7 not run; S10 and S11 moved to `PLAN.md` step 38. The shape engines' follow-
      installer as a second kind of the manager's download job, slices S8d1 to S8d8 in section (7).
 9. **S9 the switch on this node** (the user's go-ahead, GPUs): above. Then `llama.cpp@.service` takes the oomd line with the
    next llama.cpp install.
-10. **S10 Windows**: designed after S9, type-checked meanwhile.
+10. **S10 Windows**: designed 2026-12-23, slices S10a to S10f in section (12).
 11. **S11 archive strata-framework** (after S9, the user's word): its README points to this repo, the repo set read-only
     (archived on its host); the live `strata-framework-hip` package removed with the hand-written `strata.service` (both
-    actions with real effects, the user's go-ahead). Done when: no unit or package on the node comes from it.
+    actions with real effects, the user's go-ahead). Done when: no unit or package on the node comes from it. What still
+    points there: "S11" after section (12).
 
 ### Questions only the user can answer (still open)
 
@@ -9037,7 +9143,7 @@ engines, so a bad runtime package breaks both at their next start instead of one
 ### Windows and macOS: not part of it
 
 Windows has one engine with runtimes, llama.cpp's MSI, everything flat in `bin\`, one copy (`installer/AGENTS.md`); Strata there is
-not built (`PLAN.md` step 38, S10), and its installer design decides for itself. macOS has only the Vulkan runtime and no Strata.
+not built (`PLAN.md` step 38, S10); its MSI (S10f) would carry upstream's own runtime files. macOS has only the Vulkan runtime and no Strata.
 
 ### Slices
 

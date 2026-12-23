@@ -774,12 +774,19 @@ carrying its own.
 
 ### 38. Strata on Windows (S10) and archiving strata-framework (S11) (user, 2026-12-17)
 
-S10: the Strata instance on Windows (ARCHITECTURE.md "Strata as the second engine"; today `not-on-this-os` there,
-`strata_install_dir` None, no Windows Strata record). S11: archive the strata-framework repo once nothing is read
-there any more, with the owner's open choices and findings 13c lists under "Carried from strata-framework".
+S10 designed 2026-12-23 (ARCHITECTURE.md "Strata as the second engine", section (12)): upstream runs natively on Windows; the
+manager finds a machine-wide tree through `HKLM\Software\strata`, runs `strata_<id>` under its own virtual account and stops it by
+closing a pipe. Slices: S10a the real Terminal with its mock engine in CI, first, since it proves the stop; S10b install, paths,
+render; S10c service and folder rights; S10d launch, stop, logs; S10e a fake Strata instance end to end in CI. S10f, our MSI of
+upstream's archives, waits for the user (with a Windows machine to run it on; which HIP card families); until then Windows has no
+supported way to install Strata.
 
-- Done when: S10 as its design says, type-checked and run in CI on Windows; S11 the repo archived and nothing in
-  this repo points into it.
+S11: archive the strata-framework repo, on the user's yes. Nothing here builds, tests or packages from it. Before: the open items 13c
+cites by that repo's file and line are carried over or dropped, the coordinator playbook's addressee for Strata's agent is
+replaced; on this node (go-ahead needed) the disabled `/etc/systemd/system/strata.service` and `/opt/strata-hip/`.
+
+- Done when: S10a to S10e green in one Windows CI run (which proves no real engine, model or GPU access from a service); S11 the
+  repo archived and nothing in this repo points into it.
 
 ## Waiting for the user
 

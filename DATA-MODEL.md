@@ -166,7 +166,8 @@ delete with files, read for a model profile's origin (`manager/download.rs` `MOD
 **Strata's config folder**: `paths::engine_config_dir_of(Engine::Strata)`. Linux `/etc/strata/`, made
 0755 root by the `strata` package's tmpfiles line at install and boot (`xtask/src/common/strata_package.rs`
 `core_texts`; the manager also creates it when missing before a write). Windows would be
-`%ProgramData%\strata\config\`, but no file is written there (Engine row). Tests:
+`%ProgramData%\strata\config\`, but no file is written there (Engine row); S10 (ARCHITECTURE.md, "Strata as the second
+engine" (12), designed 2026-12-23) replaces it with `%ProgramData%\private-ai\strata\config\`, beside `logs\` and `state\<id>\`. Tests:
 `<PRIVATE_AI_DATA_ROOT>/strata-config`. The package ships no file in it: a Strata instance needs a model
 no package can name. Clients read and write these files only through the manager, by the served names
 `strata/models.ini`, `strata/server@<id>.ini` (read and write), `strata/instances.ini` and
