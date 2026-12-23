@@ -53,3 +53,4 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
 - A claim about package scripts is checked for `.deb` and `.rpm` separately, last removal and failed unpack included: rpm has no abort scriptlets, and its `%preun` at removal writes no record.
 - A UI sentence inferred from a per-model flag but shown per instance needs a case with two instances serving one model.
 - When a reader learns a new input form (a BOM), look at every hand-rolled loop over the same text: a check left blind lets a value through. Where a field rounds its file value, the 409 rebase uses the same dirty predicate as Save.
+- llama.cpp: `ggml_set_output` on a host graph input does not protect its per-GPU copy when `n_copies` = 1, and a CPU-only proof cannot show it: prove a graph patch on a backend with its own buffers, and compare the draft's accepted counts, since equal tokens hide a corrupted draft.
