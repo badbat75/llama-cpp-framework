@@ -205,3 +205,7 @@ the isolated e2e phases, `PAI_TEST_ISOLATED_BOUND_MS`) is in `crates/README.md` 
 - A "nothing secret" test uses ids that are no part of any name in the output. After a scripted edit of a large test file compare its `#[test]` names with HEAD's.
 - A killed grandchild answers `kill -0` until it is reaped; a switcher test syncs once more after the close begins; a client round-trip fixture needs `instance-profiles.ini` and `server@<id>.ini`.
 - A UX-check `wait` waits for a visible element: never on an empty live region. A broad test filter picks up a parallel slice's reds.
+- A new `NodeSettings` row moves the pins in ns2_node_settings.rs, pipe_tests.rs, dbus_client.rs, the bff's node_settings.rs and node_tests.rs, and the cli's `ns4b_reply`: grep `node.models-dir` in every test file.
+- Split a CSS selector list only at top-level commas (`:has()` and `:not()` hold lists); a test reading `fe/dist` from pai-bff is red until the binary is recompiled after a rebuild of it.
+- A gateway test's readiness wait must reject the `not-ready` answer; its `post` gives up at 10 s (`send_within` for a longer hold). A field that rounds its file value: test retype, then a 409.
+- To find the pins a changed condition breaks, run the suite on a scratch copy of `fe/` with that one-line mutant.

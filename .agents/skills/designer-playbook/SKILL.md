@@ -212,3 +212,4 @@ Rules are in `AGENTS.md` and the role in `.opencode/agents/designer.md`. Format 
 - Before briefing a row for a Strata flag, read what the program does with it.
 - `default-words-fit` misses a unit pushed away from its words, and the UX check's 200 % text does not trigger rem or em media queries (`--blink-settings=defaultFontSize=32` does).
 - Draw a sketch with this node's real name lengths, and time its layout with 20 models.
+- When a constant becomes a setting, grep `en_US.json` for its value in words ("2 minutes"). A UX probe that reads a previous sibling skips hidden ones; a fixed row height holds only for a one-line name, checked in all three browsers.

@@ -184,3 +184,5 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills". The 
 - xtask: a runtime package's name, version and licence folder come from `rocm_runtime::{package_of,version_of,licences}`. Trace a new `Obsoletes` or `Conflicts` through each command `install_commands` emits; a check in `xtask install`'s picking of `dist/` does not cover files named on the command line.
 - A derive that builds on Linux may come from feature unification: the Windows check catches it.
 - A bff SSE upstream reads through `logs::read_frames` and counts in `logs::StreamSlots`; a row rebuilt from a peer's JSON first checks the item is an object.
+- A new switching figure goes in `gateway_cfg::SWITCH_KEYS` and in the page's `SWITCH` table (`GatewayBindSection.tsx`), which holds its own bounds and defaults; the names are also listed in `cli.toml`'s `gateway-setting-invalid` and api-contract.md.
+- A hand-written section loop over INI text goes through `ini::split_bom`: a reader that sees a first section its check does not is a bypass.
