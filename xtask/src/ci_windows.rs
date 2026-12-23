@@ -1692,6 +1692,7 @@ fn ns6w2_the_models_folder_script_asks_every_refusal_and_cleans_up() {
         "ModelFiles",
         "'node', 'set', 'models-dir'",
         "'--delete-files', 'all'",
+        "pai says what it did with the file",
     ] {
         assert!(code.contains(needle), "the script lacks `{needle}`");
     }

@@ -1541,3 +1541,176 @@ fn s31_3_app_4_a_sweep_placement_write_lands_on_the_shadow() {
         "{keys:?}"
     );
 }
+
+// ── A sweep of an entry key and a switched-off configuration ────────────
+
+/// The manager with `prof` listing `Qwen` in one Shadow per `(id, enabled)`.
+fn switched_fake(
+    log: &crate::server_control::fake::Log,
+    shadows: &[(&str, &str)],
+) -> crate::server_control::fake::FakeClient {
+    use crate::server_control::fake::FakeClient;
+    use pai_core::client::InstanceState;
+    let mut c = FakeClient::new(log, InstanceState::Inactive)
+        .with_instance("default", "default", 8080)
+        .with_file("models.ini", "[Qwen]\nmodel = /models/Qwen.gguf\n");
+    for (drawn, enabled) in shadows {
+        let keys = [("enabled", *enabled), ("ubatch-size", "512")];
+        c = c.with_shadow("prof", "default", drawn, "Qwen", &keys);
+    }
+    c.instances[0].instance_profile = Some("prof".into());
+    c
+}
+
+/// The measure would skip the switched-off entry, so the sweep is refused with
+/// a text of its own before anything is written, marked or started.
+#[test]
+fn a_sweep_over_a_switched_off_configuration_is_refused_before_any_write() {
+    isolated(
+        "bench::sweep::tests::a_sweep_over_a_switched_off_configuration_is_refused_before_any_write",
+        || {
+            use crate::server_control::fake;
+            use pai_core::client::ClientError;
+            let dir = tempfile::tempdir().expect("tempdir");
+            crate::paths::redirect_for_tests(dir.path());
+            let log = fake::log();
+            let mut c = switched_fake(&log, &[("11111111", "false")]);
+            // Should the sweep go on, its legs fail at the start: nothing runs.
+            c.fail_actions = Some(ClientError::Unavailable);
+            let entries = c.entries_set.clone();
+            let mut o = opts(&["256"]);
+            o.model_profile = "Qwen".into();
+            o.key = Some("ubatch-size".into());
+            o.plan.prompt = "hello".into();
+            o.plan.prompt_file = None;
+            o.plan.reps = 1;
+            let result = fake::scoped(fake::backend(c), || run(&o));
+            let err = result.expect_err("refused");
+            assert_eq!(
+                err,
+                strings::fill("instance-profile-model-off", &[&"prof", &"Qwen"])
+            );
+            assert!(err.contains("Qwen") && err.contains("switched off"), "{err}");
+            assert!(entries.lock().unwrap().is_empty(), "an entry was written");
+            assert_eq!(fake::actions(&log), Vec::<String>::new(), "server touched");
+            assert_eq!(ip7b_markers_on_disk(), Vec::<std::path::PathBuf>::new());
+        },
+    );
+}
+
+/// Guard: with one configuration on and one off, the sweep's write goes to the
+/// measured one or is refused (today: several), never to the other.
+#[test]
+fn a_swept_key_is_never_written_to_a_configuration_that_is_not_measured() {
+    use crate::server_control::fake;
+    let log = fake::log();
+    let c = switched_fake(&log, &[("11111111", "false"), ("22222222", "true")]);
+    let entries = c.entries_set.clone();
+    let result = fake::scoped(fake::backend(c), || set_key("Qwen", "ubatch-size", "256"));
+    let written = entries.lock().unwrap();
+    assert!(
+        written.iter().all(|(_, entry, _)| entry == "22222222"),
+        "{written:?}"
+    );
+    assert_eq!(result.is_err(), written.is_empty(), "{result:?}");
+}
+
+// ── The restores of a configuration switched off during a run ──────────
+
+type Profiles = std::sync::Arc<std::sync::Mutex<Vec<pai_core::client::InstanceProfileInfo>>>;
+
+fn switch_off(profiles: &Profiles) {
+    let mut profiles = profiles.lock().unwrap();
+    let p = &mut profiles[0];
+    p.revision =
+        pai_core::instance_profiles::set_entry_enabled(&p.revision, "prof", "22222222", false);
+}
+
+/// `ubatch-size` of the entry, which must still be switched off.
+fn off_entry_ubatch(profiles: &Profiles) -> Option<String> {
+    let revision = profiles.lock().unwrap()[0].revision.clone();
+    let entry = pai_core::instance_profiles::parse(&revision)
+        .remove(0)
+        .entries
+        .remove(0);
+    assert!(!entry.enabled, "{revision}");
+    entry
+        .keys
+        .into_iter()
+        .find(|(k, _)| k == "ubatch-size")
+        .map(|(_, v)| v)
+}
+
+/// A sweep whose configuration is switched off at its first leg's server stop:
+/// the value the entry is left with, and the markers left pending.
+fn sweep_switched_off_midway(restore_to: Option<&str>) -> (Option<String>, Vec<PathBuf>) {
+    use crate::server_control::fake;
+    use pai_core::client::ClientError;
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    let log = fake::log();
+    let mut c = switched_fake(&log, &[("22222222", "true")]);
+    let profiles = c.profiles.clone();
+    let hooked = profiles.clone();
+    c.on_action = Some(Box::new(move || switch_off(&hooked)));
+    c.fail_actions = Some(ClientError::Unavailable);
+    let mut o = opts(&["256"]);
+    o.model_profile = "Qwen".into();
+    o.key = Some("ubatch-size".into());
+    o.plan.prompt = "hello".into();
+    o.plan.prompt_file = None;
+    o.plan.reps = 1;
+    o.restore_to = restore_to.map(str::to_string);
+    let _ = fake::scoped(fake::backend(c), || run(&o));
+    (off_entry_ubatch(&profiles), ip7b_markers_on_disk())
+}
+
+#[test]
+fn the_end_restore_writes_a_configuration_switched_off_during_the_sweep() {
+    isolated(
+        "bench::sweep::tests::the_end_restore_writes_a_configuration_switched_off_during_the_sweep",
+        || {
+            assert_eq!(
+                sweep_switched_off_midway(None),
+                (Some("512".to_string()), vec![])
+            );
+        },
+    );
+}
+
+#[test]
+fn restore_to_writes_a_configuration_switched_off_during_the_sweep() {
+    isolated(
+        "bench::sweep::tests::restore_to_writes_a_configuration_switched_off_during_the_sweep",
+        || {
+            assert_eq!(
+                sweep_switched_off_midway(Some("128")),
+                (Some("128".to_string()), vec![])
+            );
+        },
+    );
+}
+
+#[test]
+fn a_spec_restore_writes_a_configuration_switched_off_during_the_pass() {
+    isolated(
+        "bench::sweep::tests::a_spec_restore_writes_a_configuration_switched_off_during_the_pass",
+        || {
+            use crate::bench::spec::{apply_overrides, restore_overrides};
+            use crate::server_control::fake;
+            let dir = tempfile::tempdir().expect("tempdir");
+            crate::paths::redirect_for_tests(dir.path());
+            let log = fake::log();
+            let c = switched_fake(&log, &[("22222222", "true")]);
+            let profiles = c.profiles.clone();
+            let result = fake::scoped(fake::backend(c), || {
+                let restore = apply_overrides("Qwen", &[("ubatch-size".into(), "256".into())])
+                    .expect("applied");
+                switch_off(&profiles);
+                restore_overrides("Qwen", restore)
+            });
+            assert_eq!(result, Ok(()));
+            assert_eq!(off_entry_ubatch(&profiles), Some("512".to_string()));
+        },
+    );
+}

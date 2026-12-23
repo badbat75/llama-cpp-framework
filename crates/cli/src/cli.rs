@@ -2355,9 +2355,18 @@ fn run_model_profile_delete(id: &str, which: &[FileKind], even_if_shared: bool) 
     let l = find_listed(id)?;
     let real_id = l.model_profile.id.clone();
     let name = l.model_profile.name.clone();
-    let all: Vec<model_profiles::ModelProfile> =
-        listed.into_iter().map(|l| l.model_profile).collect();
-    let linked = linked_files::linked_files(&l.model_profile, &all);
+    // Under the manager the files are the ones the manager lists: the user who
+    // runs the command may not see into the models folder.
+    let linked = if server_control::backend().kind() == server_control::Kind::Direct {
+        let all: Vec<model_profiles::ModelProfile> =
+            listed.into_iter().map(|l| l.model_profile).collect();
+        linked_files::linked_files(&l.model_profile, &all)
+    } else {
+        let rows = server_control::backend()
+            .linked_files(&real_id)
+            .map_err(refused)?;
+        rows.into_iter().map(|r| r.file).collect()
+    };
     let chosen = pick_files(&linked, which);
     for kind in which.iter().filter(|k| **k != FileKind::All) {
         if !linked.iter().any(|f| kind.covers(f.role)) {

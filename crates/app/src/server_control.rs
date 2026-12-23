@@ -687,6 +687,18 @@ impl Backend {
         }
     }
 
+    /// The files the model profile `profile` links as the manager sees them
+    /// (CM3b): the user who asks may not see into the models folder.
+    pub fn linked_files(
+        &self,
+        profile: &str,
+    ) -> Result<Vec<pai_core::client::LinkedFileRow>, ClientError> {
+        match self {
+            Backend::Direct => Err(ClientError::Unavailable),
+            Backend::Manager(m) => m.client()?.linked_files(profile),
+        }
+    }
+
     /// Remove the model profile `profile` and the files of the asked `roles`
     /// the manager may delete, answering what it removed (PLAN 26). The
     /// manager refuses one an instance profile lists, and a file another
@@ -1802,6 +1814,8 @@ pub mod fake {
         states: Mutex<Vec<InstanceState>>,
         /// What start, stop and restart fail with.
         pub fail_actions: Option<ClientError>,
+        /// Runs at each start, stop and restart: what changes while a run is on.
+        pub on_action: Option<Box<dyn Fn() + Send + Sync>>,
         /// What status fails with.
         pub fail_status: Option<ClientError>,
         /// The instances `instances()` answers. The default is the manager of
@@ -1869,6 +1883,7 @@ pub mod fake {
                 log: log.clone(),
                 states: Mutex::new(vec![state]),
                 fail_actions: None,
+                on_action: None,
                 fail_status: None,
                 instances: vec![InstanceInfo {
                     urls: Vec::new(),
@@ -2057,6 +2072,9 @@ pub mod fake {
 
         fn act(&self, method: &str, id: &str, then: Vec<InstanceState>) -> Result<(), ClientError> {
             self.record(method, id);
+            if let Some(hook) = &self.on_action {
+                hook();
+            }
             if let Some(e) = &self.fail_actions {
                 return Err(e.clone());
             }
@@ -2160,6 +2178,13 @@ pub mod fake {
         fn delete_model_profile(&self, profile: &str) -> Result<Affected, ClientError> {
             self.record("delete_model_profile", profile);
             Ok(Affected::default())
+        }
+        /// No profile of this fake names a file that exists.
+        fn linked_files(
+            &self,
+            _: &str,
+        ) -> Result<Vec<pai_core::client::LinkedFileRow>, ClientError> {
+            Ok(Vec::new())
         }
         fn boot_enabled(&self, id: &str) -> Result<bool, ClientError> {
             self.record("boot_enabled", id);

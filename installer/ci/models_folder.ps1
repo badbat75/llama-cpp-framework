@@ -106,7 +106,9 @@ try {
   Add-Content -LiteralPath $pool -Value "`r`n[$id]`r`nmodel = $repo\ci.gguf"
   $r = Invoke-AsUser $pai 'model-profile', 'delete', $id, '--delete-files', 'all'
   Expect 'pai deletes the profile with its file' ($r.Code -eq 0) "exit $($r.Code): $($r.Out.Trim()) $($r.Err.Trim())"
-  Expect 'the file there is deleted' (-not (Test-Path -LiteralPath "$repo\ci.gguf")) "$repo\ci.gguf"
+  # The user cannot look into the folder: what was done with the file is what pai says of it.
+  Expect 'pai says what it did with the file' ($r.Out.Contains("$repo\ci.gguf") -or $r.Err.Contains("$repo\ci.gguf")) "pai printed: $($r.Out.Trim()) $($r.Err.Trim())"
+  Expect 'the file there is deleted' (-not (Test-Path -LiteralPath "$repo\ci.gguf")) "$repo\ci.gguf; pai printed: $($r.Out.Trim()) $($r.Err.Trim())"
   Expect 'the folder keeps its models subfolder' (Test-Path -LiteralPath "$folder\models") "$folder\models"
   $after = (Get-Acl -LiteralPath $folder).Sddl
   Expect 'the manager sets no rights on the folder' ($after -ceq $sddl) "before $sddl, after $after"

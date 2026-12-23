@@ -1671,6 +1671,21 @@ impl Ip7aServerRefused {
 }
 
 impl pai_core::client::ManagerClient for Ip7aServerRefused {
+    fn linked_files(
+        &self,
+        profile: &str,
+    ) -> Result<Vec<pai_core::client::LinkedFileRow>, pai_core::client::ClientError> {
+        manager_linked_files(
+            &self
+                .files
+                .lock()
+                .unwrap()
+                .get("models.ini")
+                .cloned()
+                .unwrap_or_default(),
+            profile,
+        )
+    }
     fn models_dir(&self) -> Result<String, pai_core::client::ClientError> {
         self.models_dir.clone()
     }
@@ -2567,6 +2582,15 @@ impl Ip7dManager {
 }
 
 impl pai_core::client::ManagerClient for Ip7dManager {
+    fn linked_files(
+        &self,
+        profile: &str,
+    ) -> Result<Vec<pai_core::client::LinkedFileRow>, pai_core::client::ClientError> {
+        manager_linked_files(
+            &self.files.get("models.ini").cloned().unwrap_or_default(),
+            profile,
+        )
+    }
     fn list_instances(&self) -> Result<Vec<String>, pai_core::client::ClientError> {
         Ok(vec!["default".into()])
     }
@@ -9340,6 +9364,21 @@ struct Step36aInstances {
 }
 
 impl pai_core::client::ManagerClient for Step36aInstances {
+    fn linked_files(
+        &self,
+        profile: &str,
+    ) -> Result<Vec<pai_core::client::LinkedFileRow>, pai_core::client::ClientError> {
+        manager_linked_files(
+            &self
+                .files
+                .lock()
+                .unwrap()
+                .get("models.ini")
+                .cloned()
+                .unwrap_or_default(),
+            profile,
+        )
+    }
     fn models_dir(&self) -> Result<String, pai_core::client::ClientError> {
         Ok(String::new())
     }
@@ -11328,5 +11367,90 @@ fn nb9c_delete_by_the_records_name_sends_the_id() {
             crate::server_control::fake::MIGRATED_ID
         )),
         "{asked:?}"
+    );
+}
+
+// ── NS6w-2: the files of a delete are the ones the MANAGER sees. A models folder may be
+// closed to the user who types the command, who then finds no file there himself.
+
+/// A folder only the manager sees into: no file of it exists for the client.
+const MANAGER_ONLY: &str = "/srv/manager-only";
+/// A model under it makes the manager refuse to list the profile's files.
+const MANAGER_REFUSES: &str = "/srv/manager-refuses";
+
+/// `LinkedFiles` as these fakes' manager answers it: the files it finds, the ones under
+/// [`MANAGER_ONLY`] among them.
+fn manager_linked_files(
+    pool: &str,
+    profile: &str,
+) -> Result<Vec<pai_core::client::LinkedFileRow>, pai_core::client::ClientError> {
+    use pai_core::linked_files::{LinkedFile, Role};
+    let sections = pai_core::ini::parse_sections(pool);
+    let Some(target) = sections.iter().find(|s| s.id.eq_ignore_ascii_case(profile)) else {
+        return Ok(Vec::new());
+    };
+    let mut files = pai_core::linked_files::linked_files(target, &sections);
+    let model = target.keys.get("model").map_or("", String::as_str);
+    if model.starts_with(MANAGER_REFUSES) {
+        return Err(pai_core::client::ClientError::NotAuthorized);
+    }
+    if model.starts_with(MANAGER_ONLY) {
+        files.push(LinkedFile {
+            role: Role::Model,
+            path: model.into(),
+            files: vec![model.into()],
+            size: 4,
+            used_by: Vec::new(),
+        });
+    }
+    Ok(files
+        .into_iter()
+        .map(|file| pai_core::client::LinkedFileRow {
+            file,
+            deletable: true,
+        })
+        .collect())
+}
+
+/// The fixture of [`ip7a_delete_fixture`] with `ip7a`'s model under `folder`, which the
+/// client cannot look into.
+fn ns6w2_unseen_model(folder: &str) -> (tempfile::TempDir, Ip7aFiles) {
+    let (dir, files, _model, _ini) = ip7a_delete_fixture();
+    files.lock().unwrap().insert(
+        "models.ini".to_string(),
+        format!("[ip7a]\nmodel = {folder}/models/org/repo/ip7a.gguf\n"),
+    );
+    (dir, files)
+}
+
+/// NS6w-2: `--delete-files` takes the files the manager lists, though the user who runs
+/// the command cannot see them; today the section goes alone and nothing is said.
+#[test]
+fn ns6w2_delete_files_asks_for_the_files_the_manager_lists_not_the_ones_the_user_sees() {
+    let (_dir, files) = ns6w2_unseen_model(MANAGER_ONLY);
+    let client = p26_client(files);
+    let calls = client.calls.clone();
+    p26_run_delete(client).expect("the manager's delete answers");
+    assert_eq!(
+        *calls.lock().unwrap(),
+        vec!["delete_model_profile_with_files:ip7a:model:false".to_string()]
+    );
+}
+
+/// NS6w-2: the manager's refusal to list the files ends the command before the section goes.
+#[test]
+fn ns6w2_a_refused_file_list_ends_the_delete_with_nothing_removed() {
+    let (_dir, files) = ns6w2_unseen_model(MANAGER_REFUSES);
+    let client = p26_client(files);
+    let calls = client.calls.clone();
+    let e = p26_run_delete(client).expect_err("a refused list ends the command");
+    assert!(
+        format!("{e:#}").contains(&pai_core::client::ClientError::NotAuthorized.text()),
+        "{e:#}"
+    );
+    assert!(
+        calls.lock().unwrap().is_empty(),
+        "{:?}",
+        calls.lock().unwrap()
     );
 }

@@ -452,6 +452,8 @@ instance-profile-exists = "The instance profile {0} is already there."
 instance-profile-in-use = "The instance profile {0} is the one the instance {1} runs."
 instance-profile-empty-carry = "The instance profile copy must carry at least one model profile."
 no-instance-profile-model = "The instance profile {0} has no entry for the model profile {1}: add it first."
+# The entries of {1} in the instance profile {0} are all switched off.
+instance-profile-model-off = "The configuration of the model profile {1} in the instance profile {0} is switched off: switch it on first."
 
 # What the instance profile verbs print (slice IP7d): the affected answer of
 # every write that re-renders the pool, and the confirmations of the create

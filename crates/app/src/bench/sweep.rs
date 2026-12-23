@@ -912,7 +912,10 @@ pub fn run(opts: &Opts) -> Result<String, String> {
 
     // A moved key whose routing is broken fails here, before any marker.
     let entry = match &opts.key {
-        Some(key) => place_of(&opts.model_profile, key)?,
+        Some(key) => {
+            check_switched_on(&opts.model_profile, key)?;
+            place_of(&opts.model_profile, key)?
+        }
         None => None,
     };
     let original = match (&opts.key, &opts.restore_to) {
@@ -1161,6 +1164,7 @@ fn leg_label(opts: &Opts, value: &str) -> Option<String> {
 pub fn hold_key(given: &str, key: &str) -> Result<(String, PathBuf), String> {
     setter(key)?;
     let model_profile = &id_of(given);
+    check_switched_on(model_profile, key)?;
     let original = read_original(model_profile, key)?;
     let (file, entry) = marker_place(model_profile, Some(key));
     let stamp = format!("{}-{key}", super::stamp(super::now_secs()));
@@ -1238,6 +1242,7 @@ pub(super) fn parallel_of(
     }
     let profile = super::exec::running_profile(backend)??;
     let entries = super::exec::profile_entries(backend, &profile)?;
+    refuse_switched_off(&profile, &entries, &model_profile.id)?;
     let entry = super::exec::measured_entry(&entries, &model_profile.id).ok_or_else(|| {
         strings::fill(
             "no-instance-profile-model",
@@ -1333,6 +1338,13 @@ type Entry = (String, String, Vec<(String, String)>);
 /// The entry `[<p>/<m>]` of the instance profile `default` runs (IP7b): the
 /// profile, the pool text it was read from and the entry's keys.
 fn entry_of(model_profile: &str) -> Result<Entry, String> {
+    let profile = instance_profile()?;
+    let (_, pool, keys) = entry_in(&profile, model_profile)?;
+    Ok((profile, pool, keys))
+}
+
+/// The instance profile the instance in hand runs.
+fn instance_profile() -> Result<String, String> {
     let backend = server_control::backend();
     let id = backend.instance_id();
     let instance = backend
@@ -1341,11 +1353,42 @@ fn entry_of(model_profile: &str) -> Result<Entry, String> {
         .into_iter()
         .find(|i| i.id == id)
         .ok_or_else(|| strings::t("client-no-instance"))?;
-    let profile = instance
+    instance
         .instance_profile
-        .ok_or_else(|| strings::t("client-no-instance-profile"))?;
-    let (_, pool, keys) = entry_in(&profile, model_profile)?;
-    Ok((profile, pool, keys))
+        .ok_or_else(|| strings::t("client-no-instance-profile"))
+}
+
+/// Refuses the start of a sweep or an override of an entry key while the
+/// model's configuration is switched off. Not part of `entry_of`, which the
+/// restores take: one switched off during a run is still put back.
+fn check_switched_on(model_profile: &str, key: &str) -> Result<(), String> {
+    if !checks::placement_key(key) {
+        return Ok(());
+    }
+    let profile = instance_profile()?;
+    let entries = super::exec::profile_entries(server_control::backend(), &profile)?;
+    refuse_switched_off(&profile, &entries, model_profile)
+}
+
+/// Refused when `profile` has entries of `model` and a run would measure none:
+/// all are switched off.
+fn refuse_switched_off(
+    profile: &str,
+    entries: &[pai_core::instance_profiles::Entry],
+    model: &str,
+) -> Result<(), String> {
+    let configured = entries.iter().any(|e| {
+        e.same_as
+            .as_deref()
+            .is_some_and(|s| s.eq_ignore_ascii_case(model))
+    });
+    if configured && super::exec::measured_entry(entries, model).is_none() {
+        return Err(strings::fill(
+            "instance-profile-model-off",
+            &[&profile, &name_of(model)],
+        ));
+    }
+    Ok(())
 }
 
 /// The entry of the instance profile `profile` that `model` names (STEP 31): its
