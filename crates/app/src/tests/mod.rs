@@ -287,3 +287,43 @@ fn v3c_restore_dials_the_record_hostname() {
         crate::tests::v3c::v3c_restore_dials_the_record_hostname,
     );
 }
+
+#[test]
+fn served_name_the_entrys_name_is_sent() {
+    isolated(
+        "tests::served_name_the_entrys_name_is_sent",
+        crate::bench::exec::served_name_tests::the_entrys_name_is_sent_phase,
+    );
+}
+
+#[test]
+fn served_name_no_entry_name_sends_the_profiles_name() {
+    isolated(
+        "tests::served_name_no_entry_name_sends_the_profiles_name",
+        crate::bench::exec::served_name_tests::no_entry_name_sends_the_profiles_name_phase,
+    );
+}
+
+#[test]
+fn served_name_the_first_shadow_switched_on_names_the_model() {
+    isolated(
+        "tests::served_name_the_first_shadow_switched_on_names_the_model",
+        crate::bench::exec::served_name_tests::the_first_shadow_switched_on_names_the_model_phase,
+    );
+}
+
+#[test]
+fn served_name_concurrent_requests_and_props_use_the_served_name() {
+    isolated(
+        "tests::served_name_concurrent_requests_and_props_use_the_served_name",
+        crate::bench::exec::served_name_tests::concurrent_requests_and_props_use_the_served_name_phase,
+    );
+}
+
+#[test]
+fn served_name_memory_is_read_off_the_served_names_load() {
+    isolated(
+        "tests::served_name_memory_is_read_off_the_served_names_load",
+        crate::bench::exec::served_name_tests::memory_is_read_off_the_served_names_load_phase,
+    );
+}

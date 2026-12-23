@@ -172,7 +172,8 @@ impl Recorder {
     /// (`buffer_sizes`), and the free memory a fresh device probe reports now,
     /// a real prefill after the load. The live engine calls it; llama-bench
     /// is its own process and its output carries no load lines to read.
-    pub fn read_memory(&mut self) {
+    /// `served` is the name the router logs the model under.
+    pub fn read_memory(&mut self, served: &str) {
         let Some(p) = &mut self.current else {
             return;
         };
@@ -181,7 +182,7 @@ impl Recorder {
         }
         let buffers = model_profile_buffers(
             &|since, max| server_control::backend().log_text(since, max),
-            &p.model_profile,
+            served,
         );
         #[cfg(windows)]
         let adapters = Some(crate::hwmon::adapters_free());

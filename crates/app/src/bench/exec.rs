@@ -43,6 +43,7 @@ use super::db::Sample;
 use super::record::Recorder;
 use super::{Mode, Plan, Point, RunMeta};
 use crate::{http, model_profiles, paths, proc, runstate, server_cfg};
+use pai_core::{assign, instance_profiles};
 
 /// Deadline of one live request: connect, write and every read share it. The
 /// base `live_timeout` extends for the output cap. Generous for the same reason
@@ -522,8 +523,9 @@ fn run_live(
 ) -> Result<(), String> {
     let ep = crate::server_control::reach()?;
     let plan = run.plan.clone();
+    let served = served_names(chosen)?;
 
-    for model_profile in chosen {
+    for (model_profile, served) in chosen.iter().zip(&served) {
         if cancelled(cancel) {
             return Err("Cancelled.".into());
         }
@@ -535,14 +537,14 @@ fn run_live(
         // Discarded on purpose, its answer and its errors too (see `warm_up_outcome`):
         // a router that cannot warm the model will fail the first real repetition
         // too, with a message about the actual request rather than about a warm-up.
-        let warm = warmup_body(&model_profile.name);
+        let warm = warmup_body(served);
         warm_up_outcome(
             ep.request_idle("POST", super::LIVE_PATH, Some(&warm), WARMUP_IDLE),
             WARMUP_IDLE,
         )?;
 
         if plan.concurrency != super::Concurrency::Single {
-            run_concurrent(run, &ep, model_profile, &plan, cancel, emit)?;
+            run_concurrent(run, &ep, model_profile, served, &plan, cancel, emit)?;
             continue;
         }
 
@@ -553,7 +555,7 @@ fn run_live(
             let text = super::prompt_prefix(&plan.prompt)
                 .ok_or_else(|| strings::fill("warm-needs-assistant", &[&model_profile.name]))?;
             Some(super::live_body_slot(
-                &model_profile.name,
+                served,
                 &Plan {
                     prompt: text,
                     ..plan.clone()
@@ -566,9 +568,9 @@ fn run_live(
             None
         };
         let body = if plan.warm_prefix {
-            super::live_body_slot(&model_profile.name, &plan, 0, true, plan.max_tokens)
+            super::live_body_slot(served, &plan, 0, true, plan.max_tokens)
         } else {
-            super::live_body(&model_profile.name, &plan)
+            super::live_body(served, &plan)
         };
         let mut first_token: Vec<f64> = Vec::new();
         let mut turn: Vec<f64> = Vec::new();
@@ -616,7 +618,7 @@ fn run_live(
             let wall = sent.elapsed().as_secs_f64();
             let s = super::parse_stream(&res.body)
                 .map_err(|e| format!("{}: {e}", model_profile.name))?;
-            fail_if_cut(&ep, model_profile, &plan, &s)?;
+            fail_if_cut(&ep, model_profile, served, &plan, &s)?;
             let t = &s.timings;
             prefill.push(t.prompt_tps);
             decode.push(t.predicted_tps);
@@ -667,7 +669,7 @@ fn run_live(
             // probe reads then includes what the first long prompt grew.
             if rep == 1 {
                 if let Some(rec) = &mut run.rec {
-                    rec.read_memory();
+                    rec.read_memory(served);
                 }
             }
 
@@ -755,12 +757,64 @@ fn live_timeout(plan: &Plan) -> Duration {
     LIVE_TIMEOUT + Duration::from_millis(100 * tokens as u64)
 }
 
+/// The name the measured instance serves each of `chosen` under: that of the
+/// first Shadow switched on in its instance profile (file order), else the model
+/// profile's own, which is also what `Direct` serves.
+fn served_names(chosen: &[model_profiles::ModelProfile]) -> Result<Vec<String>, String> {
+    let backend = crate::server_control::backend();
+    let mut entries = Vec::new();
+    let mut models = String::new();
+    if backend.kind() == crate::server_control::Kind::Manager {
+        let id = backend.instance_id();
+        let profile = backend
+            .instances()
+            .map_err(|e| e.text())?
+            .into_iter()
+            .find(|i| i.id == id)
+            .and_then(|i| i.instance_profile);
+        let pool = backend
+            .read_file("instance-profiles.ini")
+            .map_err(|e| e.text())?
+            .map_or_else(String::new, |f| f.text);
+        entries = instance_profiles::parse(&pool)
+            .into_iter()
+            .find(|p| {
+                profile
+                    .as_deref()
+                    .is_some_and(|x| p.id.eq_ignore_ascii_case(x))
+            })
+            .map(|p| p.entries)
+            .unwrap_or_default();
+        models = backend
+            .read_config(crate::server_control::ConfigFile::Models)?
+            .unwrap_or_default();
+    }
+    Ok(chosen
+        .iter()
+        .map(|model_profile| {
+            entries
+                .iter()
+                .find(|e| {
+                    e.enabled
+                        && e.same_as
+                            .as_deref()
+                            .is_some_and(|s| s.eq_ignore_ascii_case(&model_profile.id))
+                })
+                .and_then(|e| {
+                    assign::shadow_served_name(&models, e.name.as_deref(), &model_profile.id)
+                })
+                .unwrap_or_else(|| model_profile.name.clone())
+        })
+        .collect())
+}
+
 /// Fail the leg on a reply the slot's context cut: its answer is short and its
 /// rates are not the ones of the configuration (`bench::cut_by_context`). The
 /// slot size is asked for only here, so a normal repetition sends nothing extra.
 fn fail_if_cut(
     ep: &http::Endpoint,
     model_profile: &model_profiles::ModelProfile,
+    served: &str,
     plan: &Plan,
     s: &super::Streamed,
 ) -> Result<(), String> {
@@ -768,10 +822,7 @@ fn fail_if_cut(
     if !super::cut_by_context(s, cap) {
         return Ok(());
     }
-    let path = format!(
-        "/props?model={}",
-        crate::hf::percent_encode(&model_profile.name)
-    );
+    let path = format!("/props?model={}", crate::hf::percent_encode(served));
     let n_ctx = ep
         .request("GET", &path, None, http::CONNECT_TIMEOUT)
         .ok()
@@ -806,6 +857,7 @@ fn run_concurrent(
     run: &mut Run,
     ep: &http::Endpoint,
     model_profile: &model_profiles::ModelProfile,
+    served: &str,
     plan: &Plan,
     cancel: &Arc<AtomicBool>,
     emit: &impl Fn(Event),
@@ -855,13 +907,7 @@ fn run_concurrent(
                     "priming-slot",
                     &[&model_profile.name, &slot, &what],
                 )));
-                post(&super::live_body_slot(
-                    &model_profile.name,
-                    &prime_plan,
-                    slot,
-                    true,
-                    1,
-                ))?;
+                post(&super::live_body_slot(served, &prime_plan, slot, true, 1))?;
             }
         }
         Ok(())
@@ -901,8 +947,7 @@ fn run_concurrent(
                 .iter()
                 .enumerate()
                 .map(|(slot, &w)| {
-                    let body =
-                        super::live_body_slot(&model_profile.name, plan, slot, w, plan.max_tokens);
+                    let body = super::live_body_slot(served, plan, slot, w, plan.max_tokens);
                     let post = &post;
                     sc.spawn(move || {
                         let sent = t0.elapsed().as_secs_f64();
@@ -927,7 +972,7 @@ fn run_concurrent(
         });
         let replies: Vec<SlotReply> = replies.into_iter().collect::<Result<_, _>>()?;
         for r in &replies {
-            fail_if_cut(ep, model_profile, plan, &r.streamed)?;
+            fail_if_cut(ep, model_profile, served, plan, &r.streamed)?;
         }
 
         for r in &replies {
@@ -989,7 +1034,7 @@ fn run_concurrent(
         decode_total.extend(d_total);
         if rep == 1 {
             if let Some(rec) = &mut run.rec {
-                rec.read_memory();
+                rec.read_memory(served);
             }
         }
 
@@ -1226,3 +1271,7 @@ pub(crate) fn warm_up_outcome(
 #[cfg(test)]
 #[path = "exec_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "served_name_tests.rs"]
+pub(crate) mod served_name_tests;

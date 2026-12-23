@@ -289,10 +289,7 @@ pub fn render_profile(pool: &str, profiles: &str, profile: &str) -> String {
             .collect();
         let entry_keys: Vec<String> = keys.iter().map(|(key, _)| key.clone()).collect();
         let (head, body) = split_header(&text);
-        let name = shadow
-            .name
-            .filter(|name| !name.is_empty())
-            .or_else(|| served_name(pool, &original));
+        let name = shadow_served_name(pool, shadow.name.as_deref(), &original);
         let mut section = match name {
             // The header rewritten as the name the engine serves this model
             // under, keeping the header line's own ending.
@@ -367,6 +364,15 @@ pub fn served_name(pool: &str, id: &str) -> Option<String> {
         .find(|(key, _)| key.eq_ignore_ascii_case(profile_ids::MODEL_NAME_KEY))
         .map(|(_, value)| value.trim().to_string())
         .filter(|value| !value.is_empty())
+}
+
+/// The name a Shadow of the model profile `original` is served under: its own
+/// (`own`), else the original's [`served_name`]; `None` when neither names it,
+/// so it is served under the original's section header.
+pub fn shadow_served_name(pool: &str, own: Option<&str>, original: &str) -> Option<String> {
+    own.filter(|name| !name.is_empty())
+        .map(str::to_string)
+        .or_else(|| served_name(pool, original))
 }
 
 #[cfg(test)]

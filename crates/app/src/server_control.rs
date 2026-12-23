@@ -2441,18 +2441,19 @@ pub mod fake {
             model,
         );
         // `set_entry_keys` drops the reserved name lines it is given, so the
-        // Shadow's `display-name` is written beside the hardware keys.
+        // Shadow's `display-name` is written beside the hardware keys, and so
+        // is `enabled`, which it drops too.
+        let reserved = |key: &str| {
+            pai_core::profile_ids::is_name_key(key) || key.eq_ignore_ascii_case("enabled")
+        };
         let hardware: Vec<(String, String)> = keys
             .iter()
-            .filter(|(key, _)| !pai_core::profile_ids::is_name_key(key))
+            .filter(|(key, _)| !reserved(key))
             .cloned()
             .collect();
         let mut revision =
             pai_core::instance_profiles::set_entry_keys(&text, &p.id, drawn, &hardware);
-        for (key, value) in keys
-            .iter()
-            .filter(|(key, _)| pai_core::profile_ids::is_name_key(key))
-        {
+        for (key, value) in keys.iter().filter(|(key, _)| reserved(key)) {
             revision =
                 pai_core::ini::text::set_key(&revision, &format!("{}/{drawn}", p.id), key, value);
         }

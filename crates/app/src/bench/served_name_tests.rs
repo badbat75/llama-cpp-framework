@@ -1,0 +1,301 @@
+//! A live run asks the router for a model by the name the measured instance
+//! serves it under: the Shadow's `display-name` in that instance's profile, else
+//! the model profile's name (`pai_core::assign::render_profile` writes the
+//! headers the router knows). Bug (2026-12-23): the model profile's own name was
+//! sent and the router answered 400 `model not found`. bench.db keeps naming the
+//! model profile.
+//!
+//! Each phase runs isolated (`tests/mod.rs`): a run writes bench.db.
+
+use crate::bench::{Concurrency, Plan};
+use crate::server_control::fake::{self, FakeClient};
+use pai_core::client::InstanceState;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::sync::{atomic::AtomicBool, Arc, Mutex};
+
+/// The model profile's name, which is also what an entry with no name serves.
+const PROFILE: &str = "Big-Model-Q4";
+
+/// (path, `model` of the body) of every request the stand-in router got.
+type Seen = Arc<Mutex<Vec<(String, String)>>>;
+
+/// A router that answers a chat request with one stream event of `predicted`
+/// tokens stopped by `length`, and anything else with a slot size.
+fn router(predicted: i64) -> (u16, Seen) {
+    let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).expect("bind");
+    let port = listener.local_addr().expect("addr").port();
+    let seen = Seen::default();
+    let log = seen.clone();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut s) = stream else { continue };
+            let Ok(clone) = s.try_clone() else { continue };
+            let mut r = BufReader::new(clone);
+            let mut line = String::new();
+            if r.read_line(&mut line).is_err() {
+                continue;
+            }
+            let path = line.split(' ').nth(1).unwrap_or_default().to_string();
+            let mut len = 0;
+            loop {
+                let mut h = String::new();
+                if r.read_line(&mut h).unwrap_or(0) == 0 || h.trim().is_empty() {
+                    break;
+                }
+                if let Some(v) = h.to_ascii_lowercase().strip_prefix("content-length:") {
+                    len = v.trim().parse().unwrap_or(0);
+                }
+            }
+            let mut body = vec![0; len];
+            let _ = r.read_exact(&mut body);
+            let model = serde_json::from_slice::<serde_json::Value>(&body)
+                .ok()
+                .and_then(|v| v["model"].as_str().map(str::to_string))
+                .unwrap_or_default();
+            let answer = if path == crate::bench::LIVE_PATH {
+                format!(
+                    "data: {}\n\ndata: [DONE]\n\n",
+                    serde_json::json!({
+                        "choices": [{ "delta": { "content": "x" }, "finish_reason": "length" }],
+                        "timings": {
+                            "prompt_n": 4, "prompt_ms": 1.0, "prompt_per_second": 10.0,
+                            "predicted_n": predicted, "predicted_ms": 1.0,
+                            "predicted_per_second": 5.0
+                        }
+                    })
+                )
+            } else {
+                r#"{"default_generation_settings":{"n_ctx":4096}}"#.to_string()
+            };
+            log.lock().unwrap().push((path, model));
+            let _ = write!(
+                s,
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{answer}",
+                answer.len()
+            );
+        }
+    });
+    (port, seen)
+}
+
+/// One Shadow of the model profile: the instance profile holding it, the entry's
+/// id and its keys.
+type Shadow<'a> = (&'a str, &'a str, &'a [(&'a str, &'a str)]);
+
+/// Instances `a` and `b`, on instance profiles `pa` and `pb`, both at `port`;
+/// the run measures `b`.
+fn backend(port: u16, shadows: &[Shadow]) -> crate::server_control::Backend {
+    let log = fake::log();
+    let mut c = FakeClient::new(&log, InstanceState::Active)
+        .with_instance("a", "default", port)
+        .with_file(
+            "models.ini",
+            &format!("[0a1b2c3d]\nmodel = /models/Big.gguf\ndisplay-name = {PROFILE}\n"),
+        );
+    for (profile, drawn, keys) in shadows {
+        c = c.with_shadow(profile, "default", drawn, "0a1b2c3d", keys);
+    }
+    let pool: String = c
+        .profiles
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|p| p.revision.clone())
+        .collect();
+    c = c.with_file("instance-profiles.ini", &pool);
+    let mut b = c.instances[0].clone();
+    c.instances[0].instance_profile = Some("pa".into());
+    b.id = "b".into();
+    b.instance_profile = Some("pb".into());
+    c.instances.push(b);
+    fake::backend(c).for_instance("b")
+}
+
+/// Run `plan` on instance `b` against a router replying `predicted` tokens: the
+/// run's outcome and what the router got.
+fn measure(
+    shadows: &[Shadow],
+    predicted: i64,
+    plan: Plan,
+) -> (Result<String, String>, Vec<(String, String)>) {
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    let (port, seen) = router(predicted);
+    let plan = Plan {
+        model_profiles: vec![PROFILE.into()],
+        reps: 1,
+        max_tokens: 8,
+        prompt_file: None,
+        ..plan
+    };
+    let ran = fake::scoped(backend(port, shadows), || {
+        super::run(&plan, &Arc::new(AtomicBool::new(false)), &|_| {})
+    });
+    // The run labels recorded, read before the temp root goes.
+    let ran = ran.inspect(|campaign| {
+        let conn = crate::bench::db::open(&crate::bench::db::work_path()).expect("bench.db");
+        let labels: Vec<String> = conn
+            .prepare(
+                "SELECT r.label FROM run r JOIN campaign c ON c.id = r.campaign_id \
+                 WHERE c.name = ?1",
+            )
+            .expect("query")
+            .query_map([campaign], |row| row.get(0))
+            .expect("rows")
+            .map(|l| l.expect("label"))
+            .collect();
+        assert_eq!(labels, [PROFILE], "bench.db names the model profile");
+    });
+    let seen = seen.lock().unwrap().clone();
+    (ran, seen)
+}
+
+/// The chat requests' `model`, in order.
+fn asked(seen: &[(String, String)]) -> Vec<&str> {
+    seen.iter()
+        .filter(|(path, _)| path == crate::bench::LIVE_PATH)
+        .map(|(_, model)| model.as_str())
+        .collect()
+}
+
+fn one_turn() -> Plan {
+    Plan {
+        prompt: "hello".into(),
+        ..Plan::default()
+    }
+}
+
+/// Warm-up and repetition ask by the name the measured instance's entry serves,
+/// not the other instance's and not the model profile's; bench.db keeps the
+/// model profile's.
+pub(crate) fn the_entrys_name_is_sent_phase() {
+    let (ran, seen) = measure(
+        &[
+            ("pa", "11111111", &[("display-name", "Nano-A")]),
+            ("pb", "22222222", &[("display-name", "Nano-B")]),
+        ],
+        8,
+        one_turn(),
+    );
+    assert_eq!(asked(&seen), ["Nano-B", "Nano-B"], "{ran:?}");
+    ran.expect("the run succeeds");
+}
+
+/// An entry with no name of its own is served, and asked for, under the model
+/// profile's name.
+pub(crate) fn no_entry_name_sends_the_profiles_name_phase() {
+    let (ran, seen) = measure(&[("pb", "22222222", &[])], 8, one_turn());
+    assert_eq!(asked(&seen), [PROFILE, PROFILE], "{ran:?}");
+    ran.expect("the run succeeds");
+}
+
+/// Several Shadows of the one model profile: the first one switched on, in the
+/// file's order, names it. The agent step's priming and turn use it too.
+pub(crate) fn the_first_shadow_switched_on_names_the_model_phase() {
+    let (ran, seen) = measure(
+        &[
+            (
+                "pb",
+                "11111111",
+                &[("display-name", "Off"), ("enabled", "false")],
+            ),
+            ("pb", "22222222", &[("display-name", "First")]),
+            ("pb", "33333333", &[("display-name", "Second")]),
+        ],
+        8,
+        Plan {
+            prompt: r#"{"messages":[{"role":"user","content":"a"},
+                {"role":"assistant","content":"b"},{"role":"user","content":"c"}]}"#
+                .into(),
+            warm_prefix: true,
+            ..Plan::default()
+        },
+    );
+    assert_eq!(asked(&seen), ["First", "First", "First"], "{ran:?}");
+    ran.expect("the run succeeds");
+}
+
+/// A concurrent scenario's priming and slot requests, and the slot-size question
+/// after a reply the context cut, use the served name.
+pub(crate) fn concurrent_requests_and_props_use_the_served_name_phase() {
+    let (ran, seen) = measure(
+        &[(
+            "pb",
+            "22222222",
+            &[("display-name", "Nano-B"), ("parallel", "2")],
+        )],
+        2,
+        Plan {
+            concurrency: Concurrency::PrefillDecode,
+            ..one_turn()
+        },
+    );
+    let chats = asked(&seen);
+    assert!(
+        chats.len() == 4 && chats.iter().all(|m| *m == "Nano-B"),
+        "warm-up, priming and two slots by the served name: {chats:?} {ran:?}"
+    );
+    assert!(
+        seen.iter().any(|(path, _)| path == "/props?model=Nano-B"),
+        "the slot size is asked by the served name: {seen:?}"
+    );
+}
+
+/// The memory record reads the load the router logged under the served name,
+/// not a later one of another entry served under the model profile's name, and
+/// keeps it under the model profile's. `Direct`, whose log is a file of the
+/// redirected data root.
+pub(crate) fn memory_is_read_off_the_served_names_load_phase() {
+    use crate::bench::record::Recorder;
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    let log = crate::paths::server_log();
+    std::fs::create_dir_all(log.parent().expect("a folder")).expect("log folder");
+    std::fs::write(
+        &log,
+        format!(
+            "srv load: spawning server instance with name=Nano-B on port 40001\n\
+             [40001] load_tensors:        CUDA9 model buffer size =  111.00 MiB\n\
+             srv load: spawning server instance with name={PROFILE} on port 40002\n\
+             [40002] load_tensors:        CUDA9 model buffer size =  999.00 MiB\n"
+        ),
+    )
+    .expect("the log");
+    let db = dir.path().join("memory.db");
+    let mut rec =
+        Recorder::begin(&db, &Plan::default(), "20260101-000000").expect("a temp database");
+    let profile = crate::model_profiles::ModelProfile {
+        id: "0a1b2c3d".into(),
+        name: PROFILE.into(),
+        ..Default::default()
+    };
+    fake::scoped(crate::server_control::Backend::Direct, || {
+        rec.start(&profile, &Default::default(), &[], "2026-01-01 00:00:00");
+        rec.read_memory("Nano-B");
+        // A run without a result is not recorded.
+        rec.sample(crate::bench::db::Sample {
+            rep: 1,
+            decode_tps: Some(1.0),
+            ..Default::default()
+        });
+    });
+    let point = crate::bench::Point {
+        model_profile: PROFILE.into(),
+        test: crate::bench::LIVE_DECODE.into(),
+        mean: 1.0,
+        sd: 0.0,
+        n: 1,
+        note: String::new(),
+    };
+    rec.commit("", &[point]).expect("recorded");
+    let conn = crate::bench::db::open(&db).expect("bench.db");
+    let got: (String, f64) = conn
+        .query_row(
+            "SELECT r.label, d.model_mib FROM run r JOIN run_device d ON d.run_id = r.id \
+             WHERE d.device = 'CUDA9'",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .expect("the buffer's row");
+    assert_eq!(got, (PROFILE.to_string(), 111.0));
+}

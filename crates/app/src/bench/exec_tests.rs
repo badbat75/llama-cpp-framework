@@ -111,6 +111,7 @@ fn concurrency_refusal_names_the_setting_it_read() {
             &mut run,
             &ep,
             &profile,
+            "Qwen",
             &plan,
             &cancel,
             &|_: super::Event| {},

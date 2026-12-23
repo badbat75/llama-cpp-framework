@@ -351,11 +351,9 @@ fn served_profiles(profiles: &str, models: &str) -> BTreeMap<(String, String), S
             // A Shadow without a name of its own is served under its original's
             // served name, else the original's id, as the render writes it
             // (`assign::render_profile`).
-            let name = entry
-                .name
-                .filter(|name| !name.is_empty())
-                .or_else(|| pai_core::assign::served_name(models, &original))
-                .unwrap_or_else(|| original.clone());
+            let name =
+                pai_core::assign::shadow_served_name(models, entry.name.as_deref(), &original)
+                    .unwrap_or_else(|| original.clone());
             served.entry((profile.id.clone(), name)).or_insert(original);
         }
     }
