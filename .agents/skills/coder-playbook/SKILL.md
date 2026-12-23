@@ -173,3 +173,5 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills". The 
 - On Windows `Command::creation_flags` replaces the earlier flags: a caller adding one ORs in those the command's builder set.
 - The gateway's `GET /v1/models` stays one pass over the names: a table scan per name fails `gw4_a_client_that_never_reads_...`, which lists 2000.
 - hyper does not poll a body while its write buffer is full: a stop that relies on a body ending needs a grace bound too.
+- Keep `<main>` the same React node with or without the shell: a remounted main breaks the session-end tests that hold it.
+- A layout rule on `main > *` or stronger also styles the in-page `<dialog>`: check its specificity against `.dialog`.

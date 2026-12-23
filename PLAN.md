@@ -455,8 +455,10 @@ record: `git log`). Its open items were rechecked against the code on 2026-12-23
 
 Waiting for a start, a measurement or upstream:
 
-- With the first `strata-cuda` build, CUDA's libraries get one shared package as ROCm's have (ARCHITECTURE.md "One copy of the GPU
-  runtimes for every engine", GS1 to GS5 closed 2026-12-23).
+- **At the next llama.cpp release** CUDA's and Vulkan's libraries leave llama.cpp's packages for shared ones, as ROCm's have (user, who
+  asked for all three on 2026-12-22 and again on 2026-12-23; before, CUDA waited for the first `strata-cuda` build and Vulkan stayed):
+  `private-ai-cuda-<dist>` and `private-ai-vulkan-<dist>`, under `/usr/lib/private-ai/<sdk>/<dist>/`, the engines' packages holding
+  links (ARCHITECTURE.md "One copy of the GPU runtimes for every engine", GS1 to GS5 built; the architect extends it first).
 - To check (seen 2026-12-23): Strata's process has neither `HSA_USERPTR_FOR_PAGED_MEM` nor `HSA_SVM_FOR_PAGED_MEM`, which GT1 sets to 0
   for llama.cpp on HIP; whether Strata needs them is not measured. The delay at a conversation switch is Strata's own
   `conversation cache: parked/restored` (strata.log, 2026-12-23, 0.2.38+pai3): with two conversations of ~10,000 tokens each switch

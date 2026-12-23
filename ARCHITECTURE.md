@@ -9881,7 +9881,8 @@ takes a versioned library only when a link in `bin/` points at it.
    node with Strata alone downloads about 189 MB more than after GS1, and the debt above. Saying no closes step 43 at GS1, and its
    "Done when" becomes "no file is stored twice inside a package".
 2. The runtime's architectures: llama.cpp's twenty (recommended, one package) rather than one runtime per engine's list.
-3. CUDA waits for the first `strata-cuda` build, then takes the same shape (`private-ai-cuda-<dist>`).
+3. CUDA and Vulkan take the same shape (`private-ai-cuda-<dist>`, `private-ai-vulkan-<dist>`) at the next llama.cpp release
+   (user, 2026-12-23); before, CUDA waited for the first `strata-cuda` build and Vulkan stayed in its package.
 
 ## Part 2: the director (`PLAN.md` step 14, R13)
 
