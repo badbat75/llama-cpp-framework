@@ -198,3 +198,4 @@ Rules are in `AGENTS.md` and the role in `.opencode/agents/designer.md`. Format 
 - A list beside a checkbox goes after its `label` (phrasing content only), named by the box's `aria-describedby`; a block `li` breaks a long name with the inherited `break-word` (measure, do not ask for `anywhere`); a probe aligning a list with text reads the first `li`'s box, not the padded `ul` (113).
 - "Named as the list names it" must spell the fallback chain; check fixtures against the manager's JSON; grep briefs 80 and 120 before triaging old advice.
 - A stick-to-end scroll box needs a browser check of late fonts, a resize and a filter cleared, not only of appended lines (Firefox at 320 px arrived 40 px short).
+- Check that a module `fe/DESIGN.md` names exists in `fe/src` before a brief reuses it (`CopyValue.tsx` was specified and never built).

@@ -28,13 +28,13 @@ page ([section 3](#3-settings)). NemoChonk-Nano-95B-A7B Q4 is served differently
 `22,19`, `ubatch-size 512`, about 1295 t/s of prefill and 82 of decode at 43k tokens with its drafter
 ([section 4](#nemochonk-nano-95b-a7b-q4-on-two-r9700s)).
 
-**The build behind these figures.** The framework bundles llama.cpp v1.0.0, and no figure here was measured on it.
+**The build behind these figures.** The framework bundles llama.cpp v1.2.0, and of the figures here only NemoChonk's were measured on that release, on a later build of it.
 Every figure from v0.8.0, and every recorded one from v0.7.0 except campaign `27b-kv-f16-20261016`, comes from a
 build carrying patches the bundled build does not have: the FlashAttention band on RDNA4 and the backend sampler probe, and on all but the earliest v0.7.0 campaigns host buffers pinned for every runtime. v0.5.0 and v0.6.0 figures predate them; a figure read by hand on v0.7.0 does not record its build, so it may
 or may not have carried them. The band is the one
 that moved speed: on `f16` KV it ran attention 1.18x faster at 1 query and 1.6x at 3 to 4, and the 27B decoded 25.9
-against 24.5 t/s without it at 115k, prefill unchanged (not recorded). The bundled build runs this card's `f16` decode
-steps on upstream's tile kernel. The NemoChonk figures are v1.2.0 (build 13550) with patches, the band not among them. How far the figures move is open ([section 7](#7-not-yet-measured-placeholders)).
+against 24.5 t/s without it at 115k, prefill unchanged (not recorded). On v0.9.0, without the band, this card's `f16` decode
+steps ran on upstream's tile kernel. The NemoChonk figures are v1.2.0 (build 13550) with patches, the band not among them. How far the figures move is open ([section 7](#7-not-yet-measured-placeholders)).
 
 ## 1. Runtime prerequisites
 
@@ -360,6 +360,6 @@ fit the two cards and needs experts in RAM, at a much slower prefill (ad-hoc pro
 | `GGML_CUDA_AR_COPY_THRESHOLD` / `_CHUNK_BYTES` on two R9700 | default | the internal AllReduce's staging sizes (seeds: 1-2 MiB, 2 MiB) against the default | TBD |
 | `RocmHostMemoryGtt` | on (unset) | what the GTT mapping costs in speed, and how much host memory it takes before an allocation fails | partly: with two 115k contexts on a full card, requests ran out of memory in the HIP graph update, once after 14 GB had moved to GTT (campaign `swift27b-concurrency-2xr9700-linux-20261031`); the speed under GTT is unmeasured |
 | `load-mode` on a *Linux* ROCm instance | `none` (the framework's default) | what `none` costs: the load reading the whole file, and the CPU-resident tensors swapped rather than dropped, against the evictions it ends | TBD |
-| the settings on the bundled llama.cpp v1.0.0 | as in [section 3](#3-settings) | how far do these figures move without the band and the other patches they ran with? | TBD |
+| the settings on the bundled llama.cpp v1.2.0 | as in [section 3](#3-settings) | how far do these figures move without the band and the other patches they ran with? | TBD |
 | NemoChonk-Nano-95B-A7B on two R9700s | layer split, one slot, `q8_0` KV | what do a second slot, the tensor split, `f16` KV, `mmap` and image requests cost or give? | TBD |
 | Q8_0 GEMV ceiling | n/a | `llama-bench` on this card alone at depth 0 and 131072, against the 58% of bandwidth seen in a trace | TBD |

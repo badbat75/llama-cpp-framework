@@ -124,7 +124,6 @@ Open work, by area (each small; take them as one slice per area, a designer brie
 - **BL leftovers**: BL3d and BLs6 are Windows only, type-checked, a Stop during the up-to-30 s wait is refused (worth a line in the docs), checked only on a real machine (`installer/TEST-PLAN.md`).
 - **Devices (DV)**: DV1's live check; the write-time startup count in `pai server set` counts the pool on every backend, macOS-specific only in consequence.
 - **Failed starts (BLs)**: BLs1's live check.
-- **Gateway (GQ, SL)**: GQ1a's `first_byte_ms` counts from the request's start, the wait included, to note in the docs (GQ6).
 
 Done when each category's keys are read and saved from its page, each save checked as `pai` checks it, and the web UI's own move ends on the new address.
 

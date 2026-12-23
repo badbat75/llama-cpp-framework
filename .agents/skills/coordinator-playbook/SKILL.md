@@ -199,3 +199,4 @@ Rules are in `AGENTS.md` and `PLAN.md`. Format of this file: `AGENTS.md`, under 
 - A layout criterion needs a measuring probe (rects, Range over one character), and the probe must fail when it measures nothing; jsdom tests and text waits pass on a 0 px gap. Gate count rules on the measured layout, not on the width (87a).
 - Before a brief names a key for a wire answer, grep the answer's existing keys (the bff's delete answer already had `kept`, the in-use list; S8d8 used `strataKept`).
 - When an agent waits for another's file, tell it when the other is done: two testers sat in loops on a finished change (2026-12-23).
+- pai-manager's lint tests scan every crate: a change to pai-app's fakes or pai-core reruns `pai-manager --lib` too.

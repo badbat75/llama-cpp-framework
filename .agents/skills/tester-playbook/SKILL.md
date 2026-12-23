@@ -187,3 +187,6 @@ the isolated e2e phases, `PAI_TEST_ISOLATED_BOUND_MS`) is in `crates/README.md` 
 - A bff observer test with a multi-MiB reply needs `app_with_bound`; a "not installed" or "unreadable" fixture drops the `gateway` row; a port free on 127.0.0.1 is not free on other loopback addresses.
 - A .deb built in a test needs a non-empty `description`; use `dpkg --root` with `--force-not-root`.
 - Never wait in a loop for another agent: report what is missing and end.
+- A fake refuses what the manager refuses: one that served `read_file("instance-profiles.ini")` hid a `pai bench run` broken on every real node (0478be5f).
+- Bench: the live run is testable through `exec::run` inside `fake::scoped` (a predicted count below 8 reads as a context cut); the synthetic one hard-links the test binary beside a stand-in `llama-bench`; the engine serves only an entry with `same-as` (`with_shadow`), never a plain one.
+- pai-core panics when a test asks for the machine's config folders unredirected: `handed(..)`, `paths::no_machine_config()` (this thread only) or `isolated`.

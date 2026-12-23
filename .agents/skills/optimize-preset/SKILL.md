@@ -245,6 +245,8 @@ pai bench run --model-profile <id> --key <key> --values '<a>,<b>,<c>' \
   --campaign <model>-<key>-<yyyymmdd> --question "<what this answers>"
 ```
 
+- After any change to the bench code or the node's profiles, try one leg with `--db <scratch>` before a
+  campaign; stop a run with `kill -INT $(pgrep -x pai)`, so a sweep puts its key back.
 - `--db <path>` records this run in that database instead of `settings.ini` `BenchDb` (on this
   machine the public `benchmarks/bench.db`): use it for a test or unattended run; blank is
   refused; `bench query`, `answer` and `publish` keep `BenchDb` (AU5).

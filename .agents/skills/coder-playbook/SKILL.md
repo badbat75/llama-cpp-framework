@@ -158,3 +158,7 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills". The 
 - A slice that generalises a call or lifts a refusal: grep the old name in every `*_tests.rs`, text pins and `cfg(windows)` tests included.
 - A render copies its pool section's trailing blank line, so a change to section separators changes `models@<id>.ini` and can read as a pending restart.
 - windows-sys has `SE_GROUP_ENABLED` only under `Win32_System_SystemServices`; `pipe_server::Descriptor` is the module's LocalFree guard.
+- `exec::Run` is built literally in exec_tests.rs: per-run bench data goes through `Recorder`, not a new field.
+- Un-gating a `cfg(not(windows))` manager body meets Linux-only items: run the Windows check before the last test round.
+- A manager refusal the web page does not map shows as `api-other` with its key: a new one needs an fe string only for words of its own.
+- A "Copy" status that empties and refills answers in a later microtask even with no clipboard, or the live region never announces it.
