@@ -203,3 +203,4 @@ Rules are in `AGENTS.md` and the role in `.opencode/agents/designer.md`. Format 
 - A Strata configuration can hold keys with no field on its page (`expert-profile-learn`): a brief that sends a refusal to "its row" names a fallback control.
 - A line beside a state badge is reviewed with the state the manager really reports in that phase (`activating`, `deactivating`; the stub too), and its words are checked against the manager's timers.
 - A brief for a page that follows live data says what happens while hidden, at the session's 30 min idle end and at the browser's 6 connections per address.
+- When a fixed-scale chart is added beside a meter of the same figure, brief the chart in the meter's place, not both.
