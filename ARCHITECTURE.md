@@ -6428,7 +6428,152 @@ for a real Windows node, in a Windows observer service designed then.
 The observer is its own enabled service that stays up when the manager stops (not tied by `PartOf=`); the bff has
 `Wants=` + `After=` on both (not `Requires=`, which ends the web sessions at every manager restart); the node page polls
 the newest sample (not a 1 s SSE stream now); the history is SQLite in the observer's state directory (not memory only);
-VRAM, RAM and CPU load are sampled now (13d's whole set later).
+VRAM, RAM and CPU load are sampled now (13d's whole set later; GPU busy and the temperatures: step 46, below).
+
+### GPU use, temperatures and the 5-minute charts (`PLAN.md` step 46, user 2026-12-23): designed (GM1 to GM4)
+
+The user: on the node page also the GPU's use and the temperatures of CPU, GPU, RAM and VRAM "if reading them does not
+hold up the computing"; no history there; in each section charts that update every 5 s and keep the last 5 minutes; a
+click opens a window for that metric with its history. This is the data half; the page and the window are the designer's.
+It keeps the observer, its store, its account, its unit and both routes, adds readers and series, and removes nothing.
+Kernel facts below are read in Linux v7.0 (`https://github.com/torvalds/linux/blob/v7.0/<path>`), the node's kernel being
+7.0.0-48.
+
+#### (1) The readings
+
+| Reading | Source | Why this one |
+| --- | --- | --- |
+| GPU busy | `/sys/bus/pci/devices/<bdf>/gpu_busy_percent`, amdgpu only; above 100 is a failed read; per mille on the wire, like the CPU | One number of text; `gpu_metrics` is a versioned binary table for the same figure |
+| GPU temperature | the card's own `hwmon/hwmon*/`, the `temp*_input` whose `temp*_label` is `junction`, else `edge` | Junction is the die's hottest point; an integrated GPU has `edge` alone (seen here: `80:00.0`) (preference) |
+| VRAM temperature | same folder, label `mem` | The only memory sensor; an integrated GPU has none |
+| CPU temperature | `/sys/class/hwmon/hwmon*` with `name` `k10temp`: label `Tdie`, else `Tctl`; `coretemp`: label `Package id <n>`; several sockets: the hottest | "Tdie is the real measured temperature", `Tctl` "always available" (`Documentation/hwmon/k10temp.rst`); the package label: `drivers/hwmon/coretemp.c` `show_label` |
+| RAM temperature | `name` `spd5118` (DDR5) or `jc42`, `temp1_input`, the hottest module | The two drivers' only temperature (`Documentation/hwmon/spd5118.rst`, `jc42.rst`) |
+
+Labels, never indexes or `hwmonN` numbers, name a sensor. hwmon answers millidegrees; the reading is whole degrees
+Celsius, rounded, and a value of 0 or less or above 150 is a failed read (preference: some chips answer a floor for a
+sensor that is not there). Nothing is loaded, written or configured by us: a sensor the kernel does not show is absent.
+
+**A missing reading is `null` with a reason, never 0**: `busy-no-source` and `temperature-no-source` (no driver file or
+sensor for it: a virtual machine, NVIDIA, an integrated GPU's VRAM), `busy-read-failed` and `temperature-read-failed`,
+`card-idle` (the card sleeps or is being left to sleep, (2)), `sensor-pending` (no read has finished yet).
+
+**RAM modules on this node**: none shows. `spd5118`, loaded as a trial and unloaded again, found nothing: the machine has no SMBus adapter for it (2026-12-23:
+the SMBus controller `00:14.0` has no driver bound, `i2c_piix4` being loaded; the boot log holds one "ACPI: OSL: Resource
+conflict", the likely reason, not proven). So loading the module is not enough; the page says no sensor.
+
+**NVIDIA**: `*-no-source`, as its VRAM is today. Its driver gives these figures through NVML, which needs neither root
+nor a child process (`nvmlDeviceGetUtilizationRates`, `nvmlDeviceGetTemperatureV`, the field `NVML_FI_DEV_MEMORY_TEMP`
+where the card has it: https://docs.nvidia.com/deploy/nvml-api/), but does need `/dev/nvidia*` and a vendor library inside
+the one process that reads the system journal with no device. That widening waits for a node with an NVIDIA card, where
+VRAM would come with it. Rejected: `nvidia-smi`, a child at each sample.
+
+#### (2) The cost to the engines
+
+- **What asks the card.** `mem_info_vram_used` is the driver's own count (`amdgpu_vram_mgr.c`), so today's 1 s sampling
+  never reaches the card. Busy and the three temperatures do: each takes the driver's power mutex
+  (`amdgpu_dpm_read_sensor`) and, if its copy is older than 1 ms, has the card's management firmware copy its metrics
+  table to host memory (`smu_cmn_get_metrics_table`, `smu_v14_0_2_read_sensor`). So the four files read back to back cost
+  one firmware message, about 1.2 ms on this node idle, then microseconds. The message goes to the management
+  controller, not to a compute queue; that a generation does not notice is what GM4 measures, not assumed here.
+- **How long at worst.** The driver polls for the answer up to `usec_timeout * 20` with 1 us waits: 2 s nominal for this
+  card family (`smu_v14_0_2_ppt.c`, `amdgpu.h`), holding the lock. A card in reset answers `EBUSY` at once.
+- **Period: 5 s for these readings, the 1 s loop unchanged for VRAM, RAM and CPU load.** 5 s is what the user asked and
+  the finest tier's step. At 1.2 ms, 0.024 % of one CPU core per card.
+- **A slow read holds up nothing.** The 1 s loop never reads a sensor: it starts, for each source that is due and has no
+  read in flight, a short thread (one per amdgpu card, one for the CPU, one for the RAM modules, whose bus is slow), and
+  takes each source's last finished reading. A stuck card so costs its own readings only, and one thread. A reading
+  stands for at most 20 s, then its value is the `*-read-failed` reason. A thread that cannot start, or panics, is a
+  failed read.
+- **A sleeping card is never woken, and an unused one is let sleep.** Two traps. Older kernels resume the card on such a
+  read (v6.8 `amdgpu_hwmon_get_sensor_generic`: `pm_runtime_get_sync`); v7.0 refuses with `EPERM` instead. And on every
+  kernel each read restarts the 5 s autosuspend delay (`pm_runtime_put_autosuspend` marks the card busy; the delay:
+  `amdgpu_drv.c`), so a read every 5 s would keep an idle card awake for ever. The rule, from the card's `power/` files,
+  which do not touch it:
+  - `runtime_status` neither `active` nor `unsupported`: no read, `card-idle`.
+  - held awake by someone else (`unsupported`, or `runtime_usage` above 0; an engine holds it: `kfd_process.c`): a read
+    every 5 s.
+  - otherwise (nobody holds it, or the kernel has no `runtime_usage`, a file of `CONFIG_PM_ADVANCED_DEBUG`): a read every
+    15 s, longer than the delay, so the card falls asleep in between and stays so; with `autosuspend_delay_ms` above
+    10 000, no read, `card-idle`.
+  An `EPERM` from a sensor file is `card-idle` too.
+
+#### (3) The last 5 minutes: the observer keeps them, already
+
+The finest tier (5 s for 1 h) is this chart's data, so nothing new is stored: `History` gains the range `"5m"`, the last
+60 buckets of tier 0. The page reads it at arrival (full charts at once, also after a reload) and again every 5 s.
+Rejected: the page accumulating its polls (empty at arrival, holes when the browser slows a background tab). About 42 KB
+an answer on this node (14 series, 60 points of about 50 bytes).
+
+Each second folds the reading that stands into the history, so a bucket's average is weighted by time; a source with a
+reason folds nothing, a gap. New series beside `cpu`, `ram` and `vram:<pci>`:
+
+| Series | Unit |
+| --- | --- |
+| `gpu:<pci>` | busy, per mille |
+| `gpu-temp:<pci>`, `vram-temp:<pci>`, `cpu-temp`, `ram-temp` | whole degrees Celsius |
+
+`MAX_SERIES` becomes 4 + 4 * `MAX_GPU_ROWS` (132).
+
+#### (4) The wire
+
+- **Observer `Live`**: each card's object gains `"busy": {"permille": n} | {"reason": k}`, `"temp": {"celsius": n} |
+  {"reason": k}`, `"vram_temp": {..}` likewise; the sample gains `"cpu_temp"` and `"ram_temp"`, likewise.
+- **`GET /api/node/metrics`** (`peeked`): each `gpus` row, those with a memory `reason` included, gains `busyPermille`,
+  `busyReason`, `tempC`, `tempReason`, `vramTempC`, `vramTempReason`; the body gains `cpuTempC`, `cpuTempReason`,
+  `ramTempC`, `ramTempReason`. In each pair one is a number or a key and the other `null`; before the first sample every
+  one of the body's four is `null`. Every field of today stays.
+- **Observer `History`**: `range` also `"5m"`; an optional `"series": "<name>"` answers that series alone, an empty list
+  when none is held; a name outside the grammar is `metrics-bad-request`.
+- **`GET /api/node/metrics/history?range=<r>[&series=<name>][&poll=1]`**: `r` also `5m` (`step` 5, 60 points, the last one
+  the bucket still filling); `series` at most once, one of `cpu`, `ram`, `cpu-temp`, `ram-temp`, or `vram:`, `gpu:`,
+  `gpu-temp:`, `vram-temp:` with a PCI address `0000:03:00.0`, `%3A` read as `:` (what `encodeURIComponent` writes), else
+  400 `metrics-bad-series` with the observer not asked. With exactly `poll=1` the session is `peeked`, so a page or a
+  window that refreshes by itself never keeps a session alive (step 45's exception is for a followed log only); without
+  it `current`, the user's act. The answer's shape is unchanged.
+
+The caps hold: 132 series of 720 points at about 55 bytes are about 5.2 MB, under the bff's 8 MiB.
+
+#### (5) The history of the new series, and the store
+
+The tiers and retentions are the ones that exist, up to 30 days. **No migration**: `buckets` is keyed by the series' name,
+so a new series is new rows, the table's text is unchanged and every stored bucket stays; the history of a new series
+starts at the upgrade. Going back to an older observer keeps every row up to its 34 series. The store grows by about
+142 KB a series (711 680 bytes for 5 on this node, 2026-12-23) to about 2 MB for this node's 14, about 19 MB at 132; memory
+the same.
+
+**Windows**: unchanged. Both routes answer 503 `metrics-unavailable` ("Windows" above), so the page has neither charts nor
+temperatures there.
+
+**Trust boundaries**: unchanged. The new files are world-readable sysfs, read by an account with no device; no new peer,
+right or path from a caller (`series` is judged by a fixed grammar and only looked up). A `pai` member polling cannot
+raise the sampling rate, since a request never causes a read of the card.
+
+#### (6) Slices
+
+1. **GM1, the readers** (`crates/core/src/node_sensors.rs`, new; `lib.rs`): over a root, a card's busy and two
+   temperatures, the CPU's, the RAM modules', and the card's pace (5 s, 15 s, none) from its `power/` files. Done when, on
+   fixture trees: junction wins over edge, edge alone answers, no `mem` label is `temperature-no-source`; Tdie wins over
+   Tctl; two `coretemp` packages give the hottest, a `Core 0` label is not read; two `spd5118` give the hottest; 0,
+   -55000, text and busy 101 are failed reads; each row of the pace rule of (2) holds, and a `suspended` card's sensor
+   files are not opened (a FIFO in their place does not block).
+2. **GM2, the observer samples them** (`observer/sensors.rs`, new; `observer/sampler.rs`, `manager.rs`,
+   `core/src/node_sample.rs` for the series and `MAX_SERIES`). Done when, with an injected reader and clock: a reader
+   blocked on one card leaves the next `Live` samples and the other card's readings fresh, starts no second read of it,
+   and turns into the failed reason after 20 s; reads fall at 5 s and 15 s; `Live` carries the fields of (4); a second
+   with a reason folds nothing; a store written before the change opens with its rows kept and takes the new series.
+3. **GM3, the wire** (`observer/mod.rs`; `crates/bff/src/metrics.rs`; `crates/bff/README.md` by docs). Done when: `5m`
+   answers 60 buckets of 5 s ending with the current one; `series` filters, and a bad one is 400 without a connection;
+   `poll=1` leaves the idle deadline where it was and its absence moves it; the live body has the new fields and today's
+   unchanged; the `cfg(not(unix))` routes still type-check.
+4. **GM4, the proof on this node** (sys-admin, after the deploy; the generations need the user's go-ahead). One prompt,
+   fixed seed and length (1 000 tokens or more), nothing else on the cards, the engine's own decode timing, no `bench.db`
+   row. Arm A: observer stopped; arm B: running; arm C: observer running and a loop reading one card's
+   `gpu_busy_percent` 100 times a second, about 500 times the design's rate, which bounds the effect. Order A B C C B A,
+   three times. Done when B's median is within the spread of A's own runs and within 1 % of A's; C is reported. If B fails, the
+   sensors do not ship as they are. Also reported: the time of a card's first read during a generation. This node's cards
+   were never suspended since boot, so the sleep rule is seen only on fixtures.
+
+The page and the metric window (the designer's brief) come after GM3.
 
 ## Copy another model entry's settings when adding a model (`PLAN.md` step 17, user 2026-12-14): built (S17a fa4df611, S17b b362bd65, S17c dd6f498f, S17d f9110779, S17e a55e4909; 2026-12-14)
 

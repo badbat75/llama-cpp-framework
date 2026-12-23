@@ -333,7 +333,10 @@ table:
 - `buckets(series TEXT, tier INTEGER, slot INTEGER, start INTEGER, min INTEGER, avg REAL, max INTEGER,
   count INTEGER)`, primary key `(series, tier, slot)`, `WITHOUT ROWID`. Each row is one stored bucket
   of the node's history, `count` 0 a gap; a commit replaces the rows of the slots it writes.
-- Series: `cpu`, `ram` and one `vram:<pci>` per card with a reading (`node_sample.rs`).
+- Series: `cpu`, `ram` and one `vram:<pci>` per card with a reading (`node_sample.rs`). Designed, not built (`PLAN.md`
+  step 46, ARCHITECTURE.md "GPU use, temperatures and the 5-minute charts"): `gpu:<pci>` (per mille), `gpu-temp:<pci>`,
+  `vram-temp:<pci>`, `cpu-temp` and `ram-temp` (whole degrees Celsius), a missing reading storing no sample. New rows in the
+  same table: no migration, every stored bucket kept; about 142 KB a series.
 - Tiers, fixed in code (`node_sample::TIERS`, 720 buckets each): 5 s (1 h), 20 s (4 h), 2 min (24 h),
   15 min (7 days), 1 h (30 days). At a restart the tiers come back from the store, a bucket past its
   tier's retention or after the restore's wall time dropped.

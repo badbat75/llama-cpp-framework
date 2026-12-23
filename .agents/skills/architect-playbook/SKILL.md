@@ -108,3 +108,4 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
 - On Windows a MajorUpgrade or repair resets a service's start type, and a client of a named pipe checks the pipe's owner: any user can create a free pipe name.
 - A served name can belong to two model profiles on two instances: anything joined to a name uses the profile the balance picks (`Table::serving`'s first), not the first row with that name.
 - An answer that never ends (SSE) blocks axum's graceful shutdown: a new long-lived route needs the per-socket stop flag. The observer's 16 connections are shared by streams, tails, downloads and metrics.
+- A periodic read of an amdgpu sensor restarts the card's 5 s runtime autosuspend: check `power/runtime_status` and `runtime_usage` before polling.
