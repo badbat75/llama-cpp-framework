@@ -1671,7 +1671,8 @@ test('16 17c.1a: the headings the bare rule moved keep the sheet’s own room: e
         (h.textContent ?? '')
           .replace(h.querySelector('button')?.textContent ?? '', '')
           .trim(),
-        marginTop(h, TOP),
+        // 138 SP138.4: the Overview's head row holds its h2's room.
+        marginTop(h.closest('.instances-head') ?? h, TOP),
       ]),
     )
   const { main } = await overview()

@@ -9,6 +9,7 @@ import Version from './Version.tsx'
 export default function Overview({
   store,
   host,
+  gatewayShown,
   onSignedOut,
   onRenewed,
 }: {
@@ -16,6 +17,8 @@ export default function Overview({
   /** The host the shell read (fe/briefs/13-node-about.md, 13 N.5): it names
    * the instances section; null before the read answers and after a failure. */
   host: string | null
+  /** The shell's read says the gateway is installed, or failed (138 SP138.2). */
+  gatewayShown: boolean
   /** Raised when one of the page's reads answers 401 (09 S1b.1). */
   onSignedOut: (reason: SignedOut) => void
   /** A sign-in in the create form's dialog (fe/briefs/16-server-profiles-and-instances.md,
@@ -29,6 +32,7 @@ export default function Overview({
       <Instances
         store={store}
         host={host}
+        gatewayShown={gatewayShown}
         onSignedOut={onSignedOut}
         onRenewed={onRenewed}
       />

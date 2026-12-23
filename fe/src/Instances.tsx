@@ -54,6 +54,7 @@ import { Loading, Lines } from './Skeleton.tsx'
 import { StateShape, stateLabel } from './StateBadge.tsx'
 import { StaleLine, useStaleState } from './StaleState.tsx'
 import { t } from './strings.ts'
+import { TrafficLink } from './WindowLink.tsx'
 import {
   FailureText,
   failureIn,
@@ -556,6 +557,7 @@ export function InstanceLink({
 export default function Instances({
   store,
   host,
+  gatewayShown,
   onSignedOut,
   onRenewed,
 }: {
@@ -564,6 +566,9 @@ export default function Instances({
    * the section; null before the read answers and after a failure, when the
    * words of today stand. */
   host: string | null
+  /** The menu's read of the gateway: the heading then has the traffic link
+   * beside it (138 SP138.1, SP138.2). */
+  gatewayShown: boolean
   /** Raised when the read answers 401, the session being gone (09 S1b.1). */
   onSignedOut: (reason: SignedOut) => void
   /** A sign-in in the create form's dialog (16 17c.5, as 17b.5): true when the
@@ -661,7 +666,10 @@ export default function Instances({
 
   return (
     <section>
-      <h2>{host ?? t('instances-title')}</h2>
+      <div className="instances-head">
+        <h2>{host ?? t('instances-title')}</h2>
+        {gatewayShown && <TrafficLink />}
+      </div>
       {listed && <StaleLine since={stale} />}
       <Body
         answer={answer}

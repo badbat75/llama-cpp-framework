@@ -1103,6 +1103,7 @@ function Page({
       <Overview
         store={store}
         host={host}
+        gatewayShown={gatewayInstalled === true}
         onSignedOut={onSignedOut}
         onRenewed={onRenewed}
       />

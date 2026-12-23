@@ -1521,6 +1521,21 @@ table.used-by {
   margin-bottom: var(--space-1);
 }
 
+/* The Overview's heading with the traffic link beside it (brief 138,
+   SP138.4): the row holds the h2's room, and a long host name breaks. */
+.instances-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4);
+  margin: var(--space-6) 0 var(--space-2);
+  overflow-wrap: anywhere;
+}
+
+.instances-head > h2 {
+  margin: 0;
+}
+
 /* The instance page's title row (16 17f2.1): the heading and the pencil that
    opens its display name form, on one line while the name fits and on two when
    it wraps (17f2.9). The room between them is the one token the brief gives,

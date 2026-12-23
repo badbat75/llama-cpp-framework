@@ -224,6 +224,9 @@ STATE = {
     "pname": "short",
     "load": "fast",
     "node": "ok",
+    # Brief 138 (SP138.4): the host name of GET /api/version: `short` (gpu-box)
+    # or `long`, 253 characters with no break point.
+    "vhost": "short",
     # Brief 70 (MT.27): GET /api/node/metrics, the node page's Usage section.
     # `live` (the default) answers the observer's cards of the node state
     # (METRICS_CARDS), `nosample` the observer with no sample yet, `nvidia`
@@ -2706,6 +2709,8 @@ class Handler(SimpleHTTPRequestHandler):
         if p.startswith("/api/") and p != "/api/session" and STATE["session"] == "out":
             return self.json(401, {"key": "session-required", "args": []})
         if p == "/api/version":
+            if STATE["vhost"] == "long":
+                return self.json(200, {**VERSION, "name": "h" * 253})
             return self.json(200, VERSION)
         # Brief 63 section 5: the polled routes answer once, then 503.
         if STATE["stale"] == "on" and p in STALE_ROUTES:

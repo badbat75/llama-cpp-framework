@@ -179,7 +179,9 @@ test('131 UL131.11: failed reads keep the tiles and after 15 s say the state is 
   const h2 = within(main()).getByRole('heading', { level: 2 })
   expect(region(), 'the region is there with the list').not.toBeNull()
   expect(region().getAttribute('role')).toBe('status')
-  expect(h2.nextElementSibling).toBe(region())
+  // 138 SP138.1, SP138.3: the h2 stands in the head row, the line stays next.
+  const head = h2.closest('div.instances-head')!
+  expect(head.nextElementSibling).toBe(region())
   expect(region().nextElementSibling).toBe(main().querySelector('ul.tiles'))
   expect(region().textContent).toBe('')
   bff.setInstances(failing)

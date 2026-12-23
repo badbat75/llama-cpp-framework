@@ -62,7 +62,8 @@ async function open(options: BffOptions = {}) {
     level: 2,
     name: en('instances-title'),
   })
-  const section = h2.parentElement as HTMLElement
+  // 138 SP138.1: the h2 stands in the head row, so the section is main.
+  const section = h2.closest('main') as HTMLElement
   return { bff, list: await tilesList(section) }
 }
 
@@ -253,7 +254,7 @@ test('13 N.2: a later list answer that flips boot moves the row with it, with no
     name: en('instances-title'),
   })
   const again = await tileOf(
-    await tilesList(h2.parentElement as HTMLElement),
+    await tilesList(h2.closest('main') as HTMLElement),
     'default',
   )
   expect(bootOf(again), 'the row follows the new answer').toBe(
