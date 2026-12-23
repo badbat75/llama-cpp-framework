@@ -605,6 +605,17 @@ Slices:
 Done when: inkling starts and answers a completion on the two cards with its campaign in `bench.db`, and the
 estimate refuses a looped entry whose real split does not fit, pinned by a test.
 
+### 44. Change the model of a configuration (user, 2026-12-23)
+
+Covers: the instance profiles' page. "Be able to change the model inside a configuration of the instance": today the only way is to
+remove the configuration and add another, losing its settings.
+
+- As read by the coordinator, told to the user: the same configuration serves another model profile; its settings (context, GPUs,
+  layers, batch, cache), its place and its on/off state stay; the name clients ask for stays unless changed in the same save. Nothing
+  restarts by itself. The design is in ARCHITECTURE.md; after step 10's switching slices.
+- Done when: from the web UI, a configuration's model is changed in one save on both engines, a model its engine cannot serve is refused
+  in words, and the instance says a restart is needed.
+
 ### 38. Strata on Windows: our MSI (S10f) (user, 2026-12-17)
 
 S10 designed 2026-12-23 (ARCHITECTURE.md "Strata as the second engine", section (12)): upstream runs natively on Windows; the
