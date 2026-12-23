@@ -181,7 +181,7 @@ mod tests {
     /// A clone at a build-number tag (an exact `bNNNN` at HEAD): the base
     /// the engine version is stamped from is the newest release tag
     /// reachable from HEAD, the ref the tag itself (`1:{base}+pai{N}+{ref}`,
-    /// e.g. clone at b13550 over v1.2.0: `1:1.2.0+pai4+b13550`).
+    /// e.g. clone at b13550 over v1.2.0: `1:1.2.0+pai<N>+b13550`).
     #[cfg(unix)]
     #[test]
     fn a_clone_at_a_build_tag_builds_from_the_newest_release_behind_it() {

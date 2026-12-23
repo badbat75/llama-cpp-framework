@@ -766,10 +766,9 @@ carrying its own.
 - Designed 2026-12-23 (ARCHITECTURE.md "One copy of the GPU runtimes for every engine", with the measurements): GS1 hard links
   inside `strata-hip` (+pai2, d2ecc535, installed: .deb 2,098 to 945 MB, installed size 5.9 to 3.2 GiB; loaded with Swift on both cards, 33,385 tokens at 2,707 t/s); GS2 passed
   2026-12-23 (Strata, the embedder on one and two cards and NemoChonk each ran with every ROCm library, the hipBLASLt kernels and
-  RCCL's `.kpack` read from one shared folder through links; Strata on Swift loads no RCCL); next GS3 the
-  package `private-ai-rocm-<dist>`, `llama.cpp-rocm` its links, `llama.cpp` +pai5 without the stale libraries it ships today; GS4
-  `strata-hip` its links; GS5 the docs. CUDA waits for the first strata-cuda build, Windows and macOS repeat nothing. If GS2 fails
-  the step stops at GS1.
+  RCCL's `.kpack` read from one shared folder through links; Strata on Swift loads no RCCL); GS3 built (package
+  `private-ai-rocm-<dist>`, `llama.cpp-rocm` +pai1 its links: 892 MB to 51 KB, `llama.cpp` +pai5 without the stale libraries); next GS4
+  `strata-hip` its links; GS5 the docs. CUDA waits for the first strata-cuda build, Windows and macOS repeat nothing.
 - Done when: no GPU library file is installed twice on this node, both engines load a model from the shared copy, and the
   packages' sizes before and after are in `docs/build-packaging.md`.
 

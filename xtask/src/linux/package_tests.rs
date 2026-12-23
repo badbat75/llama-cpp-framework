@@ -1,4 +1,5 @@
 use super::*;
+use crate::common::rocm_runtime;
 
 /// A build root under the temp dir holding `files` as executables (or
 /// plain files when `exec` is false), each a path under the root.
@@ -206,8 +207,8 @@ const OLD: &str = concat!("llama-cpp", "-framework");
 /// `components::llama_cpp_version` and `llama_cpp_min` give them for
 /// llama.cpp v1.0.0 (pinned equal by
 /// `the_engine_version_fixtures_are_the_derived_ones`).
-const ENGINE: &str = "1:1.0.0+pai4";
-const ENGINE_MIN: &str = "1:1.0.0+pai4";
+const ENGINE: &str = "1:1.0.0+pai5";
+const ENGINE_MIN: &str = "1:1.0.0+pai5";
 
 /// The engine's version as rpm spells its epoch-version-release: epoch 1,
 /// version 1.0.0, the build revision as the release (`1:1.0.0-pai1`). The
@@ -223,7 +224,7 @@ const ENGINE_MIN: &str = "1:1.0.0+pai4";
 /// "1:1.0.0+pai2"))}'`, which is -1, and
 /// `rpm --eval '%{lua:print(rpm.vercmp("1:1.0.0-pai2", "1:1.0.0-pai1"))}'`,
 /// which is 1, so the EVR form does order the build revisions.
-const ENGINE_EVR: &str = "1:1.0.0-pai4";
+const ENGINE_EVR: &str = "1:1.0.0-pai5";
 
 /// A spec's epoch-version-release as rpm joins the header's tags:
 /// `Version:` and `Release:`, with `Epoch:` in front when it is there.
@@ -1363,7 +1364,7 @@ fn the_rpm_spec_lists_the_usr_layout() {
         "Name:           llama.cpp",
         "Epoch:          1",
         "Version:        1.0.0",
-        "Release:        pai4",
+        "Release:        pai5",
         "License:        MIT",
         "Conflicts:      llama-cpp",
     ] {
@@ -1924,7 +1925,7 @@ fn the_engine_version_fixtures_are_the_derived_ones() {
 fn the_engine_version_takes_the_ref_of_a_build_tag_clone() {
     assert_eq!(
         components::llama_cpp_version("v1.0.0", Some("b13550")),
-        "1:1.0.0+pai4+b13550"
+        "1:1.0.0+pai5+b13550"
     );
 }
 
@@ -2098,7 +2099,7 @@ fn the_rpm_spec_carries_the_engine_epoch_and_build_revision() {
             "Name:           llama.cpp",
             "Epoch:          1",
             "Version:        1.0.0",
-            "Release:        pai4",
+            "Release:        pai5",
         ],
         "{spec}"
     );
@@ -2894,4 +2895,284 @@ fn ap_sdk3_a_dist_without_the_sdk_adds_nothing() {
         "no SDK on disk, so nothing is added (not even its closure)"
     );
     std::fs::remove_dir_all(&dist).unwrap();
+}
+
+// ── GS3: the ROCm runtime package and llama.cpp-rocm as links ──────────
+
+#[test]
+fn gs3_llama_cpp_rocm_requires_the_runtime_of_its_dist_at_its_own_revision() {
+    assert_eq!(rocm_runtime::linked_version("10.2.0"), "10.2.0+pai1");
+    let rocm = fields_v(Component::Rocm, "10.2.0+pai1", &[], None);
+    assert_eq!(depends_line(&rocm, ""), "private-ai-rocm-10.2.0 (>= 1)");
+    // rpm orders letters below digits: a release `pai1` would rank under the
+    // installed `10.2.0-1`.
+    assert_eq!(rpm_evr(&rocm), (None, "10.2.0", "1.pai1"));
+    let cuda = fields_v(Component::Cuda, "13.5.0+nccl.2.32.6", &[], None);
+    assert_eq!(rpm_evr(&cuda), (None, "13.5.0+nccl.2.32.6", RPM_RELEASE));
+    let rpm = rpm_relations(&rocm);
+    let want = "Requires:       private-ai-rocm-10.2.0 >= 1";
+    assert!(rpm.lines().any(|l| l == want), "{want} missing:\n{rpm}");
+
+    // rpm reads a relation's value as version-release: no `+` form of it.
+    let runtimes = [(Component::Rocm, "10.2.0+pai1".to_string())];
+    let engine = rpm_relations(&fields_v(Component::Llama, ENGINE, &runtimes, None));
+    for want in [
+        "Recommends:     llama.cpp-rocm = 10.2.0-1.pai1",
+        "Conflicts:      llama.cpp-rocm < 10.2.0-1.pai1",
+        "Conflicts:      llama.cpp-rocm > 10.2.0-1.pai1",
+    ] {
+        assert!(
+            engine.lines().any(|l| l == want),
+            "{want} missing:\n{engine}"
+        );
+    }
+}
+
+#[test]
+fn gs3_the_runtime_package_is_named_by_its_dist_and_relates_to_nothing() {
+    // What the old llama.cpp-rocm declared: a node with Strata alone installs
+    // the runtime without llama.cpp.
+    let system = "libc6 (>= 2.34), libgcc-s1 (>= 3.4), libstdc++6 (>= 10.2)";
+    let control =
+        rocm_runtime::deb_control("10.2.0", "amd64", "t <t@example.invalid>", "1", system);
+    for want in [
+        "Package: private-ai-rocm-10.2.0",
+        "Version: 1",
+        "Architecture: amd64",
+        "Depends: libc6 (>= 2.34), libgcc-s1 (>= 3.4), libstdc++6 (>= 10.2)",
+    ] {
+        assert!(
+            control.lines().any(|l| l == want),
+            "{want} missing:\n{control}"
+        );
+    }
+    for tag in [
+        "Recommends:",
+        "Breaks:",
+        "Conflicts:",
+        "Replaces:",
+        "Provides:",
+    ] {
+        assert!(!control.contains(tag), "{tag}\n{control}");
+    }
+
+    let root = scratch("gs3-spec");
+    put(
+        &root,
+        "usr/lib/private-ai/rocm/10.2.0/lib/libamdhip64.so.7",
+        b"x",
+        0o755,
+    );
+    put(
+        &root,
+        "usr/share/doc/private-ai-rocm-10.2.0/copyright",
+        b"x",
+        0o644,
+    );
+    let spec = rocm_runtime::rpm_spec("10.2.0", "MIT", &root);
+    let tagged = |tag: &str, value: &str| {
+        spec.lines()
+            .any(|l| l.starts_with(tag) && l[tag.len()..].trim() == value)
+    };
+    assert!(tagged("Name:", "private-ai-rocm-10.2.0"), "{spec}");
+    assert!(tagged("Version:", "1") && tagged("Release:", "1"), "{spec}");
+    assert!(tagged("License:", "MIT"), "{spec}");
+    for tag in [
+        "\nRequires",
+        "\nRecommends",
+        "\nConflicts",
+        "\nObsoletes",
+        "\n%pre",
+        "\n%post",
+    ] {
+        assert!(!spec.contains(tag), "{tag}\n{spec}");
+    }
+    // Its libraries are private: rpm must not offer them to the system.
+    assert!(spec.contains("__provides_exclude_from"), "{spec}");
+    assert!(spec.contains("__requires_exclude"), "{spec}");
+    // Only its own folder: two dists sit side by side.
+    check_files(&spec, &root);
+    assert!(
+        files_section(&spec)
+            .iter()
+            .any(|l| l == "/usr/lib/private-ai/rocm/10.2.0"),
+        "{spec}"
+    );
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn gs3_the_linked_package_replaces_the_old_one_in_a_scratch_root_and_back() {
+    const LIB: &str = "usr/lib/private-ai/lib/libamdhip64.so.7";
+    const HELD: &str = "usr/lib/private-ai/rocm/10.2.0/lib/libamdhip64.so.7";
+    const MAINTAINER: &str = "t <t@example.invalid>";
+    let base = scratch("gs3-dpkg");
+    let (hip, work) = (base.join("dist"), base.join("work"));
+    std::fs::create_dir_all(&work).unwrap();
+    for stem in ["libhiprtc.so.7", "libhiprtc-builtins.so.7"] {
+        put(&hip, &format!("lib/{stem}"), b"rtc", 0o755);
+    }
+    let (old_root, new_root, runtime_root) =
+        (base.join("old"), base.join("new"), base.join("runtime"));
+    put(&old_root, LIB, b"hip", 0o755);
+    put(&new_root, LIB, b"hip", 0o755);
+    rocm_runtime::build_runtime(&new_root, &hip, &runtime_root, "10.2.0").expect("the runtime");
+    rocm_runtime::link(&new_root, &runtime_root, "10.2.0").expect("the links");
+    assert!(
+        std::fs::symlink_metadata(new_root.join(LIB))
+            .unwrap()
+            .is_symlink(),
+        "the new llama.cpp-rocm still holds the library"
+    );
+
+    let deb = |root: &Path, version: &str| {
+        let file = base.join(format!("llama.cpp-rocm-{version}.deb"));
+        let fields = Fields {
+            summary: "rocm",
+            description: "rocm\n",
+            ..fields_v(Component::Rocm, version, &[], None)
+        };
+        build_deb(
+            root,
+            &work,
+            &file,
+            &fields,
+            "all",
+            MAINTAINER,
+            &BTreeSet::new(),
+        )
+        .expect("llama.cpp-rocm builds");
+        file
+    };
+    let old = deb(&old_root, "10.2.0");
+    let new = deb(&new_root, &rocm_runtime::linked_version("10.2.0"));
+    std::fs::create_dir_all(runtime_root.join("DEBIAN")).unwrap();
+    std::fs::write(
+        runtime_root.join("DEBIAN/control"),
+        rocm_runtime::deb_control("10.2.0", "all", MAINTAINER, "1", ""),
+    )
+    .unwrap();
+    let runtime = base.join("runtime.deb");
+    run_cmd(
+        cmd("dpkg-deb")
+            .args(["--root-owner-group", "--build"])
+            .arg(&runtime_root)
+            .arg(&runtime),
+    )
+    .expect("the runtime builds");
+
+    // A dpkg database of its own: the system's is never touched.
+    let target = base.join("target");
+    for dir in ["var/lib/dpkg/info", "var/lib/dpkg/updates"] {
+        std::fs::create_dir_all(target.join(dir)).unwrap();
+    }
+    std::fs::write(target.join("var/lib/dpkg/status"), "").unwrap();
+    let path = format!(
+        "{}:/usr/sbin:/sbin",
+        std::env::var("PATH").unwrap_or_default()
+    );
+    let install = |files: &[&PathBuf]| {
+        run_cmd(
+            cmd("dpkg")
+                .env("PATH", &path)
+                .arg(format!("--root={}", target.display()))
+                .arg(format!("--log={}", base.join("dpkg.log").display()))
+                .args(["--force-not-root", "-i"])
+                .args(files),
+        )
+        .expect("dpkg -i into the scratch root")
+    };
+    let is_link = || {
+        std::fs::symlink_metadata(target.join(LIB))
+            .unwrap()
+            .is_symlink()
+    };
+
+    install(&[&old]);
+    assert!(!is_link());
+    install(&[&runtime, &new]);
+    assert!(is_link(), "the file was not replaced by the link");
+    assert_eq!(std::fs::read(target.join(HELD)).unwrap(), b"hip");
+    install(&[&old]);
+    assert!(!is_link(), "the way back leaves the link");
+    assert_eq!(std::fs::read(target.join(LIB)).unwrap(), b"hip");
+    assert_eq!(
+        std::fs::read(target.join(HELD)).unwrap(),
+        b"hip",
+        "written through"
+    );
+    std::fs::remove_dir_all(&base).unwrap();
+}
+
+#[test]
+fn gs3_a_versioned_library_no_link_points_at_is_not_staged() {
+    let bin = scratch("gs3-stale");
+    for name in [
+        "libllama.so.1.1.0",
+        "libllama.so.1.2.0",
+        "libggml-hip.so",
+        "llama-server",
+    ] {
+        put(&bin, name, b"x", 0o755);
+    }
+    std::os::unix::fs::symlink("libllama.so.1.2.0", bin.join("libllama.so.1")).unwrap();
+    std::os::unix::fs::symlink("libllama.so.1", bin.join("libllama.so")).unwrap();
+    let kept: Vec<String> = without_stale(entries(&bin))
+        .iter()
+        .map(|p| name_of(p))
+        .collect();
+    assert_eq!(
+        kept,
+        [
+            "libggml-hip.so",
+            "libllama.so",
+            "libllama.so.1",
+            "libllama.so.1.2.0",
+            "llama-server",
+        ]
+    );
+    std::fs::remove_dir_all(&bin).unwrap();
+}
+
+#[test]
+fn gs3_the_runtime_depends_are_scanned_from_its_files() {
+    let base = scratch("gs3-scan");
+    let (root, work) = (base.join("root"), base.join("work"));
+    let lib = root.join("usr/lib/private-ai/rocm/10.2.0/lib");
+    std::fs::create_dir_all(&lib).unwrap();
+    std::fs::create_dir_all(&work).unwrap();
+    std::fs::copy("/bin/true", lib.join("libamdhip64.so.7")).expect("an ELF file");
+    let depends = shlibdeps_depends(&root, &work, "private-ai-rocm-10.2.0", &BTreeSet::new());
+    assert!(
+        depends.contains("libc6 (>= "),
+        "no system library: {depends:?}"
+    );
+    std::fs::remove_dir_all(&base).unwrap();
+}
+
+/// The phase needs a build, so its use of the pieces above is read from the code.
+#[test]
+fn gs3_the_package_phase_builds_the_runtime_and_drops_the_stale_libraries() {
+    let code = include_str!("package.rs")
+        .split("\n#[cfg(test)]\n#[path")
+        .next()
+        .unwrap();
+    for call in [
+        "rocm_runtime::linked_version(",
+        "rocm_runtime::build_runtime(",
+        "rocm_runtime::link(",
+        "rocm_runtime::deb_control(",
+        "rocm_runtime::rpm_spec(",
+    ] {
+        assert!(code.contains(call), "the package phase never calls {call}");
+    }
+    assert!(
+        code.matches("without_stale(").count() >= 2,
+        "the package phase never calls without_stale"
+    );
+    // Its definition, the engine's packages and the runtime's.
+    assert!(
+        code.matches("shlibdeps_depends(").count() >= 3,
+        "the runtime's Depends are not scanned"
+    );
 }

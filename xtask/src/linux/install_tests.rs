@@ -544,3 +544,62 @@ fn gw4b_the_gateway_package_is_stale_when_pai_gateway_is_newer() {
         "the gateway package is not stale"
     );
 }
+
+#[test]
+fn gs3_the_install_takes_the_runtime_llama_cpp_rocm_links_into() {
+    let tmp = Tmp::new("gs3");
+    let dir = tmp.0.join("dist");
+    std::fs::create_dir_all(&dir).unwrap();
+    let engine = package_at(&dir, "llama.cpp-v1.0.0+pai5-amd64.deb", 1_000);
+    let rocm = package_at(&dir, "llama.cpp-rocm-v10.2.0+pai1-amd64.deb", 1_000);
+    let cli = package_at(&dir, "private-ai-framework-cli-v1.0.0-amd64.deb", 1_000);
+    let pick = |files: &[&PathBuf]| files.iter().map(|p| (*p).clone()).collect::<Vec<_>>();
+
+    // A runtime llama.cpp-rocm needs and dist/ does not hold.
+    let other = package_at(&dir, "private-ai-rocm-10.3.0-v1-amd64.deb", 3_000);
+    let missing = with_runtime(&dir, pick(&[&engine, &rocm]), "-amd64.deb");
+    let err = missing.expect_err("no runtime of 10.2.0 in dist/");
+    assert!(err.to_string().contains("private-ai-rocm-10.2.0"), "{err}");
+
+    package_at(&dir, "private-ai-rocm-10.2.0-v1-amd64.deb", 1_000);
+    let newest = package_at(&dir, "private-ai-rocm-10.2.0-v2-amd64.deb", 2_000);
+    assert_eq!(
+        with_runtime(&dir, pick(&[&engine, &rocm]), "-amd64.deb").unwrap(),
+        pick(&[&engine, &newest, &rocm]),
+        "the newest runtime of its dist, not {}",
+        other.display()
+    );
+    assert_eq!(
+        with_runtime(&dir, pick(&[&cli]), "-amd64.deb").unwrap(),
+        pick(&[&cli]),
+        "no llama.cpp-rocm, no runtime"
+    );
+
+    let code = include_str!("install.rs")
+        .split("\n#[cfg(test)]\n#[path")
+        .next()
+        .unwrap();
+    let run = code.split("pub fn run(").nth(1).expect("run()");
+    let run = run.split("\nfn ").next().unwrap();
+    assert!(
+        run.contains("with_runtime("),
+        "run() never adds the runtime"
+    );
+}
+
+#[test]
+fn gs3_apt_marks_the_runtime_as_installed_automatically() {
+    let named = |file: &str, name: &str| {
+        let mut p = pkg(file, "1", "");
+        p.name = name.into();
+        p
+    };
+    let pkgs = [
+        named("/d/rt.deb", "private-ai-rocm-10.2.0"),
+        named("/d/rocm.deb", "llama.cpp-rocm"),
+    ];
+    let commands = install_commands(&pkgs, true, &|_| false);
+    assert_eq!(commands.len(), 2, "{commands:?}");
+    assert_eq!(commands[0][..2], ["apt-get", "install"]);
+    assert_eq!(commands[1], ["apt-mark", "auto", "private-ai-rocm-10.2.0"]);
+}

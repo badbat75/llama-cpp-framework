@@ -23,6 +23,7 @@
 //! stop them and start them again.
 
 use crate::common::components::{self, Component};
+use crate::common::rocm_runtime;
 use crate::common::strata_package::{backend_name, package_name, CORE};
 use crate::common::ui;
 use crate::common::util::{self, cmd, output, run as run_cmd, which};
@@ -263,7 +264,7 @@ fn install_commands(pkgs: &[Package], deb: bool, has: &dyn Fn(&str) -> bool) -> 
     };
     if deb {
         // --reinstall makes the same version count; --allow-downgrades the older.
-        return vec![with(
+        let mut commands = vec![with(
             &[
                 "apt-get",
                 "install",
@@ -273,6 +274,19 @@ fn install_commands(pkgs: &[Package], deb: bool, has: &dyn Fn(&str) -> bool) -> 
             ],
             &all,
         )];
+        // A file named to apt counts as asked for by hand: the ROCm runtime
+        // is not, so apt's autoremove takes it once nothing needs it.
+        let runtimes: Vec<String> = pkgs
+            .iter()
+            .filter(|p| p.name.starts_with(rocm_runtime::PACKAGE_PREFIX))
+            .map(|p| p.name.clone())
+            .collect();
+        if !runtimes.is_empty() {
+            let mut argv = vec!["apt-mark".to_string(), "auto".to_string()];
+            argv.extend(runtimes);
+            commands.push(argv);
+        }
+        return commands;
     }
     if has("dnf") {
         let mut commands = Vec::new();
@@ -364,7 +378,7 @@ pub fn run(
                 out_dir.display()
             );
         }
-        found
+        with_runtime(&out_dir, found, &format!("-{arch}.{format}"))?
     } else {
         given
     };
@@ -544,6 +558,29 @@ pub fn run_strata(format: Option<&str>, dry_run: bool, backend: Backend) -> Resu
     }
     ui::say("");
     Ok(())
+}
+
+/// The `picked` package files with the ROCm runtime the picked
+/// `llama.cpp-rocm` links into, taken from `dir`.
+fn with_runtime(dir: &Path, mut picked: Vec<PathBuf>, tail: &str) -> Result<Vec<PathBuf>> {
+    let prefix = format!("{}-v", Component::Rocm.package());
+    let linked = picked.iter().enumerate().find_map(|(at, p)| {
+        let file = name(p);
+        let version = file.strip_prefix(&prefix)?.strip_suffix(tail)?;
+        // A version with no build revision holds its own libraries.
+        let (dist, _) = version.split_once("+pai")?;
+        Some((at, rocm_runtime::package(dist)))
+    });
+    if let Some((at, package)) = linked {
+        let runtime = newest_file_of(dir, &package, tail).with_context(|| {
+            format!(
+                "no {package} {tail} in {}, which llama.cpp-rocm links into. Run cargo run -p xtask -- package llama.cpp first.",
+                dir.display()
+            )
+        })?;
+        picked.insert(at, runtime);
+    }
+    Ok(picked)
 }
 
 /// The newest file in `dir` of `package` (its name, `-v` and a version) ending with `tail`.
