@@ -5181,8 +5181,12 @@ The manager as reader is B inside the process that runs as root: refused.
 
 **(b) An answer.**
 - **llama.cpp**: tokens and ms as printed; the cached tokens are `n_tokens + 1 - written - read`, never below 0, as (9) does. The parser is (9)'s, moved into the observer.
-- **Strata**: a patch of ours, `patches/strata/0001-speeds-line.patch`, on `terminal/serve/server.py` alone. It prints `[strata] speeds <json>`: `{"event": "start"}` when the server starts; with each progress line, the request's id, the prompt position and the tokens written; at the end, the id, `finish` and the five numbers of `request_timings`, under their names.
-  Numbers, ids and `finish` only. Endings `cancel`, `disconnect` and `error` are not counted, as today.
+- **Strata**: a patch of ours, `patches/strata/0001-speeds-line.patch` (what each event holds: its README), on `terminal/serve/server.py` alone. It prints `[strata] speeds <json>`: `start` when the server starts; `progress` beside each progress line (the request's id, `prompt_read`, `generated`); `end` beside the `done:` line (the id, `finish` and the five numbers of the `timings`). Numbers, ids and `finish` only.
+  - The marker may stand in the middle of a line, since another thread's text can come before it: the parser takes the JSON after its **last** occurrence, to the end of the line, and skips what does not parse.
+  - `end` counts when its numbers are there and `finish` is not `cancel`, `disconnect` or `error`, as today.
+  - **Each MCP round is an answer** with its own id: real work of the engine, of which the gateway's line has the last round alone.
+  - No `end` for a request that ended while queued or before its turn (no work was done), nor for the raw `/completion` of `hy4-flash`: those answers are not recorded.
+  - `prompt_read` counts the reused part, is `null` until known and can go back: for the live points the first value, and one lower than before, only set the base.
 - `Answer.ms` is the two phases together, as nobody else timed the request. The bounds of `spread` stay.
 
 | Strata's figures | Verdict |
@@ -5197,7 +5201,7 @@ The manager as reader is B inside the process that runs as root: refused.
 - The past, recorded and recovered, is not touched. The series is the same, (configuration, instance), and the figures are the same engine's, so the change of source is no mark. **What changes meaning from that start**: requests sent to the port are in, benchmarks and tests with them.
 
 **(d) What the observer keeps of a run.** An answer is three lines and a name printed days before, so a batch can end in the middle. `speed_runs` (`DATA-MODEL.md`) holds, for each invocation, its launch, its ports and the few open requests, written in the transaction of the cursor and the sums. The read keeps its thread, its minute, its 50 000 entries and 5 s:
-one busy minute here is some hundred lines, a day missed is made up in three reads. Its arguments change: the two identifiers in place of `-u`, and `_SYSTEMD_UNIT` and `_SYSTEMD_INVOCATION_ID` asked for. **The unit, never the identifier, says whose a line is**: any local program can choose the second.
+one busy minute here is some hundred lines, a day missed is made up in three reads. A lost store reads 30 days again, 837 000 lines here (measured 2026-12-23), in about 17 minutes, an hour if every day were as busy as the busiest: accepted, with no shorter fallback, since it is rare, loses nothing and a shorter one would lose history. At the saved time itself only the saved line and the gateway's lines are skipped: the lines of an engine's answer can share one time, and one of them read twice changes nothing. Its arguments change: the two identifiers in place of `-u`, and `_SYSTEMD_UNIT` and `_SYSTEMD_INVOCATION_ID` asked for. **The unit, never the identifier, says whose a line is**: any local program can choose the second.
 
 **(e) The live charts move to the observer too**, or a remote gateway would leave them empty and a direct request would show in the history alone. `range=5m` becomes a read of the observer's store socket as the others are, `Speeds` with `5m` and `config` optional.
 - **Made when asked, kept nowhere**: one `journalctl --since` of the last 6 minutes, at most the newest 50 000 lines and 2 s, folded from the runs of (d). One read serves everybody for 4 s. Nobody looking, nothing runs. After a restart of the observer or the gateway the charts are full, where today they are empty.
@@ -5219,7 +5223,7 @@ one busy minute here is some hundred lines, a day missed is made up in three rea
 
 **(h) More than one node, and Windows**
 - Nothing here asks where the gateway is. The bff asks the observer of its own node, so the page on a node shows that node's instances. The page of a director's host needs the observer's reads carried from the nodes, the same question as for logs and memory: one answer for all of them, in step 14, not here.
-- **Windows** has instances and no observer: no history, as today, and `5m` answers 503 `metrics-unavailable` like the rest. GW8e carries the traffic and the synopsis alone. If an observer comes, llama.cpp's lines are in the instance's log file and the parser is the same; nobody reads a launch line there until then (llama.cpp's launch writes none; Strata's shared code writes it to a service's empty output, harmless, so no special case). **macOS**: nothing.
+- **Windows** has instances and no observer: no history, as today, and `5m` answers 503 `metrics-unavailable` like the rest. GW8e carries the traffic and the synopsis alone. If an observer comes, llama.cpp's lines are in the instance's log file and the parser is the same; nobody reads a launch line there until then: the shared code of both launches may write it to a service's empty output, harmless, so no special case. **macOS**: nothing.
 
 **(i) Trust**
 
@@ -5238,7 +5242,7 @@ one busy minute here is some hundred lines, a day missed is made up in three rea
 - `untimed` counts nothing more for an instance that changed over: an embedding ends as an aborted answer does. The count of the past stays.
 - "Only what passed through the gateway": benchmarks and tests move the averages, before and after a change too.
 - The live points of an answer under 100 tokens or 3 s come at its end, not within 2 s.
-- An engine set to log less, or not at all, has no speeds; today the gateway has them.
+- An engine set to log less, or not at all, has no speeds; today the gateway has them. Nor has `hy4-flash`'s raw `/completion`.
 
 **Slices**, each test first; SH11a and SH11b installed together, no engine restarted.
 - **SH11a, the launch line** (`pai-manager` `manager/service.rs` or beside `write_applied` and `write_strata_applied`). Tests: the line of a launch holds the models and version of its `applied`, for both engines, and each model's `use` (llama.cpp's three from the render, Strata's `text`), with `applied` and `serves@` unchanged; a pair that moved gives `models` empty; the line comes before the engine's first; it names no key, path or address; `applied` that cannot be written still gives the line. The user sees nothing.
