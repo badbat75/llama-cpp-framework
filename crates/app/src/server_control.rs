@@ -2109,6 +2109,9 @@ pub mod fake {
         }
         fn read_file(&self, name: &str) -> Result<Option<ManagerFile>, ClientError> {
             self.record("read_file", name);
+            if !manager_serves(name) {
+                return Err(ClientError::BadFileName);
+            }
             if let Some(e) = self.fail_read.as_ref().or(self.fail_read_of.get(name)) {
                 return Err(e.clone());
             }
@@ -2459,6 +2462,32 @@ pub mod fake {
         }
         p.revision = revision;
         p.entries.push(drawn.to_string());
+    }
+
+    /// Whether the manager serves a file of this name for reading: a copy of
+    /// `config_file`, `read_only_file` and `strata_file`
+    /// (`pai-manager`, `manager/service.rs`). A name added there and not here
+    /// fails the test that reads it; a name dropped there must be dropped here.
+    fn manager_serves(name: &str) -> bool {
+        let server = |n: &str| {
+            n.strip_prefix("server@")
+                .and_then(|n| n.strip_suffix(".ini"))
+                .is_some_and(pai_core::paths::valid_instance_id)
+        };
+        match name.strip_prefix("strata/") {
+            Some(n) => matches!(n, "models.ini" | "instances.ini" | "model-tags.ini") || server(n),
+            None => {
+                matches!(
+                    name,
+                    "models.ini"
+                        | "models.ini.disabled"
+                        | RECORD_FILE
+                        | "assignments.ini"
+                        | "instances.ini"
+                        | "model-tags.ini"
+                ) || server(name)
+            }
+        }
     }
 
     /// The manager a test binary's `backend()` has by default: no instance to

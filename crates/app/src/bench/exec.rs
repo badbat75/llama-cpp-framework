@@ -772,19 +772,18 @@ fn served_names(chosen: &[model_profiles::ModelProfile]) -> Result<Vec<String>, 
             .into_iter()
             .find(|i| i.id == id)
             .and_then(|i| i.instance_profile);
-        let pool = backend
-            .read_file("instance-profiles.ini")
-            .map_err(|e| e.text())?
-            .map_or_else(String::new, |f| f.text);
-        entries = instance_profiles::parse(&pool)
-            .into_iter()
-            .find(|p| {
-                profile
-                    .as_deref()
-                    .is_some_and(|x| p.id.eq_ignore_ascii_case(x))
-            })
-            .map(|p| p.entries)
-            .unwrap_or_default();
+        // The revision is that profile's pool text.
+        if let Some(profile) = profile {
+            let pool = backend
+                .instance_profile_detail(&profile)
+                .map_err(|e| e.text())?
+                .revision;
+            entries = instance_profiles::parse(&pool)
+                .into_iter()
+                .find(|p| p.id.eq_ignore_ascii_case(&profile))
+                .map(|p| p.entries)
+                .unwrap_or_default();
+        }
         models = backend
             .read_config(crate::server_control::ConfigFile::Models)?
             .unwrap_or_default();

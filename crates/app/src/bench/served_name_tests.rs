@@ -95,14 +95,6 @@ fn backend(port: u16, shadows: &[Shadow]) -> crate::server_control::Backend {
     for (profile, drawn, keys) in shadows {
         c = c.with_shadow(profile, "default", drawn, "0a1b2c3d", keys);
     }
-    let pool: String = c
-        .profiles
-        .lock()
-        .unwrap()
-        .iter()
-        .map(|p| p.revision.clone())
-        .collect();
-    c = c.with_file("instance-profiles.ini", &pool);
     let mut b = c.instances[0].clone();
     c.instances[0].instance_profile = Some("pa".into());
     b.id = "b".into();
