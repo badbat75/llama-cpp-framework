@@ -4595,9 +4595,52 @@ the counter. `Flow` is moved where the code already sets `line.backend`, `Held` 
 - **A short request is never lost**: an embedding that came and went between two frames leaves the phases at 0 but moved `sent` and `answered`, and the page draws one pulse for it.
 - Names come only from the source's answer: a held or chosen model is one it lists, and a refused name never makes a row. So a client cannot create rows. As in "Metrics", a row stays until
   the restart.
-- Never in it: a prompt, an answer, a size, a token count, a key or its id, a client address, a user agent, a user's name, a backend's address.
+- Never in it: a prompt, an answer, a request's size or token count, a key or its id, a client address, a user agent, a user's name, a backend's address.
 
 **Its cost.** A mutex of its own, never taken with the table's lock held; four or five short sections per request, none per token, no timer, no task. With nobody watching, no frame is built.
+
+**(2b) Tokens per second** (user, 2026-12-23: in the engine's box). The gateway cannot count tokens in what it relays: a client's stream carries text in pieces, and
+a piece is not always one token (a stop word held back, a character cut in two, a tool call). The engines count them, so the gateway asks them.
+
+| Source | Verdict |
+| --- | --- |
+| **The engine's own counters, read every 2 s while watched (chosen)** | Measured, reading and answering apart, and for answers not streamed too |
+| Counting the stream's events | A guess that looks like a measure |
+| `timings_per_token` of llama.cpp | Only when the client asks: the gateway would have to change its request, and the client its answer |
+| The `timings` at an answer's end | Exact but late: kept as the last answer's speed |
+
+- **llama.cpp**: `GET /slots?model=<name>&autoload=false`: per slot `id_task`, `is_processing`, `n_prompt_tokens_processed` (the cached part not in it) and
+  `next_token[0].n_decoded`. v1.2.0 answers it while a decode runs (`server-context.cpp`, `process_single_task`).
+- **Strata**: `GET /metrics`: `live.slots[]` with `prompt_read` and `generated`; with every slot idle or none, the same two fields of `live`.
+- **The figure** is the growth of a counter over the time between two readings, on the gateway's clock, summed over the requests being served; only the same request seen in both readings
+  counts (the same task; for Strata the same slot and prompt, no counter gone back). Window: the last 4 s for the answer and the last 10 s for the prompt, which grows a batch at a time; at least
+  1 s of it, else no figure. No growth is no figure, never 0.
+- **When it reads**: one task for all watchers, every 2 s, and only a model at which this gateway has a request in `reading`, `working` or `answering`. So nothing is asked with nobody
+  watching, and a model asleep or not loaded is never woken: `/slots` would wake one. 1 s for an answer of at most 1 MiB; a failure, a refusal (`--no-slots`) or
+  another shape is no figure, with no line in the gateway's log, and the next round tries again.
+- **Its cost at the engine**: one small read per model being served. llama.cpp's router writes "proxying request" for each one at its verbosity 4, the framework's default: a line every 2 s in that
+  engine's log, only while somebody watches and it serves. Accepted, and why it is not each second. Asking the router's child directly would need its port and avoid the line: refused, its internals.
+- **Only the numbers are taken.** llama.cpp's `/slots` holds prompt and answer text when it runs with `LLAMA_SERVER_SLOTS_DEBUG`: the body is dropped once parsed and never logged.
+- **The last answer's speed**, from the `timings` the gateway already reads for "Metrics" (`prompt_n` over `prompt_ms`, `predicted_n` over `predicted_ms`), kept when a good answer ends, streamed or
+  not, for 2 tokens or more. It costs nothing and is there before anybody watches. Embeddings and rerank give no `timings`, so none.
+
+The frame gains a list beside `traffic`, one entry per (backend, model) with a figure:
+
+```json
+{"traffic": [], "engines": [{"backend": "strata-0f902a3d", "model": "Swift",
+  "readingRate": null, "answeringRate": 41.7, "lastReadingRate": 812.4, "lastAnsweringRate": 44.0}]}
+```
+
+| Field, tokens per second or `null` | Meaning | Words |
+| --- | --- | --- |
+| `readingRate` | the prompts being read now | "reading, tok/s" |
+| `answeringRate` | the answers being written now, all requests together | "answering, tok/s" |
+| `lastReadingRate`, `lastAnsweringRate` | the last finished answer through this gateway, one request alone | always with "last answer" |
+
+- The live figure wins; without it the last one, labelled; without both, no figure. Both live ones can be there at once (one request reads, another writes).
+- It is the engine's figure for that model, not the path's: the same under each path, never added up. A request sent straight to the engine's port is in it.
+- A model being answered whole (`working`) shows which of the two it is doing by which figure it has; its line stays without direction, as chosen.
+- A new figure is a change like any other: the same frames, at most 4 a second. When a model has no request left, its live figures go to `null` at once.
 
 **(3) The channel**
 
@@ -4613,7 +4656,8 @@ the counter. `Flow` is moved where the code already sets `line.backend`, `Held` 
   write takes more than 10 s, or with the service: the connections' tasks belong to the accept task.
 - **Its own places**: at most 8 streams. A stream gives back its connection place (one of 4) once accepted, or the watchers would starve the `routes` read. The ninth gets `{"error": "traffic-full"}`.
 - **bff**: `GET /api/gateway/traffic`, `text/event-stream`: `event: traffic` with the frame, a comment at each heartbeat. The bff rebuilds each row field by field, `backend` turned into `engine` and
-  `id` by `row_of`; a row whose name does not parse is dropped, a field it does not know never passes. It keeps the newest frame only (a `watch` channel), so a slow
+  `id` by `row_of`; a row whose name does not parse is dropped, a field it does not know never passes. `engines` the same way, a rate only as a finite number
+  not below 0; a frame without the list, from an older gateway, gives `engines: null`, no speed known. It keeps the newest frame only (a `watch` channel), so a slow
   browser skips frames and holds nobody back.
 - **The session**: opened with `peeked`, checked with `alive` at each frame and heartbeat, never renewed: a page that only watches ends at 30 minutes idle, unlike a followed
   log. It ends with the socket's stop flag too (`Stopping`), or a restart of the bff would wait for it.
@@ -4656,16 +4700,20 @@ unknown bff account is refused everything, as today.
   **after each way out every phase is 0**: the end, a client gone in each of the six phases, a refused body, an unknown model, a tag, a timeout, a lost
   upstream, the stop; an embedding shorter than 250 ms shows in the next frame by its totals; 100 quick requests give at most 5 frames in a second; the
   ninth stream is refused while `routes` still answers; a closed watcher frees its place with no traffic; a frame holds none of: the key, its id, the prompt, the client's address, an unknown model's name.
+- **LT1b, the tokens per second** (`crates/gateway`: new `speed.rs`, `traffic.rs`, `line.rs`, `admin.rs`), after LT1, beside LT2. Done when, with fake engines and a paused clock: two readings give the right rate for each engine's
+  shape, reading and answering apart; a new task in the same slot, a counter that went back, no growth and less than 1 s give none; two slots add up; an answer not streamed has a live figure; no engine is asked with
+  no watcher, or with no request at that model; two watchers ask once; a 501, a late, a too long and a strange answer give `null` and the traffic goes on; the last speed stays after the end, and a cut answer does not change it; the
+  live figures are `null` once the last request ends; text in `/slots` reaches neither a frame nor the log.
 - **LT2, who answers which path** (`pai-core` `client.rs`, `engine.rs`, `gateway_cfg.rs` and the use; `pai-manager` `gateway.rs`, `windows.rs`; `pai-gateway` `state.rs`, `lib.rs`; `pai-bff` `gateway_routes.rs`). Done
   when: the table of (1) is pinned row by row, `[*]` and the spellings included; an answer without `use` still installs; the route gives `endpoints`, `service` per engine and OS and
   `answeredByGateway`; the same name on two engines has two different lists; a gateway without the fields gives `null`.
 - **LT3, the bff's stream** (`pai-bff` `gateway_routes.rs`, `observer.rs`, `logs.rs` for the shared slots, `lib.rs`; the two new keys' texts come with LT4, in `fe`). Done when, with a test socket: the table of answers in (3); a frame arrives within 1 s of
-  the gateway's; an extra field of the gateway does not pass; a slow reader gets the newest frame; the stream alone ends past 30 minutes on the fake clock; a sign-out ends it at the next
+  the gateway's; an extra field of the gateway does not pass; `engines` passes with `engine` and `id`, and is `null` when the gateway sends none; a slow reader gets the newest frame; the stream alone ends past 30 minutes on the fake clock; a sign-out ends it at the next
   heartbeat; the stop ends it at once; two log streams and two traffic streams fill the session's 4 and closing any frees one.
-- **LT4, the page** (`fe`), after the designer's sketch and the user's choice; it may be split by the brief. Done when a real request on this node is seen in and out, in the drawing and in words.
+- **LT4, the page** (`fe`), after the designer's sketch and the user's choice; it may be split by the brief. Done when a real request on this node is seen in and out, in the drawing and in words, with its tokens per second.
 - Docs after LT3: `crates/bff/README.md`, `crates/README.md` "The gateway", `fe/briefs/api-contract.md`.
 
-**Can wait**: tokens per second on the lines, a history, the director's gateways on other machines, the engine's own queue (`/slots`).
+**Can wait**: a history, the director's gateways on other machines, the engine's own queue (`/slots`).
 
 ### The gateway on Windows (GW8): designed 2026-12-23, not built
 
@@ -10143,7 +10191,7 @@ gives the same), and what does the removing is already installed. So the upgrade
 the manager's `engine_has_rocm` (`service.rs`) reads them to decide whether an instance with no `Devices` is a ROCm one, so a machine with
 CUDA alone would wrongly get ROCm's settings. The rule moves into the reader: `pai_core::versions::installed` takes the folder of
 the runtime links (`bff_cfg::runtimes_dir`: `/usr/lib/private-ai/lib` on Linux, `None` on Windows, macOS and under the data-root override)
-and leaves out a llama.cpp backend whose `<folder>/<name>` does not resolve. Fails closed to "not installed". The bff's API, the web UI and
+and leaves out a llama.cpp backend whose `<folder>/<name>` is a link that dangles; with no entry of that name (2.99.8's packages) it reads as before. The bff's API, the web UI and
 Strata's files do not change. The reader needs an engine at `+pai6`, which the framework's `Depends` enforces; the other way
 round, a new engine with an older framework, is refused only if the framework's version is raised too (the engine's `Breaks` on `-core`
 names it): raise it before these packages are released.
