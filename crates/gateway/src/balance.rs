@@ -56,6 +56,14 @@ pub(crate) struct Chosen {
     /// The generation of the backend's health when it was chosen.
     pub generation: u64,
     pub slot: Slot,
+    /// Set when this retry re-stamped the conversation's entry.
+    pub restamped: Option<Restamp>,
+}
+
+/// A retry's re-stamp: the conversation and the backend its entry named before.
+pub(crate) struct Restamp {
+    pub key: ConversationKey,
+    pub before: Option<String>,
 }
 
 /// The outcome of a choice.
@@ -178,6 +186,7 @@ impl Shared {
         let Some((name, address)) = best else {
             return Choice::NoneLeft;
         };
+        let mut restamped = None;
         if let Some(key) = key.filter(|_| affinity) {
             table.affinity.set(key, &name, Instant::now());
             // GW5e: the request holds the entry until its slot drops.
@@ -187,6 +196,8 @@ impl Shared {
             // conversation's next turn sticks to it. The retry takes no hold and
             // its slot carries no conversation: it moves the entry, it does not
             // open a new turn.
+            let before = table.affinity.get(key, Instant::now());
+            restamped = Some(Restamp { key, before });
             table.affinity.set(key, &name, Instant::now());
         }
         let generation = table
@@ -209,6 +220,7 @@ impl Shared {
             address,
             profile: group.to_string(),
             generation,
+            restamped,
         })
     }
 }

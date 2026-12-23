@@ -137,6 +137,24 @@ impl Affinity {
         }
     }
 
+    /// Undoes a `set` of `from`: the entry goes back to `before`, or is gone
+    /// when there was none; an entry changed since is left as it is.
+    pub(crate) fn restore(&mut self, key: ConversationKey, from: &str, before: Option<&str>) {
+        let Some(entry) = self.entries.get_mut(&key) else {
+            return;
+        };
+        if entry.backend != from {
+            return;
+        }
+        match before {
+            Some(backend) => entry.backend = backend.to_string(),
+            None => {
+                self.entries.remove(&key);
+                self.order.retain(|held| *held != key);
+            }
+        }
+    }
+
     /// Restarts the idle time of the key's entry at `now`, the moment a response
     /// ends (GW5e); nothing for a key with no entry.
     pub(crate) fn touch(&mut self, key: ConversationKey, now: Instant) {

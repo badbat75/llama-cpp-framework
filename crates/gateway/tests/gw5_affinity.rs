@@ -113,6 +113,45 @@ async fn gw5_a_down_backend_moves_the_conversation_and_the_new_choice_sticks() {
     );
 }
 
+/// GW5h: a retry that gets no answer changes nothing, so the next turn still
+/// starts on the first backend. `b` answers a 101 (no final head) and stays up:
+/// a turn that started on it would be our 502, not `a`'s relayed 503.
+#[tokio::test]
+async fn gw5h_a_failed_retry_leaves_the_conversation_on_its_first_backend() {
+    let a = Upstream::start(
+        &["alpha"],
+        Script::Answer {
+            status: 503,
+            headers: vec![],
+            body: b"A503".to_vec(),
+        },
+    )
+    .await;
+    let b = Upstream::start(
+        &["alpha"],
+        Script::Raw(
+            b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: x\r\nConnection: Upgrade\r\n\r\n"
+                .to_vec(),
+        ),
+    )
+    .await;
+    let rig = rig(
+        &[
+            ("a", &a, &[("alpha", "p1")][..]),
+            ("b", &b, &[("alpha", "p1")][..]),
+        ],
+        None,
+    )
+    .await;
+    assert_eq!(ask(&rig, turns("hello", 1)).await, 503);
+    assert_eq!((a.hits(), b.hits()), (1, 1), "a first, then the retry on b");
+    assert_eq!(
+        ask(&rig, turns("hello", 2)).await,
+        503,
+        "the next turn started on the backend whose retry failed"
+    );
+}
+
 #[tokio::test]
 async fn gw5_the_log_names_no_conversation_key() {
     let (a, b) = (up().await, up().await);

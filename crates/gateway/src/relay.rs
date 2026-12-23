@@ -270,6 +270,17 @@ async fn connect(
         )
         .await;
         let second = !tried.is_empty();
+        // A retry with no usable answer leaves the conversation's entry as it was.
+        let failed = match &opened {
+            Ok(Ok(reply)) => reply.status < 200 || framing_conflict(reply),
+            _ => true,
+        };
+        if let Some(restamp) = chosen.restamped.filter(|_| failed) {
+            shared
+                .lock()
+                .affinity
+                .restore(restamp.key, &chosen.name, restamp.before.as_deref());
+        }
         match opened {
             Err(_) if held.is_some() => return give_up(shared, line, held),
             Err(_) => return Err(Refused::Timeout),
