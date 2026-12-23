@@ -2360,3 +2360,39 @@ fn s6_26_run_instance_strata_with_an_extra_argument_is_refused() {
         Err(ArgsError::ExtraArgument("extra".into()))
     );
 }
+
+// ── Strata on Windows (S10b): the backend's marker ───────────────────
+
+fn s10b_file(root: &std::path::Path, rel: &str) {
+    let path = root.join(rel);
+    std::fs::create_dir_all(path.parent().expect("parent")).expect("folders");
+    std::fs::write(path, "").expect("file");
+}
+
+fn s10b_backends(install: &std::path::Path) -> Vec<String> {
+    strata_installed_backends_for(pai_core::strata_cfg::Layout::Windows, install)
+}
+
+/// A Linux marker, an engine alone, a folder in the python's place and a per-user upstream tree
+/// (`terminal\current` and `components` at the root) are no backend.
+#[test]
+fn s10b_30_nothing_but_the_private_python_marks_a_windows_backend() {
+    let root = tempfile::tempdir().expect("temp dir");
+    let install = root.path();
+    s10b_file(install, "linux/bin/strata");
+    s10b_file(install, "engineonly/engine/strata.exe");
+    std::fs::create_dir_all(install.join("folder/terminal/current/python/python.exe"))
+        .expect("folder");
+    s10b_file(install, "terminal/current/python/python.exe");
+    s10b_file(install, "components/strata.exe");
+    assert_eq!(s10b_backends(install), Vec::<String>::new());
+    assert_eq!(s10b_backends(&install.join("absent")), Vec::<String>::new());
+}
+
+#[test]
+fn s10b_31_a_backend_with_its_private_python_is_installed() {
+    let root = tempfile::tempdir().expect("temp dir");
+    s10b_file(root.path(), "hip/terminal/current/python/python.exe");
+    s10b_file(root.path(), "cuda/terminal/current/python/python.exe");
+    assert_eq!(s10b_backends(root.path()), ["cuda", "hip"]);
+}

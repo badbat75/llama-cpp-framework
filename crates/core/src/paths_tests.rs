@@ -116,10 +116,9 @@ fn a_tree_build_finds_llama_server_under_its_os_directory() {
 
 /// The code of `name`'s body in this file, before the tests.
 fn body_of(name: &str) -> String {
-    let code = include_str!("paths.rs")
-        .split("#[cfg(test)]\nmod tests")
-        .next()
-        .unwrap();
+    // A Windows checkout may hold CRLF, which the patterns below would not find.
+    let code = include_str!("paths.rs").replace("\r\n", "\n");
+    let code = code.split("#[cfg(test)]\nmod tests").next().unwrap();
     let start = code
         .find(&format!("pub fn {name}("))
         .unwrap_or_else(|| panic!("no fn {name}"));
@@ -637,4 +636,62 @@ fn la2_the_list_is_under_the_install_folders_share() {
         )
     );
     assert_eq!(llama_architectures_file_in(None), None);
+}
+
+// ── Strata on Windows (S10b) ─────────────────────────────────────────
+
+#[test]
+fn s10b_1_strata_s_three_folders_are_in_private_ai_s_tree() {
+    let pd = Path::new(r"D:\Data");
+    let d = super::windows_strata_dirs(pd);
+    let root = pd.join("private-ai").join("strata");
+    assert_eq!(d.config, root.join("config"));
+    assert_eq!(d.logs, root.join("logs"));
+    assert_eq!(d.state, root.join("state"));
+}
+
+#[test]
+fn s10b_2_no_record_or_an_empty_one_is_no_strata() {
+    assert_eq!(super::windows_strata_install(None), None);
+    assert_eq!(super::windows_strata_install(Some("")), None);
+}
+
+#[test]
+fn s10b_3_the_record_names_the_install_root_as_it_is() {
+    let dir = r"C:\Program Files\Strata";
+    assert_eq!(
+        super::windows_strata_install(Some(dir)),
+        Some(PathBuf::from(dir))
+    );
+}
+
+/// Only the machine-wide record is read, so a per-user install is never found: nothing of
+/// `HKCU` or of the user's profile. The Windows branch only type-checks on Linux.
+#[test]
+fn s10b_4_the_install_is_read_from_hklm_alone() {
+    let body = body_of("strata_install_dir");
+    assert!(
+        body.contains(r#"win_reg::machine_reg_sz(r"Software\strata", "InstallDir")"#),
+        "{body}"
+    );
+    assert!(body.contains("windows_strata_install("), "{body}");
+    for user in ["LOCALAPPDATA", "USERPROFILE", "home_dir", "CURRENT_USER"] {
+        assert!(!body.contains(user), "{user}:\n{body}");
+    }
+}
+
+#[test]
+fn s10b_5_the_version_files_are_under_the_install_s_share() {
+    let install = Path::new("any").join("Strata");
+    assert_eq!(
+        super::windows_strata_versions_dir(&install),
+        install.join("share").join("versions")
+    );
+}
+
+#[test]
+fn s10b_6_the_windows_config_folder_of_strata_goes_through_the_pure_function() {
+    let body = body_of("engine_config_dir_of");
+    assert!(body.contains("windows_strata_dirs("), "{body}");
+    assert!(!body.contains(r#"program_data().join("strata")"#), "{body}");
 }

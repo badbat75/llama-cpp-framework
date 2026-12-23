@@ -777,7 +777,9 @@ carrying its own.
 S10 designed 2026-12-23 (ARCHITECTURE.md "Strata as the second engine", section (12)): upstream runs natively on Windows; the
 manager finds a machine-wide tree through `HKLM\Software\strata`, runs `strata_<id>` under its own virtual account and stops it by
 closing a pipe. S10a done: the real Terminal of 0.2.38 with its mock engine started,
-stopped cleanly in 1.1 s on the closed pipe and started again on Windows (CI 51207602220). Slices left: S10b install, paths, render; S10c service and folder rights; S10d launch, stop, logs; S10e a fake Strata instance end to end in CI. S10f, our MSI of
+stopped cleanly in 1.1 s on the closed pipe and started again on Windows (CI 51207602220). S10b done (install record,
+paths, render); left for S10c: the folder `strata\config` may exist already with inherited rights (a save creates it), so its rights are
+set again, not only at creation; for S10d: `applied_file(id)` takes no engine. Slices left: S10c service and folder rights; S10d launch, stop, logs; S10e a fake Strata instance end to end in CI. S10f, our MSI of
 upstream's archives, waits for the user (with a Windows machine to run it on; which HIP card families); until then Windows has no
 supported way to install Strata.
 

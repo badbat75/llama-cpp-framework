@@ -8517,6 +8517,8 @@ found install, the service `strata_<id>`, a launch and a stop of their own, thre
    | `strata.cmd serve` and Ctrl+Break | Rejected: a service must first give itself a console, and `cmd.exe` stays between the two and handles the break itself |
    | End the process | Only after the deadline: requests are cut and the engine's memory is not released in order |
 
+   The server refuses `--owner-fd` without the environment variable `STRATA_OWNER_ATTEST_KEY` (64 hex digits, random at each launch; found by `installer/ci/strata_contract.py`): the launch adds it when it starts the server (S10d), never a rendered file.
+
    Environment: what `strata.cmd` sets for its private Python (`PYTHONUTF8=1`, `PYTHONNOUSERSITE=1`, no `PYTHONHOME` or `PYTHONPATH`), `STRATA_NO_ACQUIRE=1`
    (a start never downloads), and `LOCALAPPDATA` and `APPDATA` set to `state\<id>\home`, the counterpart of the Linux unit's `XDG_STATE_HOME`. `STRATA_R9700_Q4_EXACT` as on Linux;
    `ROCM_KPACK_PATH` is not set (upstream's package finds its own `rocm\.kpack`; unverified without a card).

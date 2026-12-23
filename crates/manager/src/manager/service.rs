@@ -7423,7 +7423,8 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                     done => done.map_err(io),
                 }?;
             }
-            let state = crate::paths::instance_state_dir().join(id);
+            let state =
+                crate::paths::instance_state_of(engine, id).ok_or(ManagerError::InvalidId)?;
             match std::fs::symlink_metadata(&state) {
                 Ok(meta) if meta.is_dir() => std::fs::remove_dir_all(&state),
                 Ok(_) => std::fs::remove_file(&state),
@@ -12741,7 +12742,7 @@ fn strata_inputs_now(id: &str, interfaces: &[pai_core::bind::Interface]) -> Opti
     let host = bind::resolve(&choice, interfaces)
         .first()
         .map(ToString::to_string)?;
-    let state = crate::paths::instance_state_dir().join(id);
+    let state = crate::paths::instance_state_of(Engine::Strata, id)?;
     Some(strata_cfg::inputs_digest(&strata_cfg::RunInputs {
         id,
         server: &gathered.server,

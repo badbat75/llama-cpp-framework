@@ -17,6 +17,7 @@ mod gui_gone_lint;
 mod la2_architectures;
 mod node_models_dir;
 mod redirect_lint;
+mod s10b_strata_windows;
 mod s4_engines;
 mod s6a_strata;
 mod s7b_engines;
@@ -493,5 +494,21 @@ fn la2_architectures_file_under_the_redirect() {
     isolated(
         "tests::la2_architectures_file_under_the_redirect",
         crate::tests::la2_architectures::la2_architectures_file_under_the_redirect_e2e,
+    );
+}
+
+#[test]
+fn s10b_7_instance_paths_take_the_engine() {
+    isolated(
+        "tests::s10b_7_instance_paths_take_the_engine",
+        crate::tests::s10b_strata_windows::s10b_7_instance_paths_take_the_engine_e2e,
+    );
+}
+
+#[test]
+fn s10b_8_an_invalid_id_names_no_path() {
+    isolated(
+        "tests::s10b_8_an_invalid_id_names_no_path",
+        crate::tests::s10b_strata_windows::s10b_8_an_invalid_id_names_no_path_e2e,
     );
 }

@@ -710,13 +710,26 @@ impl From<String> for StrataGatherError {
     }
 }
 
-/// The backend packages of Strata's install: the folders under `install` that hold an engine
-/// (`bin/strata`), sorted (S6c's create judges a server profile's backend against them too).
+/// The backend packages of Strata's install: the folders under `install` that hold an engine,
+/// sorted (S6c's create judges a server profile's backend against them too).
 pub fn strata_installed_backends(install: &std::path::Path) -> Vec<String> {
+    strata_installed_backends_for(pai_core::strata_cfg::Layout::HOST, install)
+}
+
+/// [`strata_installed_backends`] for the install tree of `layout`, which says what marks an
+/// engine: `bin/strata`, or on Windows the Terminal's private Python.
+pub fn strata_installed_backends_for(
+    layout: pai_core::strata_cfg::Layout,
+    install: &std::path::Path,
+) -> Vec<String> {
+    let marker = match layout {
+        pai_core::strata_cfg::Layout::Linux => "bin/strata",
+        pai_core::strata_cfg::Layout::Windows => "terminal/current/python/python.exe",
+    };
     let mut backends: Vec<String> = std::fs::read_dir(install)
         .map(|dirs| {
             dirs.filter_map(Result::ok)
-                .filter(|d| d.path().join("bin").join("strata").is_file())
+                .filter(|d| d.path().join(marker).is_file())
                 .map(|d| d.file_name().to_string_lossy().into_owned())
                 .collect()
         })
@@ -922,7 +935,8 @@ pub fn strata_instance_launch(
         .map(ToString::to_string)
         .ok_or_else(|| strings::t("strata-one-address"))?;
 
-    let state = crate::paths::instance_state_dir().join(id);
+    let state = crate::paths::instance_state_of(pai_core::engine::Engine::Strata, id)
+        .ok_or_else(|| strings::fill("manager-invalid-id", &[&id]))?;
     let inputs = strata_cfg::RunInputs {
         id,
         server: &server,
@@ -991,10 +1005,10 @@ pub fn strata_instance_launch(
 /// `run-instance strata <id>`: the launch of [`strata_instance_launch`], exec'd on Unix as
 /// `run_instance` execs llama-server; a refusal is its one line and the start fails.
 fn strata_run(id: &str) -> Result<i32, (i32, String)> {
-    let (exe, mut cmd) = strata_instance_launch(id).map_err(|text| (1, text))?;
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
+        let (exe, mut cmd) = strata_instance_launch(id).map_err(|text| (1, text))?;
         // Returns only when the exec failed.
         let e = cmd.exec();
         Err((
@@ -1004,7 +1018,7 @@ fn strata_run(id: &str) -> Result<i32, (i32, String)> {
     }
     #[cfg(not(unix))]
     {
-        let _ = (exe, &mut cmd);
+        let _ = id;
         Err((1, crate::strings::t("not-on-this-os")))
     }
 }

@@ -153,7 +153,7 @@ pub fn versions_dir() -> Option<std::path::PathBuf> {
 
 /// The version files of `engine`'s package: on Linux `/usr/share/private-ai/<package>/versions`,
 /// under the test redirect `<root>/versions/<package>`; on Windows llama.cpp's
-/// install folder (`versions_dir`), none for Strata yet. `None` where the install
+/// install folder (`versions_dir`) and Strata's recorded one. `None` where the install
 /// ships none.
 pub fn versions_dir_of(engine: crate::engine::Engine) -> Option<std::path::PathBuf> {
     let package = engine.package();
@@ -172,7 +172,8 @@ pub fn versions_dir_of(engine: crate::engine::Engine) -> Option<std::path::PathB
     {
         match engine {
             crate::engine::Engine::LlamaCpp => versions_dir(),
-            crate::engine::Engine::Strata => None,
+            crate::engine::Engine::Strata => crate::paths::strata_install_dir()
+                .map(|install| crate::paths::windows_strata_versions_dir(&install)),
         }
     }
 }

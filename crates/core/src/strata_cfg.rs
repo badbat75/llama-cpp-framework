@@ -594,7 +594,12 @@ pub(crate) fn engine_file(shape: &str) -> &'static str {
 
 /// The engine folder of a shape: `shapes/<shape>/engine/<package>` with the shape's engine file in
 /// the installed backend, or the backend's own `engine` folder for the default shape.
-fn engine_folder(base: &Path, shape: &str, backend: &str) -> Result<PathBuf, Refusal> {
+fn engine_folder(
+    base: &Path,
+    shape: &str,
+    backend: &str,
+    layout: Layout,
+) -> Result<PathBuf, Refusal> {
     if shape == "default" {
         return Ok(base.join("engine"));
     }
@@ -604,7 +609,7 @@ fn engine_folder(base: &Path, shape: &str, backend: &str) -> Result<PathBuf, Ref
         .flatten()
         .filter_map(Result::ok)
         .map(|entry| entry.path())
-        .filter(|folder| folder.join(engine_file(shape)).is_file())
+        .filter(|folder| folder.join(layout.program(engine_file(shape))).is_file())
         .collect();
     if found.len() != 1 {
         return Err(refusal("strata-shape-engine", &[&shape, &backend]));
@@ -633,20 +638,28 @@ fn check_save_path(path: &str, models: &Path, state: &Path) -> Result<(), Refusa
 }
 
 /// The `vision` object of strata-start: the picture reader beside the engine.
-fn vision_object(vision: &str, mmproj: &str, native: &str, engine: &Path, backend: &str) -> String {
+fn vision_object(
+    vision: &str,
+    mmproj: &str,
+    native: &str,
+    engine: &Path,
+    backend: &str,
+    layout: Layout,
+) -> String {
+    let program = |name: &str| js(text(&engine.join(layout.program(name))));
     let mut out = vec![("mmproj", js(mmproj)), ("model", js(native))];
     if vision == "gpu" {
         if backend == "cuda" {
-            out.push(("exe", js(text(&engine.join("strata-vision")))));
+            out.push(("exe", program("strata-vision")));
         } else {
-            out.push(("exe", js(text(&engine.join("strata-vision-hip")))));
-            out.push(("cpu_exe", js(text(&engine.join("strata-vision")))));
+            out.push(("exe", program("strata-vision-hip")));
+            out.push(("cpu_exe", program("strata-vision")));
         }
         out.push(("gpu", js(true)));
         out.push(("max_tokens", js(1024)));
     } else {
         let threads = std::thread::available_parallelism().map_or(8, |n| n.get()) / 2;
-        out.push(("exe", js(text(&engine.join("strata-vision")))));
+        out.push(("exe", program("strata-vision")));
         out.push(("gpu", js(false)));
         out.push(("max_tokens", js(300)));
         out.push(("threads", js(threads.clamp(1, 16))));
@@ -654,9 +667,126 @@ fn vision_object(vision: &str, mmproj: &str, native: &str, engine: &Path, backen
     ordered(&out, "{", ", ", "}")
 }
 
+/// Which install tree a render and a backend marker read (`ARCHITECTURE.md`, "Strata on Windows").
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Layout {
+    Linux,
+    Windows,
+}
+
+impl Layout {
+    /// The layout of the system this program is built for.
+    pub const HOST: Layout = if cfg!(windows) {
+        Layout::Windows
+    } else {
+        Layout::Linux
+    };
+
+    /// The file name of the program `name`.
+    fn program(self, name: &str) -> String {
+        match self {
+            Layout::Linux => name.to_string(),
+            Layout::Windows => format!("{name}.exe"),
+        }
+    }
+}
+
+/// The folders the Windows HIP engine's libraries are in: `lib_dirs` of the engine folder's
+/// `BUILD.json`, joined to the folder. No file or no key is none; an entry that could leave the
+/// folder is refused.
+fn build_lib_dirs(engine: &Path) -> Result<Vec<String>, Refusal> {
+    let file = engine.join("BUILD.json");
+    let bad = |why: &dyn Display| refusal("strata-build-json", &[&file.display(), why]);
+    let contents = match std::fs::read_to_string(&file) {
+        Ok(contents) => contents,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(bad(&e)),
+    };
+    let build: Value = serde_json::from_str(&contents).map_err(|e| bad(&e))?;
+    let entries = match build.get("lib_dirs") {
+        None => return Ok(Vec::new()),
+        Some(value) => value
+            .as_array()
+            .and_then(|list| list.iter().map(Value::as_str).collect::<Option<Vec<_>>>())
+            .ok_or_else(|| bad(&"lib_dirs"))?,
+    };
+    entries
+        .into_iter()
+        .map(|entry| {
+            // A drive or a root in either spelling, and `..` between either separator.
+            let parts = || entry.split(['/', '\\']);
+            if entry.starts_with(['/', '\\']) || entry.contains(':') || parts().any(|p| p == "..") {
+                return Err(refusal("strata-lib-dir", &[&entry, &file.display()]));
+            }
+            let mut dir = engine.to_path_buf();
+            dir.extend(parts().filter(|p| !p.is_empty()));
+            Ok(text(&dir))
+        })
+        .collect()
+}
+
+/// What the Windows service starts: program, argv, current folder and the environment's changes.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct WindowsLaunch {
+    pub program: PathBuf,
+    pub args: Vec<String>,
+    pub cwd: PathBuf,
+    pub env: Vec<(&'static str, String)>,
+    pub env_remove: Vec<&'static str>,
+}
+
+/// The Windows launch of one instance (`ARCHITECTURE.md`, "Strata on Windows", decision 4). `state`
+/// is the instance's own state folder; `q4_chosen` says the service's environment already names
+/// one of Strata's R9700 variables.
+pub fn windows_launch(
+    install: &Path,
+    run: &Path,
+    host: &str,
+    port: u16,
+    server: &StrataServer,
+    state: &Path,
+    q4_chosen: bool,
+) -> WindowsLaunch {
+    let cwd = install
+        .join(&server.backend)
+        .join("terminal")
+        .join("current");
+    let mut args: Vec<String> = ["-m", "serve.server", "--engine", "strata", "--config"]
+        .map(str::to_string)
+        .to_vec();
+    args.push(run.to_string_lossy().into_owned());
+    // The rest is what `strata serve` takes after its profile, then the owner's pipe.
+    args.extend(serve_args(run, host, port, server).into_iter().skip(3));
+    args.extend(["--owner-fd", "0"].map(str::to_string));
+    let home = state.join("home").to_string_lossy().into_owned();
+    let mut env = vec![
+        ("PYTHONUTF8", "1".to_string()),
+        ("PYTHONNOUSERSITE", "1".to_string()),
+        ("STRATA_NO_ACQUIRE", "1".to_string()),
+        ("LOCALAPPDATA", home.clone()),
+        ("APPDATA", home),
+    ];
+    // As on Linux: Strata's "fast" R9700 path hangs on long prompts.
+    if server.backend == "hip" && !q4_chosen {
+        env.push(("STRATA_R9700_Q4_EXACT", "1".to_string()));
+    }
+    WindowsLaunch {
+        program: cwd.join("python").join("python.exe"),
+        args,
+        cwd,
+        env,
+        env_remove: vec!["PYTHONHOME", "PYTHONPATH"],
+    }
+}
+
 /// The render of `run@<id>.json`: the server profile's keys, the record's address, then the one
 /// Shadow switched on with its model's keys, in the live run config's fixed order.
 pub fn render_run(inputs: &RunInputs) -> Result<String, Refusal> {
+    render_run_for(inputs, Layout::HOST)
+}
+
+/// [`render_run`] for the install tree of `layout`.
+pub fn render_run_for(inputs: &RunInputs, layout: Layout) -> Result<String, Refusal> {
     let (profile, shadow, server) = (inputs.profile, inputs.shadow, inputs.server);
     // Every key and value the render reads is checked first, so an unknown word is refused here
     // and never written into the run config.
@@ -719,7 +849,7 @@ pub fn render_run(inputs: &RunInputs) -> Result<String, Refusal> {
     if !base.is_dir() {
         return Err(not_installed());
     }
-    let engine = engine_folder(&base, shape, backend)?;
+    let engine = engine_folder(&base, shape, backend, layout)?;
     check_shape(
         shape,
         profile.iter().chain(shadow.iter()),
@@ -732,7 +862,8 @@ pub fn render_run(inputs: &RunInputs) -> Result<String, Refusal> {
     };
     let terminal = std::fs::canonicalize(base.join("terminal").join("current"))
         .map_err(|_| not_installed())?;
-    let exe = engine.join(engine_file(shape));
+    let terminal = crate::paths::strip_extended_prefix(terminal);
+    let exe = engine.join(layout.program(engine_file(shape)));
 
     let mut args: Vec<String> = Vec::new();
     if nemochonk {
@@ -822,6 +953,8 @@ pub fn render_run(inputs: &RunInputs) -> Result<String, Refusal> {
             "lib_dirs",
             js(if backend == "cuda" {
                 vec![text(&engine)]
+            } else if layout == Layout::Windows {
+                build_lib_dirs(&engine)?
             } else {
                 Vec::new()
             }),
@@ -872,7 +1005,7 @@ pub fn render_run(inputs: &RunInputs) -> Result<String, Refusal> {
         let native = native.unwrap_or_default();
         entries.push((
             "vision",
-            vision_object(vision, mmproj, native, &engine, backend),
+            vision_object(vision, mmproj, native, &engine, backend, layout),
         ));
     }
     if nemochonk && vision != "off" {

@@ -147,7 +147,7 @@ pub(crate) fn data_root_override() -> Option<PathBuf> {
 
 /// The config directory of `engine` (`ARCHITECTURE.md`, "Strata as the second
 /// engine", (2)): llama.cpp's folder as [`engine_config_dir`] gives it, Strata's
-/// beside it (`/etc/strata`, `%ProgramData%\strata\config`). Under the test
+/// beside it (`/etc/strata`, `%ProgramData%\private-ai\strata\config`). Under the test
 /// override it is `<override>/strata-config`, never llama.cpp's folder.
 pub fn engine_config_dir_of(engine: Engine) -> PathBuf {
     match engine {
@@ -162,7 +162,7 @@ pub fn engine_config_dir_of(engine: Engine) -> PathBuf {
             }
             #[cfg(windows)]
             {
-                program_data().join("strata").join("config")
+                windows_strata_dirs(&program_data()).config
             }
             #[cfg(not(any(target_os = "linux", windows)))]
             {
@@ -221,6 +221,24 @@ pub fn windows_machine_dirs(program_data: &Path) -> WindowsMachineDirs {
         instance_logs: engine.join("logs"),
         instance_models: engine.join("models"),
         instance_state: engine.join("state"),
+    }
+}
+
+/// Strata's machine folders on Windows under the `%ProgramData%` root
+/// (`ARCHITECTURE.md`, "Strata on Windows", decision 2).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct WindowsStrataDirs {
+    pub config: PathBuf,
+    pub logs: PathBuf,
+    pub state: PathBuf,
+}
+
+pub fn windows_strata_dirs(program_data: &Path) -> WindowsStrataDirs {
+    let root = program_data.join(APP_DIR).join("strata");
+    WindowsStrataDirs {
+        config: root.join("config"),
+        logs: root.join("logs"),
+        state: root.join("state"),
     }
 }
 
@@ -870,7 +888,7 @@ pub fn llama_bin(stem: &str) -> Option<PathBuf> {
 /// the path is also *displayed* (the Command Line card renders it as the
 /// pasteable exe line), and some shells reject the prefix. UNC results
 /// (`\\?\UNC\…`) are left as-is: a bare strip would corrupt them.
-fn strip_extended_prefix(p: PathBuf) -> PathBuf {
+pub(crate) fn strip_extended_prefix(p: PathBuf) -> PathBuf {
     #[cfg(windows)]
     {
         if let Some(rest) = p.to_str().and_then(|s| s.strip_prefix(r"\\?\")) {
@@ -1237,7 +1255,8 @@ pub(crate) fn instance_models_dir_e2e() {
 }
 
 /// Strata's install root (`ARCHITECTURE.md`, "S6 decisions" 1): `/opt/strata` on Linux, under the
-/// redirect `<data root>/opt-strata`, and no install root on the other systems.
+/// redirect `<data root>/opt-strata`, on Windows what `HKLM\Software\strata` records, and no
+/// install root on macOS.
 pub fn strata_install_dir() -> Option<PathBuf> {
     if let Some(p) = data_root_override() {
         return Some(p.join("opt-strata"));
@@ -1246,10 +1265,57 @@ pub fn strata_install_dir() -> Option<PathBuf> {
     {
         Some(PathBuf::from("/opt/strata"))
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(windows)]
+    {
+        windows_strata_install(win_reg::machine_reg_sz(r"Software\strata", "InstallDir").as_deref())
+    }
+    #[cfg(not(any(target_os = "linux", windows)))]
     {
         None
     }
+}
+
+/// Strata's install root on Windows from what `HKLM\Software\strata` `InstallDir` holds.
+/// Anything but an absolute drive path is no install.
+pub fn windows_strata_install(record: Option<&str>) -> Option<PathBuf> {
+    let dir = record?;
+    matches!(dir.as_bytes(), [drive, b':', b'\\' | b'/', ..] if drive.is_ascii_alphabetic())
+        .then(|| PathBuf::from(dir))
+}
+
+/// The folder of Strata's version files in the Windows install `install`.
+pub fn windows_strata_versions_dir(install: &Path) -> PathBuf {
+    install.join("share").join("versions")
+}
+
+/// The state folder of instance `id` of `engine`; None for an invalid id.
+pub fn instance_state_of(engine: Engine, id: &str) -> Option<PathBuf> {
+    if !valid_instance_id(id) {
+        return None;
+    }
+    #[cfg(windows)]
+    if engine == Engine::Strata && data_root_override().is_none() {
+        return Some(windows_strata_dirs(&program_data()).state.join(id));
+    }
+    // Elsewhere both engines' instances have their folder under one root.
+    let _ = engine;
+    Some(instance_state_dir().join(id))
+}
+
+/// The log file of instance `id`'s service of `engine` on Windows; None for an invalid id.
+pub fn instance_log_of(engine: Engine, id: &str) -> Option<PathBuf> {
+    if engine == Engine::LlamaCpp {
+        return instance_log(id);
+    }
+    if !valid_instance_id(id) {
+        return None;
+    }
+    let name = format!("strata@{id}.log");
+    #[cfg(windows)]
+    if data_root_override().is_none() {
+        return Some(windows_strata_dirs(&program_data()).logs.join(name));
+    }
+    Some(system_log_dir().join(name))
 }
 
 /// The model profile record (`model-profiles.ini`, NB3): the neutral keys of every model profile,

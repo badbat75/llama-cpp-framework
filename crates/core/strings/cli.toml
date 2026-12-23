@@ -953,6 +953,10 @@ strata-backend-not-installed = "The Strata backend {0} is not installed on this 
 strata-model-key-missing = "The Strata model profile has no {0}, which the settings it has need"
 # A shape with no engine, or more than one, in the installed backend package: {0} is the shape, {1} the backend.
 strata-shape-engine = "The shape {0} does not have exactly one engine in the installed {1} package"
+# Windows: the engine's BUILD.json cannot be read: {0} is the file, {1} the reason.
+strata-build-json = "The file {0} cannot be read: {1}"
+# Windows: a library folder of BUILD.json that leaves the engine's folder: {0} is the entry, {1} the file.
+strata-lib-dir = "The library folder `{0}` in {1} must be inside the engine's folder"
 # A file the engine writes outside the node's models folder and the instance's state folder: {0} is the key, {1} the path.
 strata-write-path = "{0} = `{1}` must be an absolute path with no `..`, under the node's models folder or the instance's state folder"
 # Two Shadows switched on in one Strata instance profile.

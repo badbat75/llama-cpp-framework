@@ -3728,3 +3728,336 @@ fn nm6b_ram_gib_is_refused_on_other_shapes_at_the_render() {
         );
     }
 }
+
+// ── Strata on Windows (S10b) ─────────────────────────────────────────
+
+/// A hand-laid Windows tree of one backend: programs end in `.exe` and `terminal/current` is a
+/// plain folder. `build_json` is the engine folder's `BUILD.json`, when there is one.
+fn windows_tree(root: &Path, backend: &str, build_json: Option<&str>) -> PathBuf {
+    let install = root.join("strata");
+    let base = install.join(backend);
+    std::fs::create_dir_all(base.join("engine")).expect("engine folder");
+    std::fs::write(base.join("engine/strata.exe"), "").expect("engine");
+    std::fs::create_dir_all(base.join("terminal/current")).expect("terminal");
+    let shape = base.join("shapes/q4_lite/engine/0.1.84-windows");
+    std::fs::create_dir_all(&shape).expect("shape engine folder");
+    std::fs::write(shape.join("strata.exe"), "").expect("shape engine");
+    if let Some(text) = build_json {
+        std::fs::write(base.join("engine/BUILD.json"), text).expect("BUILD.json");
+    }
+    install
+}
+
+const BUILD_JSON: &str = r#"{"version":"0.1.84","lib_dirs":["rocm/bin"]}"#;
+
+fn render_on(
+    layout: Layout,
+    root: &Path,
+    install: &Path,
+    backend: &str,
+    profile: &BTreeMap<String, String>,
+    shadow: &BTreeMap<String, String>,
+) -> Result<String, crate::checks::Refusal> {
+    let text = format!("[Server]\nBackend = {backend}\n");
+    let server = server_from_ini(&text, &[backend]).expect("the fixture server");
+    render_run_for(
+        &RunInputs {
+            id: "swift",
+            server: &server,
+            host: "127.0.0.1",
+            port: 8581,
+            original_id: "swift-profile",
+            profile,
+            shadow,
+            models: &root.join("models"),
+            install,
+            state: &root.join("state"),
+        },
+        layout,
+    )
+}
+
+/// The Windows render of the Swift fixture with `profile` and `shadow` keys added.
+fn windows_render(
+    backend: &str,
+    build_json: Option<&str>,
+    profile: &[(&str, &str)],
+    shadow: &[(&str, &str)],
+) -> (tempfile::TempDir, PathBuf, serde_json::Value) {
+    let root = tempfile::tempdir().expect("temp dir");
+    let install = windows_tree(root.path(), backend, build_json);
+    let mut p = swift_profile();
+    p.extend(map(profile));
+    let mut s = swift_shadow();
+    s.extend(map(shadow));
+    let out = render_on(Layout::Windows, root.path(), &install, backend, &p, &s)
+        .unwrap_or_else(|r| panic!("the render is refused: {} {:?}", r.key, r.values));
+    let engine = install.join(backend).join("engine");
+    (root, engine, json_of(&out))
+}
+
+fn path_of(value: &serde_json::Value) -> &Path {
+    Path::new(value.as_str().unwrap_or_else(|| panic!("no path: {value}")))
+}
+
+#[test]
+fn s10b_10_a_lib_dirs_entry_out_of_the_engine_folder_is_refused() {
+    for bad in [
+        "/abs",
+        r"C:\abs",
+        "C:rel",
+        r"\abs",
+        r"\\server\share",
+        "../x",
+        r"rocm\..\..\x",
+        "rocm/../../x",
+    ] {
+        let root = tempfile::tempdir().expect("temp dir");
+        let build = serde_json::json!({ "lib_dirs": ["rocm/bin", bad] }).to_string();
+        let install = windows_tree(root.path(), "hip", Some(&build));
+        let got = render_on(
+            Layout::Windows,
+            root.path(),
+            &install,
+            "hip",
+            &swift_profile(),
+            &swift_shadow(),
+        );
+        let refusal = match got {
+            Err(refusal) => refusal,
+            Ok(render) => panic!("{bad:?} is accepted: {render}"),
+        };
+        assert!(
+            refusal.values.iter().any(|v| v.contains(bad)),
+            "{bad:?} is not named: {} {:?}",
+            refusal.key,
+            refusal.values
+        );
+    }
+}
+
+#[test]
+fn s10b_11_a_build_json_that_cannot_be_read_as_one_is_refused() {
+    for bad in [
+        "not json",
+        r#"{"lib_dirs":"rocm/bin"}"#,
+        r#"{"lib_dirs":[1]}"#,
+    ] {
+        let root = tempfile::tempdir().expect("temp dir");
+        let install = windows_tree(root.path(), "hip", Some(bad));
+        let got = render_on(
+            Layout::Windows,
+            root.path(),
+            &install,
+            "hip",
+            &swift_profile(),
+            &swift_shadow(),
+        );
+        // The same tree with a good file renders, so the refusal is the file's.
+        std::fs::write(install.join("hip/engine/BUILD.json"), BUILD_JSON).expect("BUILD.json");
+        let good = render_on(
+            Layout::Windows,
+            root.path(),
+            &install,
+            "hip",
+            &swift_profile(),
+            &swift_shadow(),
+        );
+        assert!(good.is_ok(), "the control: {good:?}");
+        assert!(got.is_err(), "{bad:?} is accepted: {got:?}");
+    }
+}
+
+#[test]
+fn s10b_12_a_missing_build_json_gives_no_lib_dirs() {
+    let (_root, engine, json) = windows_render("hip", None, &[], &[]);
+    assert_eq!(path_of(&json["exe"]), engine.join("strata.exe"));
+    assert_eq!(json["lib_dirs"], serde_json::json!([]));
+}
+
+#[test]
+fn s10b_13_hip_takes_its_lib_dirs_from_build_json() {
+    let (root, engine, json) = windows_render("hip", Some(BUILD_JSON), &[], &[]);
+    assert_eq!(path_of(&json["exe"]), engine.join("strata.exe"));
+    let dirs = json["lib_dirs"].as_array().expect("lib_dirs");
+    assert_eq!(dirs.len(), 1, "{dirs:?}");
+    assert_eq!(path_of(&dirs[0]), engine.join("rocm").join("bin"));
+    // A plain folder, and no extended-length prefix (only Windows' canonicalize adds one).
+    let cwd = json["cwd"].as_str().expect("cwd");
+    assert!(!cwd.starts_with(r"\\?\"), "{cwd}");
+    assert_eq!(
+        std::fs::canonicalize(cwd).expect("cwd exists"),
+        std::fs::canonicalize(root.path().join("strata/hip/terminal/current")).expect("current")
+    );
+}
+
+#[test]
+fn s10b_14_cuda_keeps_the_engine_folder_and_names_exe_programs() {
+    let (_root, engine, json) = windows_render(
+        "cuda",
+        None,
+        &[("mmproj", "/models/swift/mmproj.gguf")],
+        &[("vision", "gpu")],
+    );
+    assert_eq!(path_of(&json["exe"]), engine.join("strata.exe"));
+    assert_eq!(path_of(&json["lib_dirs"][0]), engine);
+    assert_eq!(
+        path_of(&json["vision"]["exe"]),
+        engine.join("strata-vision.exe")
+    );
+}
+
+#[test]
+fn s10b_15_the_hip_vision_programs_end_in_exe() {
+    let (_root, engine, json) = windows_render(
+        "hip",
+        Some(BUILD_JSON),
+        &[("mmproj", "/models/swift/mmproj.gguf")],
+        &[("vision", "gpu")],
+    );
+    assert_eq!(
+        path_of(&json["vision"]["exe"]),
+        engine.join("strata-vision-hip.exe")
+    );
+    assert_eq!(
+        path_of(&json["vision"]["cpu_exe"]),
+        engine.join("strata-vision.exe")
+    );
+}
+
+#[test]
+fn s10b_16_a_shape_engine_is_found_by_its_exe() {
+    let (_root, engine, json) =
+        windows_render("hip", Some(BUILD_JSON), &[("shape", "q4_lite")], &[]);
+    let shape = engine
+        .parent()
+        .expect("backend")
+        .join("shapes/q4_lite/engine/0.1.84-windows");
+    assert_eq!(path_of(&json["exe"]), shape.join("strata.exe"));
+}
+
+/// The Linux layout reads no `BUILD.json` and keeps its bytes: it is what `render_run` gives
+/// where it is the host's (on Windows `render_run` is the other layout).
+#[cfg(not(windows))]
+#[test]
+fn s10b_17_the_linux_layout_is_the_render_as_before() {
+    let root = tempfile::tempdir().expect("temp dir");
+    let install = install_tree(root.path(), "hip");
+    std::fs::write(install.join("hip/engine/BUILD.json"), BUILD_JSON).expect("BUILD.json");
+    let server = "[Server]\nBackend = hip\n";
+    let linux = render_on(
+        Layout::Linux,
+        root.path(),
+        &install,
+        "hip",
+        &swift_profile(),
+        &swift_shadow(),
+    )
+    .expect("the render");
+    let before = render_with(
+        root.path(),
+        &install,
+        server,
+        &["hip"],
+        &swift_profile(),
+        &swift_shadow(),
+        "swift-profile",
+    )
+    .expect("the render");
+    assert_eq!(linux, before);
+    assert_eq!(json_of(&linux)["lib_dirs"], serde_json::json!([]));
+}
+
+fn launch(backend: &str, shutdown: Option<i32>, q4_chosen: bool) -> WindowsLaunch {
+    let server = StrataServer {
+        backend: backend.to_string(),
+        shutdown_timeout: shutdown,
+        ..StrataServer::default()
+    };
+    windows_launch(
+        Path::new("install"),
+        Path::new("state/swift/run@swift.json"),
+        "127.0.0.1",
+        8581,
+        &server,
+        Path::new("state/swift"),
+        q4_chosen,
+    )
+}
+
+fn env_of(launch: &WindowsLaunch) -> BTreeMap<&str, &str> {
+    let map: BTreeMap<&str, &str> = launch.env.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    assert_eq!(map.len(), launch.env.len(), "a variable is set twice");
+    map
+}
+
+#[test]
+fn s10b_20_the_launch_runs_the_private_python_in_the_terminal_folder() {
+    let got = launch("hip", Some(120), false);
+    let current = Path::new("install").join("hip/terminal/current");
+    assert_eq!(got.program, current.join("python/python.exe"));
+    assert_eq!(got.cwd, current);
+    let run = Path::new("state/swift/run@swift.json")
+        .to_string_lossy()
+        .into_owned();
+    assert_eq!(
+        got.args,
+        [
+            "-m",
+            "serve.server",
+            "--engine",
+            "strata",
+            "--config",
+            run.as_str(),
+            "--host",
+            "127.0.0.1",
+            "--port",
+            "8581",
+            "--offline",
+            "--shutdown-timeout",
+            "120",
+            "--owner-fd",
+            "0",
+        ]
+    );
+    let unset = launch("hip", None, false);
+    let at = unset.args.iter().position(|a| a == "--shutdown-timeout");
+    assert_eq!(at.map(|i| unset.args[i + 1].as_str()), Some("30"));
+}
+
+#[test]
+fn s10b_21_the_launch_environment_is_private_and_never_downloads() {
+    let got = launch("hip", None, false);
+    let home = Path::new("state/swift")
+        .join("home")
+        .to_string_lossy()
+        .into_owned();
+    assert_eq!(
+        env_of(&got),
+        BTreeMap::from([
+            ("PYTHONUTF8", "1"),
+            ("PYTHONNOUSERSITE", "1"),
+            ("STRATA_NO_ACQUIRE", "1"),
+            ("LOCALAPPDATA", home.as_str()),
+            ("APPDATA", home.as_str()),
+            ("STRATA_R9700_Q4_EXACT", "1"),
+        ])
+    );
+    let mut removed = got.env_remove.clone();
+    removed.sort_unstable();
+    assert_eq!(removed, ["PYTHONHOME", "PYTHONPATH"]);
+}
+
+#[test]
+fn s10b_22_the_r9700_default_is_hip_s_and_yields_to_a_choice() {
+    for (backend, chosen) in [("cuda", false), ("hip", true)] {
+        let got = launch(backend, None, chosen);
+        let env = env_of(&got);
+        // The control: the launch is built.
+        assert_eq!(env.get("STRATA_NO_ACQUIRE"), Some(&"1"), "{backend}");
+        assert!(
+            !env.contains_key("STRATA_R9700_Q4_EXACT"),
+            "{backend} {chosen}"
+        );
+    }
+}
