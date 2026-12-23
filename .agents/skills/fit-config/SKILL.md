@@ -68,7 +68,7 @@ render. Do not redo its arithmetic.
 | experts on chosen blocks, per card | `n-cpu-moe` counts from block 0 only; `override-tensor = blk\.(A\|B)\.ffn_(up\|down\|gate\|gate_up)_(ch\|)exps=CPU` (grammar: `crates/app/src/tensor_override.rs`; no space, matched with `regex_search`) |
 | resident RAM minimal | `load-mode = mmap`, `no-host = true`, `repack = false`, `op-offload = false`: the CPU part maps from file, never anonymous. On ROCm the uploaded pages are pinned by the runtime (eviction stalls, ~1.5 s per GPU per hour on a 0.6B model, measured; unmeasured on large ones): say the trade-off |
 | drafter | `device-draft = <card>` (always name it on a split), `n-gpu-layers-draft = 99`; the draft's compute scales with the target's ubatch: `spec-draft-n-ubatch = 32` when memory is tight |
-| vision | `mmproj-offload = true`, `mmproj-device = <card>`: the mmproj loader does not mmap; on CPU it is anonymous RAM and a slow ViT; on a card its weights and compute buffer are expert layers left on CPU, so ask whether the use needs vision before fitting a MoE model that does not fit whole |
+| vision | `mmproj-offload = true`, `mmproj-device = <card>`: the mmproj loader does not mmap; on CPU it is anonymous RAM and a slow ViT; on a card its weights and compute buffer are expert layers left on CPU, so ask whether the use needs vision before fitting a MoE model that does not fit whole (measured on the CPU with NemoChonk: `docs/amd_ai_pro_r9700.md`, section 4) |
 | cards chosen | `device = ...` explicit when the server profile carries no `Devices` (else every card, the iGPU included, joins the split) |
 | context | `ctx-size`, `parallel`, `kv-unified`, `kv-unified-per-slot`, `cache-type-k/v`; `fit = off` once the context is set by hand |
 

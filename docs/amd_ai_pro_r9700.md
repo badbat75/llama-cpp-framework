@@ -5,15 +5,15 @@ status: reference
 gpus: [AMD Radeon AI PRO R9700]
 models: []
 platforms: [windows, linux]
-llama-cpp: v0.5.0 to v0.8.0
-updated: 2026-12-16
+llama-cpp: v0.5.0 to v1.2.0
+updated: 2026-12-23
 ---
 
 # AMD Radeon AI PRO R9700: configuration reference
 
 How to run llama.cpp on the R9700 (RDNA4, `gfx1201`, 32 GB) through the ROCm (HIP) backend, on Windows
 and on Linux. Figures come from llama.cpp v0.5.0 on *Windows* and v0.6.0 or v0.7.0 on *Linux*, mostly
-with Qwen3.8-27B Q8_0; two cards are v0.8.0 on both. Backend and driver versions differ between the two systems,
+with Qwen3.8-27B Q8_0; two cards are v0.8.0 on both, and NemoChonk-Nano-95B-A7B on two cards v1.2.0 on *Linux*. Backend and driver versions differ between the two systems,
 so a difference between them is not the OS alone. Model-specific detail is in the
 [Qwen3.8-27B](qwen3.8_27b.md) and [Qwen3.8-Flash-Next](qwen3.8_flash_next.md) guides.
 
@@ -24,7 +24,9 @@ with Linux and prefill 11 to 18% slower; the gain over the layer split is unmeas
 `RocmHostMemoryGtt` unset: the launch exports the pair that puts paged host memory on GTT, which cuts the GPU
 queue suspensions memory pressure causes sharply, without ending them. What the pair does not reach is an mmapped
 model's weights, so a ROCm instance loads with `load-mode = none` and a profile that wants `mmap` sets it on its
-page ([section 3](#3-settings)).
+page ([section 3](#3-settings)). NemoChonk-Nano-95B-A7B Q4 is served differently, on two R9700s: layer split
+`22,19`, `ubatch-size 512`, about 1295 t/s of prefill and 82 of decode at 43k tokens with its drafter
+([section 4](#nemochonk-nano-95b-a7b-q4-on-two-r9700s)).
 
 **The build behind these figures.** The framework bundles llama.cpp v1.0.0, and no figure here was measured on it.
 Every figure from v0.8.0, and every recorded one from v0.7.0 except campaign `27b-kv-f16-20261016`, comes from a
@@ -32,7 +34,7 @@ build carrying patches the bundled build does not have: the FlashAttention band 
 or may not have carried them. The band is the one
 that moved speed: on `f16` KV it ran attention 1.18x faster at 1 query and 1.6x at 3 to 4, and the 27B decoded 25.9
 against 24.5 t/s without it at 115k, prefill unchanged (not recorded). The bundled build runs this card's `f16` decode
-steps on upstream's tile kernel. How far the figures move is open ([section 7](#7-not-yet-measured-placeholders)).
+steps on upstream's tile kernel. The NemoChonk figures are v1.2.0 (build 13550) with patches, the band not among them. How far the figures move is open ([section 7](#7-not-yet-measured-placeholders)).
 
 ## 1. Runtime prerequisites
 
@@ -259,6 +261,52 @@ backend-sampling = true
 
 </details>
 
+### NemoChonk-Nano-95B-A7B Q4 on two R9700s
+
+**Serve it with every layer on the two cards, a `22,19` layer split, one slot of 327680 tokens and `ubatch-size 512`.**
+The model is a 95B MoE, here the `UD-Q4_K_XL` file (53 GB) with its MTP drafter and vision projector, on *Linux*
+with both cards in the CPU's Gen5 x8 slots.
+
+| key | value | why |
+| --- | --- | --- |
+| `split-mode`, `tensor-split` | `layer`, `22,19` | all layers and experts on the cards, none on the CPU; the tensor split is not measured |
+| `ctx-size`, `parallel` | `327680`, `1` | one request at a time; a second slot is not measured |
+| `ubatch-size`, `batch-size` | `512`, `2048` | prefill 1295 against 1145 t/s with `ubatch-size 256` at 43k, decode the same (below) |
+| `cache-type-k/-v` | `q8_0` | `f16` is not measured with this model |
+| `spec-type` | `ngram-map-k4v,draft-mtp`, `spec-draft-n-max 2` | an n-gram stage, then the model's MTP drafter |
+| `device-draft`, `spec-draft-n-ubatch` | `ROCm1`, `256` | the drafter sits on one card |
+| `mmproj-offload` | `false` | the projector stays on the CPU and takes no VRAM; image requests are not measured |
+| `load-mode` | `none` | the ROCm default ([section 3](#3-settings)) |
+
+The launch also carries `fit = off`, `cache-ram 16384`, `no-host`, `op-offload` and `repack` off. These values, the
+context and the split are the launch line the server logged during the runs (read in the journal; bench.db records
+only part of them).
+
+| prompt | prefill, drafter off / on (t/s) | decode, drafter off / on (t/s) | free after first prefill, drafter on (MiB) |
+| --- | --- | --- | --- |
+| 43k tokens | 1432 / **1295** | 53 / **82** | 2426 / 1628 |
+| 110k tokens | 1120 / **1020** | 49 / **65** | 2246 / 1354 |
+| code writing, 42k | 1395 / **1295** | 53 / **80** | 2426 / 1628 |
+
+Standard 1.1 without its image prompt (campaign `nemochonk-standard-1.1-2xr9700-linux-20261223`): drafter off is 3
+repetitions at temperature 0, drafter on 5 at the profile's own sampling, about 55 to 61% of drafted tokens accepted.
+Free memory is per card (`ROCm0` / `ROCm1`). The lowest free memory sampled during a 110k prefill was lower, 1209 and
+888 MiB (sampled during the run, not in bench.db).
+
+**With the drafter on, the server runs without pipeline parallelism, and that is the faster choice.** The first
+request logs `compute buffer allocation failed, retrying without pipeline parallelism`. The reserve at load fits
+(2063 MiB of compute buffer on `ROCm1`), and the reserve repeated at the first request asks for 2063 MiB again and
+fails (server journal, not in bench.db). That the first buffer is still held at that moment is inference. The request
+is served normally, with compute buffers of 1030 MiB per card. With the drafter off no warning appears.
+`ubatch-size 256` keeps pipeline parallelism on with the drafter and costs 12% of prefill at 43k, 1145 against
+1295 t/s, with decode unchanged at 82 (campaign `nemochonk-ubatch256-43k-2xr9700-linux-20261223`): keep `512`.
+
+**The costs.** The context is one request's, and images are processed on the CPU. With `load-mode = none` the CPU-side
+weights (816 MiB, 1632 MiB with the drafter) are the process's own memory. `mmap` would leave them in the page cache, at the price
+of the GPU queue suspensions of [section 3](#3-settings); it is not measured on this placement. A Q8_0 build does not
+fit the two cards and needs experts in RAM, at a much slower prefill (ad-hoc probes of 9.5k tokens, 528 to 833 t/s,
+2026-12-20, not in bench.db; those probes found `none` as fast as `mmap` and quicker to load after a restart).
+
 ### Paired with a card of another backend
 
 - **The last device in `device` receives the output head, the drafter's logits and the sampling**, so
@@ -273,6 +321,7 @@ backend-sampling = true
 
 | option | result |
 | --- | --- |
+| `ubatch-size 256` to keep pipeline parallelism on NemoChonk with its drafter, two R9700s on *Linux* | prefill 12% slower, decode unchanged ([section 4](#nemochonk-nano-95b-a7b-q4-on-two-r9700s)) |
 | a low `spec-draft-n-max`, to stay on the FlashAttention vector kernel | `1` gives 9.8 t/s at 93.6k, against 13.0 with no drafter |
 | Vulkan instead of ROCm | with Q8_0, prefill 25 to 27% and decode 15 to 18% slower; with Q5_K_M, prefill 22 to 23% and decode 30 to 41% slower. Its only edge is a compute buffer ~690 MiB smaller |
 | Memory Integrity off on *Windows*, two cards | prefill 2 to 3% faster, decode unchanged within noise: a small part of the gap to *Linux* at most, and the setting stays on ([Qwen3.8-27B, section 6](qwen3.8_27b.md#6-linux-against-windows)) |
@@ -312,4 +361,5 @@ backend-sampling = true
 | `RocmHostMemoryGtt` | on (unset) | what the GTT mapping costs in speed, and how much host memory it takes before an allocation fails | partly: with two 115k contexts on a full card, requests ran out of memory in the HIP graph update, once after 14 GB had moved to GTT (campaign `swift27b-concurrency-2xr9700-linux-20261031`); the speed under GTT is unmeasured |
 | `load-mode` on a *Linux* ROCm instance | `none` (the framework's default) | what `none` costs: the load reading the whole file, and the CPU-resident tensors swapped rather than dropped, against the evictions it ends | TBD |
 | the settings on the bundled llama.cpp v1.0.0 | as in [section 3](#3-settings) | how far do these figures move without the band and the other patches they ran with? | TBD |
+| NemoChonk-Nano-95B-A7B on two R9700s | layer split, one slot, `q8_0` KV | what do a second slot, the tensor split, `f16` KV, `mmap` and image requests cost or give? | TBD |
 | Q8_0 GEMV ceiling | n/a | `llama-bench` on this card alone at depth 0 and 131072, against the 58% of bandwidth seen in a trace | TBD |

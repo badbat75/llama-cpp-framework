@@ -100,39 +100,9 @@ No run in bench.db is on v0.9.0 or later. What was checked among the out-of-tree
   muted line). Dropped: the Found list behind a disclosure for a build outside the catalog (a preference that reopens
   CL116.9).
 
-### 41. NemoChonk text-only on the two R9700s: the placement in the R9700 guide (user, 2026-12-20)
-
-Since 2026-12-20 the node's `GeneralLLM` instance serves NemoChonk-Nano-95B-A7B text-only, the user's decision after a measured trial
-("tieni questa configurazione", "usa none"): no `mmproj` in the model profile, the experts of blk 36 and 37 back on ROCm1 (18, 19 and
-20 stay on CPU), `ubatch-size = 512`, `load-mode = none`. What brought it there: a slow prefill, its cause found with `perf` on the
-live instance (optimize-preset section 4, "First look"): the CPU expert layers, with the projector holding two layers' worth of VRAM
-on ROCm1; the `sched_graph_realloc: graph reallocation` lines of the journal (they cost nothing) were what the user saw. Ad-hoc
-`/completion` probes of 9503 tokens with `cache_prompt: false`, not a bench.db campaign: prefill 528 to 833 tok/s, the first request
-after a restart 28.6 s to 19.6 s, decode not compared in a controlled way. The costs: no vision for this model, 0.95 GiB free on
-GPU0, 7 GiB more resident RAM.
-- Done when: a `pai bench run` campaign (the GPUs: the user's go-ahead) is in `benchmarks/bench.db` and confirms or corrects the
-  numbers; `docs/amd_ai_pro_r9700.md` gains the model's section with the placement, its costs and the mmap alternative, read as one
-  review by the `docs` agent; the fit-config and optimize-preset skills point to that section instead of their 2026-12-20 notes.
-- Q4 trial (user, 2026-12-21): download a text-only Q4 GGUF separately, leaving `GeneralLLM` unchanged.
-  At the agreed context and slot count, fit it across both R9700s with no experts on the CPU and at least
-  500 MiB free per card after a long prefill. With the user's go-ahead for GPU runs, compare prefill and decode
-  against the current preset before deciding whether to switch.
-- Live state after the switch (2026-12-21, the user's decisions of that morning: Q4 in production, Q8 and the
-  trial removed): the entry `[8af019de/17bb7add]` runs model profile `[9c380961]` with `spec-type =
-  ngram-map-k4v,draft-mtp` (`spec-ngram-map-k4v-size-m = 32`), draft KV f16, `ubatch-size = 192`,
-  `batch-size = 256`, `tensor-split = 22,19`, draft on ROCm1. `ctx-size = 458752` with
-  `kv-unified-per-slot = 229376` (user, "preferisco ridurre il contesto di quel tanto che basta"): the
-  smallest of the two steps tried that keeps pipeline parallelism enabled at load; at 524288 the pipeline
-  reserve (1528 MiB on ROCm1, held a second time while ggml re-reserves for the speculative graphs) fails and
-  llama.cpp retries serial. Ad-hoc probes, not a campaign: prefill 1376.6 t/s with the pipeline against
-  1442.4 with the 524288 serial fallback (the pipeline costs 4.5% here, as it did at ubatch 128); decode 304
-  t/s on a code rewrite at 94 to 98% draft acceptance with the n-gram stage, 65.8 on prose (MTP alone); decode
-  of the second slot during a 7270-token prefill 8.4 t/s at batch 256 against ~4 at 2048. The campaign, the
-  guide section and the skill pointers above absorb these numbers when they run.
-
 ### 42. The order of work (user, 2026-12-22, after release 2.99.7; extended 2026-12-23)
 
-Steps 35, 41, 13f and 1, then 38, 10 and 2 (user, 2026-12-23: 38 and 39 are no longer on hold), in this
+Steps 35, 13f and 1, then 38, 10 and 2 (user, 2026-12-23: 38 and 39 are no longer on hold), in this
 order, the coordinator taking the decisions and listing them for the user. Every other step waits for the user. Remove this section when the list is done.
 
 ### 13f. A Settings menu for PAI's own components (user, 2026-12-04)
@@ -552,6 +522,8 @@ manager runs and configures a Strata instance beside the llama.cpp ones.
   while fixing the 13 that read `/etc/private-ai/`: the pipe `*_as_*` and `version_*`, dv1*, cm8*, bls4, sd1, sd3, au3 and
   the observer's lv2* tests). They pass here today; one slice, with a seam rather than 40 isolated phases, and a guard
   that catches the class (`redirect_lint` is a text scan and cannot).
+- A run in bench.db no longer records the keys of the instance profile's entry (context, slots, `ubatch-size`, `batch-size`, the split,
+  the devices): `record.rs` stores the model profile's alone (found 2026-12-23 on the NemoChonk campaigns). Record them beside the others.
 - macOS: pai-manager's test build does not compile (2026-12-22: `ask_raw` missing at `crates/manager/src/tests/pipe_client.rs`,
   maybe more behind it) and a few items are unused there (`f32_decimal` in pai-app, six in `xtask/src/common/`); the CI builds
   no tests, so nothing goes red.
