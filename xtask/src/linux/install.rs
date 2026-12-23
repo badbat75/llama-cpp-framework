@@ -538,7 +538,7 @@ pub fn run_strata(format: Option<&str>, dry_run: bool, backend: Backend) -> Resu
         })?;
         picked.push(file);
     }
-    let packages = picked
+    let packages = with_strata_runtime(&out_dir, picked, deb, &tail)?
         .into_iter()
         .map(|f| Package::read(f, deb))
         .collect::<Result<Vec<_>>>()?;
@@ -576,6 +576,46 @@ fn with_runtime(dir: &Path, mut picked: Vec<PathBuf>, tail: &str) -> Result<Vec<
             format!(
                 "no {package} {tail} in {}, which llama.cpp-rocm links into. Run cargo run -p xtask -- package llama.cpp first.",
                 dir.display()
+            )
+        })?;
+        picked.insert(at, runtime);
+    }
+    Ok(picked)
+}
+
+/// `picked` with the ROCm runtime its Strata backend package depends on, taken
+/// from `dir`.
+fn with_strata_runtime(
+    dir: &Path,
+    mut picked: Vec<PathBuf>,
+    deb: bool,
+    tail: &str,
+) -> Result<Vec<PathBuf>> {
+    let core = format!("{CORE}-v");
+    let backend = picked.iter().position(|p| {
+        let file = name(p);
+        file.starts_with(&format!("{CORE}-")) && !file.starts_with(&core)
+    });
+    let Some(at) = backend else {
+        return Ok(picked);
+    };
+    let file = picked[at].clone();
+    let query = if deb {
+        output(cmd("dpkg-deb").arg("-f").arg(&file).arg("Depends"))
+    } else {
+        output(cmd("rpm").args(["-qp", "--requires"]).arg(&file))
+    };
+    let depends = query.with_context(|| format!("reading what {} needs", file.display()))?;
+    let package = depends
+        .split([',', '\n'])
+        .filter_map(|d| d.split_whitespace().next())
+        .find(|d| d.starts_with(rocm_runtime::PACKAGE_PREFIX));
+    if let Some(package) = package {
+        let runtime = newest_file_of(dir, package, tail).with_context(|| {
+            format!(
+                "no {package} {tail} in {}, which {} depends on. Run cargo run -p xtask -- package llama.cpp first.",
+                dir.display(),
+                name(&file)
             )
         })?;
         picked.insert(at, runtime);

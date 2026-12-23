@@ -323,3 +323,276 @@ fn gs1_the_rpm_unpacks_with_the_links_and_the_same_bytes() {
     assert_bytes(&unpacked);
     let _ = fs::remove_dir_all(&base);
 }
+
+/// Where a symlink at `rel` of a package leads, as a path under the package root.
+fn link_target(root: &Path, rel: &str) -> Option<PathBuf> {
+    let target = fs::read_link(root.join(rel)).ok()?;
+    let mut out = PathBuf::new();
+    if target.is_relative() {
+        out.push(Path::new(rel).parent().expect("a folder"));
+    }
+    for part in target.components() {
+        match part {
+            std::path::Component::ParentDir => {
+                out.pop();
+            }
+            std::path::Component::Normal(name) => out.push(name),
+            _ => {}
+        }
+    }
+    Some(out)
+}
+
+const HELD_DIR: &str = "usr/lib/private-ai/rocm/10.2.0";
+
+/// A scratch runtime payload and Strata package: the dist's files in the engine
+/// and in one shape (the library's copy with Strata's RUNPATH), and Strata's own.
+fn gs4_trees(name: &str) -> (PathBuf, PathBuf, PathBuf) {
+    let base = std::env::temp_dir().join(format!("xtask-gs4-{}-{name}", std::process::id()));
+    let _ = fs::remove_dir_all(&base);
+    let (root, runtime) = (base.join("package"), base.join("runtime"));
+    let held = runtime.join(HELD_DIR);
+    fs::create_dir_all(held.join("lib")).expect("scratch runtime");
+    let hip = held.join("lib/libamdhip64.so.7");
+    fs::copy("/bin/true", &hip).expect("an ELF file");
+    let patched = base.join("patched");
+    fs::copy(&hip, &patched).expect("a copy to patch");
+    run_cmd(
+        cmd("patchelf")
+            .args(["--set-rpath", "$ORIGIN"])
+            .arg(&patched),
+    )
+    .expect("patchelf sets the RUNPATH");
+    for (rel, text) in [
+        ("lib/libhiprtc.so.7", "rtc"),
+        ("lib/rocm_sysdeps/lib/librocm_sysdeps_z.so.1", "z"),
+        ("lib/rocblas/library/k.co", "kernel"),
+        ("lib/hipblaslt/library/gfx1100/h.co", "lt"),
+        (".kpack/rccl_lib_gfx1100.kpack", "rccl"),
+        (".kpack/blas_lib_gfx1100.kpack", "blas"),
+    ] {
+        put(&held.join(rel), text, 0o644);
+    }
+    let tree = root.join("opt/strata/hip");
+    for rel in [
+        "engine/libamdhip64.so.7",
+        "shapes/one/engine/v1/libamdhip64.so.7",
+    ] {
+        fs::create_dir_all(tree.join(rel).parent().expect("a folder")).expect("scratch folder");
+        fs::copy(&patched, tree.join(rel)).expect("scratch library");
+    }
+    for (rel, text) in [
+        ("engine/libhiprtc.so.7", "rtc"),
+        ("engine/librocm_sysdeps_z.so.1", "z"),
+        ("engine/rocblas/library/k.co", "kernel"),
+        ("engine/hipblaslt/library/gfx1100/h.co", "lt"),
+        ("engine/kpack/blas_lib_gfx1100.kpack", "blas"),
+        (".kpack/rccl_lib_gfx1100.kpack", "rccl"),
+        ("shapes/one/engine/v1/rocblas/library/k.co", "kernel"),
+        ("engine/strata", "program"),
+        ("engine/libomp.so", "omp"),
+        ("shapes/one/engine/v1/strata", "program"),
+        ("shapes/one/engine/v1/libomp.so", "omp"),
+    ] {
+        put(&tree.join(rel), text, 0o644);
+    }
+    (base, root, runtime)
+}
+
+#[test]
+fn gs4_the_dists_files_become_links_into_the_runtime_and_stratas_own_stay() {
+    let (base, root, runtime) = gs4_trees("links");
+    crate::common::rocm_runtime::link_engine(&root, &runtime, "10.2.0").expect("the links");
+    for (rel, held) in [
+        ("engine/libamdhip64.so.7", "lib/libamdhip64.so.7"),
+        (
+            "shapes/one/engine/v1/libamdhip64.so.7",
+            "lib/libamdhip64.so.7",
+        ),
+        ("engine/libhiprtc.so.7", "lib/libhiprtc.so.7"),
+        (
+            "engine/librocm_sysdeps_z.so.1",
+            "lib/rocm_sysdeps/lib/librocm_sysdeps_z.so.1",
+        ),
+        ("engine/rocblas/library/k.co", "lib/rocblas/library/k.co"),
+        (
+            "shapes/one/engine/v1/rocblas/library/k.co",
+            "lib/rocblas/library/k.co",
+        ),
+        (
+            "engine/hipblaslt/library/gfx1100/h.co",
+            "lib/hipblaslt/library/gfx1100/h.co",
+        ),
+        (
+            "engine/kpack/blas_lib_gfx1100.kpack",
+            ".kpack/blas_lib_gfx1100.kpack",
+        ),
+        (
+            ".kpack/rccl_lib_gfx1100.kpack",
+            ".kpack/rccl_lib_gfx1100.kpack",
+        ),
+    ] {
+        let rel = format!("opt/strata/hip/{rel}");
+        assert_eq!(
+            link_target(&root, &rel),
+            Some(Path::new(HELD_DIR).join(held)),
+            "{rel}"
+        );
+    }
+    let tree = root.join("opt/strata/hip");
+    link_repeats(&tree).expect("the hard links still run");
+    for name in ["strata", "libomp.so"] {
+        let (one, two) = (
+            format!("engine/{name}"),
+            format!("shapes/one/engine/v1/{name}"),
+        );
+        assert!(fs::symlink_metadata(tree.join(&one)).expect(&one).is_file());
+        assert_eq!(inode(&root, &one), inode(&root, &two), "{name}");
+    }
+    // The rpm must still not require the libraries that are now links.
+    let stems = private_stems(&tree);
+    assert!(stems.contains("libamdhip64"), "{stems}");
+    let _ = fs::remove_dir_all(&base);
+}
+
+#[test]
+fn gs4_a_file_that_differs_from_the_runtimes_stops_the_package_naming_it() {
+    let (base, root, runtime) = gs4_trees("differs");
+    put(
+        &root.join("opt/strata/hip/shapes/one/engine/v1/rocblas/library/k.co"),
+        "other kernel",
+        0o644,
+    );
+    let err = crate::common::rocm_runtime::link_engine(&root, &runtime, "10.2.0")
+        .expect_err("a kernel file that differs");
+    let text = format!("{err:#}");
+    assert!(
+        text.contains("shapes/one/engine/v1/rocblas/library/k.co"),
+        "{text}"
+    );
+    let _ = fs::remove_dir_all(&base);
+}
+
+#[test]
+fn gs4_the_stage_links_into_the_runtime_before_the_hard_links() {
+    let code = include_str!("package_strata.rs")
+        .split("\nfn stage_backend(")
+        .nth(1)
+        .expect("stage_backend");
+    let body = code.split("\nfn ").next().expect("its body");
+    let linked = body
+        .find("link_engine(")
+        .expect("stage_backend never links into the runtime");
+    assert!(linked < body.find("link_repeats(").expect("the hard links"));
+}
+
+#[test]
+fn gs4_a_library_the_runtime_lacks_stops_the_package_naming_it() {
+    let (base, root, runtime) = gs4_trees("lacks");
+    let rel = "opt/strata/hip/engine/libhipnew.so.1";
+    put(&root.join(rel), "new in the dist", 0o644);
+    let err = crate::common::rocm_runtime::link_engine(&root, &runtime, "10.2.0")
+        .expect_err("a library the runtime does not hold");
+    let text = format!("{err:#}");
+    assert!(text.contains(rel), "{text}");
+    let _ = fs::remove_dir_all(&base);
+}
+
+#[test]
+fn gs4_the_runtime_unpacked_is_stratas_dist_at_this_trees_revision() {
+    let base = std::env::temp_dir().join(format!("xtask-gs4-{}-unpack", std::process::id()));
+    let _ = fs::remove_dir_all(&base);
+    let (dist_dir, work) = (base.join("dist"), base.join("work"));
+    fs::create_dir_all(&dist_dir).expect("scratch dist");
+    fs::create_dir_all(&work).expect("scratch work");
+    let wanted = rocm_runtime::REVISION;
+    for (dist, revision) in [
+        ("10.2.0", wanted + 1),
+        ("10.3.0", wanted),
+        ("10.2.0", wanted - 1),
+        ("10.2.0", wanted),
+    ] {
+        let package = format!("private-ai-rocm-{dist}");
+        let tree = base.join(format!("{package}-{revision}"));
+        put(
+            &tree.join(format!("usr/lib/private-ai/rocm/{dist}/lib/which")),
+            &format!("{dist} v{revision}"),
+            0o644,
+        );
+        put(
+            &tree.join("DEBIAN/control"),
+            &format!(
+                "Package: {package}\nVersion: {revision}\nArchitecture: all\n\
+                 Maintainer: t <t@example.invalid>\nDescription: t\n"
+            ),
+            0o644,
+        );
+        normalise(&tree).expect("scratch modes");
+        run_cmd(
+            cmd("dpkg-deb")
+                .args(["--root-owner-group", "--build"])
+                .arg(&tree)
+                .arg(dist_dir.join(format!("{package}-v{revision}-{DEB_ARCH}.deb"))),
+        )
+        .expect("a small runtime");
+    }
+    let held = unpack_runtime(&dist_dir, &work, "10.2.0").expect("the runtime");
+    assert_eq!(
+        fs::read_to_string(held.join("lib/which")).expect("its file"),
+        format!("10.2.0 v{wanted}")
+    );
+    // Only the older and the newer revision are left: neither is used.
+    let name = format!("private-ai-rocm-10.2.0-v{wanted}-{DEB_ARCH}.deb");
+    fs::remove_file(dist_dir.join(&name)).expect("the wanted file removed");
+    let err = unpack_runtime(&dist_dir, &work, "10.2.0").expect_err("no file of this revision");
+    assert!(err.to_string().contains(&name), "{err}");
+    let _ = fs::remove_dir_all(&base);
+}
+
+/// Compiles `source` with `cc` into `out`, with `args` after it.
+fn compile(out: &Path, source: &str, args: &[&std::ffi::OsStr]) {
+    let folder = out.parent().expect("a folder");
+    fs::create_dir_all(folder).expect("scratch folder");
+    let code = out.with_extension("c");
+    fs::write(&code, source).expect("scratch source");
+    run_cmd(cmd("cc").arg(&code).args(args).arg("-o").arg(out)).expect("cc");
+    fs::remove_file(code).expect("scratch source removed");
+}
+
+#[test]
+fn gs4_the_shlibdeps_scan_leaves_the_terminal_out_and_looks_in_the_runtime() {
+    let base = std::env::temp_dir().join(format!("xtask-gs4-{}-scan", std::process::id()));
+    let _ = fs::remove_dir_all(&base);
+    let (root, held) = (base.join("root"), base.join("held"));
+    let tree = root.join("opt/strata/hip");
+    let library = |path: &Path, soname: &str| {
+        let soname = format!("-Wl,-soname,{soname}");
+        let args = ["-shared", "-fPIC", &soname].map(std::ffi::OsStr::new);
+        compile(path, "int gs4(void) { return 0; }\n", &args);
+    };
+    let program = |path: &Path, needs: &Path| {
+        let args = [
+            std::ffi::OsStr::new("-Wl,--no-as-needed"),
+            needs.as_os_str(),
+        ];
+        compile(path, "int main(void) { return 0; }\n", &args);
+    };
+    let linked = held.join("lib/libgs4held.so.1");
+    library(&linked, "libgs4held.so.1");
+    program(&tree.join("engine/strata"), &linked);
+    // A library that is nowhere: the scan would stop at the program needing it.
+    let gone = base.join("libgs4gone.so.1");
+    library(&gone, "libgs4gone.so.1");
+    program(&tree.join("terminal/1.0/python"), &gone);
+    fs::remove_file(&gone).expect("the library removed");
+
+    let scan = |work: &str, held: &Path| {
+        let work = base.join(work);
+        fs::create_dir_all(&work).expect("scratch work");
+        shlibdeps(&root, Backend::Hip, &work, Some(held))
+    };
+    let depends = scan("work", &held).expect("the scan");
+    assert!(depends.contains("libc6 (>= "), "{depends}");
+    scan("control", &base.join("nothing")).expect_err("the library is only in the runtime");
+    let _ = fs::remove_dir_all(&base);
+}

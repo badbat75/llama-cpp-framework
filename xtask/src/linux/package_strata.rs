@@ -7,11 +7,12 @@
 use super::config;
 use crate::common::configurator::set_mode;
 use crate::common::licenses::{self, Sources};
+use crate::common::rocm_runtime::{self, link_engine, targets_cover};
 use crate::common::strata::{layout, StrataLayout, StrataSection};
 use crate::common::strata_package::{
-    backend_name, backend_texts, core_breaks, core_links, core_texts, deb_depends,
+    backend_name, backend_texts, core_breaks, core_links, core_texts, deb_runtime_depends,
     licence_scan_dirs, links, package_name, package_version, payload, postinst, read_build_info,
-    rpm_relations, terminal_version, unlicensed, BuildInfo, CORE,
+    rpm_relations, rpm_runtime_relations, terminal_version, unlicensed, BuildInfo, CORE,
 };
 use crate::common::ui;
 use crate::common::util::{self, cmd, output, run as run_cmd, which};
@@ -31,6 +32,9 @@ const RPM_ARCH: &str = "x86_64";
 /// The folder under the backend's build folder where the staged trees and the rpm build are kept.
 const WORK: &str = "package";
 
+/// The folder under `WORK` where the ROCm runtime package is unpacked.
+const RUNTIME: &str = "runtime";
+
 pub fn run(backend: Backend, deb: bool, rpm: bool, keep_staging: bool) -> Result<()> {
     let layout = layout(&util::build_root(), backend);
     let info = read_build_info(&layout.build_info(), backend)?;
@@ -46,6 +50,18 @@ pub fn run(backend: Backend, deb: bool, rpm: bool, keep_staging: bool) -> Result
     util::remove_all(&work)?;
     fs::create_dir_all(&work)?;
     let maintainer = maintainer();
+    // A hip package links into the ROCm runtime package: its payload, unpacked.
+    let dist = info.dist.split_whitespace().last().unwrap_or_default();
+    let held = match backend {
+        Backend::Hip => {
+            targets_cover(
+                &config::load()?.gpu_targets,
+                info.targets.trim_start_matches("HIP "),
+            )?;
+            Some(unpack_runtime(&out_dir, &work, dist)?)
+        }
+        Backend::Cuda => None,
+    };
 
     let backend_pkg = package_name(backend);
     let core_root = work.join("staging").join(CORE);
@@ -70,7 +86,7 @@ pub fn run(backend: Backend, deb: bool, rpm: bool, keep_staging: bool) -> Result
         (
             backend_pkg.as_str(),
             backend_root.as_path(),
-            deb_depends(backend, &version),
+            deb_runtime_depends(backend, &version, dist),
             None,
         ),
     ];
@@ -98,7 +114,7 @@ pub fn run(backend: Backend, deb: bool, rpm: bool, keep_staging: bool) -> Result
             let scanned = if pkg == CORE {
                 String::new()
             } else {
-                shlibdeps(root, backend, &work)?
+                shlibdeps(root, backend, &work, held.as_deref())?
             };
             build_deb(&Deb {
                 root,
@@ -191,6 +207,11 @@ fn stage_backend(
         .exists(),
         "the Terminal has no bin/strata: its archive is not a Strata Terminal"
     );
+    if backend == Backend::Hip {
+        // Ahead of the licences: the package lists what it still holds.
+        let dist = info.dist.split_whitespace().last().unwrap_or_default();
+        link_engine(root, &layout.backend_root.join(WORK).join(RUNTIME), dist)?;
+    }
     for (rel, text) in backend_texts(backend, version, strata_licence) {
         let path = root.join(&rel);
         fs::create_dir_all(path.parent().context("a package path with no folder")?)?;
@@ -206,6 +227,38 @@ fn stage_backend(
         saved >> 20
     ));
     Ok(())
+}
+
+/// The payload of `private-ai-rocm-<dist>`, unpacked under `work` from its
+/// .deb in `out_dir`; returns the runtime's folder in it.
+fn unpack_runtime(out_dir: &Path, work: &Path, dist: &str) -> Result<PathBuf> {
+    let package = rocm_runtime::package(dist);
+    let deb = out_dir.join(format!(
+        "{package}-v{}-{DEB_ARCH}.deb",
+        rocm_runtime::REVISION
+    ));
+    ensure!(
+        deb.is_file(),
+        "no {}: a hip package, the .rpm too, is compared with the files in it; cargo run -p xtask -- package llama.cpp builds it",
+        deb.display()
+    );
+    let root = work.join(RUNTIME);
+    ui::head(format!("Unpacking {package}..."));
+    run_cmd(cmd("dpkg-deb").arg("-x").arg(&deb).arg(&root))
+        .with_context(|| {
+            format!(
+                "unpacking {} with dpkg-deb (needed for the .rpm too); cargo run -p xtask -- package llama.cpp builds that file",
+                deb.display()
+            )
+        })?;
+    Ok(root.join("usr/lib/private-ai/rocm").join(dist))
+}
+
+/// The dist of the runtime unpacked under `work`, which a hip package links into.
+fn unpacked_dist(work: &Path) -> Option<String> {
+    let dists = work.join(RUNTIME).join("usr/lib/private-ai/rocm");
+    let entry = fs::read_dir(dists).ok()?.flatten().next()?;
+    Some(entry.file_name().to_string_lossy().into_owned())
 }
 
 /// Makes hard links of the equal files (size, mode and content) under `engine/` and `shapes/` of `tree`,
@@ -288,7 +341,15 @@ fn stage_licences(
     // The libraries of the sources the payload copies, the Terminal's left out: its Python carries its own
     // licence texts, which stay installed beside it.
     let mut found = BTreeSet::new();
-    for dir in licence_scan_dirs(&payload(backend, info)) {
+    // The staged tree: what is now a link is the runtime's to name.
+    let staged: Vec<_> = payload(backend, info)
+        .into_iter()
+        .map(|(dest, source)| {
+            let at = source.map(|_| root.join(&dest));
+            (dest, at)
+        })
+        .collect();
+    for dir in licence_scan_dirs(&staged) {
         found.extend(licenses::libraries_under(&dir));
     }
     let libs: Vec<String> = found.into_iter().collect();
@@ -368,16 +429,23 @@ fn rpm_license(root: &Path, name: &str) -> Result<String> {
 
 /// The Depends a backend package gets from what its ELF files link, with the bundled libraries private. The
 /// fixed list stands in when dpkg-shlibdeps is missing or gives no answer, as the framework's packages do.
-fn shlibdeps(root: &Path, backend: Backend, work: &Path) -> Result<String> {
+fn shlibdeps(root: &Path, backend: Backend, work: &Path, held: Option<&Path>) -> Result<String> {
     let tree = root.join("opt/strata").join(backend_name(backend));
     let files = walk(&tree);
+    // The Terminal's own Python names a library by a path dpkg-shlibdeps cannot
+    // resolve, and one such file stops the whole scan.
+    let terminal = tree.join("terminal");
     let elves: Vec<String> = files
         .iter()
-        .filter(|p| is_elf(p))
+        .filter(|p| !p.starts_with(&terminal) && is_elf(p))
         .map(|p| format!("-e{}", p.display()))
         .collect();
+    // The links into the runtime lead nowhere in the staged tree: the scan finds
+    // those libraries in the runtime's unpacked payload.
+    let linked = held.map(|held| walk(&held.join("lib"))).unwrap_or_default();
     let libdirs: BTreeSet<String> = files
         .iter()
+        .chain(&linked)
         .filter(|p| {
             p.file_name()
                 .is_some_and(|n| n.to_string_lossy().contains(".so"))
@@ -406,6 +474,11 @@ fn shlibdeps(root: &Path, backend: Backend, work: &Path) -> Result<String> {
         }
     }
     if scanned.is_empty() {
+        // The fixed list below would hide a scan that no longer follows the links.
+        ensure!(
+            held.is_none(),
+            "dpkg-shlibdeps gave no answer for the hip package"
+        );
         ui::warn("dpkg-shlibdeps gave no answer; using the fixed Depends list");
         scanned = "libc6, libstdc++6, libgcc-s1".to_string();
     }
@@ -428,6 +501,23 @@ fn walk(dir: &Path) -> Vec<PathBuf> {
         }
     }
     out.sort();
+    out
+}
+
+/// Every symlink under `dir`, not followed.
+fn walk_links(dir: &Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    let mut todo = vec![dir.to_path_buf()];
+    while let Some(d) = todo.pop() {
+        let Ok(rd) = fs::read_dir(&d) else { continue };
+        for e in rd.flatten() {
+            match e.file_type() {
+                Ok(t) if t.is_dir() => todo.push(e.path()),
+                Ok(t) if t.is_symlink() => out.push(e.path()),
+                _ => {}
+            }
+        }
+    }
     out
 }
 
@@ -486,16 +576,19 @@ fn description(pkg: &str, backend: Backend, info: &BuildInfo) -> (String, String
             ),
         );
     }
-    let (kind, gpu) = match backend {
-        Backend::Hip => ("HIP, AMD", "ROCm"),
-        Backend::Cuda => ("CUDA, NVIDIA", "cuBLAS"),
+    let (kind, libraries) = match backend {
+        Backend::Hip => (
+            "HIP, AMD",
+            "the ROCm libraries it loads in the private-ai-rocm package",
+        ),
+        Backend::Cuda => ("CUDA, NVIDIA", "the cuBLAS libraries it loads, bundled"),
     };
     (
         format!("Strata inference engine ({kind}) with its Terminal"),
         format!(
             "Strata {} (engine {}) built for {}\n\
              against {}, its Terminal (Python server with OpenAI and Anthropic APIs, own CPython)\n\
-             and the {gpu} libraries it loads, bundled: only the GPU driver has to be installed.",
+             and {libraries}: only the GPU driver has to be installed.",
             info.tag, info.engine_version, info.targets, info.dist
         ),
     )
@@ -531,11 +624,12 @@ fn build_rpm(b: &Build) -> Result<()> {
             private_stems(&tree)
         )
     };
-    let relations: String =
-        rpm_relations((b.pkg != CORE).then_some(b.backend), b.version, b.release)
-            .iter()
-            .map(|line| format!("{line}\n"))
-            .collect();
+    let lines = match unpacked_dist(b.work) {
+        _ if b.pkg == CORE => rpm_relations(None, b.version, b.release),
+        Some(dist) => rpm_runtime_relations(b.backend, b.version, b.release, &dist),
+        None => rpm_relations(Some(b.backend), b.version, b.release),
+    };
+    let relations: String = lines.iter().map(|line| format!("{line}\n")).collect();
     let spec = format!(
         "Name:           {pkg}\n\
          Version:        {rpm_version}\n\
@@ -600,7 +694,10 @@ fn build_rpm(b: &Build) -> Result<()> {
 
 /// The bundled libraries' stems (`libcublas.so.13` gives `libcublas`), regex-escaped and joined by `|`.
 fn private_stems(tree: &Path) -> String {
-    let stems: BTreeSet<String> = walk(tree)
+    // The links into the runtime count: the system does not provide them either.
+    let mut files = walk(tree);
+    files.extend(walk_links(tree));
+    let stems: BTreeSet<String> = files
         .iter()
         .filter_map(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
         .filter(|n| n.contains(".so"))

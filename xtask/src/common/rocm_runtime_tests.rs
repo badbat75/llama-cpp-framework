@@ -138,3 +138,16 @@ fn gs3_a_file_that_differs_beyond_its_runpath_stops_and_is_named() {
     }
     let _ = fs::remove_dir_all(&base);
 }
+
+#[test]
+fn gs4_llama_cpp_targets_that_lack_one_of_stratas_stop_the_package_naming_it() {
+    targets_cover("gfx1030;gfx1100;gfx1201", "gfx1100;gfx1201").expect("a superset");
+    let err = targets_cover("gfx1030;gfx1100", "gfx1100;gfx1201")
+        .expect_err("gfx1201 has no kernels in the runtime");
+    assert!(err.to_string().contains("gfx1201"), "{err}");
+    let code = include_str!("../linux/package_strata.rs");
+    assert!(
+        code.contains("targets_cover("),
+        "the package phase never checks the targets"
+    );
+}

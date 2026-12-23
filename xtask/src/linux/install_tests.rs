@@ -603,3 +603,52 @@ fn gs3_apt_marks_the_runtime_as_installed_automatically() {
     assert_eq!(commands[0][..2], ["apt-get", "install"]);
     assert_eq!(commands[1], ["apt-mark", "auto", "private-ai-rocm-10.2.0"]);
 }
+
+#[test]
+fn gs4_install_strata_takes_the_runtime_its_backend_package_depends_on() {
+    let tmp = Tmp::new("gs4");
+    let dir = tmp.0.join("dist");
+    let tree = tmp.0.join("tree");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::create_dir_all(tree.join("DEBIAN")).unwrap();
+    std::fs::write(
+        tree.join("DEBIAN/control"),
+        "Package: strata-hip\nVersion: 0.2.38+pai3\nArchitecture: all\n\
+         Maintainer: t <t@example.invalid>\n\
+         Depends: strata (= 0.2.38+pai3), private-ai-rocm-10.2.0 (>= 1), libc6\n\
+         Description: t\n",
+    )
+    .unwrap();
+    let hip = dir.join("strata-hip-v0.2.38+pai3-amd64.deb");
+    run_cmd(
+        cmd("dpkg-deb")
+            .args(["--root-owner-group", "--build"])
+            .arg(&tree)
+            .arg(&hip),
+    )
+    .expect("a small strata-hip");
+    let core = package_at(&dir, "strata-v0.2.38+pai3-amd64.deb", 1_000);
+    let picked = vec![core.clone(), hip.clone()];
+
+    package_at(&dir, "private-ai-rocm-10.3.0-v1-amd64.deb", 3_000);
+    let err = with_strata_runtime(&dir, picked.clone(), true, "-amd64.deb")
+        .expect_err("no runtime of 10.2.0 in dist/");
+    assert!(err.to_string().contains("private-ai-rocm-10.2.0"), "{err}");
+
+    let runtime = package_at(&dir, "private-ai-rocm-10.2.0-v1-amd64.deb", 1_000);
+    let got = with_strata_runtime(&dir, picked, true, "-amd64.deb").expect("the runtime");
+    assert_eq!(got.len(), 3, "{got:?}");
+    for file in [&core, &hip, &runtime] {
+        assert!(got.contains(file), "no {}: {got:?}", file.display());
+    }
+
+    let code = include_str!("install.rs")
+        .split("pub fn run_strata(")
+        .nth(1)
+        .expect("run_strata()");
+    let body = code.split("\nfn ").next().unwrap();
+    assert!(
+        body.contains("with_strata_runtime("),
+        "run_strata() never adds the runtime"
+    );
+}

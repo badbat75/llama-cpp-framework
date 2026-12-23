@@ -23,6 +23,8 @@ pub mod prereq;
 pub mod report;
 #[cfg(not(target_os = "macos"))]
 pub mod rocm;
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub mod rocm_package;
 #[cfg(target_os = "linux")]
 pub mod rocm_runtime;
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]

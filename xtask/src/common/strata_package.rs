@@ -3,12 +3,13 @@
 //! the .deb and .rpm builds are in `linux/package_strata.rs`.
 
 use crate::common::licenses;
+use crate::common::rocm_package;
 use crate::Backend;
 use anyhow::{bail, ensure, Context, Result};
 use std::path::{Path, PathBuf};
 
 /// The release of the packages built from one Strata tag: `<tag>+pai<REVISION>`.
-pub const REVISION: u32 = 2;
+pub const REVISION: u32 = 3;
 
 /// What the last build of one backend is, read back from its build-info.sh (`build_info_text`).
 #[derive(Debug, Clone, PartialEq)]
@@ -222,20 +223,34 @@ pub fn backend_texts(
     strata_licence: &str,
 ) -> Vec<(String, String)> {
     let name = package_name(backend);
+    let b = backend_name(backend);
     let (vendor, engine_libs) = match backend {
-        Backend::Hip => ("AMD ROCm", "the ROCm distribution (TheRock)"),
-        Backend::Cuda => ("NVIDIA CUDA Toolkit", "the NVIDIA CUDA Toolkit"),
+        Backend::Hip => (
+            "AMD ROCm",
+            format!(
+                "The engine folders under /opt/strata/{b} hold Strata's and llama.cpp's own code and\n\
+                 libomp from the ROCm distribution (TheRock), under their own licences\n\
+                 (/usr/share/private-ai/licenses/{name}/README.txt). Their ROCm runtime libraries (hiprtc\n\
+                 among them) and kernel files are links into private-ai-rocm-<dist>, the package this one\n\
+                 depends on, which carries their licences."
+            ),
+        ),
+        Backend::Cuda => (
+            "NVIDIA CUDA Toolkit",
+            format!(
+                "The libraries under /opt/strata/{b}/engine are redistributed unmodified from the NVIDIA CUDA Toolkit,\n\
+                 under their own licences (/usr/share/private-ai/licenses/{name}/README.txt)."
+            ),
+        ),
     };
     let copyright = format!(
         "{name} {version} packages Strata for {vendor}.\n\n\
-         The libraries under /opt/strata/{b}/engine are redistributed unmodified from {engine_libs},\n\
-         under their own licences (/usr/share/private-ai/licenses/{name}/README.txt).\n\n\
+         {engine_libs}\n\n\
          The Terminal under /opt/strata/{b}/terminal is Strata's Python server with its own CPython and\n\
          the Python packages it bundles. Each carries its licence text, which stays installed beside it:\n\
          /opt/strata/{b}/terminal/current/python/lib/python3.12/LICENSE.txt and the licences of each\n\
          *.dist-info under /opt/strata/{b}/terminal/current.\n\n\
          Strata licence:\n\n{strata_licence}",
-        b = backend_name(backend),
     );
     vec![
         (
@@ -249,6 +264,38 @@ pub fn backend_texts(
 /// The `Depends` of a backend package: the core package at the same version.
 pub fn deb_depends(_backend: Backend, version: &str) -> String {
     format!("{CORE} (= {version})")
+}
+
+/// `deb_depends`, with the ROCm runtime of `dist` for a hip package.
+pub fn deb_runtime_depends(backend: Backend, version: &str, dist: &str) -> String {
+    let core = deb_depends(backend, version);
+    match backend {
+        Backend::Hip => format!(
+            "{core}, {} (>= {})",
+            rocm_package::package(dist),
+            rocm_package::REVISION
+        ),
+        Backend::Cuda => core,
+    }
+}
+
+/// `rpm_relations` of a backend package, with the ROCm runtime of `dist` for a
+/// hip package.
+pub fn rpm_runtime_relations(
+    backend: Backend,
+    version: &str,
+    release: &str,
+    dist: &str,
+) -> Vec<String> {
+    let mut lines = rpm_relations(Some(backend), version, release);
+    if backend == Backend::Hip {
+        lines.push(format!(
+            "Requires: {} >= {}",
+            rocm_package::package(dist),
+            rocm_package::REVISION
+        ));
+    }
+    lines
 }
 
 /// The `Breaks` of the core package against the framework core older than `release`.
