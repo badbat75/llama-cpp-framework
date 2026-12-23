@@ -146,10 +146,9 @@ engine (the design: `ARCHITECTURE.md`; what was decided and done: `git log` of t
 
 Covers: R9. Done in the code, the packages, the paths and the docs. Left, the user's:
 
-- The GitHub repository is renamed to `private-ai-framework` (2026-12-23, the user's yes); the remote and the site's address in the
-  READMEs follow. Left: the repository's address in `fe/src/About.tsx`, its string and tests, and `tools/site/src/main.rs`
-  (GitHub redirects the old one). Never create a repository under the old name: it breaks the redirects. The local folder keeps
-  its name: renaming it moves Claude Code's per-project memory, keyed by the path.
+- The GitHub repository is renamed to `private-ai-framework` (2026-12-23, the user's yes), its addresses here follow. Never create a
+  repository under the old name: it breaks GitHub's redirects. The local folder keeps its name: renaming it moves Claude Code's
+  per-project memory, keyed by the path.
 - The in-place upgrade of an installed 2.4.0 on each OS, the user's config and data found after it.
 
 The specs `standard-1.0.ini` and `standard-1.1.ini` keep the old binary name in a comment: frozen by sha256.
@@ -453,12 +452,9 @@ Windows CI 51170694143 green on 32e5b8b7, macOS CI 51192866430 green on 6d61e602
 ones; built, packaged and in use on this node (the design and its slices: ARCHITECTURE.md "Strata as the second engine"; the
 record: `git log`). Its open items were rechecked against the code on 2026-12-23; what was done or overtaken is out. Left, ours:
 
-- NM4, the NemoChonk web UI (user, 2026-12-20; brief `fe/briefs/126-nemochonk-web-ui.md`): NM4a, core and bff, built 2026-12-23;
-  **NM4b** the model profile page, **NM4c** the
-  configuration page. Not now: DMTP5, `nemochonk_vision_ram_gib`, `--vision-mode auto`, the scan and the fit estimate.
-- Adding a configuration with no prefill to a Strata model profile with `spec` is allowed (decided 2026-12-23: else none could be added
-  and then completed); it fails at the start until prefill is set or it is switched off and on.
-- The page has no field for `conversation-cache-min-free-mib` (the core takes it since 2026-12-23): with NM4c.
+- Accepted: a configuration with no prefill can be added to a Strata model profile with `spec` (decided 2026-12-23: else none could be
+  added and then completed); it fails at the start until prefill is set or it is switched off and on.
+- Not now, for NemoChonk: DMTP5, `nemochonk_vision_ram_gib`, `--vision-mode auto`, the scan and the fit estimate.
 - `Conflicts` and `Breaks` of the Strata packages name the version being packaged, not the first framework release that runs Strata.
 - Small: `redirect_lint` misses a direct `set_var("PRIVATE_AI_DATA_ROOT"`; `fe/src/PrepareDone.tsx`'s fallback label reads an entry id as
   a model id (dead while the row carries a name); a hand-edited key in another case or held twice survives a `null` save.

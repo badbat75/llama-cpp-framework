@@ -13,6 +13,7 @@ import {
   DefaultBoxSelect,
   FieldsOff,
   GroupField,
+  UnsetNote,
 } from './Field.tsx'
 import { useFieldErrors, type RefusalTable } from './refusal.ts'
 import { sameFileValues } from './NameEdit.tsx'
@@ -412,6 +413,7 @@ export default function StrataServerForm({
     stored === undefined || stored === '' || backends.includes(stored)
       ? undefined
       : stored
+  const missingShown = missing !== undefined && v.Backend === missing
 
   return (
     <FieldsOff.Provider value={frozen}>
@@ -422,6 +424,14 @@ export default function StrataServerForm({
           hint={t('strata-server-backend-hint')}
           error={errors.Backend}
           changed={isChanged('Backend')}
+          after={
+            missingShown ? (
+              <UnsetNote
+                id={`${fid}-Backend-missing`}
+                text={t('strata-server-backend-missing')}
+              />
+            ) : undefined
+          }
         >
           {/* One build installed and named or unset: nothing to choose, so
               the build shows as text (120 FU120.4). A file naming a build not
@@ -441,11 +451,13 @@ export default function StrataServerForm({
                   : v.Backend
               }
               aria-invalid={errors.Backend === undefined ? undefined : 'true'}
-              aria-describedby={described(
-                `${fid}-Backend`,
-                errors.Backend,
-                isChanged('Backend'),
-              )}
+              aria-describedby={
+                described(
+                  `${fid}-Backend`,
+                  errors.Backend,
+                  isChanged('Backend'),
+                ) + (missingShown ? ` ${fid}-Backend-missing` : '')
+              }
               onChange={(e) => edit('Backend', e.target.value)}
             >
               {backends.length !== 1 && (

@@ -421,8 +421,7 @@ test('90.22: the layout of a pool of one is the layout of a pool of three: the s
 test('90.22 (d, pool failed): a failed pool still draws the one in use as its link only: no select, no button and no Open link', async () => {
   const { main } = openPage({ instanceProfiles: reply(500, {}) })
   const s = await sectionOf(main)
-  await flushTasks(6)
-  const links = within(s).getAllByRole('link')
+  const links = await within(s).findAllByRole('link', {}, { timeout: 2000 })
   expect(links, 'one link, the one in use').toHaveLength(1)
   expect(links[0]!.getAttribute('href')).toBe('#/profiles/instance/default')
   expect(within(s).queryByRole('combobox')).toBeNull()

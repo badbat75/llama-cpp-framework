@@ -121,6 +121,9 @@ function openAll(main: HTMLElement) {
 }
 
 const notTaken = (shape: string) => en('strata-shape-not-taken', shape)
+/** The same notice on a row with a default box (NM126.21). */
+const notTakenBoxed = (shape: string) =>
+  en('strata-shape-not-taken-default', shape)
 
 // ── The model profile page ──────────────────────────────────────────────
 
@@ -264,7 +267,7 @@ test('SH2c.3: changing the Shape from q4_lite to hy4 keeps and marks a held Pack
   openAll(main)
   const spec = textOf(main, M.spec)
   expect(spec.value).toBe('4')
-  expect(linked(spec)).toContain(notTaken('hy4'))
+  expect(linked(spec)).toContain(notTakenBoxed('hy4'))
   choose(selectOf(main, M.shape), 'q4_lite')
   expect(rowOf(main, M.mtp), 'every row is back').not.toBeNull()
   expect(textOf(main, M.pack).value, 'with what it held').toBe(BASE.pack)
@@ -298,9 +301,13 @@ test('SH2c.4: a held key the shape does not take stays enabled with a notice lin
 test('SH2c.4: ticking the Default box of a held Draft window removes its notice', async () => {
   const { main } = await modelPage({ shape: 'hy4', spec: '4' })
   openAll(main)
-  expect(within(group(main, M.spec)).getByText(notTaken('hy4'))).toBeDefined()
+  expect(
+    within(group(main, M.spec)).getByText(notTakenBoxed('hy4')),
+  ).toBeDefined()
   fireEvent.click(boxOf(main, M.spec))
-  expect(within(group(main, M.spec)).queryByText(notTaken('hy4'))).toBeNull()
+  expect(
+    within(group(main, M.spec)).queryByText(notTakenBoxed('hy4')),
+  ).toBeNull()
 })
 
 test('SH2c.8: Save is refused on the page while a marked row holds a value: no request, the alert in the manager words, the first marked row marked and focused', async () => {
@@ -623,7 +630,7 @@ test('SH2c.4: a held flag key on hy4 keeps its row, marked, on the configuration
   const { main } = await cfgPage({ prefill: '1024' }, { shape: 'hy4' })
   const input = textOf(main, C.prefill)
   expect(input.disabled).toBe(false)
-  expect(linked(input)).toContain(notTaken('hy4'))
+  expect(linked(input)).toContain(notTakenBoxed('hy4'))
 })
 
 test.each([
@@ -816,7 +823,9 @@ function openAbout(main: HTMLElement, key: string) {
 test('SH2c.4a: a card holding a marked row is open on arrival: the Speculation card with a held Draft window on hy4', async () => {
   const { main } = await modelPage({ shape: 'hy4', spec: '4' })
   expect(expanded(main, 'strata-model-speculation')).toBe('true')
-  expect(within(group(main, M.spec)).getByText(notTaken('hy4'))).toBeDefined()
+  expect(
+    within(group(main, M.spec)).getByText(notTakenBoxed('hy4')),
+  ).toBeDefined()
 })
 
 test('SH2c.4a: the card stays folded when no row in it is marked, and the user can fold it again', async () => {

@@ -481,7 +481,7 @@ Checked against the fe's `ServerForm.tsx` (`toValues`, `sendSave`) on 2026-11-17
 - `PUT /api/instances/{id}/boot` takes `{"enabled": <bool>}` and answers 200 `{"enabled"}`, the
   state read back after the write. Errors: 401, 403 `client-not-authorized`, 403
   `session-not-administrator`, 404, 503, 504 `client-timeout`, 502 `client-service-failed` or `client-other`
-  (each with `args: []`), 400 `boot-malformed` for a body that is not `{"enabled": <bool>}` (the fe
+  (each with `args: []`), 409 `exclusive-group-boot` `[other instance's name, group]` (the page's `api-exclusive-group-boot`), 400 `boot-malformed` for a body that is not `{"enabled": <bool>}` (the fe
   never sends one), 413 `payload-too-large`.
 - `GET /api/instances` and `GET /api/instances/{id}/boot` (and from 2026-11-19 `GET /api/version`) do not move a session's idle deadline:
   the fe reads the instances every 5 s while an instance page is open, and an open tab must not

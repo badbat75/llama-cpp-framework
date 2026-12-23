@@ -20,7 +20,7 @@ use data::{stat, Db};
 use page::Page;
 use std::path::{Path, PathBuf};
 
-pub const REPO: &str = "https://github.com/badbat75/llama-cpp-framework";
+pub const REPO: &str = "https://github.com/badbat75/private-ai-framework";
 
 const CSS: &str = include_str!("style.css");
 const JS: &str = include_str!("site.js");

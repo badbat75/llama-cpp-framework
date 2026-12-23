@@ -2918,6 +2918,11 @@ input.number {
   overflow-wrap: anywhere;
 }
 
+/* A unit stands beside its words, not at the row's end. */
+.default-words:has(+ .unit) {
+  flex-grow: 0;
+}
+
 .field-label > span:first-child {
   min-width: 0;
   overflow-wrap: anywhere;

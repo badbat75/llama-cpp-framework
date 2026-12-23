@@ -46,6 +46,8 @@ const CARD_ROWS: Record<string, readonly string[]> = {
     'vram-reserve-mib',
     'conversation-cache-mib',
     'conversation-cache-slots',
+    'conversation-cache-min-free-mib',
+    'ram-gib',
     'mmap-experts',
   ],
   'strata-entry-vision': ['vision'],
@@ -70,6 +72,8 @@ const NUMBER_ROWS = [
   'vram-reserve-mib',
   'conversation-cache-mib',
   'conversation-cache-slots',
+  'conversation-cache-min-free-mib',
+  'ram-gib',
   'adapt-every',
   'adapt-swaps',
 ]
@@ -90,6 +94,14 @@ const NUMBER_DEFAULT: Record<string, string> = {
   'max-context': '4096',
   'vram-reserve-mib': '700',
   'conversation-cache-slots': '4',
+  'conversation-cache-min-free-mib': '2560',
+  'ram-gib': '0',
+}
+
+/** The defaults `nemochonk`'s engine has of its own (brief 126). */
+const NEMOCHONK_DEFAULT: Record<string, string> = {
+  'max-context': '8192',
+  'conversation-cache-slots': '12',
 }
 
 /** The words a ticked row shows where its default is a behaviour (108d). */
@@ -156,10 +168,14 @@ function shapeRefusal(
   key: string,
   shape: string | null,
   boxed: Record<string, Boxed>,
+  gpu: string | undefined,
 ): string | undefined {
   if (shape === null) return undefined
+  // Fewer than two cards: no Layer split row, and the Save drops the key.
+  if (key === 'layer-split' && (cardList(gpu)?.length ?? 0) < 2)
+    return undefined
   const value = heldText(key, boxed)
-  if (key === 'kv')
+  if (key === 'kv' && shapeTakes(shape, key))
     return value !== '' && !shapeKv(shape).includes(value)
       ? t('api-strata-kv-value', value, shape)
       : undefined
@@ -172,9 +188,10 @@ function shapeRefusal(
 export function strataShapeMarks(
   shape: string | null,
   boxed: Record<string, Boxed>,
+  gpu: string | undefined,
 ): [string, string][] {
   return STRATA_ROWS.flatMap((key) => {
-    const text = shapeRefusal(key, shape, boxed)
+    const text = shapeRefusal(key, shape, boxed, gpu)
     return text === undefined ? [] : [[key, text] as [string, string]]
   })
 }
@@ -266,7 +283,9 @@ export default function StrataEntryCards({
   // A card holding a marked row is open (SH2c.4a).
   const cards = useMarkedOpen(cardMemory, [
     ...new Set(
-      strataShapeMarks(shape, boxed).map(([key]) => strataCardOf(key)!),
+      strataShapeMarks(shape, boxed, values.gpu).map(([key]) =>
+        strataCardOf(key)!,
+      ),
     ),
   ])
   const box = (key: string): Boxed => boxed[key] ?? boxedFrom(undefined)
@@ -278,14 +297,15 @@ export default function StrataEntryCards({
   /** The notice of a row the shape refuses that holds a value (SH2c.4, SH2c.6). */
   // The error replaces the notice while the row is invalid (SH2c.14).
   const notice = (key: string) =>
-    shapeRefusal(key, shape, boxed) === undefined || errors[key] !== undefined
+    shapeRefusal(key, shape, boxed, values.gpu) === undefined ||
+    errors[key] !== undefined
       ? undefined
       : {
           id: `${fieldId(key)}-shape`,
           text:
-            key === 'kv'
+            key === 'kv' && shapeTakes(shape!, key)
               ? t('strata-shape-kv-not-taken', shape!, heldText(key, boxed))
-              : t('strata-shape-not-taken', shape!),
+              : t('strata-shape-not-taken-default', shape!),
         }
   const noticeLine = (key: string) => {
     const n = notice(key)
@@ -341,11 +361,16 @@ export default function StrataEntryCards({
     />
   )
 
+  const nemochonk = shape === 'nemochonk'
+  const defaults = nemochonk
+    ? { ...NUMBER_DEFAULT, ...NEMOCHONK_DEFAULT }
+    : NUMBER_DEFAULT
+
   /** Unticking from no text starts at the default number the row shows (108d). */
   const tickRow = (key: string, ticked: boolean) => {
     onTick(key, ticked)
-    if (!ticked && box(key).text === '' && NUMBER_DEFAULT[key] !== undefined)
-      onBoxText(key, NUMBER_DEFAULT[key])
+    if (!ticked && box(key).text === '' && defaults[key] !== undefined)
+      onBoxText(key, defaults[key])
   }
 
   const numberRow = (
@@ -353,6 +378,8 @@ export default function StrataEntryCards({
     label: string,
     hint: string,
     unit?: string,
+    /** A line under the row while the shape takes it. */
+    note?: { id: string; text: string },
   ) => (
     <DefaultBoxField
       id={fieldId(key)}
@@ -362,12 +389,26 @@ export default function StrataEntryCards({
       changed={key in changes}
       box={t('option-default')}
       ticked={box(key).ticked}
-      text={box(key).ticked ? (NUMBER_DEFAULT[key] ?? '') : box(key).text}
-      words={DEFAULT_WORDS[key]?.()}
-      after={noticeLine(key)}
-      sectionNoteId={notice(key)?.id}
+      text={box(key).ticked ? (defaults[key] ?? '') : box(key).text}
+      words={
+        nemochonk && key === 'conversation-cache-mib'
+          ? t('field-default-words-off')
+          : DEFAULT_WORDS[key]?.()
+      }
+      after={
+        noticeLine(key) ??
+        (note === undefined ? undefined : (
+          <UnsetNote id={note.id} text={note.text} />
+        ))
+      }
+      sectionNoteId={notice(key)?.id ?? note?.id}
       numeric
-      unit={unit}
+      // Ticked words ("off") take no unit.
+      unit={
+        nemochonk && key === 'conversation-cache-mib' && box(key).ticked
+          ? undefined
+          : unit
+      }
       onTick={(ticked) => tickRow(key, ticked)}
       onText={(text) => onBoxText(key, text)}
     />
@@ -391,6 +432,15 @@ export default function StrataEntryCards({
     )
   }
 
+  const ramGib = heldText('ram-gib', boxed)
+  const ramFills =
+    nemochonk && /^\d+$/.test(ramGib) && Number(ramGib) > 0
+      ? {
+          id: `${fieldId('ram-gib')}-fills`,
+          text: t('strata-entry-ram-gib-fills'),
+        }
+      : undefined
+
   const expertMax =
     facts !== null && facts.moe && facts.expertCount > 0
       ? (layerCount(facts) ?? 0) * facts.expertCount
@@ -411,14 +461,16 @@ export default function StrataEntryCards({
           error={errors.gpu}
           changed={'gpu' in changes}
           onChange={setGpu}
+          oneCard={nemochonk}
         />
-        {cardList(values.gpu) !== null && cardList(values.gpu)!.length >= 2 && (
+        {shown('layer-split') && (cardList(values.gpu)?.length ?? 0) >= 2 && (
           <StrataLayerSplit
             cards={cardList(values.gpu)!}
             facts={facts}
             box={box('layer-split')}
             error={errors['layer-split']}
             changed={'layer-split' in changes}
+            notice={notice('layer-split')}
             onTick={(ticked) => onTick('layer-split', ticked)}
             onText={(text) => onBoxText('layer-split', text)}
           />
@@ -438,15 +490,21 @@ export default function StrataEntryCards({
         {numberRow(
           'max-context',
           t('strata-entry-context'),
-          t('strata-entry-context-hint'),
+          nemochonk
+            ? t('strata-entry-context-hint-nemochonk')
+            : t('strata-entry-context-hint'),
           'tokens',
         )}
-        {boxedSelect(
-          'kv',
-          t('strata-entry-kv'),
-          t('strata-entry-kv-hint'),
-          shapeKv(shape ?? 'default').map((value) => ({ value, text: value })),
-        )}
+        {shown('kv') &&
+          boxedSelect(
+            'kv',
+            t('strata-entry-kv'),
+            t('strata-entry-kv-hint'),
+            shapeKv(shape ?? 'default').map((value) => ({
+              value,
+              text: value,
+            })),
+          )}
         {shown('prefill') && (
           <DefaultBoxField
             id={fieldId('prefill')}
@@ -514,14 +572,33 @@ export default function StrataEntryCards({
           numberRow(
             'conversation-cache-mib',
             t('strata-entry-conv-mib'),
-            t('strata-entry-conv-mib-hint'),
+            nemochonk
+              ? t('strata-entry-conv-mib-hint-nemochonk')
+              : t('strata-entry-conv-mib-hint'),
             'MiB',
           )}
         {shown('conversation-cache-slots') &&
           numberRow(
             'conversation-cache-slots',
             t('strata-entry-conv-slots'),
-            t('strata-entry-conv-slots-hint'),
+            nemochonk
+              ? t('strata-entry-conv-slots-hint-nemochonk')
+              : t('strata-entry-conv-slots-hint'),
+          )}
+        {shown('conversation-cache-min-free-mib') &&
+          numberRow(
+            'conversation-cache-min-free-mib',
+            t('strata-entry-min-free'),
+            t('strata-entry-min-free-hint'),
+            'MiB',
+          )}
+        {shown('ram-gib') &&
+          numberRow(
+            'ram-gib',
+            t('strata-entry-ram-gib'),
+            t('strata-entry-ram-gib-hint'),
+            'GiB',
+            ramFills,
           )}
         {shown('mmap-experts') &&
           boxedSelect(

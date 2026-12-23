@@ -113,9 +113,16 @@ export async function sendAction(id: string, action: Action): Promise<string> {
 
 /** The run alert of a failed action, by its key (43). `name` is the name the
  * page shows for the instance, so a refusal that names it says what the eye
- * reads (24 A1.4 D1). */
-export function failureText(name: string, key: string): string {
+ * reads (24 A1.4 D1). `args` is the reply's, for a refusal that fills them. */
+export function failureText(
+  name: string,
+  key: string,
+  args: string[] = [],
+): string {
   switch (key) {
+    // The first arg is the other instance's name, as the manager gives it.
+    case 'exclusive-group-boot':
+      return t('api-exclusive-group-boot', ...args)
     case 'signed-out':
       return t('session-ended-retry')
     case 'revoked':

@@ -157,6 +157,9 @@ STATE = {
     # holds `native` and `tokenizer` only on the last two, and with `stratacfg=one` the entry holds
     # `gpu` and `max-context` only), or `hy4keys` (hy4 with `pack` and `spec = 4`; the entry is `one` as
     # it is, `kv = q4_0` and `vision = cpu`, so both pages hold values the shape refuses). `none` = today.
+    # Brief 126: `nemochonk` (the model holds `shape`, a long `.strata` `pack`, `tokenizer` and `mmproj`)
+    # and `nemokeys` (it also holds `native` and `spec = 4`, and no `tokenizer`), or `nemominfree`
+    # (`nemochonk` whose entry also holds `conversation-cache-min-free-mib`).
     "stratashape": "none",
     # Brief 99 (S8d6a): `scan` chooses GET /api/strata/scan: ready (default), missing, two, failed.
     "scan": "ready",
@@ -342,7 +345,8 @@ STATE = {
     # changed-elsewhere refusal and sets `moved=1`, the Strata pack changed there; `off`
     # answers 200.
     "dput": "off",
-    # Brief 120 FU120.4: `strbuilds=two` makes the Strata server document list two installed builds.
+    # Brief 120 FU120.4: `strbuilds=two` makes the Strata server document list two installed builds;
+    # `gone` (PLAN 13c) has it name `Backend = cuda` with only hip installed.
     "strbuilds": "one",
     # Brief 16 slice 17c (17c.6a, the state `instance-remove` of check.js):
     # `removable=1` says the instance's record can be removed, where the page
@@ -1039,6 +1043,19 @@ def strata_entry_doc(cfg):
     # Brief 109s (SH2c): hy4 and inkling2 hold the two keys they take, and nothing else.
     if STATE["stratashape"] in ("hy4", "inkling2"):
         values = {"gpu": "0,1", "max-context": "8192"}
+    # Brief 126 (NM4c): the nemochonk entry; `nemokeys` also holds a `kv` it refuses and `ram-gib = 8`.
+    if STATE["stratashape"] in ("nemochonk", "nemokeys", "nemominfree"):
+        values = {
+            "gpu": "0,1",
+            "max-context": "131072",
+            "conversation-cache-mib": "16384",
+            "conversation-cache-slots": "7",
+            "vision": "gpu",
+        }
+        if STATE["stratashape"] == "nemokeys":
+            values.update({"kv": "q8_0", "ram-gib": "8"})
+        if STATE["stratashape"] == "nemominfree":
+            values["conversation-cache-min-free-mib"] = "2560"
     # Brief 108c: `stratacfg=nokv` is `one` with no `kv` key (the KV cache format's Default box ticked).
     if STATE["stratacfg"] == "nokv":
         values.pop("kv", None)
@@ -1090,6 +1107,17 @@ def strata_model_doc():
     if shape == "hy4keys":
         values["shape"] = "hy4"
         values["spec"] = "4"
+    if shape in ("nemochonk", "nemokeys", "nemominfree"):
+        native = values["native"]
+        values = {
+            "shape": "nemochonk",
+            "pack": "/var/lib/private-ai/strata/packs/NVIDIA-Nemotron-3-Super-120B-A12B-Base-long-name-q4_0.strata",
+            "tokenizer": "/var/lib/private-ai/strata/tokenizers/nemotron",
+            "mmproj": "/var/lib/private-ai/strata/packs/nemotron-vision.strata",
+        }
+        if shape == "nemokeys":
+            del values["tokenizer"]
+            values.update({"native": native, "spec": "4"})
     return {
         "id": "strata-a",
         "name": "strata-a",
@@ -1110,7 +1138,7 @@ def strata_doc():
         "name": "Edge",
         "engine": "strata",
         "engineAvailable": engine_available(),
-        "values": {"Parallel": "4"},
+        "values": {"Parallel": "4", **({"Backend": "cuda"} if STATE["strbuilds"] == "gone" else {})},
         "defaults": {"ShutdownTimeout": "30", "AnswerRoom": "on", "ReasoningCloseRetry": "off"},
         "backends": ["hip", "cuda"] if STATE["strbuilds"] == "two" else ["hip"],
         "tags": [],

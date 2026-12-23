@@ -13,6 +13,7 @@ import {
   GroupField,
   Hint,
   HintToggle,
+  UnsetNote,
   useFieldsOff,
 } from './Field.tsx'
 import {
@@ -182,7 +183,11 @@ export function StrataGpus({
   error,
   changed,
   onChange,
+  oneCard = false,
 }: {
+  /** The shape's program runs the model on one card (brief 126): no layer
+   * roles, a line saying so with two or more checked. */
+  oneCard?: boolean
   /** The node's probe, `null` when the read failed. */
   probe: GpuProbe | null
   backend: string
@@ -197,6 +202,10 @@ export function StrataGpus({
   const [open, setOpen] = useState(false)
   const list = cardList(value)
   const checked = list ?? []
+  const hint = oneCard
+    ? t('strata-entry-gpu-hint-nemochonk')
+    : t('strata-entry-gpu-hint')
+  const oneLine = oneCard && checked.length >= 2
   // A failed probe leaves the file's cards, as rows with no name and no memory
   // (SG109.5): they can be unchecked and moved, no other card added.
   const rows =
@@ -215,7 +224,7 @@ export function StrataGpus({
       <TextRow
         id={id}
         label={t('strata-entry-gpu')}
-        hint={t('strata-entry-gpu-hint')}
+        hint={hint}
         error={error}
         changed={changed}
         value={value}
@@ -241,6 +250,7 @@ export function StrataGpus({
     <fieldset
       className={changed ? 'field changed' : 'field'}
       aria-labelledby={`${id}-label`}
+      aria-describedby={oneLine ? `${id}-one` : undefined}
     >
       <legend>
         <span className="field-label">
@@ -258,7 +268,7 @@ export function StrataGpus({
       ) : checked.length === 0 && probe !== null ? (
         <p>{t('strata-entry-gpu-default')}</p>
       ) : null}
-      <Hint id={`${id}-hint`} text={t('strata-entry-gpu-hint')} open={open} />
+      <Hint id={`${id}-hint`} text={hint} open={open} />
       {probe === null && <p>{t('model-profile-gpu-failed')}</p>}
       {rows.length > 0 && (
         <ul role="list" className="check-list gpu-rows">
@@ -266,7 +276,7 @@ export function StrataGpus({
             const at = checked.indexOf(row.n)
             const on = at >= 0
             const role =
-              probe === null || checked.length < 2 || !on
+              oneCard || probe === null || checked.length < 2 || !on
                 ? null
                 : at === 0
                   ? t('strata-entry-card-first')
@@ -331,6 +341,12 @@ export function StrataGpus({
           })}
         </ul>
       )}
+      {oneLine && (
+        <UnsetNote
+          id={`${id}-one`}
+          text={t('strata-entry-gpu-one-nemochonk')}
+        />
+      )}
       {error !== undefined && <FieldError id={`${id}-error`} text={error} />}
       {changed && (
         <span id={`${id}-changed`} className="visually-hidden">
@@ -350,9 +366,12 @@ export function StrataLayerSplit({
   box,
   error,
   changed,
+  notice,
   onTick,
   onText,
 }: {
+  /** The shape's refusal of a held split (brief 126). */
+  notice?: { id: string; text: string }
   /** The checked cards in row order: boundary i starts card `cards[i + 1]`. */
   cards: number[]
   facts: ModelFacts | null
@@ -424,6 +443,9 @@ export function StrataLayerSplit({
       changed={changed}
       after={
         <>
+          {notice !== undefined && (
+            <UnsetNote id={notice.id} text={notice.text} />
+          )}
           {layers === null && (
             <p className="muted">{t('strata-entry-split-no-count')}</p>
           )}
@@ -464,6 +486,7 @@ export function StrataLayerSplit({
                 value={text}
                 disabled={off || box.ticked}
                 aria-invalid={invalid(i) ? 'true' : undefined}
+                aria-describedby={notice?.id}
                 onChange={(e) => typed(i, e.target.value)}
               />
             </div>

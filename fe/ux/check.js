@@ -345,6 +345,21 @@ const STRATA_STATES = [
     probe: 'backend-select-options',
   },
   {
+    // PLAN 13c: the file names a build that is not installed (`strbuilds=gone`), so the select keeps it.
+    name: 'server-profile-strata-build-not-installed-13c',
+    set: 'session=admin&engines=two&strbuilds=gone',
+    hash: '#/profiles/server/strata-edge',
+    expect: [
+      {
+        selector: `main fieldset:has(legend :text-is("${S['strata-server-backend']}")) select:has-text("${fillS('strata-backend-not-installed', S['strata-backend-cuda'])}")`,
+        count: 1,
+      },
+      { selector: `main :text-is("${S['strata-server-backend-missing']}")`, count: 1 },
+    ],
+    probe: 'default-words-fit',
+    textProbe: 'default-words-fit',
+  },
+  {
     // Brief 108a (DB108a.1, .2, .3): the llama.cpp server profile with the Default box
     // before the MoE direct I/O, hipBLASLt and AllReduce selects. The stub's default
     // profile leaves MoeCacheDirectIo unset, so its box is ticked and its select disabled.
@@ -667,7 +682,8 @@ const STRATA_STATES = [
     hash: '#/profiles/model/strata-a',
     expect: [
       // SH2c.4a: the Speculation card opens itself, so both notices are there on arrival.
-      { selector: `main :text-is("${fillS('strata-shape-not-taken', 'hy4')}")`, count: 2 },
+      { selector: `main :text-is("${fillS('strata-shape-not-taken', 'hy4')}")`, count: 1 },
+      { selector: `main :text-is("${fillS('strata-shape-not-taken-default', 'hy4')}")`, count: 1 },
       // SH2c.12: the hy4keys profile names no tokenizer.
       { selector: `main :text-is("${fillS('strata-model-incomplete-own')}")`, count: 1 },
     ],
@@ -675,6 +691,74 @@ const STRATA_STATES = [
       { fill: `main fieldset:has(> legend :text-is("${S['strata-model-native']}")) input[type="text"]`, value: '/var/lib/private-ai/strata/models/other.gguf', then: `main .save-bar button:has-text("${S['save-button']}")` },
       { click: `main .save-bar button:has-text("${S['save-button']}")`, then: `main .save-bar [role="alert"]:has-text("${S['save-invalid']}")` },
       { wait: `main fieldset:has(> legend :text-is("${S['strata-model-pack']}")) .field-error:has-text("${fillS('api-strata-shape-key', 'pack', 'hy4')}")` },
+    ],
+    probe: ['default-box', 'default-words-fit'],
+    textProbe: 'default-words-fit',
+  },
+  // Brief 126 (NM4b): the model profile page of a `nemochonk` model.
+  {
+    name: 'strata-model-nemochonk-nm4',
+    set: 'session=admin&engines=two&stratacfg=one&probe=node&stratashape=nemochonk',
+    hash: '#/profiles/model/strata-a',
+    expect: [
+      { selector: `main fieldset:has(> legend :text-is("${S['strata-model-pack']}"))`, count: 1 },
+      { selector: `main fieldset:has(> legend :text-is("${S['strata-model-tokenizer']}"))`, count: 1 },
+      { selector: `main fieldset:has(> legend :text-is("${S['strata-model-native']}"))`, absent: true },
+      { selector: `main button:has(> span:text-is("${S['strata-model-speculation']}"))`, absent: true },
+      { selector: `main :text-is("${fillS('strata-model-incomplete-nemochonk')}")`, absent: true },
+    ],
+    probe: ['default-box', 'default-words-fit'],
+    textProbe: 'default-words-fit',
+  },
+  {
+    name: 'strata-model-nemokeys-nm4',
+    set: 'session=admin&engines=two&stratacfg=one&probe=node&stratashape=nemokeys',
+    hash: '#/profiles/model/strata-a',
+    expect: [
+      { selector: `main :text-is("${fillS('strata-shape-not-taken', 'nemochonk')}")`, count: 1 },
+      { selector: `main :text-is("${fillS('strata-shape-not-taken-default', 'nemochonk')}")`, count: 1 },
+      { selector: `main :text-is("${fillS('strata-model-incomplete-nemochonk')}")`, count: 1 },
+    ],
+    opens: [
+      { fill: `main fieldset:has(> legend :text-is("${S['strata-model-tokenizer']}")) input[type="text"]`, value: '/var/lib/private-ai/strata/tokenizers/nemotron', then: `main .save-bar button:has-text("${S['save-button']}")` },
+      { click: `main .save-bar button:has-text("${S['save-button']}")`, then: `main .save-bar [role="alert"]:has-text("${S['save-invalid']}")` },
+      { wait: `main fieldset:has(> legend :text-is("${S['strata-model-native']}")) .field-error:has-text("${fillS('api-strata-shape-key', 'native', 'nemochonk')}")` },
+    ],
+    probe: ['default-box', 'default-words-fit'],
+    textProbe: 'default-words-fit',
+  },
+  // Brief 126 (NM4c): the configuration page of a `nemochonk` model.
+  {
+    name: 'strata-configuration-nemochonk-nm4',
+    set: 'session=admin&engines=two&stratacfg=one&probe=node&stratashape=nemochonk',
+    hash: '#/profiles/instance/strata-ip/models/a1b2c3d4',
+    expect: [
+      { selector: `main fieldset:has(> legend :text-is("${S['strata-entry-ram-gib']}")) input.number[value="0"]`, count: 1 },
+      { selector: `main :text-is("${fillS('strata-entry-gpu-one-nemochonk')}")`, count: 1 },
+      { selector: `main fieldset:has(> legend :text-is("${S['strata-entry-kv']}"))`, absent: true },
+      { selector: `main fieldset:has(> legend :text-is("${S['strata-entry-layer-split']}"))`, absent: true },
+    ],
+    probe: ['default-box', 'default-words-fit'],
+    textProbe: 'default-words-fit',
+  },
+  {
+    name: 'strata-configuration-nemokeys-nm4',
+    set: 'session=admin&engines=two&stratacfg=one&probe=node&stratashape=nemokeys',
+    hash: '#/profiles/instance/strata-ip/models/a1b2c3d4',
+    expect: [
+      { selector: `main fieldset:has(> legend :text-is("${S['strata-entry-kv']}")) :text-is("${fillS('strata-shape-not-taken-default', 'nemochonk')}")`, count: 1 },
+      { selector: `main fieldset:has(> legend :text-is("${S['strata-entry-ram-gib']}")) :text-is("${fillS('strata-entry-ram-gib-fills')}")`, count: 1 },
+    ],
+    probe: ['default-box', 'default-words-fit'],
+    textProbe: 'default-words-fit',
+  },
+  // Brief 126: the free-RAM row held on a `nemochonk` entry, which refuses it.
+  {
+    name: 'strata-configuration-nemominfree-nm4',
+    set: 'session=admin&engines=two&stratacfg=one&probe=node&stratashape=nemominfree',
+    hash: '#/profiles/instance/strata-ip/models/a1b2c3d4',
+    expect: [
+      { selector: `main fieldset:has(> legend :text-is("${S['strata-entry-min-free']}")) :text-is("${fillS('strata-shape-not-taken-default', 'nemochonk')}")`, count: 1 },
     ],
     probe: ['default-box', 'default-words-fit'],
     textProbe: 'default-words-fit',

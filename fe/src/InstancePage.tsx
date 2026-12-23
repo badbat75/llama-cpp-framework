@@ -21,6 +21,7 @@ import {
   isRecord,
   sessionEnded,
   sessionRevoked,
+  type ApiError,
   type Reply,
 } from './api.ts'
 import Dialog from './Dialog.tsx'
@@ -937,11 +938,12 @@ async function readBoot(id: string): Promise<boolean | string> {
   }
 }
 
-/** Writes it: the value the reply gives, else 'signed-out' or the error key. */
+/** Writes it: the value the reply gives, else 'signed-out', the error key, or
+ * the reply's error where its args fill the text. */
 async function writeBoot(
   id: string,
   enabled: boolean,
-): Promise<boolean | string> {
+): Promise<boolean | string | ApiError> {
   try {
     const reply = await call(`/api/instances/${encodeURIComponent(id)}/boot`, {
       method: 'PUT',
@@ -951,7 +953,9 @@ async function writeBoot(
     if (reply.ok) return enabledIn(reply.body) ?? 'failed'
     if (reply.status === 401) return 'signed-out'
     if (sessionRevoked(reply)) return 'revoked'
-    return apiError(reply.body)?.key ?? 'failed'
+    const error = apiError(reply.body)
+    if (error?.key === 'exclusive-group-boot') return error
+    return error?.key ?? 'failed'
   } catch {
     return 'failed'
   }
@@ -1074,7 +1078,10 @@ function Boot({
       return
     }
     setAlert({
-      text: failureText(id, result),
+      text:
+        typeof result === 'string'
+          ? failureText(id, result)
+          : failureText(id, result.key, result.args),
       signIn: result === 'signed-out' || result === 'revoked',
       at: renewalsNow.current,
     })

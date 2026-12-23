@@ -119,7 +119,7 @@ const ABOUT_TEXT = [
   'Private AI Framework: 2.99.1',
   'Operating system: Ubuntu 26.04',
   'License: GNU AGPL v3 or later',
-  'Source code: github.com/badbat75/llama-cpp-framework',
+  'Source code: github.com/badbat75/private-ai-framework',
 ].join('\n')
 
 /** The node page's copied text (its first line is the host name, 34 NL.6) for the two times the page shows (`Read at` and the probe's `Measured by`, 52.7),

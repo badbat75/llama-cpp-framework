@@ -57,7 +57,7 @@ const TEXT_KEYS = [
 const NUMBER_KEYS = ['shape', 'spec', 'spec-min-p'] as const
 
 /** The Shapes the select lists, and the one an untick from no key shows. */
-const SHAPES = ['q4_lite', 'hy4', 'inkling2']
+const SHAPES = ['q4_lite', 'hy4', 'inkling2', 'nemochonk']
 
 type TextKey = (typeof TEXT_KEYS)[number]
 type NumberKey = (typeof NUMBER_KEYS)[number]
@@ -90,6 +90,7 @@ export function strataRows(): { key: Key; label: string }[] {
 /** The rows a shape may refuse, in page order (SH2c.8). */
 const SHAPE_ORDER: Key[] = [
   'pack',
+  'native',
   'ple-gguf',
   'native-dense-gguf',
   'mtp',
@@ -341,7 +342,11 @@ export function useStrataForm(
     marked.includes(key) && errors[key] === undefined
       ? {
           id: `${fid}-${key}-shape`,
-          text: t('strata-shape-not-taken', shape),
+          // A row with a Default box is cleared by ticking it.
+          text:
+            typeof draft[key] === 'string'
+              ? t('strata-shape-not-taken', shape)
+              : t('strata-shape-not-taken-default', shape),
         }
       : undefined
 
@@ -534,11 +539,14 @@ export function useStrataForm(
       }
     },
     own: shapeFewer(shape),
-    /** The pack and the model file are what an instance cannot start without
-     * (98c.3): the notice stands while either is unnamed, as the draft says. */
-    incomplete: shapeFewer(shape)
-      ? draft.native.trim() === '' || draft.tokenizer.trim() === ''
-      : draft.pack.trim() === '' || draft.native.trim() === '',
+    /** What an instance cannot start without (98c.3), by the shape: the notice
+     * stands while either of the two is unnamed, as the draft says. */
+    incomplete: (shape === 'nemochonk'
+      ? [draft.pack, draft.tokenizer]
+      : shapeFewer(shape)
+        ? [draft.native, draft.tokenizer]
+        : [draft.pack, draft.native]
+    ).some((one) => one.trim() === ''),
   }
 }
 
@@ -565,6 +573,7 @@ export default function StrataModelForm({
     isChanged,
   } = form
   const { own, tick, text, tickShape, edit, elsewhere } = form
+  const nemochonk = shape === 'nemochonk'
   const headingId = (card: string) =>
     jumpTargets ? cardHeadingId(card) : undefined
   const frozen = useFieldsOff(undefined)
@@ -573,9 +582,11 @@ export default function StrataModelForm({
       {form.incomplete && (
         <p className="notice">
           <Icon name="triangle-alert" />
-          {own
-            ? t('strata-model-incomplete-own')
-            : t('strata-model-incomplete')}
+          {nemochonk
+            ? t('strata-model-incomplete-nemochonk')
+            : own
+              ? t('strata-model-incomplete-own')
+              : t('strata-model-incomplete')}
         </p>
       )}
       <Card
@@ -620,11 +631,15 @@ export default function StrataModelForm({
           id={`${fid}-arch`}
           elsewhere={elsewhere('arch')}
           label={t('strata-model-arch')}
-          hint={t('strata-model-arch-hint')}
+          hint={
+            nemochonk
+              ? t('strata-model-arch-hint-nemochonk')
+              : t('strata-model-arch-hint')
+          }
           error={errors.arch}
           changed={isChanged('arch')}
           value={v.arch}
-          placeholder={t('strata-model-arch-placeholder')}
+          placeholder={nemochonk ? shape : t('strata-model-arch-placeholder')}
           onChange={(value) => edit('arch', value)}
         />
         {shown('pack') && (
@@ -633,9 +648,11 @@ export default function StrataModelForm({
             elsewhere={elsewhere('pack')}
             label={t('strata-model-pack')}
             hint={
-              own
-                ? t('strata-model-pack-hint-shape', shape)
-                : t('strata-model-pack-hint')
+              nemochonk
+                ? t('strata-model-pack-hint-nemochonk')
+                : own
+                  ? t('strata-model-pack-hint-shape', shape)
+                  : t('strata-model-pack-hint')
             }
             error={errors.pack}
             changed={isChanged('pack')}
@@ -645,17 +662,24 @@ export default function StrataModelForm({
             onChange={(value) => edit('pack', value)}
           />
         )}
-        <TextRow
-          id={`${fid}-native`}
-          elsewhere={elsewhere('native')}
-          label={t('strata-model-native')}
-          hint={t('strata-model-native-hint')}
-          error={errors.native}
-          changed={isChanged('native')}
-          value={v.native}
-          placeholder={t('strata-model-native-placeholder')}
-          onChange={(value) => edit('native', value)}
-        />
+        {shown('native') && (
+          <TextRow
+            id={`${fid}-native`}
+            elsewhere={elsewhere('native')}
+            label={t('strata-model-native')}
+            hint={
+              shapeTakes(shape, 'native')
+                ? t('strata-model-native-hint')
+                : t('strata-model-native-hint-shape', shape)
+            }
+            error={errors.native}
+            changed={isChanged('native')}
+            value={v.native}
+            placeholder={t('strata-model-native-placeholder')}
+            notice={noticeOf('native')}
+            onChange={(value) => edit('native', value)}
+          />
+        )}
         {shown('ple-gguf') && (
           <TextRow
             id={`${fid}-ple-gguf`}
@@ -731,9 +755,11 @@ export default function StrataModelForm({
           elsewhere={elsewhere('tokenizer')}
           label={t('strata-model-tokenizer')}
           hint={
-            own
-              ? t('strata-model-tokenizer-hint-own', shape)
-              : t('strata-model-tokenizer-hint')
+            nemochonk
+              ? t('strata-model-tokenizer-hint-nemochonk')
+              : own
+                ? t('strata-model-tokenizer-hint-own', shape)
+                : t('strata-model-tokenizer-hint')
           }
           error={errors.tokenizer}
           changed={isChanged('tokenizer')}
@@ -745,7 +771,11 @@ export default function StrataModelForm({
           id={`${fid}-mmproj`}
           elsewhere={elsewhere('mmproj')}
           label={t('strata-model-mmproj')}
-          hint={t('strata-model-mmproj-hint')}
+          hint={
+            nemochonk
+              ? t('strata-model-mmproj-hint-nemochonk')
+              : t('strata-model-mmproj-hint')
+          }
           error={errors.mmproj}
           changed={isChanged('mmproj')}
           value={v.mmproj}

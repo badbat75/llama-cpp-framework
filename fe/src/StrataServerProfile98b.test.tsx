@@ -731,3 +731,24 @@ test.each([
     )
   },
 )
+
+test('98 13c: a Strata build that is not installed has a line under Backend that the select names', async () => {
+  const { main } = await strata(strataDoc({ Backend: 'cuda' }))
+  const line = within(row(main, 'strata-server-backend')).getByText(
+    en('strata-server-backend-missing'),
+  )
+  expect(
+    selectOf(main, 'strata-server-backend')
+      .getAttribute('aria-describedby')
+      ?.split(' '),
+  ).toContain(line.id)
+})
+
+test('98 13c: an installed build has no such line', async () => {
+  const { main } = await strata(
+    strataDoc({ Backend: 'cuda' }, { backends: ['hip', 'cuda'] }),
+  )
+  expect(
+    within(main).queryByText(en('strata-server-backend-missing')),
+  ).toBeNull()
+})

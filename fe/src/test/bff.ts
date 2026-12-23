@@ -63,6 +63,7 @@ export const EN: Record<string, string> = {
   'option-choose': 'choose',
   'api-strata-backend-unset':
     'Two Strata builds are installed ({0} and {1}): choose the Backend.',
+  'strata-server-backend-missing': 'This build is not installed on this node.',
   'api-strata-backend-not-installed':
     'The Strata build {0} is not installed on this node.',
   // Brief 98c (S7wc, fe/briefs/98c-strata-model-profile.md section 4): the Strata
@@ -86,7 +87,7 @@ export const EN: Record<string, string> = {
   'strata-model-arch': 'Architecture',
   'strata-model-arch-hint':
     "The model family, such as qwen35moe, which selects the model card's sampling defaults. Leave empty unless the model's setup names it.\ndefault = Qwen3.8-Flash-Next's card (qwen4exp), per Strata's Terminal.\nKey: arch",
-  'strata-model-pack': 'Pack folder',
+  'strata-model-pack': 'Pack',
   'strata-model-pack-hint':
     "Required to start. The folder of Strata's repacked weights, with the tokenizer inside it.\nKey: pack (flag --pack)",
   'strata-model-native': 'Model file',
@@ -144,8 +145,40 @@ export const EN: Record<string, string> = {
     'This model profile cannot start an instance until its model file and its tokenizer folder are named.',
   'strata-model-pack-hint-shape':
     "The folder of Strata's repacked weights. The {0} program reads no pack: clear it.\nKey: pack (flag --pack)",
+  'strata-model-pack-hint-nemochonk':
+    "Required to start. The model's .strata file.\nKey: pack (flag --model)",
+  'strata-model-native-hint-shape':
+    "The first file of the model's GGUF. The {0} program reads no GGUF: clear it.\nKey: native (flag --native)",
+  'strata-model-arch-hint-nemochonk':
+    "The model family, which selects the model card's sampling defaults. Leave it empty.\ndefault = nemochonk, the framework's.\nKey: arch",
+  'strata-model-tokenizer-hint-nemochonk':
+    "Required to start. The tokenizer's folder. Name it here even when it sits beside the pack.\nKey: tokenizer",
+  'strata-model-mmproj-hint-nemochonk':
+    "The model's vision .strata file. Set it to turn vision on in a configuration.\nKey: mmproj",
+  'strata-model-incomplete-nemochonk':
+    'This model profile cannot start an instance until its pack and its tokenizer folder are named.',
+  'strata-entry-gpu-hint-nemochonk':
+    'The card this model runs on. This program uses one card: check more only to run a copy on each with Replicas.\ndefault = one card, the first that can run the model.\nKey: gpu',
+  'strata-entry-gpu-one-nemochonk':
+    'The model runs on one of the checked cards. The others are used only by Replicas.',
+  'strata-entry-context-hint-nemochonk':
+    "The largest context the engine holds, in tokens. The model takes up to 1048576; Strata's own setup uses 131072.\ndefault = 8192 (the engine's own).\nKey: max-context (flag --ctx)",
+  'strata-entry-conv-mib-hint-nemochonk':
+    "RAM for parked conversations, in MiB. Going back to a parked conversation does not read it all again.\ndefault = off (the engine's own).\nKey: conversation-cache-mib (flag --conversation-cache-mib)",
+  'strata-entry-conv-slots-hint-nemochonk':
+    "How many conversations can be parked at once. It has no effect while the conversation cache size is off.\ndefault = 12 (the engine's own).\nKey: conversation-cache-slots (flag --conversation-cache-slots)",
+  'strata-entry-min-free': 'Free RAM to keep',
+  'strata-entry-min-free-hint':
+    "RAM left free for the rest of the machine, in MiB: a conversation is not parked if that would leave less.\ndefault = 2560 (the engine's own).\nKey: conversation-cache-min-free-mib (flag --conversation-cache-min-free-mib)",
+  'strata-entry-ram-gib': 'RAM for experts',
+  'strata-entry-ram-gib-hint':
+    "RAM set aside at the start for the experts the card has no room for, in GiB. With 0 they are read from the pack when needed: slower, but the RAM stays free for parked conversations.\ndefault = 0, the framework's.\nKey: ram-gib (flag --ram-gib)",
+  'strata-entry-ram-gib-fills':
+    'This is not a limit: above 0 the engine also loads the remaining experts into free RAM, until about 4 GiB is left. Use 0 to keep the RAM for parked conversations.',
   'strata-shape-fewer':
     'The {0} program takes fewer settings: only those are shown.',
+  'strata-shape-not-taken-default':
+    'The {0} program does not take this setting. Tick default before saving.',
   'strata-shape-not-taken':
     'The {0} program does not take this setting. Clear it before saving.',
   'strata-shape-kv-not-taken':
@@ -971,6 +1004,9 @@ export const EN: Record<string, string> = {
     "The service manager reported an error. The instance's log on the server says why.",
   // Slice 1c (section 5.7): start at boot.
   'boot-label': 'Start at boot',
+  // PLAN GW6a: the 409 of the boot switch on an exclusive group.
+  'api-exclusive-group-boot':
+    'Not changed: another instance of the same group, {0}, already starts with the system. Turn that off first.',
   // Slice H6b (08-hearth-h6-overview.md, H6b.5): the two words of the boot row
   // of a tile. New keys; the label of the pair is `boot-label`, reused.
   'instances-boot-on': 'On',
@@ -2165,7 +2201,7 @@ export const EN: Record<string, string> = {
   'about-license': 'License',
   'about-license-name': 'GNU AGPL v3 or later',
   'about-source': 'Source code',
-  'about-source-link': 'github.com/badbat75/llama-cpp-framework',
+  'about-source-link': 'github.com/badbat75/private-ai-framework',
   'about-loading': 'Loading the versions…',
   'about-failed': 'The versions could not be read.',
   'about-version': 'Version',

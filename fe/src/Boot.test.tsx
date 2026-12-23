@@ -1133,3 +1133,22 @@ test('1c.46a, 45c: the checkbox stays in the Tab sequence while its write runs',
 
 // The user's tab path (the box in it, not out of it) is "6: Tab goes ..." in
 // InstancePage.test.tsx, which runs for every signed-in session.
+
+test('GW6a: a 409 exclusive-group-boot says what holds the boot and leaves the box off', async () => {
+  const { main } = await loaded({
+    boot: {
+      read: () => reply(200, { enabled: false }),
+      write: () =>
+        reply(409, {
+          key: 'exclusive-group-boot',
+          args: ['Qwen fast', 'gpu'],
+        }),
+    },
+  })
+  fireEvent.click(bootBox(main))
+  await flush()
+  expect(bootAlerts(main)).toEqual([
+    'Not changed: another instance of the same group, Qwen fast, already starts with the system. Turn that off first.',
+  ])
+  expect(bootBox(main).checked).toBe(false)
+})

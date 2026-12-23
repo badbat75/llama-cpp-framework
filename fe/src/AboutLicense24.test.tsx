@@ -52,7 +52,7 @@ const rowsOf = (main: HTMLElement): [string, HTMLElement][] =>
   ])
 
 const LICENSE_URL = 'https://www.gnu.org/licenses/agpl-3.0.html'
-const SOURCE_URL = 'https://github.com/badbat75/llama-cpp-framework'
+const SOURCE_URL = 'https://github.com/badbat75/private-ai-framework'
 
 test('24 LIC2.1: License then Source code follow the operating system row, in that order', async () => {
   const main = await open()
@@ -110,7 +110,7 @@ test('24 LIC2.2: en_US.json holds the four keys of LIC2 with the English of the 
     ['about-license', 'License'],
     ['about-license-name', 'GNU AGPL v3 or later'],
     ['about-source', 'Source code'],
-    ['about-source-link', 'github.com/badbat75/llama-cpp-framework'],
+    ['about-source-link', 'github.com/badbat75/private-ai-framework'],
   ]
   expect(
     want.filter(([key, text]) => table[key] !== text).map(([key]) => key),

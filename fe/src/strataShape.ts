@@ -9,6 +9,13 @@ import type { CardMemory } from './CardControls.tsx'
 const SHAPE_FLAGS: Record<string, readonly string[]> = {
   hy4: ['native', 'max-context', 'kv'],
   inkling2: ['native', 'max-context', 'kv', 'vram-reserve-mib'],
+  nemochonk: [
+    'pack',
+    'max-context',
+    'conversation-cache-mib',
+    'conversation-cache-slots',
+    'ram-gib',
+  ],
 }
 
 /** The keys of the two pages that become an engine flag, which a shape with
@@ -36,6 +43,8 @@ const FLAG_KEYS = [
   'adapt-swaps',
   'ple-io',
   'expert-profile-learn',
+  'ram-gib',
+  'layer-split',
 ]
 
 /** The `kv` values of each shape, in the order the select lists them. */
@@ -44,11 +53,15 @@ const SHAPE_KV: Record<string, readonly string[]> = {
   q4_lite: ['fp16', 'int8', 'q4_0', 'k8v4', 'fp8'],
   hy4: ['fp16', 'q8', 'auto'],
   inkling2: ['auto', 'fp16', 'fp8'],
+  nemochonk: [],
 }
 
 /** Whether the shape's program takes the key (a key that is no flag is always
  * taken). */
 export function shapeTakes(shape: string, key: string): boolean {
+  // The two keys that go by the shape's name, not by the list of its flags.
+  if (key === 'ram-gib') return shape === 'nemochonk'
+  if (key === 'layer-split') return shape !== 'nemochonk'
   const allowed = SHAPE_FLAGS[shape]
   return (
     allowed === undefined || !FLAG_KEYS.includes(key) || allowed.includes(key)
@@ -61,12 +74,14 @@ export function shapeKv(shape: string): readonly string[] {
 }
 
 /** Whether a held value makes the key an engine flag: `mmap-experts` only when
- * true, `expert-profile-learn` only when on, any other flag key when it holds
- * text, and a key that is no flag never. */
+ * true, `expert-profile-learn` only when on, `layer-split` with any text but
+ * `auto`, any other flag key when it holds text, and a key that is no flag
+ * never. */
 export function shapeEmits(key: string, value: string): boolean {
   const v = value.trim()
   if (key === 'mmap-experts') return v === 'true'
   if (key === 'expert-profile-learn') return v === 'on'
+  if (key === 'layer-split' && v === 'auto') return false
   return FLAG_KEYS.includes(key) && v !== ''
 }
 

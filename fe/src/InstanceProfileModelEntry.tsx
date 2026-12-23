@@ -2040,7 +2040,9 @@ function Content({
         ? t('strata-entry-split-rising')
         : undefined
     // SH2c.8: a row the shape's program refuses that holds a value.
-    const shapeMarks = strata ? strataShapeMarks(beside.shape, boxed) : []
+    const shapeMarks = strata
+      ? strataShapeMarks(beside.shape, boxed, draft.gpu)
+      : []
     if (
       failures.length > 0 ||
       shapeMarks.length > 0 ||

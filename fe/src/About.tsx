@@ -73,7 +73,7 @@ export default function About({
             <dt>{t('about-source')}</dt>
             <dd>
               <a
-                href="https://github.com/badbat75/llama-cpp-framework"
+                href="https://github.com/badbat75/private-ai-framework"
                 target="_blank"
                 rel="noopener noreferrer"
               >
