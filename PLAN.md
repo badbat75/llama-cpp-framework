@@ -92,7 +92,7 @@ No run in bench.db is on v0.9.0 or later. What was checked among the out-of-tree
 
 ### 42. The order of work (user, 2026-12-23)
 
-Close 13f, 10 and 49, in this order, then 52 and 53 (added by the user the same day); 2.99.8, 35, 50 and 51 are closed (2026-12-23). Every
+Close 13f, 10 and 49, in this order, then 53 (added by the user the same day); 2.99.8, 35, 50, 51 and 52 are closed (2026-12-24). Every
 other step waits for the user. Remove this section when the list is done.
 
 ### 13f. A Settings menu for PAI's own components (user, 2026-12-04)
@@ -593,18 +593,6 @@ restart of the node, in step 42's order.
   Dropped: asking llama.cpp for `prompt_progress` inside a client's stream, and any guess of an answer's length (LT6).
 - Done when: each path of `/v1` shows its engines, services and models with their state, and a request is seen going in and
   its answer coming out as it happens, in the drawing and in words.
-
-### 52. The web UI's session timeout as a setting (user, 2026-12-23)
-
-Covers: R11. The user's words: "il timeout della sessione autenticata anche deve essere configurabile". Today a session ends after 30 minutes
-without a request that uses it (`IDLE` in `crates/bff/src/session.rs`), the only limit it has; a followed log keeps it alive (user, step 45).
-
-- Designed 2026-12-23 (ARCHITECTURE.md "The session's idle limit as a setting (ST)"): `bff.ini` `[Bff] SessionIdle`, minutes, 30 by
-  default, 15 to 1440 (no "never"), read live, nobody signed out by a change but the sessions already idle past it. Settings > System and
-  `pai node set session-idle`. Slices: ST1 the bff obeys the key; ST2 the manager, the route and `pai` (after SW1); ST3 the page (brief 133, 133a).
-- Built 2026-12-23, all three slices, architect's review without deviation. Left: the live check below.
-- Done when: the timeout is read and changed in the Settings menu and from `pai`, a wrong value is refused with a clear text, and a
-  shortened one is seen to end an idle session on this node.
 
 ### 53. The history of the engines' speeds (user, 2026-12-23)
 
