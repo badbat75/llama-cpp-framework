@@ -119,7 +119,7 @@ Open work, by area (each small; take them as one slice per area, a designer brie
 
 - **BL leftovers**: BL3d and BLs6 are Windows only, type-checked, a Stop during the up-to-30 s wait is refused (worth a line in the docs), checked only on a real machine (`installer/TEST-PLAN.md`).
 - **Devices (DV)**: DV1 seen live 2026-12-23 for a model's own pin (no server profile sets `Devices` here, so its bound was not); the write-time startup count in `pai server set` counts the pool on every backend, macOS-specific only in consequence.
-- **Failed starts (BLs)**: BLs1 seen live 2026-12-23 (a held port reads `failed` after 2.1 s, with the reason). Left: `pai control start` answers "started" at once for a start that then fails; it should say starting (BLs design 5).
+- **Failed starts (BLs)**: BLs1 seen live 2026-12-23 (a held port reads `failed` after 2.1 s, with the reason). `pai` now says starting, and `pai instance list` shows each instance's state.
 
 Done when each category's keys are read and saved from its page, each save checked as `pai` checks it, and the web UI's own move ends on the new address.
 

@@ -978,7 +978,7 @@ pub enum InstanceProfileCmd {
 #[derive(Subcommand, Debug)]
 pub enum InstanceCmd {
     /// Every instance: its label, the instance profile it runs, its address,
-    /// and the record's states.
+    /// whether it is running, and the record's states.
     List,
     /// Point an instance at another instance profile.
     Profile {
@@ -3609,6 +3609,21 @@ fn instance_of(b: &server_control::Backend, given: &str) -> Result<String> {
     server_control::resolve_instance(Some(given), &instances).map_err(|e| anyhow::anyhow!("{e}"))
 }
 
+/// The word for an instance's state; one not known or not read is "unknown".
+fn state_text(
+    state: Result<pai_core::client::InstanceState, pai_core::client::ClientError>,
+) -> String {
+    use pai_core::client::InstanceState;
+    strings::t(match state {
+        Ok(InstanceState::Active) => "instance-state-running",
+        Ok(InstanceState::Activating) => "instance-state-starting",
+        Ok(InstanceState::Deactivating) => "instance-state-stopping",
+        Ok(InstanceState::Inactive) => "instance-state-stopped",
+        Ok(InstanceState::Failed) => "instance-state-failed",
+        Ok(InstanceState::Other(_)) | Err(_) => "unknown",
+    })
+}
+
 /// The `instance` verbs (ARCHITECTURE.md "Commands and their manager methods",
 /// IP7e). The record of the instances is the manager's, shared with the web
 /// UI, so nothing is read from a file and nothing is written to one: each verb
@@ -3627,6 +3642,7 @@ fn run_instance(c: InstanceCmd) -> Result<()> {
                     .map_or_else(|| "-".into(), |p| name_of(&names, "instance", &p));
                 let mut cells = vec![i.display, profile];
                 cells.push(address_text(i.hostname.as_deref(), i.port));
+                cells.push(state_text(b.instance_status(&i.id)));
                 if i.pending_restart {
                     cells.push(strings::t("instance-list-restart"));
                 }
@@ -3952,11 +3968,18 @@ fn run_control_with(c: ControlCmd, server: &crate::server_control::Backend) -> R
     let line = |plain: &'static str, strata_key: &'static str| {
         strings::t(if strata { strata_key } else { plain })
     };
+    // The manager only queues a start: just `Direct` knows the server started.
+    let direct = matches!(server, crate::server_control::Backend::Direct);
     match c {
         ControlCmd::Start => {
             match server.start() {
                 Ok(Some(cfg)) => {
-                    println!("{}", line("server-started", "server-started-strata"));
+                    let text = if direct {
+                        strings::t("server-started")
+                    } else {
+                        line("server-starting", "server-starting-strata")
+                    };
+                    println!("{text}");
                     snapshot_after_start(&cfg, server);
                 }
                 Ok(None) => println!("{}", strings::t("server-already-running")),
@@ -3984,7 +4007,12 @@ fn run_control_with(c: ControlCmd, server: &crate::server_control::Backend) -> R
             snapshot_before_stop(server);
             match server.restart() {
                 Ok(Some(cfg)) => {
-                    println!("{}", line("server-restarted", "server-restarted-strata"));
+                    let text = if direct {
+                        strings::t("server-restarted")
+                    } else {
+                        line("server-restarting", "server-restarting-strata")
+                    };
+                    println!("{text}");
                     snapshot_after_start(&cfg, server);
                 }
                 Ok(None) => println!("{}", strings::t("server-already-running")),

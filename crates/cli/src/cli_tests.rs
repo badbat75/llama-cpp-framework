@@ -2439,6 +2439,11 @@ struct Ip7dManager {
     fail_names: Option<pai_core::client::ClientError>,
     /// V4b: what `delete_model_profile` fails with.
     fail_model_delete: Option<pai_core::client::ClientError>,
+    /// What `status` answers per instance id; an id not named is `Inactive`.
+    states: std::collections::HashMap<
+        String,
+        Result<pai_core::client::InstanceState, pai_core::client::ClientError>,
+    >,
 }
 
 /// V4a: one row of the names a manager answers.
@@ -2485,6 +2490,7 @@ impl Ip7dManager {
             pool: std::sync::Arc::new(std::sync::Mutex::new(IP7D_POOL.to_string())),
             fail_names: None,
             fail_model_delete: None,
+            states: std::collections::HashMap::new(),
         }
     }
     /// V4a: the profiles named `(kind, id, name)`, instead of the defaults.
@@ -2619,9 +2625,12 @@ impl pai_core::client::ManagerClient for Ip7dManager {
     }
     fn status(
         &self,
-        _id: &str,
+        id: &str,
     ) -> Result<pai_core::client::InstanceState, pai_core::client::ClientError> {
-        Ok(pai_core::client::InstanceState::Inactive)
+        self.states
+            .get(id)
+            .cloned()
+            .unwrap_or(Ok(pai_core::client::InstanceState::Inactive))
     }
     fn start(&self, _id: &str) -> Result<(), pai_core::client::ClientError> {
         Ok(())
@@ -4003,6 +4012,78 @@ fn ip7e_list_marks_the_instance_that_needs_a_restart() {
     );
 }
 
+/// BLs: the words of the list's state cell, and "unknown" for the rest.
+#[test]
+fn bls_the_state_words() {
+    for (key, word) in [
+        ("instance-state-running", "running"),
+        ("instance-state-starting", "starting"),
+        ("instance-state-stopping", "stopping"),
+        ("instance-state-stopped", "stopped"),
+        ("instance-state-failed", "failed"),
+        ("unknown", "unknown"),
+    ] {
+        assert_eq!(strings::t(key), word, "{key}");
+    }
+}
+
+/// BLs (red): every row of `pai instance list` carries its instance's state,
+/// which the start and restart lines send the reader to. A state the program
+/// does not know, and one the manager cannot answer, read "unknown", and the
+/// list is still answered.
+#[test]
+fn bls_instance_list_ends_each_row_with_its_state() {
+    use pai_core::client::{ClientError, InstanceState};
+    let rows = [
+        ("on", Ok(InstanceState::Active), "instance-state-running"),
+        (
+            "loading",
+            Ok(InstanceState::Activating),
+            "instance-state-starting",
+        ),
+        (
+            "closing",
+            Ok(InstanceState::Deactivating),
+            "instance-state-stopping",
+        ),
+        ("off", Ok(InstanceState::Inactive), "instance-state-stopped"),
+        ("broken", Ok(InstanceState::Failed), "instance-state-failed"),
+        (
+            "odd",
+            Ok(InstanceState::Other("reloading".into())),
+            "unknown",
+        ),
+        ("mute", Err(ClientError::Unavailable), "unknown"),
+    ];
+    let infos = rows
+        .iter()
+        .map(|(id, _, _)| v4a_instance(id, &format!("row {id}")))
+        .collect();
+    let states = rows
+        .iter()
+        .map(|(id, state, _)| (id.to_string(), state.clone()))
+        .collect();
+    let Some(out) = ip7d_out(
+        "cli::tests::bls_instance_list_ends_each_row_with_its_state",
+        move || {
+            let mut c = Ip7dManager::new().with_instances(infos);
+            c.states = states;
+            c
+        },
+        &["instance", "list"],
+    ) else {
+        return;
+    };
+    for (id, _, key) in &rows {
+        let line = ip7e_line(&out, &format!("row {id}  "));
+        assert_eq!(
+            line.split("  ").last(),
+            Some(strings::t(key).as_str()),
+            "{id}: {out}"
+        );
+    }
+}
+
 /// The download warning DW7 printed under a row before CM8 retired it: the
 /// keyed text of `models-dir-not-writable` with its four values filled
 /// (cli.toml). Pinned as a literal: the strings file is the production side.
@@ -4874,7 +4955,7 @@ fn v4a_instance_list_prints_the_display_name_and_the_profile_name() {
     );
     let Some(out) = out else { return };
     // The cells: the display name, the profile's name, the address, then the
-    // state. No id and no label cell.
+    // state word and the restart mark. No id and no label cell.
     let cells_of = |start: &str| -> Vec<String> {
         let line = out
             .lines()
@@ -4882,16 +4963,23 @@ fn v4a_instance_list_prints_the_display_name_and_the_profile_name() {
             .unwrap_or_else(|| panic!("no line starts with {start}:\n{out}"));
         line.split("  ").map(str::to_string).collect()
     };
+    let stopped = strings::t("instance-state-stopped");
     assert_eq!(
         cells_of("Desk box"),
-        ["Desk box", "Desk", "127.0.0.1:8595"],
+        ["Desk box", "Desk", "127.0.0.1:8595", stopped.as_str()],
         "{out}"
     );
     let restart = strings::t("instance-list-restart");
     assert!(!restart.starts_with("instance-list-restart"), "{restart:?}");
     assert_eq!(
         cells_of("Desk two"),
-        ["Desk two", "Desk", "127.0.0.1:8595", restart.as_str()],
+        [
+            "Desk two",
+            "Desk",
+            "127.0.0.1:8595",
+            stopped.as_str(),
+            restart.as_str()
+        ],
         "{out}"
     );
 }
@@ -11221,10 +11309,65 @@ fn control_line(test_path: &str, engine: &'static str, verb: &str) -> Option<Str
 /// CT1 (red): start, stop and restart of a Strata instance name Strata, not
 /// llama-server. The keys are the proposal; the wording is pinned literally.
 const CT_STRATA_KEYS: [(&str, &str); 3] = [
-    ("server-started-strata", "Strata"),
+    ("server-starting-strata", "Strata"),
     ("server-stopped-strata", "Strata"),
-    ("server-restarted-strata", "Strata"),
+    ("server-restarting-strata", "Strata"),
 ];
+
+/// BLs decision 1 (red): under the manager a start or restart only queues the
+/// job, so the line says the engine is starting and where its state reads.
+/// `server-started` and `server-restarted` stay for the backend that runs
+/// llama-server itself, which returns once the process survived its launch.
+#[test]
+fn bls_the_control_texts_claim_no_more_than_the_backend_knows() {
+    for (key, sentence) in [
+        (
+            "server-starting",
+            "llama-server is starting: pai instance list shows its state.",
+        ),
+        (
+            "server-starting-strata",
+            "Strata is starting: pai instance list shows its state.",
+        ),
+        (
+            "server-restarting",
+            "llama-server is restarting: pai instance list shows its state.",
+        ),
+        (
+            "server-restarting-strata",
+            "Strata is restarting: pai instance list shows its state.",
+        ),
+        ("server-started", "llama-server started."),
+        ("server-restarted", "llama-server restarted."),
+    ] {
+        assert_eq!(strings::t(key), sentence, "{key}");
+    }
+}
+
+/// BLs (guard, green today): a start of a running instance says it runs, not
+/// that it is starting.
+#[test]
+fn bls_control_start_of_a_running_instance_still_says_already_running() {
+    const PATH: &str =
+        "cli::tests::bls_control_start_of_a_running_instance_still_says_already_running";
+    let Some(out) = f3b_out(
+        PATH,
+        || {
+            use crate::server_control::fake::{self, FakeClient};
+            FakeClient::new(&fake::log(), pai_core::client::InstanceState::Active)
+                .with_instance("default", "default", 8080)
+        },
+        &["control", "start"],
+    ) else {
+        return;
+    };
+    assert!(
+        out.lines()
+            .any(|l| l == strings::t("server-already-running")),
+        "{out}"
+    );
+    assert!(!out.contains("is starting"), "{out}");
+}
 
 #[test]
 fn ct1_the_control_texts_for_strata_name_strata() {
@@ -11247,10 +11390,11 @@ fn ct2_control_start_of_a_strata_instance_prints_the_strata_wording() {
     };
     assert!(
         out.lines()
-            .any(|l| l == strings::t("server-started-strata")),
+            .any(|l| l == strings::t("server-starting-strata")),
         "{out}"
     );
-    assert!(!out.contains("llama-server started."), "{out}");
+    assert!(!out.contains("llama-server"), "{out}");
+    assert!(!out.contains("Strata started."), "{out}");
 }
 
 #[test]
@@ -11281,19 +11425,21 @@ fn ct4_control_restart_of_a_strata_instance_prints_the_strata_wording() {
     };
     assert!(
         out.lines()
-            .any(|l| l == strings::t("server-restarted-strata")),
+            .any(|l| l == strings::t("server-restarting-strata")),
         "{out}"
     );
-    assert!(!out.contains("llama-server restarted."), "{out}");
+    assert!(!out.contains("llama-server"), "{out}");
+    assert!(!out.contains("Strata restarted."), "{out}");
 }
 
-/// CT5 (guard, green today): a llama.cpp instance keeps the old lines.
+/// CT5: a llama.cpp instance's lines name llama-server; under the manager
+/// start and restart say it is starting, not that it has started (BLs).
 #[test]
 fn ct5_control_of_a_llama_cpp_instance_keeps_the_llama_server_wording() {
-    for (verb, line) in [
-        ("start", "llama-server started."),
-        ("stop", "llama-server stopped."),
-        ("restart", "llama-server restarted."),
+    for (verb, key) in [
+        ("start", "server-starting"),
+        ("stop", "server-stopped"),
+        ("restart", "server-restarting"),
     ] {
         // One child per verb: the test path is the same, the verb travels in the env.
         let path = "cli::tests::ct5_control_of_a_llama_cpp_instance_keeps_the_llama_server_wording";
@@ -11311,7 +11457,10 @@ fn ct5_control_of_a_llama_cpp_instance_keeps_the_llama_server_wording() {
             .expect("spawn");
         let out = String::from_utf8_lossy(&run.stdout).to_string();
         assert!(run.status.success(), "{verb}: {out}");
-        assert!(out.lines().any(|l| l == line), "{verb}: {out}");
+        assert!(
+            out.lines().any(|l| l == strings::t(key)),
+            "{verb}: no {key} line in {out}"
+        );
     }
 }
 

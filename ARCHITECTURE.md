@@ -3164,7 +3164,7 @@ since AU1 ("Unattended clients" below), `tune` (`Action::Tune`) for the instance
 - `pai instance-profile placement <p> <m> key=value… [key=]`: reads the entry from
   `GetInstanceProfile`'s pool text, applies the changes (`key=` removes a key) and sends the whole
   entry with that text as the revision; a `stale-revision` is reported, never retried silently.
-- `pai instance list` (id, label, instance profile, address, not converged with its reason, pending
+- `pai instance list` (id, label, instance profile, address, state, not converged with its reason, pending
   restart), `pai instance profile <id> <p>`, `pai instance address <id> [--host <h> | --clear-host]
   [--port <n>]`. The revision each needs is the text `pai` has just read, as the bff does.
 - Every write that re-renders prints its `running` instances (with the restart command) and its

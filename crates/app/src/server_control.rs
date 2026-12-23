@@ -1133,6 +1133,14 @@ impl Backend {
         }
     }
 
+    /// Instance `id`'s state. `Direct` has no manager to ask.
+    pub fn instance_status(&self, id: &str) -> Result<InstanceState, ClientError> {
+        match self {
+            Backend::Direct => Err(ClientError::Unavailable),
+            Backend::Manager(m) => m.client()?.status(id),
+        }
+    }
+
     /// BLs4: the reason of instance `id`'s failed run, for a caller with
     /// `control`. `Direct` has no manager, so there is nothing to ask; the
     /// manager answers no reason for a unit that is not failed, so the caller

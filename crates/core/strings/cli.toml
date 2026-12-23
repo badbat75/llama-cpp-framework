@@ -375,7 +375,9 @@ server-not-found-for-download = "llama-server was not found beside pai or in the
 server-not-started = "llama-server could not be started ({0}): {1}"
 server-profile-bad-id = "invalid server profile id `{0}`: use lowercase letters, digits and '-', starting with a letter or digit, up to 32 characters"
 server-restarted = "llama-server restarted."
+server-restarting = "llama-server is restarting: pai instance list shows its state."
 server-started = "llama-server started."
+server-starting = "llama-server is starting: pai instance list shows its state."
 server-stopped = "llama-server stopped."
 shape-not-read = "not read"
 shards = "{0} shards"
@@ -477,6 +479,11 @@ no-id-space = "The id source answered {0} times without drawing a free id: every
 # pair that is not the one on disk, the row `server show` takes from the
 # record, and the retirement of the server profile's two address keys.
 instance-list-restart = "(needs a restart)"
+instance-state-failed = "failed"
+instance-state-running = "running"
+instance-state-starting = "starting"
+instance-state-stopped = "stopped"
+instance-state-stopping = "stopping"
 show-label-address = "Address:"
 show-label-server-profile = "Server profile:"
 server-set-address-retired = "The address is the instance's, not the server profile's: run pai instance address <id> [--host <h> | --clear-host] [--port <n>], and pai instance list shows every instance's address."
@@ -1096,9 +1103,9 @@ strata-file-kept = "{0} is named by a Strata model profile: it is kept"
 strata-spec-needs-prefill = "A configuration needs a prefill chunk when its model profile sets speculative decoding"
 strata-spec-needs-prefill-in = "The configuration {0} needs a prefill chunk when its model profile sets speculative decoding"
 # The lines `pai control` prints for an instance that runs under Strata.
-server-started-strata = "Strata started."
+server-starting-strata = "Strata is starting: pai instance list shows its state."
 server-stopped-strata = "Strata stopped."
-server-restarted-strata = "Strata restarted."
+server-restarting-strata = "Strata is restarting: pai instance list shows its state."
 # The gateway's admin socket could not be opened (GS111g2): the web UI's synopsis is unavailable, the listeners go on.
 gateway-admin-socket = "the gateway's admin socket cannot be opened: the routing synopsis is unavailable"
 # A Strata model profile or configuration names an engine flag key its shape's program does not take: {0} is the key, {1} the shape.

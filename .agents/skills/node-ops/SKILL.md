@@ -14,7 +14,7 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
 - Services: `private-ai-manager` (owns every config write and check), `private-ai-bff` (:23601),
   `private-ai-gateway` (:8580, fronts every engine, `Bind = all`), `private-ai-observer`, and one unit per
   instance: `llama.cpp@<id>.service`, `strata@<id>.service`.
-- The instances and what they serve: `pai instance list` (name, instance profile, port),
+- The instances and what they serve: `pai instance list` (name, instance profile, port, state),
   `pai instance-profile list` (each profile, its server profile, the model profile entries it lists).
 - `:8580` is the gateway, not an engine; the OpenCode agents of this repo run on it, so an engine you
   restart is the model other agents are using. The engine's own port is the instance's
