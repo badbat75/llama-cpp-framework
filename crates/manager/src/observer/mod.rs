@@ -20,6 +20,13 @@ pub mod sampler;
 pub mod sensors; // GM2: the sensors' seams
 
 #[cfg(target_os = "linux")]
+pub mod speeds; // SH3: the gateway's journal lines, folded into the store
+
+#[cfg(all(test, target_os = "linux"))]
+#[path = "sh3_tests.rs"]
+mod sh3_tests;
+
+#[cfg(target_os = "linux")]
 pub mod store; // M4: the observer's SQLite store (rusqlite is a Linux-only dependency)
 
 #[cfg(test)]

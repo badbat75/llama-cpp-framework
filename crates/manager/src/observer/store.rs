@@ -8,11 +8,14 @@
 //! aside as `metrics.db.bad` and replaced.
 
 use super::sampler::Sampler;
+use super::speeds::{Batch, Feed, Position, SERIES_MAX};
 use pai_core::node_sample::{Bucket, History, TIERS};
-use rusqlite::{params, Connection, ErrorCode};
+use pai_core::speeds::{Step, TIERS as SPEED_TIERS};
+use rusqlite::{params, Connection, ErrorCode, OpenFlags, OptionalExtension, Transaction};
 use std::io;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
 /// The busy timeout in ms the store's connection waits on a store another
@@ -82,6 +85,162 @@ const TABLE_HELD: &str = "CREATE TABLE buckets (\
      count INTEGER NOT NULL, \
      PRIMARY KEY (series, tier, slot)) WITHOUT ROWID";
 
+/// The speeds' tables (SH3; DATA-MODEL.md 3.2), each as SQLite holds its
+/// creating statement, which the check of an existing store compares against.
+const SPEED_TABLES: [(&str, &str); 3] = [
+    (
+        "speed_series",
+        "CREATE TABLE speed_series (id INTEGER PRIMARY KEY, config TEXT NOT NULL, \
+         instance TEXT NOT NULL, engine TEXT NOT NULL, name TEXT NOT NULL, \
+         first INTEGER NOT NULL, last INTEGER NOT NULL, UNIQUE (config, instance))",
+    ),
+    (
+        "speeds",
+        "CREATE TABLE speeds (series INTEGER NOT NULL, tier INTEGER NOT NULL, \
+         start INTEGER NOT NULL, prompt_tokens REAL NOT NULL, prompt_s REAL NOT NULL, \
+         cached_tokens REAL NOT NULL, gen_tokens REAL NOT NULL, gen_s REAL NOT NULL, \
+         prompt_ctx REAL NOT NULL, gen_ctx REAL NOT NULL, answers INTEGER NOT NULL, \
+         untimed INTEGER NOT NULL, PRIMARY KEY (series, tier, start)) WITHOUT ROWID",
+    ),
+    (
+        "speed_cursor",
+        "CREATE TABLE speed_cursor (id INTEGER PRIMARY KEY CHECK (id = 1), \
+         cursor TEXT NOT NULL, at INTEGER NOT NULL)",
+    ),
+];
+
+/// What a commit writes of the speeds: the batch read since the last one,
+/// if any, and the time the rows expire at.
+struct SpeedsCommit {
+    batch: Option<Batch>,
+    now_s: u64,
+}
+
+/// The oldest start a speeds' tier keeps at `now_s`.
+pub(super) fn oldest_start(tier: &Step, now_s: u64) -> u64 {
+    (now_s / tier.step_s).saturating_sub(tier.steps - 1) * tier.step_s
+}
+
+/// The position the speeds of the store in `dir` go up to; None with no store,
+/// one to be set aside, or one that does not read.
+pub(super) fn speed_position(dir: &Path) -> Option<Position> {
+    let conn =
+        Connection::open_with_flags(dir.join(FILE), OpenFlags::SQLITE_OPEN_READ_WRITE).ok()?;
+    conn.busy_timeout(Duration::from_millis(BUSY_TIMEOUT_MS))
+        .ok()?;
+    match store_state(&conn, &mut OpenStats::default()) {
+        StoreState::Good => position(&conn).ok().flatten(),
+        StoreState::Replace | StoreState::Failed(_) => None,
+    }
+}
+
+fn position(conn: &Connection) -> rusqlite::Result<Option<Position>> {
+    conn.query_row(
+        "SELECT cursor, at FROM speed_cursor WHERE id = 1",
+        [],
+        |r| {
+            Ok(Position {
+                cursor: r.get(0)?,
+                at_us: r.get::<_, i64>(1)? as u64,
+            })
+        },
+    )
+    .optional()
+}
+
+/// The speeds' part of the transaction `tx`: the batch added when it was read
+/// after the position the store holds, so no line counts twice and a lost
+/// store is read again; then the bounds. Answers the position now held.
+fn insert_speeds(tx: &Transaction, speeds: &SpeedsCommit) -> rusqlite::Result<Option<Position>> {
+    for (name, held) in SPEED_TABLES {
+        tx.execute_batch(&held.replacen(
+            &format!("CREATE TABLE {name}"),
+            &format!("CREATE TABLE IF NOT EXISTS {name}"),
+            1,
+        ))?;
+    }
+    // The expiry's way to the old rows without reading them all.
+    tx.execute_batch("CREATE INDEX IF NOT EXISTS speeds_age ON speeds (tier, start)")?;
+    let held = position(tx)?;
+    if let Some(batch) = speeds.batch.as_ref().filter(|b| b.from == held) {
+        for ((config, instance), series) in &batch.series {
+            let id: i64 = tx.query_row(
+                "INSERT INTO speed_series (config, instance, engine, name, first, last) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT (config, instance) DO UPDATE SET \
+                 engine = excluded.engine, name = excluded.name, \
+                 first = min(first, excluded.first), last = max(last, excluded.last) \
+                 RETURNING id",
+                params![
+                    config,
+                    instance,
+                    series.engine,
+                    series.name,
+                    series.first_s as i64,
+                    series.last_s as i64,
+                ],
+                |r| r.get(0),
+            )?;
+            let mut stmt = tx.prepare_cached(
+                "INSERT INTO speeds VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12) \
+                 ON CONFLICT (series, tier, start) DO UPDATE SET \
+                 prompt_tokens = prompt_tokens + excluded.prompt_tokens, \
+                 prompt_s = prompt_s + excluded.prompt_s, \
+                 cached_tokens = cached_tokens + excluded.cached_tokens, \
+                 gen_tokens = gen_tokens + excluded.gen_tokens, \
+                 gen_s = gen_s + excluded.gen_s, \
+                 prompt_ctx = prompt_ctx + excluded.prompt_ctx, \
+                 gen_ctx = gen_ctx + excluded.gen_ctx, \
+                 answers = answers + excluded.answers, \
+                 untimed = untimed + excluded.untimed",
+            )?;
+            for ((tier, start), s) in &series.sums {
+                stmt.execute(params![
+                    id,
+                    *tier as i64,
+                    *start as i64,
+                    s.prompt_tokens,
+                    s.prompt_s,
+                    s.cached_tokens,
+                    s.gen_tokens,
+                    s.gen_s,
+                    s.prompt_ctx,
+                    s.gen_ctx,
+                    s.answers as i64,
+                    s.untimed as i64,
+                ])?;
+            }
+        }
+        tx.execute(
+            "INSERT OR REPLACE INTO speed_cursor (id, cursor, at) VALUES (1, ?1, ?2)",
+            params![batch.to.cursor, batch.to.at_us as i64],
+        )?;
+    }
+    for (tier, t) in SPEED_TIERS.iter().enumerate() {
+        tx.execute(
+            "DELETE FROM speeds WHERE tier = ?1 AND start < ?2",
+            params![tier as i64, oldest_start(t, speeds.now_s) as i64],
+        )?;
+    }
+    // The series past the bound go, the most silent first, with their rows;
+    // then the series with no row left. Each looks rows up by their series.
+    let gone: Vec<i64> = tx
+        .prepare(
+            "DELETE FROM speed_series WHERE id NOT IN \
+             (SELECT id FROM speed_series ORDER BY last DESC, id DESC LIMIT ?1) RETURNING id",
+        )?
+        .query_map([SERIES_MAX as i64], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    for id in gone {
+        tx.execute("DELETE FROM speeds WHERE series = ?1", [id])?;
+    }
+    tx.execute(
+        "DELETE FROM speed_series WHERE NOT EXISTS \
+         (SELECT 1 FROM speeds WHERE series = speed_series.id)",
+        [],
+    )?;
+    position(tx)
+}
+
 /// One stored row: the series' name, the tier's index and the bucket.
 type Row = (String, usize, Bucket);
 
@@ -104,8 +263,8 @@ pub fn save(dir: &Path, history: &History) -> io::Result<()> {
 fn write_rows(dir: &Path, rows: &[Row], fresh: bool) -> io::Result<()> {
     let mut stats = OpenStats::default();
     let mut conn = open_store(dir, &mut stats)?;
-    match insert_rows(&mut conn, rows, fresh) {
-        Ok(()) => Ok(()),
+    match insert_rows(&mut conn, rows, fresh, None) {
+        Ok(_) => Ok(()),
         Err(e) if is_bad_store(&e) => {
             // The store is corrupt or not a database after all: set it aside,
             // a fresh store takes its place, the write runs once more. The
@@ -114,7 +273,9 @@ fn write_rows(dir: &Path, rows: &[Row], fresh: bool) -> io::Result<()> {
             drop(conn);
             set_aside(dir)?;
             let mut conn = open_store(dir, &mut stats)?;
-            insert_rows(&mut conn, rows, fresh).map_err(store_error)
+            insert_rows(&mut conn, rows, fresh, None)
+                .map(|_| ())
+                .map_err(store_error)
         }
         Err(e) => Err(store_error(e)),
     }
@@ -122,7 +283,14 @@ fn write_rows(dir: &Path, rows: &[Row], fresh: bool) -> io::Result<()> {
 
 /// The rows into `conn`'s `buckets` table in one transaction: with `fresh`
 /// the table is emptied first, so the store then holds exactly these rows.
-fn insert_rows(conn: &mut Connection, rows: &[Row], fresh: bool) -> rusqlite::Result<()> {
+/// With `speeds`, theirs are written in the same transaction, and the position
+/// the store then holds is answered.
+fn insert_rows(
+    conn: &mut Connection,
+    rows: &[Row],
+    fresh: bool,
+    speeds: Option<&SpeedsCommit>,
+) -> rusqlite::Result<Option<Position>> {
     let tx = conn.transaction()?;
     tx.execute_batch(TABLE)?;
     if fresh {
@@ -150,8 +318,12 @@ fn insert_rows(conn: &mut Connection, rows: &[Row], fresh: bool) -> rusqlite::Re
             ])?;
         }
     }
+    let position = match speeds {
+        Some(speeds) => insert_speeds(&tx, speeds)?,
+        None => None,
+    };
     tx.commit()?;
-    Ok(())
+    Ok(position)
 }
 
 /// The opens and `PRAGMA quick_check` runs a store's open path makes: the
@@ -166,7 +338,7 @@ struct OpenStats {
 /// Opens `<dir>/metrics.db` for writing: the busy timeout, the page size of
 /// a new store ([`set_page_size`]) and the journal bound
 /// ([`set_journal_bound`]), then the journal mode. A file that is
-/// not a database, whose `buckets` table holds another schema, or whose data
+/// not a database, whose tables hold another schema, or whose data
 /// pages fail `PRAGMA quick_check` is set aside as `metrics.db.bad` (an
 /// older `.bad` gives way, and the WAL files go with the store they belong
 /// to) and a fresh store takes its place, checked once more like every open,
@@ -260,31 +432,33 @@ enum StoreState {
     Failed(rusqlite::Error),
 }
 
-/// The state of `conn`: the `buckets` table is absent (a fresh store takes
-/// the schema above) or its creating statement is `TABLE` as SQLite holds it
-/// (`TABLE_HELD`), and the data pages pass `PRAGMA quick_check`, run once per
-/// call: [`StoreState::Good`]. The file is not a database, the table holds
+/// The state of `conn`: each table is absent (a fresh store takes the schema
+/// above) or its creating statement is the one SQLite holds (`TABLE_HELD`,
+/// `SPEED_TABLES`), and the data pages pass `PRAGMA quick_check`, run once per
+/// call: [`StoreState::Good`]. The file is not a database, a table holds
 /// another schema, or the check answers anything but `ok`:
 /// [`StoreState::Replace`], set aside. A check that itself fails (the store
 /// locked by another connection, an I/O error): [`StoreState::Failed`], the
 /// store left as it is.
 fn store_state(conn: &Connection, stats: &mut OpenStats) -> StoreState {
-    match conn.query_row(
-        "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'buckets'",
-        [],
-        |row| row.get::<_, String>(0),
-    ) {
-        Ok(sql) => {
-            if sql != TABLE_HELD {
-                return StoreState::Replace;
+    for (name, held) in std::iter::once(("buckets", TABLE_HELD)).chain(SPEED_TABLES) {
+        match conn.query_row(
+            "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?1",
+            [name],
+            |row| row.get::<_, String>(0),
+        ) {
+            Ok(sql) => {
+                if sql != held {
+                    return StoreState::Replace;
+                }
             }
+            // No such table yet: a fresh store, or an earlier one.
+            Err(rusqlite::Error::QueryReturnedNoRows) => {}
+            // Not a database, or corrupt: set aside.
+            Err(e) if is_bad_store(&e) => return StoreState::Replace,
+            // Locked, or an I/O error: the store stays as it is.
+            Err(e) => return StoreState::Failed(e),
         }
-        // No `buckets` table yet: a fresh store.
-        Err(rusqlite::Error::QueryReturnedNoRows) => {}
-        // Not a database, or corrupt: set aside.
-        Err(e) if is_bad_store(&e) => return StoreState::Replace,
-        // Locked, or an I/O error: the store stays as it is.
-        Err(e) => return StoreState::Failed(e),
     }
     stats.quick_checks += 1;
     match conn.query_row("PRAGMA quick_check", [], |row| row.get::<_, String>(0)) {
@@ -433,6 +607,8 @@ pub struct Committer {
     wrote_all: bool,
     /// The write step: `None` writes the store.
     saver: Option<Saver>,
+    /// The speeds' batches, written with each commit (SH3).
+    speeds: Option<Arc<Feed>>,
     /// The last failed commit's error text, for the streak's line.
     last_error: Option<String>,
     /// The store's connection with the file's identity, held across commits
@@ -488,6 +664,7 @@ impl Committer {
             rows_written: 0,
             wrote_all: false,
             saver: None,
+            speeds: None,
             last_error: None,
             held: None,
             stats: OpenStats::default(),
@@ -521,6 +698,12 @@ impl Committer {
                 Outcome::Failed
             }
         }
+    }
+
+    /// The speeds' batches of `feed` are written with each commit (SH3).
+    pub fn with_speeds(mut self, feed: Arc<Feed>) -> Self {
+        self.speeds = Some(feed);
+        self
     }
 
     /// How many times this committer opened the store (M4e).
@@ -587,9 +770,14 @@ impl Committer {
         // The seam stands in for the store's write, borrowed so a panic in
         // it leaves the seam in place; the store's write runs on the
         // committer, the held connection being its.
+        // Taken even when the write fails: the lines are read again.
+        let speeds = self.speeds.as_ref().map(|feed| SpeedsCommit {
+            batch: feed.take(),
+            now_s,
+        });
         let result = match self.saver.as_ref() {
             Some(saver) => saver(),
-            None => self.write(&rows, write_all),
+            None => self.write(&rows, write_all, speeds.as_ref()),
         };
         match result {
             Ok(()) => {
@@ -618,7 +806,12 @@ impl Committer {
     /// afresh. A failed write lets the connection go, so the next commit
     /// opens afresh. A store that turns out corrupt or not a database is set
     /// aside, a fresh store takes its place and the write runs once more.
-    fn write(&mut self, rows: &[Row], fresh: bool) -> io::Result<()> {
+    fn write(
+        &mut self,
+        rows: &[Row],
+        fresh: bool,
+        speeds: Option<&SpeedsCommit>,
+    ) -> io::Result<()> {
         let path = self.dir.join(FILE);
         // The path gone, or naming another file, drops the held connection:
         // the next commit opens the file at the path afresh (M4e2).
@@ -636,9 +829,10 @@ impl Committer {
                 (conn, file_ident(&path)?)
             }
         };
-        match insert_rows(&mut conn, rows, fresh) {
-            Ok(()) => {
+        match insert_rows(&mut conn, rows, fresh, speeds) {
+            Ok(position) => {
                 self.held = Some(Held { conn, ident });
+                self.saved(position);
                 Ok(())
             }
             Err(e) if is_bad_store(&e) => {
@@ -650,12 +844,13 @@ impl Committer {
                 set_aside(&self.dir)?;
                 let mut reopened = open_store(&self.dir, &mut self.stats)?;
                 let reopened_ident = file_ident(&path)?;
-                match insert_rows(&mut reopened, rows, fresh) {
-                    Ok(()) => {
+                match insert_rows(&mut reopened, rows, fresh, speeds) {
+                    Ok(position) => {
                         self.held = Some(Held {
                             conn: reopened,
                             ident: reopened_ident,
                         });
+                        self.saved(position);
                         Ok(())
                     }
                     Err(e) => {
@@ -668,6 +863,13 @@ impl Committer {
                 self.held = None;
                 Err(store_error(e))
             }
+        }
+    }
+
+    /// Tells the feed the position the store holds after a commit.
+    fn saved(&self, position: Option<Position>) {
+        if let Some(feed) = &self.speeds {
+            feed.set_saved(position);
         }
     }
 }

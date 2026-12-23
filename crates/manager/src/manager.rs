@@ -1129,8 +1129,8 @@ fn observer_role() -> Result<i32, (i32, String)> {
         SystemMembers,
     };
     use crate::observer::sampler::{next_deadline, Sampler};
-    use crate::observer::store;
     use crate::observer::{check_euid, ConnLimit};
+    use crate::observer::{speeds, store};
     use crate::strings;
     use std::io;
     use std::os::unix::io::FromRawFd;
@@ -1213,7 +1213,20 @@ fn observer_role() -> Result<i32, (i32, String)> {
         .duration_since(SystemTime::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs());
     sampler.restore(store::load(&state_dir, started_s));
-    let mut committer = store::Committer::new(&state_dir, started_s);
+    // SH3: the gateway's journal lines, read on a thread of their own and
+    // written by the sampling thread's commit.
+    let feed = Arc::new(speeds::Feed::new(&state_dir));
+    speeds::start(
+        speeds::JournalReader {
+            program: dbus::journal_program().into(),
+            prefix: Vec::new(),
+            max_entries: 50_000,
+            kill_after: Duration::from_secs(5),
+            line_max: 64 * 1024,
+        },
+        Arc::clone(&feed),
+    );
+    let mut committer = store::Committer::new(&state_dir, started_s).with_speeds(feed);
     let mut streak = store::StreakLog::new();
     std::thread::spawn(move || {
         let mut next = Instant::now();

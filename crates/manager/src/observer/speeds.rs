@@ -1,0 +1,320 @@
+//! SH3 (ARCHITECTURE.md, "The history of the engines' speeds, and the live
+//! charts"): the gateway's journal lines, read after a cursor on a thread of
+//! their own and folded into sums; the committer writes them with the cursor in
+//! the transaction of its minute (`store.rs`). No request's text is kept.
+
+use super::runtime::BoundedLines;
+use super::store;
+use pai_core::speeds::{spread, Answer, Sums, TIERS};
+use serde_json::Value;
+use std::collections::{BTreeMap, HashMap};
+use std::io::{BufRead, BufReader};
+use std::path::{Path, PathBuf};
+use std::process::{ChildStdout, Command, Stdio};
+use std::sync::mpsc;
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{Duration, Instant, SystemTime};
+
+/// Seconds between two reads.
+const READ_EVERY: Duration = Duration::from_secs(60);
+/// How long the reader of a killed child may take to hand over what it read.
+const PICKUP: Duration = Duration::from_secs(1);
+/// The most series held, in a batch and in the store.
+pub const SERIES_MAX: usize = 128;
+/// The most characters of a served name.
+const NAME_MAX_CHARS: usize = 128;
+
+/// The journal read: the program is `journalctl` in the role; a test names
+/// another, `prefix` going before the argv.
+pub struct JournalReader {
+    pub program: PathBuf,
+    pub prefix: Vec<String>,
+    pub max_entries: usize,
+    pub kill_after: Duration,
+    pub line_max: usize,
+}
+
+/// Where the sums go up to: the last line's cursor and its time.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Position {
+    pub cursor: String,
+    pub at_us: u64,
+}
+
+/// One series of a batch: a configuration on an instance.
+#[derive(Debug, Default)]
+pub(super) struct Series {
+    pub engine: &'static str,
+    pub name: String,
+    pub first_s: u64,
+    pub last_s: u64,
+    /// By (tier, start of the step).
+    pub sums: BTreeMap<(usize, u64), Sums>,
+}
+
+/// What one read found: the series by (configuration, instance), read after
+/// `from` and ending at `to`.
+pub(super) struct Batch {
+    pub from: Option<Position>,
+    pub to: Position,
+    pub series: HashMap<(String, String), Series>,
+}
+
+#[derive(Default)]
+struct State {
+    /// The position the store holds, as last seen.
+    saved: Option<Position>,
+    batch: Option<Batch>,
+}
+
+/// The handoff between the reading thread and the committer.
+pub struct Feed(Mutex<State>);
+
+impl Feed {
+    /// The feed over the store in `dir`, at the position saved there.
+    pub fn new(dir: &Path) -> Self {
+        Feed(Mutex::new(State {
+            saved: store::speed_position(dir),
+            batch: None,
+        }))
+    }
+
+    fn state(&self) -> MutexGuard<'_, State> {
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// The batch waiting to be written, taken: a failed commit reads again.
+    pub(super) fn take(&self) -> Option<Batch> {
+        self.state().batch.take()
+    }
+
+    /// The position the store holds after a commit.
+    pub(super) fn set_saved(&self, saved: Option<Position>) {
+        self.state().saved = saved;
+    }
+}
+
+/// The reading thread: at once, then once a minute, until the process ends.
+pub fn start(reader: JournalReader, feed: Arc<Feed>) {
+    std::thread::spawn(move || loop {
+        let now_s = SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs());
+        read(&reader, &feed, now_s);
+        std::thread::sleep(READ_EVERY);
+    });
+}
+
+/// One minute's read at the wall time `now_s`.
+pub fn read(reader: &JournalReader, feed: &Feed, now_s: u64) {
+    let from = feed.state().saved.clone();
+    // A saved time past now is a clock set ahead and since corrected: it
+    // counts as now, or every line would be skipped until the clock passed it.
+    let now_us = now_s.saturating_mul(1_000_000);
+    if let Some(p) = from.as_ref().filter(|p| p.at_us > now_us) {
+        let to = Position {
+            cursor: p.cursor.clone(),
+            at_us: now_us,
+        };
+        feed.state().batch = Some(Batch {
+            from,
+            to,
+            series: HashMap::new(),
+        });
+        return;
+    }
+    let since = |p: &Position| format!("--since=@{}", p.at_us / 1_000_000);
+    let start = match &from {
+        None => "--since=-30d".to_string(),
+        Some(p) if super::valid_cursor(&p.cursor) => format!("--after-cursor={}", p.cursor),
+        Some(p) => since(p),
+    };
+    let mut read = run(reader, &start, from.clone(), now_s);
+    // A cursor journalctl refuses: the saved time stands in for it.
+    if let (Err(Refused), Some(p)) = (&read, &from) {
+        read = run(reader, &since(p), from.clone(), now_s);
+    }
+    if let Ok(Some(batch)) = read {
+        feed.state().batch = Some(batch);
+    }
+}
+
+/// journalctl ended with a failure of its own.
+struct Refused;
+
+/// One child: its batch, None when it gave no new line or could not run. A
+/// child killed at the time or entry bound keeps what it wrote.
+fn run(
+    reader: &JournalReader,
+    start: &str,
+    from: Option<Position>,
+    now_s: u64,
+) -> Result<Option<Batch>, Refused> {
+    let child = Command::new(&reader.program)
+        .args(&reader.prefix)
+        .args([
+            "-u",
+            "private-ai-gateway.service",
+            "-o",
+            "json",
+            "--output-fields=MESSAGE",
+            "--no-pager",
+            "-q",
+            start,
+        ])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn();
+    let Ok(mut child) = child else {
+        return Ok(None);
+    };
+    let stdout = child.stdout.take().expect("the child's stdout is piped");
+    let (max_entries, line_max) = (reader.max_entries, reader.line_max);
+    let (tx, rx) = mpsc::channel();
+    let at = Instant::now();
+    std::thread::spawn(move || {
+        let _ = tx.send(fold(stdout, from, now_s, max_entries, line_max));
+    });
+    let folded = rx.recv_timeout(reader.kill_after).ok();
+    // A child whose output ended on its own is waited for, so its exit
+    // status is its own.
+    let mut status = None;
+    if matches!(folded, Some((_, false))) {
+        loop {
+            match child.try_wait() {
+                Ok(None) if at.elapsed() < reader.kill_after => {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                Ok(done) => break status = done,
+                Err(_) => break,
+            }
+        }
+    }
+    if status.is_none() {
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+    if status.is_some_and(|s| !s.success()) {
+        return Err(Refused);
+    }
+    let folded = folded.or_else(|| rx.recv_timeout(PICKUP).ok());
+    Ok(folded.and_then(|(batch, _)| batch))
+}
+
+/// The lines of `stdout` later than `from` and not later than now, at most
+/// `max_entries` of them; true when that bound ended the read.
+fn fold(
+    stdout: ChildStdout,
+    from: Option<Position>,
+    now_s: u64,
+    max_entries: usize,
+    line_max: usize,
+) -> (Option<Batch>, bool) {
+    let after_us = from.as_ref().map_or(0, |p| p.at_us);
+    let now_us = now_s.saturating_mul(1_000_000);
+    let mut lines = BoundedLines::new(BufReader::new(stdout), line_max);
+    let mut series = HashMap::new();
+    let mut to: Option<Position> = None;
+    let mut taken = 0;
+    let mut line = String::new();
+    while taken < max_entries {
+        line.clear();
+        if matches!(lines.read_line(&mut line), Ok(0) | Err(_)) {
+            break;
+        }
+        let Ok(entry) = serde_json::from_str::<Value>(&line) else {
+            continue;
+        };
+        let cursor = entry["__CURSOR"].as_str();
+        let at_us = entry["__REALTIME_TIMESTAMP"]
+            .as_str()
+            .and_then(|s| s.parse::<u64>().ok());
+        let (Some(cursor), Some(at_us)) = (cursor, at_us) else {
+            continue;
+        };
+        // The journal does not always honour a cursor, so the time decides;
+        // a line of the future is never the position.
+        if at_us <= after_us || at_us > now_us || !super::valid_cursor(cursor) {
+            continue;
+        }
+        taken += 1;
+        let at_max = to.as_ref().map_or(after_us, |p| p.at_us).max(at_us);
+        to = Some(Position {
+            cursor: cursor.to_string(),
+            at_us: at_max,
+        });
+        if let Some(message) = entry["MESSAGE"].as_str() {
+            add(&mut series, message, at_us, now_s);
+        }
+    }
+    let batch = to.map(|to| Batch { from, to, series });
+    (batch, taken >= max_entries)
+}
+
+/// One message into the batch, when it is the line of a good answer.
+fn add(all: &mut HashMap<(String, String), Series>, message: &str, end_us: u64, now_s: u64) {
+    let Ok(m) = serde_json::from_str::<Value>(message) else {
+        return;
+    };
+    if m["event"] != "request" || m["outcome"] != "done" {
+        return;
+    }
+    let (Some(config), Some(backend), Some(name), Some(ms)) = (
+        m["config"].as_str(),
+        m["backend"].as_str(),
+        m["model"].as_str(),
+        m["ms"].as_u64(),
+    ) else {
+        return;
+    };
+    let Some((engine, instance)) = ["llama.cpp", "strata"].into_iter().find_map(|engine| {
+        let id = backend.strip_prefix(engine)?.strip_prefix('-')?;
+        Some((engine, id))
+    }) else {
+        return;
+    };
+    if !pai_core::ids::is_generated_id(config)
+        || !pai_core::paths::valid_instance_id(instance)
+        || name.chars().count() > NAME_MAX_CHARS
+        || name.chars().any(char::is_control)
+    {
+        return;
+    }
+    let answer = Answer {
+        end_us,
+        ms,
+        prompt_n: m["prompt_n"].as_u64(),
+        prompt_ms: m["prompt_ms"].as_f64(),
+        cache_n: m["cache_n"].as_u64(),
+        predicted_n: m["predicted_n"].as_u64(),
+        predicted_ms: m["predicted_ms"].as_f64(),
+    };
+    let end_s = end_us / 1_000_000;
+    let key = (config.to_string(), instance.to_string());
+    // The bound holds within a batch too: the most silent series gives way.
+    if all.len() >= SERIES_MAX && !all.contains_key(&key) {
+        let silent = all.iter().min_by_key(|(_, s)| s.last_s);
+        if let Some(silent) = silent.map(|(key, _)| key.clone()) {
+            all.remove(&silent);
+        }
+    }
+    let series = all.entry(key).or_insert_with(|| Series {
+        first_s: end_s,
+        ..Series::default()
+    });
+    series.engine = engine;
+    series.name = name.to_string();
+    series.first_s = series.first_s.min(end_s);
+    series.last_s = series.last_s.max(end_s);
+    for (tier, t) in TIERS.iter().enumerate() {
+        let oldest = store::oldest_start(t, now_s);
+        for (start, sums) in spread(&answer, t.step_s) {
+            if start >= oldest {
+                *series.sums.entry((tier, start)).or_default() += sums;
+            }
+        }
+    }
+}

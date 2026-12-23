@@ -215,3 +215,5 @@ the isolated e2e phases, `PAI_TEST_ISOLATED_BOUND_MS`) is in `crates/README.md` 
 - A new field on the gateway's `Answer`, `Backend` or `Model` breaks the literals in its unit-test files (`admin_tests.rs`, `gw5_review_tests.rs`, `probe_tests.rs`, `synopsis_tests.rs`): the stubs cover them too.
 - Fake `journalctl` as `/bin/sh <script> <dir>` through the reader's program and prefix, so no file just written is executed (no ETXTBSY). The real one, given a cursor it no longer holds, exits 0 from the nearest entry.
 - fe's `startAt` clears `pai-cards:*`: a test of remembered state arrives again with `navigate`, never `cleanup()` plus `startAt`.
+- A fresh observer `Committer`'s first commit replaces `buckets` with the sampler's history: a test of kept buckets restores the sampler first, as `observer_role` does.
+- A slice that changes when the gateway reads the engines reruns `tests/lt1b_speeds.rs` whole: its read counts pin the rule.

@@ -81,6 +81,8 @@ pub mod slot_restore;
 #[cfg(test)]
 pub(crate) mod slot_fake;
 pub mod slot_state;
+// The speeds' history: its steps and the spread of one answer over the time it took (SH3).
+pub mod speeds;
 pub mod strata_cfg;
 // The import of a `strata.conf` and its `PROFILE` run config into a Strata server profile, model
 // profile and Shadow (ARCHITECTURE.md, "Import of a `strata.conf`", (9), S8b).

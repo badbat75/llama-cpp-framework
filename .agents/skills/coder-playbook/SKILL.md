@@ -186,3 +186,6 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills". The 
 - A bff SSE upstream reads through `logs::read_frames` and counts in `logs::StreamSlots`; a row rebuilt from a peer's JSON first checks the item is an object.
 - A new switching figure goes in `gateway_cfg::SWITCH_KEYS` and in the page's `SWITCH` table (`GatewayBindSection.tsx`), which holds its own bounds and defaults; the names are also listed in `cli.toml`'s `gateway-setting-invalid` and api-contract.md.
 - A hand-written section loop over INI text goes through `ini::split_bom`: a reader that sees a first section its check does not is a bypass.
+- A new focusable element that a poll can remove goes in GatewayRoutes' `holdFocus` selector, on the failed-read path too.
+- A new `button` rule in index.css stays below `.jump ul button` (0,1,2), or NodeHistory70b's forced-colours test goes red.
+- A one-frame bff read of the gateway that must tell `unknown-read` apart uses `logs::read_frames`; `observer::converse` folds it into `BadFrame`.
