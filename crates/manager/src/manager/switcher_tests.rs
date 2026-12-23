@@ -1197,3 +1197,161 @@ fn gw6b_a_persons_stop_of_the_target_wins_while_starting() {
     r.run(903, 905, &["big"]);
     assert_eq!(r.calls(), ["stop a", "start b", "start b"]);
 }
+
+// SW2: the figures, changed while the switcher runs
+
+fn secs(n: u64) -> Duration {
+    Duration::from_secs(n)
+}
+
+impl Rig {
+    fn figures(&mut self, change: impl FnOnce(&mut Figures)) {
+        let mut figures = Figures::default();
+        change(&mut figures);
+        self.sw.set_figures(figures);
+    }
+}
+
+#[test]
+fn sw2_the_default_figures_are_the_settings_defaults() {
+    let of = |member: &str| {
+        let keys = pai_core::gateway_cfg::SWITCH_KEYS;
+        let key = keys.iter().find(|k| k.member == member).expect(member);
+        u64::from(key.default)
+    };
+    let expected = Figures {
+        stay: secs(of("switchStay")),
+        cooling: secs(of("switchCooling")),
+        close: secs(of("switchClose")),
+        stop: secs(of("switchStop")),
+        start: secs(of("switchStart")),
+        retry_after: of("switchRetryAfter"),
+    };
+    assert_eq!(Figures::default(), expected);
+}
+
+#[test]
+fn sw2_a_stay_changed_meanwhile_rules_the_next_judgement() {
+    // Lowered below the time already passed.
+    let mut r = Rig::pair();
+    r.run(0, 60, &["big"]);
+    assert!(r.peek(60).closed.is_empty());
+    r.figures(|f| f.stay = secs(30));
+    r.step(61);
+    assert_eq!(r.peek(61).closed, ["a"], "shorter");
+
+    // Raised before the old one ends: still counted from the same start.
+    let mut r = Rig::pair();
+    r.run(0, 100, &["big"]);
+    r.figures(|f| f.stay = secs(300));
+    r.run(101, 299, &["big"]);
+    assert!(r.peek(299).closed.is_empty(), "longer");
+    r.step(300);
+    assert_eq!(r.peek(300).closed, ["a"], "at 300 s");
+}
+
+#[test]
+fn sw2_a_close_under_way_follows_a_changed_limit() {
+    // Closed at second 120; `peek` never confirms.
+    let mut r = Rig::draining();
+    r.figures(|f| f.close = secs(30));
+    for t in 122..=149 {
+        r.peek(t);
+        r.step(t);
+    }
+    assert_eq!(r.peek(149).closed, ["a"], "under 30 s");
+    r.step(150);
+    assert!(r.peek(150).closed.is_empty(), "30 s");
+}
+
+#[test]
+fn sw2_a_stop_under_way_follows_a_changed_limit() {
+    let mut r = Rig::draining();
+    r.run(122, 200, &["big"]);
+    r.figures(|f| f.stop = secs(500));
+    // The stop was asked at second 122.
+    r.run(201, 621, &["big"]);
+    assert_eq!(verdict(&r.peek(621), "big"), Verdict::Wait, "under 500 s");
+    r.run(622, 623, &["big"]);
+    assert_refused(&r.peek(623), "big", "engine-failed");
+}
+
+#[test]
+fn sw2_a_load_under_way_follows_a_changed_limit() {
+    // Start asked at second 123.
+    let mut r = Rig::starting();
+    r.run(124, 300, &["big"]);
+    r.figures(|f| f.start = secs(100));
+    r.run(301, 301, &["big"]);
+    assert_eq!(r.calls(), ["stop a", "start b", "stop b"], "shorter");
+
+    let mut r = Rig::starting();
+    r.figures(|f| f.start = secs(900));
+    r.run(124, 1022, &["big"]);
+    assert_eq!(r.calls(), ["stop a", "start b"], "longer: under 900 s");
+    r.run(1023, 1024, &["big"]);
+    assert_eq!(r.calls(), ["stop a", "start b", "stop b"], "at 900 s");
+}
+
+/// `b` failed to start at second 124 and `a` is back, running, at second 126.
+fn cooling_b() -> Rig {
+    let mut r = Rig::starting();
+    r.node.set("b", UnitState::Failed);
+    r.run(124, 124, &["big"]);
+    r.node.set("b", UnitState::Inactive);
+    r.run(125, 125, &["big"]);
+    assert_eq!(r.calls(), ["stop a", "start b", "stop b", "start a"]);
+    r.node.set("a", UnitState::Active);
+    r.run(126, 300, &["big"]);
+    assert_refused(&r.peek(300), "big", "engine-cooling");
+    r
+}
+
+#[test]
+fn sw2_a_cooling_already_running_follows_a_changed_pause() {
+    let mut r = cooling_b();
+    r.figures(|f| f.cooling = secs(30));
+    r.run(301, 303, &["big"]);
+    assert_eq!(r.calls()[4..], ["stop a"], "a shorter pause has ended");
+
+    let mut r = cooling_b();
+    r.figures(|f| f.cooling = secs(1000));
+    r.run(301, 800, &["big"]);
+    assert_eq!(
+        verdict(&r.peek(800), "big"),
+        Verdict::Refused {
+            key: "engine-cooling",
+            retry_after: 124 + 1000 - 800,
+        },
+        "a longer pause, counted from the failure"
+    );
+    assert_eq!(r.calls().len(), 4, "still cooling past 600 s");
+    r.run(801, 1130, &["big"]);
+    assert_eq!(r.calls()[4..], ["stop a"], "cooled");
+}
+
+#[test]
+fn sw2_retry_after_is_the_figure_where_no_timer_ends_the_refusal() {
+    let mut r = Rig::new(vec![member("b", "big")]);
+    r.figures(|f| f.retry_after = 7);
+    let answer = r.sync(1, "g", &["nobody's"], &[]);
+    assert_eq!(
+        verdict(&answer, "nobody's"),
+        Verdict::Refused {
+            key: "engine-not-startable",
+            retry_after: 7,
+        }
+    );
+
+    let mut r = Rig::draining();
+    r.node.refuse.insert("stop a".into());
+    r.figures(|f| f.retry_after = 7);
+    r.run(122, 122, &["big"]);
+    assert_eq!(
+        verdict(&r.peek(123), "big"),
+        Verdict::Refused {
+            key: "engine-failed",
+            retry_after: 7,
+        }
+    );
+}

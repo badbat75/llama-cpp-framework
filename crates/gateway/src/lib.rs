@@ -49,6 +49,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use pai_core::client::{ClientError, GatewayConfig};
+use pai_core::gateway_cfg::SWITCH_KEYS;
 
 use affinity::Affinity;
 use balance::Load;
@@ -58,6 +59,9 @@ use state::{Answer, Backend, BackendState};
 
 /// The bound one probe of a backend may take, as the design gives it.
 const DEFAULT_PROBE_BOUND: Duration = Duration::from_secs(2);
+
+/// The most `SwitchHeld` allows: what the connections cap reserves, fixed at the start.
+const MOST_HELD: usize = SWITCH_KEYS[7].highest as usize;
 
 /// The bounds of the relay and of the listener (ARCHITECTURE.md, "The relay" and
 /// "The listener"). `Limits::DESIGN` holds the design's figures; a test injects
@@ -86,7 +90,8 @@ pub struct Limits {
     /// (GQ7a); `None` is the switch off, whatever the three figures say.
     pub keepalive: Option<Keepalive>,
     /// How many requests may be held for an engine switch without a place (GW7a2);
-    /// one more is answered 429.
+    /// one more is answered 429. The manager's figure, once given, replaces this one
+    /// and the two that follow.
     pub held: usize,
     /// The longest a request is held, from its arrival.
     pub hold: Duration,
@@ -112,9 +117,9 @@ impl Limits {
         first_byte: Duration::from_secs(3600),
         header_timeout: Duration::from_secs(30),
         max_head: 64 * 1024,
-        // in_flight + queue_length + held + 32: the routes that take no place,
-        // like GET /v1/models and /health, get the 32 (GQ1).
-        connections: 32 + 256 + 16 + 32,
+        // in_flight + queue_length + the most held + 32: the routes that take no
+        // place, like GET /v1/models and /health, get the 32 (GQ1).
+        connections: 32 + 256 + MOST_HELD + 32,
         stop_grace: Duration::from_secs(5),
         stall: Duration::from_secs(30),
         affinity_ttl: Duration::from_secs(3600),
@@ -166,8 +171,6 @@ pub(crate) struct Shared {
     queue: Arc<tokio::sync::Semaphore>,
     /// The requests waiting for a place now.
     waiting: AtomicUsize,
-    /// The places of the held requests that gave their place back (hold.rs).
-    held_slots: Arc<tokio::sync::Semaphore>,
     /// The requests held for an engine now.
     holding: AtomicUsize,
     /// Told at each change a held request is judged by: a pull, a probe, a sync.
@@ -212,6 +215,8 @@ struct Table {
     gate: sync::Gate,
     /// The held requests by the profile and key id they want (hold.rs).
     wants: BTreeMap<(String, Option<String>), usize>,
+    /// The held requests that gave their place back (hold.rs).
+    held_slots: usize,
 }
 
 impl Gateway {
@@ -227,7 +232,6 @@ impl Gateway {
                 places: Arc::new(tokio::sync::Semaphore::new(Limits::DESIGN.in_flight)),
                 queue: Arc::new(tokio::sync::Semaphore::new(Limits::DESIGN.queue_length)),
                 waiting: AtomicUsize::new(0),
-                held_slots: Arc::new(tokio::sync::Semaphore::new(Limits::DESIGN.held)),
                 holding: AtomicUsize::new(0),
                 changed: tokio::sync::watch::Sender::new(()),
                 sync_asked: tokio::sync::Notify::new(),
@@ -248,7 +252,6 @@ impl Gateway {
         shared.limits = limits;
         shared.places = Arc::new(tokio::sync::Semaphore::new(limits.in_flight));
         shared.queue = Arc::new(tokio::sync::Semaphore::new(limits.queue_length));
-        shared.held_slots = Arc::new(tokio::sync::Semaphore::new(limits.held));
         // GW5c: the sticky table idles out at the limits' TTL, the file's
         // `AffinityTtl`; the table is empty here, so rebuilding it loses none.
         shared

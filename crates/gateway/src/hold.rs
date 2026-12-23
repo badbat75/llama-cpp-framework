@@ -19,7 +19,8 @@ use crate::router::refusal;
 use crate::traffic::Phase;
 use crate::Shared;
 
-/// The `Retry-After` of the refusals that no verdict gives one.
+/// The `Retry-After` of the refusals that no verdict gives one, until the manager
+/// gives another.
 pub(crate) const RETRY: u64 = 30;
 
 /// One held request. It counts in [`crate::Gateway::held`] and its profile is
@@ -29,9 +30,9 @@ pub(crate) struct Held {
     shared: Arc<Shared>,
     /// What is wanted: the profile and the key's id.
     want: (String, Option<String>),
-    /// Its place among the bounded ones, once it gave its `InFlight` place back.
-    slot: Option<OwnedSemaphorePermit>,
-    /// Until when the close that holds it lets it keep its place.
+    /// Counted among the bounded ones, once it gave its `InFlight` place back.
+    slot: bool,
+    /// Since when a close has let it keep its place.
     grace: Option<Instant>,
     /// The manager was silent already when the hold began.
     came_silent: bool,
@@ -77,7 +78,7 @@ impl Held {
         let held = Held {
             shared: shared.clone(),
             want: (profile, line.key.clone()),
-            slot: None,
+            slot: false,
             grace: None,
             came_silent,
             answers: table.gate.answers(),
@@ -119,7 +120,10 @@ impl Held {
 
 impl Drop for Held {
     fn drop(&mut self) {
-        let ended = self.shared.lock().unwant(&self.want);
+        let mut table = self.shared.lock();
+        let ended = table.unwant(&self.want);
+        table.held_slots -= usize::from(self.slot);
+        drop(table);
         self.shared.holding.fetch_sub(1, Ordering::SeqCst);
         self.waiting.held.store(false, Ordering::SeqCst);
         // The manager keeps a refusal while the want lasts: it is told at once,
@@ -132,8 +136,8 @@ impl Drop for Held {
 
 /// Waits while a request for `model` is held. It returns once the request has a
 /// place and there is something to choose (or to refuse as the choice does): `None`.
-/// Otherwise it returns the refusal that ends the hold. The 15 minutes count from the
-/// request's arrival, however often it is held.
+/// Otherwise it returns the refusal that ends the hold. The longest wait counts from
+/// the request's arrival, however often it is held.
 pub(crate) async fn wait(
     shared: &Arc<Shared>,
     line: &mut RequestLine,
@@ -142,12 +146,13 @@ pub(crate) async fn wait(
     held: &mut Option<Held>,
 ) -> Option<Response<axum::body::Body>> {
     let limits = shared.limits;
-    let end = line.started + limits.hold;
     loop {
         // Subscribed before the judgement, so that no change is missed.
         let mut changes = shared.changed.subscribe();
         let now = Instant::now();
         let stance = shared.stance(model);
+        let figures = shared.lock().gate.figures(&limits);
+        let end = line.started + figures.wait;
         let Stance::Hold { profile, closed } = stance else {
             if place.is_none() {
                 // Let go: a place again, at the back of the queue's order, with no
@@ -155,7 +160,7 @@ pub(crate) async fn wait(
                 let next = shared.places.clone().acquire_owned();
                 match tokio::time::timeout_at(end.into(), next).await {
                     Ok(Ok(permit)) => *place = Some(permit),
-                    _ => return Some(busy(line)),
+                    _ => return Some(busy(line, figures.retry_after)),
                 }
             }
             return None;
@@ -178,11 +183,11 @@ pub(crate) async fn wait(
             return Some(unavailable(
                 "model_unavailable",
                 t("gateway-model-unavailable"),
-                RETRY,
+                figures.retry_after,
             ));
         }
         if now >= end {
-            return Some(busy(line));
+            return Some(busy(line, figures.retry_after));
         }
         let mut wake = end;
         if let Some(since) = since {
@@ -193,18 +198,23 @@ pub(crate) async fn wait(
             wake = wake.min(at);
         }
         if place.is_some() {
-            let grace = *hold.grace.get_or_insert(now + limits.close_grace);
+            let grace = *hold.grace.get_or_insert(now) + figures.close;
             if closed && now < grace {
                 wake = wake.min(grace);
             } else {
-                if hold.slot.is_none() {
-                    let Ok(slot) = shared.held_slots.clone().try_acquire_owned() else {
+                if !hold.slot {
+                    // A count, so that a lower figure refuses only the next.
+                    let mut table = shared.lock();
+                    let full = table.held_slots >= figures.held;
+                    table.held_slots += usize::from(!full);
+                    drop(table);
+                    if full {
                         if let Some(wait) = line.wait.take() {
                             wait.forget();
                         }
-                        return Some(too_many());
-                    };
-                    hold.slot = Some(slot);
+                        return Some(too_many(figures.retry_after));
+                    }
+                    hold.slot = true;
                 }
                 hold.grace = None;
                 *place = None;
@@ -238,16 +248,16 @@ fn verdict(key: &str, retry: u64) -> Response<axum::body::Body> {
     unavailable(code, message, retry)
 }
 
-fn busy(line: &mut RequestLine) -> Response<axum::body::Body> {
+fn busy(line: &mut RequestLine, retry: u64) -> Response<axum::body::Body> {
     line.outcome = Some("wait-timeout");
-    unavailable("engine_busy", t("gateway-engine-busy"), RETRY)
+    unavailable("engine_busy", t("gateway-engine-busy"), retry)
 }
 
-fn too_many() -> Response<axum::body::Body> {
+fn too_many(retry: u64) -> Response<axum::body::Body> {
     let status = StatusCode::TOO_MANY_REQUESTS;
     let message = t("gateway-too-many-waiting");
     with_retry(
         refusal(status, "rate_limit_error", "too_many_waiting", message),
-        RETRY,
+        retry,
     )
 }

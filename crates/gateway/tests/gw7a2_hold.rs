@@ -177,13 +177,13 @@ async fn listed(rig: &Rig) -> Vec<String> {
 }
 
 #[test]
-fn gw7a2_the_designs_bounds_are_16_held_15_minutes_5_seconds_and_16_more_connections() {
+fn gw7a2_the_designs_bounds_are_16_held_15_minutes_5_seconds_and_256_more_connections() {
     let design = Limits::DESIGN;
     assert_eq!(design.held, 16);
     assert_eq!(design.hold, Duration::from_secs(15 * 60));
     assert_eq!(design.close_grace, Duration::from_secs(5));
     assert_eq!(design.manager_silence, Duration::from_secs(15));
-    assert_eq!(design.connections, 32 + 256 + 16 + 32);
+    assert_eq!(design.connections, 32 + 256 + 256 + 32);
 }
 
 #[tokio::test]
@@ -862,4 +862,206 @@ async fn gw7a2_a_client_retrying_a_refused_want_makes_a_bounded_number_of_syncs(
         syncs <= most,
         "{syncs} syncs for {retries} retries, at most {most}"
     );
+}
+
+// SW3: the figures the manager gives in the answer's `hold` member.
+
+/// An answer closing `closed`, with `hold` as its member of that name.
+fn holding(closed: &[&str], hold: Value) -> String {
+    json!({"epoch": 1, "closed": closed, "verdicts": [], "hold": hold}).to_string()
+}
+
+#[tokio::test]
+async fn sw3_a_shorter_wait_ends_a_request_already_held() {
+    let rig = node(vec![stopped(B, ALPHA).await], limits(|_| {})).await;
+    let arrived = Instant::now();
+    let (addr, auth) = (rig.addr, rig.bearer());
+    let waiter = tokio::spawn(async move {
+        let body = json!({"model": "alpha", "messages": []}).to_string();
+        let bound = Duration::from_secs(13);
+        let headers = [("authorization", auth.as_str())];
+        let live = send_within(bound, addr, "POST", CHAT, &headers, body.into_bytes()).await?;
+        let status = live.status;
+        let retry = live
+            .headers
+            .get("retry-after")
+            .map(|v| v.to_str().unwrap().to_string());
+        let text = String::from_utf8_lossy(&live.all().await).into_owned();
+        Ok::<_, String>((status, retry, text))
+    });
+    held(&rig, 1).await;
+    // The least the wait may be, and less than the manager's silence.
+    sync(&rig, holding(&[], json!({"wait": 10})));
+    let got = waiter
+        .await
+        .expect("the request")
+        .expect("still held past the answer's wait");
+    assert_refused(got, 503, "engine_busy", "30");
+    assert!(
+        arrived.elapsed() >= Duration::from_secs(10),
+        "from the arrival: {:?}",
+        arrived.elapsed()
+    );
+}
+
+#[tokio::test]
+async fn sw3_a_longer_wait_keeps_a_request_already_held() {
+    let rig = node(
+        vec![stopped(B, ALPHA).await],
+        limits(|l| l.hold = Duration::from_millis(500)),
+    )
+    .await;
+    let mut waiter = ask(&rig, CHAT, "alpha");
+    held(&rig, 1).await;
+    sync(&rig, holding(&[], json!({"wait": 3600})));
+    let early = tokio::time::timeout(Duration::from_millis(900), &mut waiter).await;
+    assert!(early.is_err(), "ended at the gateway's own wait: {early:?}");
+    assert_eq!(rig.gateway.held(), 1);
+    waiter.abort();
+}
+
+#[tokio::test]
+async fn sw3_a_lower_held_refuses_the_next_and_keeps_the_present_ones() {
+    let rig = node(vec![stopped(B, ALPHA).await], limits(|_| {})).await;
+    let present: Vec<Answered> = (0..3).map(|_| ask(&rig, CHAT, "alpha")).collect();
+    held(&rig, 3).await;
+    sync(&rig, holding(&[], json!({"held": 2, "retry_after": 41})));
+    let over = done(ask(&rig, CHAT, "alpha")).await;
+    assert_refused(over, 429, "too_many_waiting", "41");
+    assert_eq!(rig.gateway.held(), 3);
+    assert!(
+        present.iter().all(|w| !w.is_finished()),
+        "one was turned away"
+    );
+
+    present[0].abort();
+    present[1].abort();
+    held(&rig, 1).await;
+    let next = ask(&rig, CHAT, "alpha");
+    held(&rig, 2).await;
+    // The figures last given hold while the manager does not answer.
+    rig.gateway
+        .apply_sync(Err(ClientError::Unavailable), Instant::now());
+    let over = done(ask(&rig, CHAT, "alpha")).await;
+    assert_refused(over, 429, "too_many_waiting", "41");
+    present[2].abort();
+    next.abort();
+}
+
+#[tokio::test]
+async fn sw3_a_higher_held_admits_more_than_the_gateways_own() {
+    let rig = node(vec![stopped(B, ALPHA).await], limits(|l| l.held = 1)).await;
+    sync(&rig, holding(&[], json!({"held": 3})));
+    let waiters: Vec<Answered> = (0..3).map(|_| ask(&rig, CHAT, "alpha")).collect();
+    held(&rig, 3).await;
+    let over = done(ask(&rig, CHAT, "alpha")).await;
+    assert_refused(over, 429, "too_many_waiting", "30");
+    waiters.iter().for_each(JoinHandle::abort);
+}
+
+#[tokio::test]
+async fn sw3_the_answers_retry_after_is_on_engine_busy() {
+    let rig = node(
+        vec![stopped(B, ALPHA).await],
+        limits(|l| l.hold = Duration::from_millis(100)),
+    )
+    .await;
+    sync(&rig, holding(&[], json!({"retry_after": 41})));
+    let got = done(ask(&rig, CHAT, "alpha")).await;
+    assert_refused(got, 503, "engine_busy", "41");
+}
+
+#[tokio::test]
+async fn sw3_the_closes_grace_is_the_answers_for_a_request_already_held() {
+    let up = Upstream::start(&["alpha"], json_answer("{}")).await;
+    let embed = Upstream::start(&["embed"], json_answer("{}")).await;
+    let rows = vec![
+        row(A, up.addr, "running", true, ALPHA),
+        row(C, embed.addr, "running", false, EMBED),
+    ];
+    let rig = node(
+        rows,
+        limits(|l| {
+            l.in_flight = 1;
+            l.queue_length = 0;
+            l.close_grace = Duration::from_millis(500);
+        }),
+    )
+    .await;
+    rig.gateway.probe_round().await;
+    sync(&rig, answer(&[A], &[]));
+    let waiter = ask(&rig, CHAT, "alpha");
+    held(&rig, 1).await;
+    let since = Instant::now();
+    sync(&rig, holding(&[A], json!({"close": 60})));
+    // Past the gateway's own grace.
+    tokio::time::sleep_until((since + Duration::from_millis(900)).into()).await;
+    let got = done(ask(&rig, EMBEDDINGS, "embed")).await;
+    assert_refused(got, 429, "too_many_requests", "1");
+    waiter.abort();
+}
+
+#[tokio::test]
+async fn sw3_an_answer_with_no_hold_or_members_out_of_range_changes_nothing() {
+    let up = Upstream::start(&["alpha"], json_answer("{}")).await;
+    let embed = Upstream::start(&["embed"], json_answer("{}")).await;
+    for hold in [
+        None,
+        Some(json!({"close": 4, "wait": 9, "held": 0, "retry_after": 0})),
+        Some(json!({"close": 61, "wait": 3601, "held": 257, "retry_after": 3601})),
+        Some(json!({"close": "60", "wait": -1, "held": 2.5, "retry_after": null})),
+        Some(json!("60")),
+    ] {
+        let what = format!("{hold:?}");
+        let rows = vec![
+            row(A, up.addr, "running", true, ALPHA),
+            row(C, embed.addr, "running", false, EMBED),
+        ];
+        let rig = node(
+            rows,
+            limits(|l| {
+                l.in_flight = 1;
+                l.queue_length = 0;
+                l.held = 1;
+                l.hold = Duration::from_secs(1);
+                l.close_grace = Duration::from_millis(50);
+            }),
+        )
+        .await;
+        rig.gateway.probe_round().await;
+        match hold {
+            None => sync(&rig, answer(&[A], &[])),
+            Some(hold) => sync(&rig, holding(&[A], hold)),
+        }
+        assert_eq!(
+            report(&rig)["epoch"],
+            json!(1),
+            "{what}: the answer is taken"
+        );
+        let first = ask(&rig, CHAT, "alpha");
+        held(&rig, 1).await;
+        // Its own grace passes and the place is free again.
+        let freed = tokio::time::timeout(Duration::from_millis(600), async {
+            while done(ask(&rig, EMBEDDINGS, "embed")).await.0 != 200 {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await;
+        assert!(freed.is_ok(), "{what}: the place was never given back");
+        let over = done(ask(&rig, CHAT, "alpha")).await;
+        assert_refused(over, 429, "too_many_waiting", "30");
+        assert_refused(done(first).await, 503, "engine_busy", "30");
+    }
+}
+
+#[tokio::test]
+async fn sw3_a_member_out_of_range_leaves_the_others_obeyed() {
+    let rig = node(vec![stopped(B, ALPHA).await], limits(|l| l.held = 1)).await;
+    let hold = json!({"close": 4, "wait": 9, "held": 2, "retry_after": 41});
+    sync(&rig, holding(&[], hold));
+    let waiters: Vec<Answered> = (0..2).map(|_| ask(&rig, CHAT, "alpha")).collect();
+    held(&rig, 2).await;
+    let over = done(ask(&rig, CHAT, "alpha")).await;
+    assert_refused(over, 429, "too_many_waiting", "41");
+    waiters.iter().for_each(JoinHandle::abort);
 }

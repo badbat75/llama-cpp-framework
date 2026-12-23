@@ -412,6 +412,19 @@ pub async fn send(
     headers: &[(&str, &str)],
     body: Vec<u8>,
 ) -> Result<Live, String> {
+    send_within(WAIT, addr, method, path, headers, body).await
+}
+
+/// [`send`] with the head's bound given, for an answer the gateway keeps longer
+/// than `WAIT`.
+pub async fn send_within(
+    bound: Duration,
+    addr: SocketAddr,
+    method: &str,
+    path: &str,
+    headers: &[(&str, &str)],
+    body: Vec<u8>,
+) -> Result<Live, String> {
     let stream = TcpStream::connect(addr).await.map_err(|e| e.to_string())?;
     let (mut sender, connection) = http1::handshake(TokioIo::new(stream))
         .await
@@ -430,7 +443,7 @@ pub async fn send(
     let request = request
         .body(Full::new(Bytes::from(body)))
         .map_err(|e| e.to_string())?;
-    let response = tokio::time::timeout(WAIT, sender.send_request(request))
+    let response = tokio::time::timeout(bound, sender.send_request(request))
         .await
         .map_err(|_| "no answer head within the bound".to_string())?
         .map_err(|e| e.to_string())?;

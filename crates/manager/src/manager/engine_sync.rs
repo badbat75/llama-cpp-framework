@@ -9,7 +9,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use pai_core::client::InstanceSwitching;
 use pai_core::engine::Engine;
-use pai_core::gateway_cfg::{row_name, row_of};
+use pai_core::gateway_cfg::{figures, row_name, row_of};
 use serde_json::{json, Value};
 
 use super::gateway::{gateway_models, served_profiles, strata_models, switching};
@@ -17,7 +17,9 @@ use super::service::{
     models_view, read_record, record_key, rekeying_refusal, AsRequester, Authority, Manager,
     ManagerError, Resolver, ServiceControl, ServiceError,
 };
-use super::switcher::{Answer, Member, Node, Record, Report, Slots, Switcher, Verdict, Want};
+use super::switcher::{
+    Answer, Figures, Member, Node, Record, Report, Slots, Switcher, Verdict, Want,
+};
 
 /// The bytes of one report.
 const REPORT_MAX_BYTES: usize = 64 * 1024;
@@ -39,6 +41,8 @@ pub(super) struct Switching {
     /// What the rows show, left after each use of the switcher under a lock of its own: a
     /// start waits for `writing` with the switcher held, and the rows must still answer.
     shown: Mutex<Option<InstanceSwitching>>,
+    /// The answer's `hold`: the gateway's figures of the file as last read.
+    hold: Mutex<Value>,
 }
 
 impl Default for Switching {
@@ -52,6 +56,7 @@ impl Default for Switching {
             clock: Box::new(move || wall + started.elapsed()),
             state: Mutex::new(None),
             shown: Mutex::new(None),
+            hold: Mutex::new(hold_of("")),
         }
     }
 }
@@ -129,12 +134,20 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         }
         let report =
             parse_report(report).ok_or(ManagerError::Io(std::io::ErrorKind::InvalidData))?;
+        self.read_figures();
         let node = Snapshot {
             members: self.switch_members(),
             node: self.switch_node(),
         };
         let answer = self.switcher(|now, s| s.report(now, &report, &node));
-        Ok(answer_json(&answer).to_string())
+        let mut answer = answer_json(&answer);
+        answer["hold"] = self
+            .switching
+            .hold
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        Ok(answer.to_string())
     }
 
     /// The switcher's clock, in place of the wall clock at the start plus the monotonic time.
@@ -172,6 +185,23 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         answer
     }
 
+    /// Hands the switcher the figures of `gateway.ini`, read outside its mutex. No file:
+    /// the defaults. A file that cannot be read: the figures it had.
+    fn read_figures(&self) {
+        let path = crate::paths::system_config_dir().join("gateway.ini");
+        let text = match std::fs::read_to_string(path) {
+            Ok(text) => text,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+            Err(_) => return,
+        };
+        *self
+            .switching
+            .hold
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = hold_of(&text);
+        self.switcher(|_, s| s.set_figures(figures_of(&text)));
+    }
+
     /// The switch the rows show.
     pub(super) fn shown_switch(&self) -> Option<InstanceSwitching> {
         self.switching
@@ -188,6 +218,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
 
     /// One round of the switcher's thread.
     pub fn switch_round(&self, slots: &dyn Slots) {
+        self.read_figures();
         let read = || {
             // With no switch under way and nothing marked there is nothing to start.
             if self.switcher(|_, s| s.is_idle()) && !any_marked() {
@@ -309,6 +340,18 @@ fn upgrading(path: &std::path::Path) -> bool {
             .is_ok_and(|age| age < UPGRADE_HOLD),
         Err(e) => e.kind() != std::io::ErrorKind::NotFound,
     }
+}
+
+/// The manager's figures in the text of `gateway.ini`.
+fn figures_of(text: &str) -> Figures {
+    Figures::of(figures(text).switch.map(|figure| figure.effective))
+}
+
+/// The gateway's figures in the text of `gateway.ini`, as the answer gives them.
+fn hold_of(text: &str) -> Value {
+    let [_, _, _, close, _, _, wait, held, retry_after] =
+        figures(text).switch.map(|figure| figure.effective);
+    json!({"close": close, "wait": wait, "held": held, "retry_after": retry_after})
 }
 
 fn instance_ids(record: &str) -> BTreeSet<String> {

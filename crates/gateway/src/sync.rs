@@ -8,12 +8,49 @@ use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use pai_core::client::ClientError;
+use pai_core::gateway_cfg::{SwitchKey, SWITCH_KEYS};
 use serde_json::{json, Value};
 
-use crate::{hold, log, Shared};
+use crate::{hold, log, Limits, Shared};
 
 /// The pace while something is closed or wanted.
 const CLOSED_PACE: Duration = Duration::from_secs(1);
+
+/// What rules a held request now.
+#[derive(Clone, Copy)]
+pub(crate) struct Figures {
+    pub close: Duration,
+    pub wait: Duration,
+    pub held: usize,
+    /// Seconds.
+    pub retry_after: u64,
+}
+
+/// The members of an answer's `hold`: `None` leaves the gateway's own.
+#[derive(Default, Clone, Copy)]
+struct Given {
+    close: Option<u32>,
+    wait: Option<u32>,
+    held: Option<u32>,
+    retry_after: Option<u32>,
+}
+
+impl Given {
+    /// Each member is judged alone, by its setting's bounds.
+    fn parse(hold: &Value) -> Given {
+        let [_, _, _, close, _, _, wait, held, retry_after] = SWITCH_KEYS;
+        let read = |name: &str, key: SwitchKey| {
+            let value = i64::try_from(hold[name].as_u64()?).ok()?;
+            key.judge(value).ok()
+        };
+        Given {
+            close: read("close", close),
+            wait: read("wait", wait),
+            held: read("held", held),
+            retry_after: read("retry_after", retry_after),
+        }
+    }
+}
 
 #[derive(Default)]
 pub(crate) struct Gate {
@@ -31,9 +68,22 @@ pub(crate) struct Gate {
     answers: u64,
     /// The last good answer's refusals: each profile with its key and `Retry-After`.
     refused: BTreeMap<String, (String, u64)>,
+    /// The last good answer's `hold`.
+    hold: Given,
 }
 
 impl Gate {
+    /// The figures of the moment: the last good answer's, else those of `limits`.
+    pub(crate) fn figures(&self, limits: &Limits) -> Figures {
+        let secs = |value: u32| Duration::from_secs(value.into());
+        Figures {
+            close: self.hold.close.map_or(limits.close_grace, secs),
+            wait: self.hold.wait.map_or(limits.hold, secs),
+            held: self.hold.held.map_or(limits.held, |held| held as usize),
+            retry_after: self.hold.retry_after.map_or(hold::RETRY, u64::from),
+        }
+    }
+
     /// Whether `name` gets no new request.
     pub(crate) fn blocks(&self, name: &str) -> bool {
         self.closed.contains(name) || self.reopening.contains_key(name)
@@ -82,6 +132,7 @@ impl Gate {
         self.failing = false;
         self.answers += 1;
         self.refused = answer.refused;
+        self.hold = answer.hold;
         reopens
     }
 
@@ -103,6 +154,7 @@ struct Answered {
     closed: BTreeSet<String>,
     ready: Vec<String>,
     refused: BTreeMap<String, (String, u64)>,
+    hold: Given,
 }
 
 impl Answered {
@@ -127,6 +179,7 @@ impl Answered {
         Some(Answered {
             ready,
             refused,
+            hold: Given::parse(&value["hold"]),
             epoch: value.get("epoch")?.as_u64()?,
             closed: value
                 .get("closed")?

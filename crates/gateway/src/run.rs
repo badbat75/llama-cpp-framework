@@ -175,8 +175,8 @@ pub fn load_config(path: &Path, log: &dyn LogSink) -> Result<Config, (i32, Strin
 
 /// The limits a parsed file sets: its five figures (GQ2a, GW5c) and its
 /// keepalive (GQ7a), the rest the design's (`Limits::DESIGN`). The connections
-/// cap is the places, the queue, the held (GW7a2) and the 32 routes that take
-/// no place (GQ1, GQ2a).
+/// cap is the places, the queue, the most that may be held (GW7a2) and the 32
+/// routes that take no place (GQ1, GQ2a).
 pub fn limits_from(config: &Config) -> Limits {
     Limits {
         // The file's figures (GQ2a, GW5c): the places, the queue over them,
@@ -194,11 +194,11 @@ pub fn limits_from(config: &Config) -> Limits {
             interval: Duration::from_secs(u64::from(config.keepalive_interval)),
             count: config.keepalive_count,
         }),
-        // in_flight + queue_length + held + 32: the routes that take no place,
+        // in_flight + queue_length + the most held + 32: the routes that take no place,
         // like GET /v1/models and /health, get the 32 (GQ1, GQ2a).
         connections: config.in_flight as usize
             + config.queue_length as usize
-            + Limits::DESIGN.held
+            + crate::MOST_HELD
             + 32,
         ..Limits::DESIGN
     }

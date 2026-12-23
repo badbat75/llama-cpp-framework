@@ -21,8 +21,8 @@ use tokio::net::TcpStream;
 
 const WAIT: Duration = Duration::from_secs(10);
 
-/// `InFlight` 1 and `QueueLength` 0: a cap of 1 + 0 + 16 held + 32 connections.
-const CAP: usize = 49;
+/// `InFlight` 1 and `QueueLength` 0: a cap of 1 + 0 + 256 held + 32 connections.
+const CAP: usize = 289;
 
 fn free_port() -> u16 {
     TcpListener::bind("127.0.0.1:0")
@@ -192,15 +192,15 @@ async fn bl4d_a_the_connection_cap_is_one_for_every_socket_of_the_set() {
     for addr in addrs {
         until_200(addr, &key.text).await;
     }
-    // A cap's worth of kept-alive connections on each socket; every answered one
-    // still holds its place.
+    // More than half the cap of kept-alive connections on each socket, so that the
+    // two together pass it; every answered one still holds its place.
     let request = format!(
         "GET /v1/models HTTP/1.1\r\nHost: gateway\r\nAuthorization: Bearer {}\r\n\r\n",
         key.text
     );
     let mut asked = tokio::task::JoinSet::new();
     for addr in addrs {
-        for _ in 0..CAP {
+        for _ in 0..CAP / 2 + 16 {
             let mut stream = TcpStream::connect(addr).await.expect("connects");
             stream.write_all(request.as_bytes()).await.expect("written");
             asked.spawn(async move {

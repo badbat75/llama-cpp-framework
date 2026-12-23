@@ -20,6 +20,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
+use pai_core::gateway_cfg::SWITCH_KEYS;
+
 use super::service::{ServiceError, UnitState};
 
 /// One instance as the manager sees it: its record section, its models and its unit.
@@ -77,18 +79,44 @@ pub struct Answer {
     pub verdicts: Vec<(String, Verdict)>,
 }
 
-/// Each limit of the design's state table.
-const STAY: Duration = Duration::from_secs(120);
-const CLOSE_LIMIT: Duration = Duration::from_secs(5);
-const STOP_LIMIT: Duration = Duration::from_secs(340);
-const START_LIMIT: Duration = Duration::from_secs(670);
-const COOLING: Duration = Duration::from_secs(600);
+/// The figures that rule a switch (ARCHITECTURE.md "The switching figures as settings").
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Figures {
+    pub stay: Duration,
+    pub cooling: Duration,
+    pub close: Duration,
+    pub stop: Duration,
+    pub start: Duration,
+    /// Seconds.
+    pub retry_after: u64,
+}
+
+impl Figures {
+    /// The manager's figures among the values of [`SWITCH_KEYS`], in the table's order.
+    pub fn of(values: [u32; SWITCH_KEYS.len()]) -> Self {
+        let [stay, _idle, cooling, close, stop, start, _wait, _held, retry_after] =
+            values.map(u64::from);
+        Figures {
+            stay: Duration::from_secs(stay),
+            cooling: Duration::from_secs(cooling),
+            close: Duration::from_secs(close),
+            stop: Duration::from_secs(stop),
+            start: Duration::from_secs(start),
+            retry_after,
+        }
+    }
+}
+
+impl Default for Figures {
+    fn default() -> Self {
+        Figures::of(SWITCH_KEYS.map(|key| key.default))
+    }
+}
+
 const SESSION_SILENCE: Duration = Duration::from_secs(15);
 const MAX_SESSIONS: usize = 16;
 /// The key ids one want keeps: a gateway's invented ones take no more memory.
 const MAX_KEYS: usize = 1024;
-/// The `Retry-After` of a refusal that no timer ends.
-const RETRY_AFTER: u64 = 30;
 
 const NOT_STARTABLE: &str = "engine-not-startable";
 const FAILED: &str = "engine-failed";
@@ -209,12 +237,13 @@ enum Phase {
 #[derive(Default)]
 pub struct Switcher {
     epoch: u64,
+    figures: Figures,
     phase: Phase,
     sessions: BTreeMap<String, Session>,
     wants: BTreeMap<String, Wanted>,
     /// When each active member was first seen so.
     active_since: BTreeMap<String, Duration>,
-    /// Targets not to be started before an instant.
+    /// When each target that failed did so: it is not started before the pause has passed.
     cooling: BTreeMap<String, Duration>,
     records: Vec<Record>,
     /// The instances of the last report or step, for [`Self::shown`].
@@ -236,6 +265,19 @@ impl Switcher {
             epoch: now.as_secs(),
             ..Switcher::default()
         }
+    }
+
+    /// The figures every judgement from now on goes by.
+    pub fn set_figures(&mut self, figures: Figures) {
+        self.figures = figures;
+    }
+
+    /// What is left of the pause of a target that failed.
+    fn cooling_left(&self, now: Duration, name: &str) -> Option<Duration> {
+        let failed = *self.cooling.get(name)?;
+        (failed + self.figures.cooling)
+            .checked_sub(now)
+            .filter(|left| !left.is_zero())
     }
 
     /// The verb: remember what the session says, answer the state.
@@ -347,14 +389,13 @@ impl Switcher {
         };
         let startable = || serving().filter(|m| eligible(members, m));
         if startable().next().is_none() {
-            return refused(NOT_STARTABLE, RETRY_AFTER);
+            return refused(NOT_STARTABLE, self.figures.retry_after);
         }
         if let Some(key) = self.wants.get(profile).and_then(|w| w.refused) {
-            return refused(key, RETRY_AFTER);
+            return refused(key, self.figures.retry_after);
         }
-        let left = |until: Option<&Duration>| until.and_then(|u| u.checked_sub(now));
-        if startable().all(|m| left(self.cooling.get(&m.name)).is_some()) {
-            let soonest = serving().filter_map(|m| left(self.cooling.get(&m.name)));
+        if startable().all(|m| self.cooling_left(now, &m.name).is_some()) {
+            let soonest = serving().filter_map(|m| self.cooling_left(now, &m.name));
             let secs = soonest.min().map_or(0, |d| d.as_secs());
             return refused("engine-cooling", secs);
         }
@@ -400,7 +441,7 @@ impl Switcher {
                     m.serves(profile)
                         && m.is_down()
                         && eligible(members, m)
-                        && !self.cooling.get(&m.name).is_some_and(|until| *until > now)
+                        && self.cooling_left(now, &m.name).is_none()
                         && others_up(members, m).next().is_some()
                 })
                 .min_by_key(|m| (others_up(members, m).count(), &m.name))?;
@@ -508,14 +549,18 @@ impl Switcher {
                 switch,
                 after_target,
                 since,
-            } => restoring(now, node, &members, switch, after_target, since),
+            } => {
+                let limit = self.figures.stop;
+                restoring(now, node, &members, switch, after_target, since, limit)
+            }
         };
     }
 
     fn observe(&mut self, now: Duration, members: &[Member]) {
         self.expire_sessions(now);
         self.end_wants();
-        self.cooling.retain(|_, until| *until > now);
+        let pause = self.figures.cooling;
+        self.cooling.retain(|_, failed| *failed + pause > now);
         let active = |name: &str| find(members, name).is_some_and(|m| m.state == UnitState::Active);
         self.active_since.retain(|name, _| active(name));
         for m in members.iter().filter(|m| m.state == UnitState::Active) {
@@ -528,11 +573,11 @@ impl Switcher {
         let stayed = |m: &Member| {
             self.active_since
                 .get(&m.name)
-                .is_some_and(|since| now.saturating_sub(*since) >= STAY)
+                .is_some_and(|since| now.saturating_sub(*since) >= self.figures.stay)
         };
         target.may_start()
             && target.is_down()
-            && !self.cooling.contains_key(&target.name)
+            && self.cooling_left(now, &target.name).is_none()
             && others_up(members, target).all(|m| {
                 m.state == UnitState::Active
                     && !m.rekeying
@@ -628,7 +673,7 @@ impl Switcher {
             return Phase::Idle;
         }
         if !self.confirmed(now) || others.iter().any(|m| m.state != UnitState::Active) {
-            return match now.saturating_sub(since) < CLOSE_LIMIT {
+            return match now.saturating_sub(since) < self.figures.close {
                 true => Phase::Closing(switch, since),
                 false => Phase::Idle,
             };
@@ -668,7 +713,7 @@ impl Switcher {
             self.log(&switch, "abandoned");
             return restore(switch, false, now);
         }
-        if now.saturating_sub(since) < STOP_LIMIT {
+        if now.saturating_sub(since) < self.figures.stop {
             return Phase::Stopping(switch, since);
         }
         self.fail_stop(now, &switch);
@@ -678,7 +723,7 @@ impl Switcher {
     fn fail_stop(&mut self, now: Duration, switch: &Switch) {
         self.log(switch, "failed");
         self.refuse(&switch.profiles, FAILED);
-        self.cooling.insert(switch.target.clone(), now + COOLING);
+        self.cooling.insert(switch.target.clone(), now);
     }
 
     fn start_target(&mut self, now: Duration, node: &mut dyn Node, switch: Switch) -> Phase {
@@ -710,7 +755,9 @@ impl Switcher {
                 return Phase::Idle;
             }
             Some(UnitState::Failed) | None => {}
-            _ if now.saturating_sub(since) < START_LIMIT => return Phase::Starting(switch, since),
+            _ if now.saturating_sub(since) < self.figures.start => {
+                return Phase::Starting(switch, since)
+            }
             _ => {}
         }
         self.fail_start(now, node, &switch);
@@ -721,7 +768,7 @@ impl Switcher {
         self.log(switch, "failed");
         // A stop that cannot be asked leaves the cooling to hold the target.
         let _ = node.stop(&switch.target);
-        self.cooling.insert(switch.target.clone(), now + COOLING);
+        self.cooling.insert(switch.target.clone(), now);
     }
 
     fn refuse(&mut self, profiles: &[String], key: &'static str) {
@@ -779,6 +826,7 @@ fn restoring(
     mut switch: Switch,
     mut after_target: bool,
     since: Duration,
+    limit: Duration,
 ) -> Phase {
     let target = find(members, &switch.target);
     let up = target.is_some_and(|m| matches!(m.state, UnitState::Active | UnitState::Activating));
@@ -799,7 +847,7 @@ fn restoring(
             !down
         });
     }
-    if switch.asked.is_empty() || now.saturating_sub(since) >= STOP_LIMIT {
+    if switch.asked.is_empty() || now.saturating_sub(since) >= limit {
         return Phase::Idle;
     }
     Phase::Restoring {

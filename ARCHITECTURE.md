@@ -4070,7 +4070,7 @@ One engine per instance, profiles unchanged; an instance outside any group, or w
 
 **The director (step 14)**: the same report and answer. Each node's manager stays the one that decides for its node; the director forwards a gateway's wants to the node it picks and adds each gateway as a session, so a close waits for all of them to confirm it. A running instance on any node is preferred to a switch.
 
-### The switching figures as settings (SW, `PLAN.md` step 51, user 2026-12-23): designed 2026-12-23, not built
+### The switching figures as settings (SW, `PLAN.md` step 51, user 2026-12-23): designed 2026-12-23, SW1 to SW3 built
 
 **User, 2026-12-23**, on the figures that rule a switch: "these parameters can be configurable in the gateway's settings". Every default is today's value, an idle engine leaving "at once" included.
 Nine keys of `gateway.ini` `[Gateway]`, nine more members of the one `gateway` node setting ("Waiting for a place"): the same Save, verb, revision and permission. All are whole numbers.
@@ -5467,7 +5467,7 @@ director's node settings (step 14: the director forwards these verbs unchanged t
    target when the request's peer is not loopback, which makes this remote lock-out impossible but means closing the LAN needs a shell on
    the machine. A LAN IP the browser cannot route to stays possible under both.
 
-### The session's idle limit as a setting (ST, `PLAN.md` step 52, user 2026-12-23): designed 2026-12-23, not built
+### The session's idle limit as a setting (ST, `PLAN.md` step 52, user 2026-12-23): designed 2026-12-23, ST1 built
 
 **User, 2026-12-23**: "the timeout of the authenticated session must be configurable too". Today: `IDLE`, 30 minutes, in `crates/bff/src/session.rs`, the only limit a session has.
 

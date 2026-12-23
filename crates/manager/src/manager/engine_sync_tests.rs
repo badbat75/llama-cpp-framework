@@ -1543,3 +1543,138 @@ fn gw6e_5_a_record_that_cannot_be_looked_at_holds() {
         );
     });
 }
+
+// ── SW2: the figures of `gateway.ini` ───────────────────────────────
+
+fn gateway_ini(lines: &str) {
+    write(
+        crate::paths::system_config_dir(),
+        "gateway.ini",
+        &format!("[Gateway]\n{lines}"),
+    );
+}
+
+impl Rig {
+    /// The `Retry-After` answered for a profile nothing serves.
+    fn retry_after(&self) -> u64 {
+        let answer = self.sync(&["ffffffff"]);
+        answer["verdicts"][0]["retry_after"]
+            .as_u64()
+            .unwrap_or_else(|| panic!("a refusal: {answer}"))
+    }
+}
+
+#[test]
+fn sw2_each_line_of_gateway_ini_is_its_own_figure() {
+    let text = "[Gateway]\nSwitchStay = 11\nSwitchIdle = 12\nSwitchCooling = 31\n\
+                SwitchClose = 14\nSwitchStop = 415\nSwitchStart = 216\nSwitchWait = 17\n\
+                SwitchHeld = 18\nSwitchRetryAfter = 19\n";
+    let secs = Duration::from_secs;
+    let expected = super::super::switcher::Figures {
+        stay: secs(11),
+        cooling: secs(31),
+        close: secs(14),
+        stop: secs(415),
+        start: secs(216),
+        retry_after: 19,
+    };
+    assert_eq!(super::figures_of(text), expected);
+}
+
+/// The last change is followed by a round and no report before it: the round reads the file.
+#[test]
+fn sw2_a_changed_stay_rules_the_next_round() {
+    isolated("sw2_a_changed_stay_rules_the_next_round", || {
+        let _root = root();
+        let r = pair();
+        gateway_ini("SwitchStay = 500\nSwitchIdle = 3600\n");
+        r.round();
+        r.advance(200);
+        r.sync(&[BIG]);
+        r.round();
+        assert_eq!(r.sync(&[BIG])["closed"], json!([]), "200 s of 500");
+        gateway_ini("SwitchStay = 100\nSwitchIdle = 3600\n");
+        r.round();
+        assert_eq!(r.sync(&[BIG])["closed"], json!([name(A)]), "200 s of 100");
+    });
+}
+
+#[test]
+fn sw2_the_verb_reads_the_file_and_without_one_the_defaults_hold() {
+    isolated(
+        "sw2_the_verb_reads_the_file_and_without_one_the_defaults_hold",
+        || {
+            let _root = root();
+            let r = pair();
+            assert_eq!(r.retry_after(), 30, "no file");
+            gateway_ini("SwitchRetryAfter = 7\n");
+            assert_eq!(r.retry_after(), 7, "the file, with no restart");
+            std::fs::remove_file(crate::paths::system_config_dir().join("gateway.ini"))
+                .expect("remove");
+            assert_eq!(r.retry_after(), 30, "the file gone");
+        },
+    );
+}
+
+#[test]
+fn sw2_a_refused_line_reads_as_its_own_default_and_leaves_the_others() {
+    isolated(
+        "sw2_a_refused_line_reads_as_its_own_default_and_leaves_the_others",
+        || {
+            let _root = root();
+            let r = pair();
+            for line in ["0", "3601", "soon"] {
+                gateway_ini("SwitchRetryAfter = 7\n");
+                assert_eq!(r.retry_after(), 7, "before {line}");
+                gateway_ini(&format!("SwitchRetryAfter = {line}\n"));
+                assert_eq!(r.retry_after(), 30, "{line}");
+            }
+            gateway_ini("SwitchStay = -1\nSwitchRetryAfter = 7\n");
+            assert_eq!(r.retry_after(), 7, "a good line beside a refused one");
+        },
+    );
+}
+
+#[test]
+fn sw2_an_unreadable_file_keeps_the_figures_it_had() {
+    isolated("sw2_an_unreadable_file_keeps_the_figures_it_had", || {
+        let _root = root();
+        let r = pair();
+        gateway_ini("SwitchRetryAfter = 7\n");
+        assert_eq!(r.retry_after(), 7);
+        let file = crate::paths::system_config_dir().join("gateway.ini");
+        std::fs::remove_file(&file).expect("remove");
+        std::fs::create_dir(&file).expect("a folder in its place");
+        assert_eq!(r.retry_after(), 7, "as it had");
+        r.round();
+        assert_eq!(r.retry_after(), 7, "after a round too");
+    });
+}
+
+// ── SW3: the gateway's figures in the answer ────────────────────────
+
+#[test]
+fn sw3_the_answer_gives_the_gateway_its_four_figures() {
+    isolated("sw3_the_answer_gives_the_gateway_its_four_figures", || {
+        let _root = root();
+        let r = pair();
+        let defaults = json!({"close": 5, "wait": 900, "held": 16, "retry_after": 30});
+        assert_eq!(r.sync(&[])["hold"], defaults, "no gateway.ini");
+        let file = |wait: u32| {
+            write(
+                crate::paths::system_config_dir(),
+                "gateway.ini",
+                &format!(
+                    "[Gateway]\nSwitchClose = 12\nSwitchWait = {wait}\nSwitchHeld = 40\n\
+                     SwitchRetryAfter = 45\n"
+                ),
+            )
+        };
+        file(1200);
+        let set = json!({"close": 12, "wait": 1200, "held": 40, "retry_after": 45});
+        assert_eq!(r.sync(&[])["hold"], set, "the file's lines");
+        file(9);
+        let refused = json!({"close": 12, "wait": 900, "held": 40, "retry_after": 45});
+        assert_eq!(r.sync(&[])["hold"], refused, "a line past its range");
+    });
+}

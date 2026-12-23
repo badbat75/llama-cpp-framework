@@ -459,7 +459,7 @@ async fn gq1a_11_the_design_queue_is_256_tickets_for_30_s() {
 
 #[tokio::test]
 async fn gq1a_12_the_design_connections_are_places_plus_queue_plus_32() {
-    assert_eq!(Limits::DESIGN.connections, 336);
+    assert_eq!(Limits::DESIGN.connections, 576);
 }
 
 /// GQ1b: the first-byte clock of the relay starts when the request has its place,
