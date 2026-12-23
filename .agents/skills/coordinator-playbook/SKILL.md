@@ -194,6 +194,7 @@ Rules are in `AGENTS.md` and `PLAN.md`. Format of this file: `AGENTS.md`, under 
 - The role agents are Claude subagents (user, 2026-12-22: Sonnet, the designer and architect Opus). If OpenCode runs come back, read this file's history before 2026-12-23: never `--standalone`, never under `timeout`, brief from a file, a run that waits on a background job never exits.
 - An agent reported "completed" while it waits on its own background run has not reported yet: wait for its hand-back.
 - Deploy from a clean worktree (`~/.cache/private-ai/wt-deploy`), never from the shared tree while others work; packaging Strata there needs `private-ai-rocm` in its `dist/`. An engine built at a ref that is not a release may need a patch's context line refreshed, in that worktree only.
+- Installing the framework restarts the gateway, which cuts any answer still running after 5 s (the client sees `TransferEncodingError`; twice on the user, 2026-12-23). Before `xtask install` wait until `pai_gateway_in_flight` and `pai_gateway_queued` at `http://127.0.0.1:8580/metrics` have been 0 for 30 s (`~/.cache/private-ai/release-2.99.8/wait-gateway-idle.sh`, already in the deploy script).
 - Run the workspace suite early before a release, not as its last step; after a long day check the disk and clean both target dirs.
 - A measurement on the GPUs compares only with the same request (prompt, seed, length) and a quiet machine: no agent's tests or UX check beside it.
 - A brief that removes a look-up or changes a poll lists every fixture relying on it (grep `toBe(1)` for read counts).
