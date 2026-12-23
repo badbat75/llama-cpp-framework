@@ -281,3 +281,41 @@ async fn gs111_a_request_over_one_kib_is_closed_with_no_frame() {
     // positive control: a normal request on a new connection is served
     assert!(ask(&sock(dir.path()), &json!({"read": "routes"})).is_some());
 }
+
+/// LT1: with nobody watching no traffic frame is built, however many requests pass;
+/// `Gateway::traffic_frames` counts the frames built.
+#[tokio::test(flavor = "multi_thread")]
+async fn lt1_no_frame_is_built_with_no_watcher() {
+    use axum::body::Body;
+    use tower::ServiceExt;
+    let dir = tempfile::tempdir().unwrap();
+    let gateway = Gateway::new(Arc::new(NullLog));
+    gateway.shared.install(Answer {
+        keys: vec![],
+        backends: vec![],
+        keyless: true,
+    });
+    let _task = serve(
+        sock(dir.path()),
+        gateway.shared.clone(),
+        fixed(Some(own_uid(dir.path()))),
+    )
+    .await
+    .unwrap();
+    for _ in 0..3 {
+        let request = axum::http::Request::post("/v1/chat/completions")
+            .body(Body::from(r#"{"model":"none"}"#))
+            .unwrap();
+        let response = gateway.router().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), 404);
+    }
+    assert_eq!(gateway.traffic_frames(), 0, "built for nobody");
+    // positive control: a watcher's first frame is a built one
+    let path = sock(dir.path());
+    let frame = tokio::task::spawn_blocking(move || ask(&path, &json!({"read": "traffic"})))
+        .await
+        .unwrap()
+        .expect("a frame");
+    assert!(frame["traffic"].is_array(), "{frame}");
+    assert!(gateway.traffic_frames() > 0);
+}

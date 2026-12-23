@@ -33,6 +33,7 @@ use crate::line::RequestLine;
 use crate::metrics::{Timings, Usage};
 use crate::probe::Outcome;
 use crate::router::{refusal, LOOP_HEADER};
+use crate::traffic::Phase;
 use crate::Shared;
 
 /// The most bytes of an answer kept to read its token counts from.
@@ -397,6 +398,8 @@ async fn connect(
         line.backend = Some(chosen.name.clone());
         line.retried = Some(!tried.is_empty());
         let request = upstream_request(parts, body).ok_or(Refused::Failed)?;
+        line.flow
+            .sent(unanswered(line.stream), Some(model), &chosen.name);
         let opened = tokio::time::timeout(
             limits.first_byte,
             client::open(chosen.address, request, limits.connect, limits.keepalive),
@@ -456,9 +459,20 @@ fn give_up(
 ) -> Result<(Reply, Slot), Refused> {
     let (reply, name) = held.ok_or(Refused::Failed)?;
     let slot = shared.occupy(&name);
+    line.flow
+        .to(unanswered(line.stream), line.model.as_deref(), Some(&name));
     line.backend = Some(name);
     line.retried = Some(true);
     Ok((reply, slot))
+}
+
+/// The traffic's phase of a request sent and not yet answered.
+fn unanswered(stream: Option<bool>) -> Phase {
+    if stream == Some(true) {
+        Phase::Reading
+    } else {
+        Phase::Working
+    }
 }
 
 /// An answer that carries both a length and a transfer encoding: its end cannot be
@@ -584,6 +598,7 @@ impl HttpBody for Relayed {
                     this.sniff.push(data);
                     if this.line.first_byte_ms.is_none() && this.sniff.content {
                         this.line.first_byte_ms = Some(this.line.started.elapsed().as_millis());
+                        this.line.flow.answering();
                     }
                 }
                 Poll::Ready(Some(Ok(frame)))

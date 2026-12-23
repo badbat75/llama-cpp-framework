@@ -1,7 +1,8 @@
 //! The admin socket (ARCHITECTURE.md, "The routing synopsis for the web UI"): one
 //! request frame `{"read":"routes"}`, one answer frame, over the manager pipe's
 //! framing. Only the bff's uid is served (`SO_PEERCRED`, never root), at most
-//! four connections at once.
+//! four connections at once. `{"read":"traffic"}` is answered by a stream of
+//! frames instead ("The live traffic of each path"), which has places of its own.
 
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
@@ -11,6 +12,9 @@ use std::time::Duration;
 use serde_json::{json, Value};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{UnixListener, UnixStream};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
+use tokio::task::JoinSet;
+use tokio::time::Instant;
 
 use crate::Shared;
 
@@ -42,6 +46,15 @@ impl Drop for AbortOnDrop {
 /// The connections served at once.
 const MAX_CONNECTIONS: usize = 4;
 
+/// The traffic streams at once.
+const MAX_WATCHERS: usize = 8;
+
+/// The least time between two traffic frames, the quiet after which a heartbeat
+/// goes, and the longest one write of a stream may take.
+const FRAME_GAP: Duration = Duration::from_millis(250);
+const HEARTBEAT: Duration = Duration::from_secs(15);
+const WRITE_BOUND: Duration = Duration::from_secs(10);
+
 /// The uid of the bff's account, `None` when there is none (nobody is served).
 pub(crate) fn bff_uid() -> Option<u32> {
     nix::unistd::User::from_name(BFF_ACCOUNT)
@@ -71,13 +84,17 @@ pub(crate) async fn serve(
     let listener = UnixListener::bind(&path)?;
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o666))?;
     let places = Arc::new(tokio::sync::Semaphore::new(MAX_CONNECTIONS));
+    let watchers = Arc::new(tokio::sync::Semaphore::new(MAX_WATCHERS));
     Ok(tokio::spawn(async move {
+        // The connections belong to this task: they end with it.
+        let mut connections = JoinSet::new();
         loop {
             let Ok((stream, _)) = listener.accept().await else {
                 // An accept that fails (descriptors used up) must not spin.
                 tokio::time::sleep(ACCEPT_RETRY).await;
                 continue;
             };
+            while connections.try_join_next().is_some() {}
             // Root and a failed credential read are refused before any account lookup.
             let admitted = stream
                 .peer_cred()
@@ -89,36 +106,106 @@ pub(crate) async fn serve(
                 continue;
             }
             let shared = shared.clone();
-            tokio::spawn(async move {
-                let _ = tokio::time::timeout(READ_BOUND, answer(stream, &shared)).await;
-                drop(place);
-            });
+            let watchers = watchers.clone();
+            connections.spawn(serve_one(stream, shared, place, watchers));
         }
     }))
 }
 
-/// Reads the one request and writes the one answer frame.
-async fn answer(mut stream: UnixStream, shared: &Shared) -> std::io::Result<()> {
-    let mut len = [0u8; 4];
-    stream.read_exact(&mut len).await?;
-    let len = u32::from_le_bytes(len) as usize;
-    if len > MAX_REQUEST {
-        return Ok(());
-    }
-    let mut body = vec![0u8; len];
-    stream.read_exact(&mut body).await?;
-    let request: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
-    let mut reply = if request == json!({"read": "routes"}) {
+/// Reads the one request of a connection and answers it. A traffic stream gives
+/// its connection's place back and takes a watcher's.
+async fn serve_one(
+    mut stream: UnixStream,
+    shared: Arc<Shared>,
+    place: OwnedSemaphorePermit,
+    watchers: Arc<Semaphore>,
+) {
+    let deadline = Instant::now() + READ_BOUND;
+    let Ok(Ok(Some(request))) = tokio::time::timeout_at(deadline, read(&mut stream)).await else {
+        return;
+    };
+    let reply = if request == json!({"read": "routes"}) {
         match shared.synopsis() {
             Ok(value) => value,
             Err(word) => json!({"error": word}),
         }
+    } else if request == json!({"read": "traffic"}) {
+        match watchers.try_acquire_owned() {
+            Ok(_watcher) => {
+                drop(place);
+                watch(stream, &shared).await;
+                return;
+            }
+            Err(_) => json!({"error": "traffic-full"}),
+        }
     } else {
         json!({"error": "unknown-read"})
     };
+    let _ = tokio::time::timeout_at(deadline, answer(stream, reply)).await;
+    drop(place);
+}
+
+/// The request's frame; `None` when it is longer than the bound.
+async fn read(stream: &mut UnixStream) -> std::io::Result<Option<Value>> {
+    let mut len = [0u8; 4];
+    stream.read_exact(&mut len).await?;
+    let len = u32::from_le_bytes(len) as usize;
+    if len > MAX_REQUEST {
+        return Ok(None);
+    }
+    let mut body = vec![0u8; len];
+    stream.read_exact(&mut body).await?;
+    Ok(Some(serde_json::from_slice(&body).unwrap_or(Value::Null)))
+}
+
+/// Writes the one answer frame.
+async fn answer(mut stream: UnixStream, mut reply: Value) -> std::io::Result<()> {
     reply["done"] = json!(true);
-    let mut frame = Vec::new();
-    pai_core::client::pipe::write_frame(&mut frame, reply.to_string().as_bytes())?;
-    stream.write_all(&frame).await?;
+    stream.write_all(&framed(&reply)?).await?;
     stream.shutdown().await
+}
+
+fn framed(value: &Value) -> std::io::Result<Vec<u8>> {
+    let mut frame = Vec::new();
+    pai_core::client::pipe::write_frame(&mut frame, value.to_string().as_bytes())?;
+    Ok(frame)
+}
+
+/// The traffic stream: a whole snapshot at once, then one at each change, never
+/// sooner than the gap after the last, and a heartbeat when quiet. It ends when
+/// the peer closes or a write fails or takes too long.
+async fn watch(stream: UnixStream, shared: &Shared) {
+    let (mut from, mut to) = stream.into_split();
+    let mut changes = shared.traffic.subscribe();
+    let mut next = shared.traffic.frame();
+    let mut byte = [0u8];
+    loop {
+        let Ok(frame) = framed(&next) else { return };
+        let written = tokio::time::timeout(WRITE_BOUND, to.write_all(&frame)).await;
+        if !matches!(written, Ok(Ok(()))) {
+            return;
+        }
+        let sent = Instant::now();
+        let changed = async {
+            let changed = tokio::time::timeout(HEARTBEAT, changes.changed())
+                .await
+                .is_ok();
+            if changed {
+                tokio::time::sleep_until(sent + FRAME_GAP).await;
+            }
+            changed
+        };
+        let changed = tokio::select! {
+            // The peer sends nothing more: a read that ends is its close.
+            _ = from.read(&mut byte) => return,
+            changed = changed => changed,
+        };
+        next = if changed {
+            // Seen before the snapshot, so that no later change is missed.
+            changes.borrow_and_update();
+            shared.traffic.frame()
+        } else {
+            json!({"heartbeat": true})
+        };
+    }
 }

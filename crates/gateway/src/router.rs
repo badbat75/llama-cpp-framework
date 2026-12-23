@@ -16,6 +16,7 @@ use axum::{Json, Router};
 use serde_json::{json, Value};
 
 use crate::line::RequestLine;
+use crate::traffic::Phase;
 use crate::{auth, metrics, relay, Shared, Waiter};
 
 /// The route `GET /v1/models` answers itself; the relay routes are below. The
@@ -128,7 +129,9 @@ async fn handle(State(shared): State<Arc<Shared>>, request: Request) -> Response
         if path == METRICS_ROUTE {
             return line.send(metrics::answer(&shared));
         }
-        return line.send(models(&shared));
+        let response = models(&shared);
+        shared.traffic.listed();
+        return line.send(response);
     }
     let permit = match shared.places.clone().try_acquire_owned() {
         Ok(permit) => permit,
@@ -150,6 +153,7 @@ async fn handle(State(shared): State<Arc<Shared>>, request: Request) -> Response
                     .insert(RETRY_AFTER, HeaderValue::from_static("1"));
                 return line.send(response);
             };
+            line.flow.to(Phase::Queued, None, None);
             let waiter = Waiter::new(shared.clone(), &mut line);
             let place = tokio::time::timeout(
                 shared.limits.queue_wait,
@@ -178,6 +182,7 @@ async fn handle(State(shared): State<Arc<Shared>>, request: Request) -> Response
             }
         }
     };
+    line.flow.to(Phase::Receiving, None, None);
     relay::forward(&shared, line, permit, &parts, body).await
 }
 

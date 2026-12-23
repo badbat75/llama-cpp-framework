@@ -16,6 +16,7 @@ use tokio::sync::OwnedSemaphorePermit;
 use crate::balance::Stance;
 use crate::line::{RequestLine, Waiting};
 use crate::router::refusal;
+use crate::traffic::Phase;
 use crate::Shared;
 
 /// The `Retry-After` of the refusals that no verdict gives one.
@@ -68,6 +69,7 @@ impl Drop for Wait {
 impl Held {
     fn new(shared: &Arc<Shared>, profile: String, line: &mut RequestLine) -> Held {
         line.waiting.held.store(true, Ordering::SeqCst);
+        line.flow.to(Phase::Held, line.model.as_deref(), None);
         let mut table = shared.lock();
         let came_silent = table
             .gate

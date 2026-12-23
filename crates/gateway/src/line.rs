@@ -15,6 +15,7 @@ use axum::response::Response;
 use crate::hold::Wait;
 use crate::metrics::{self, Timings, Usage};
 use crate::router;
+use crate::traffic::Flow;
 use crate::{log, Shared};
 
 /// The status a line names when the client left before any status was sent.
@@ -68,6 +69,8 @@ pub(crate) struct RequestLine {
     pub finished: bool,
     /// An outcome the answer's own status does not tell.
     pub outcome: Option<&'static str>,
+    /// The request's count in the live traffic, gone with the line.
+    pub flow: Flow,
 }
 
 impl RequestLine {
@@ -106,6 +109,7 @@ impl RequestLine {
             status: None,
             finished: false,
             outcome: None,
+            flow: Flow::new(shared, parts.uri.path()),
         }
     }
 

@@ -35,6 +35,7 @@ mod sync;
 #[cfg(all(unix, test))]
 #[path = "synopsis_tests.rs"]
 mod synopsis_tests; // GS111g1
+mod traffic;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::hash::{BuildHasher, RandomState};
@@ -182,6 +183,8 @@ pub(crate) struct Shared {
     pulls: AtomicU64,
     /// Asks the driver for a pull at once.
     pull_asked: tokio::sync::Notify,
+    /// The live traffic (traffic.rs), under its own lock.
+    traffic: traffic::Traffic,
 }
 
 /// The answer and the health of its backends, under one lock: a pull replaces the
@@ -230,6 +233,7 @@ impl Gateway {
                 session,
                 pulls: AtomicU64::new(0),
                 pull_asked: tokio::sync::Notify::new(),
+                traffic: traffic::Traffic::default(),
             }),
         }
     }
@@ -260,6 +264,11 @@ impl Gateway {
     /// seam for the tests).
     pub fn held(&self) -> usize {
         self.shared.holding.load(Ordering::SeqCst)
+    }
+
+    /// The traffic frames built so far (LT1's seam for the tests).
+    pub fn traffic_frames(&self) -> u64 {
+        self.shared.traffic.built.load(Ordering::SeqCst)
     }
 
     /// The next `EngineSync` report, as JSON text.
