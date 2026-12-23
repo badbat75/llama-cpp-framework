@@ -635,7 +635,7 @@ without a request that uses it (`IDLE` in `crates/bff/src/session.rs`), the only
   needs the user's go-ahead; SH9 (the past from the journals) is his choice, asked 2026-12-23.
 - Settled (user, 2026-12-23): the speeds reach the observer through the gateway's journal lines, read once a minute, and the live 5 minutes
   stay in the gateway's memory alone, empty after its restart; no direct channel between the two services.
-- Built and reviewed 2026-12-23: SH1 to SH5, SH7, SH8a and SH8b. Left: the docs of the history window; a real chat seen in the live charts
+- Built and reviewed 2026-12-23: SH1 to SH5, SH7, SH8a and SH8b. Left: a real chat seen in the live charts
   and in the history; at an engine's next start, that its `applied` has a `version` line (its account must be able to read the engine's
   version); in Firefox the axis top breaks as "tokens/" and "s" (the unit in a `white-space: nowrap` span, `SpeedChart`); SH6, SH9.
 - Proposed by the designer, asked 2026-12-23: beside each change, the average speed and conversation length before and after it.

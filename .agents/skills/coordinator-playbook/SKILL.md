@@ -198,3 +198,4 @@ Rules are in `AGENTS.md` and `PLAN.md`. Format of this file: `AGENTS.md`, under 
 - Run the workspace suite early before a release, not as its last step; after a long day check the disk and clean both target dirs.
 - A measurement on the GPUs compares only with the same request (prompt, seed, length) and a quiet machine: no agent's tests or UX check beside it.
 - A brief that removes a look-up or changes a poll lists every fixture relying on it (grep `toBe(1)` for read counts).
+- The scratchpad is shared by every agent of the session: tell each to give its helper scripts a name of its own (slice and role); a `cat >>` onto another agent's `ed2.py` ran that agent's script (2026-12-23).

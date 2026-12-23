@@ -815,7 +815,7 @@ counter. Under `PRIVATE_AI_DATA_ROOT` `connect` dials nothing, so a test never a
   was (`Sessions::peek` in `crates/bff/src/session.rs`), so a page kept open by those calls alone
   signs itself out at the limit. The log and traffic streams, `/api/gateway/routes` and the `poll=1`
   reads leave it too. A window that follows a log, or the live traffic window with Live updates on,
-  renews the session itself.
+  renews the session itself; a speed history window does not.
 - **In memory only**: a restart of the bff signs everyone out. The lockout reads the client's
   address from the connection (`serve.rs` serves `into_make_service_with_connect_info`).
 - The time comes from a clock handed to `router_with_session` (`Instant::now` in the service), so
@@ -1962,6 +1962,7 @@ nobody out; a sign-out and a sign-in read it again. An old `#/models` bookmark i
 | `#/about` | The framework's version and the operating system with its version (`fe/src/About.tsx`, fe slice AN5), read again at every arrival from `GET /api/version`; a **Copy this page** button copies its facts as plain text. A read with nothing to show is a fixed message, and a 401 ends the session | signed in; otherwise the sign-in form in its place |
 | `#/settings/gateway` | The gateway on or off, its client base URL with a Copy button (brief 60, c1a39f97; since 66a, 0c7b198e, `<url>v1` from the `gateway.listen` row's `urls`: a page opened on loopback takes the first, another machine the first non-loopback one; the page-host rule on the effective address (`http://<host>:<port>/v1`) stays while the row has no `bind` or it is `all`), and the API keys card (list and delete, brief 61 GK2a ea57f78a; create, GK2b), and the link **Show live traffic** to `#/traffic`; where no gateway is installed a not-installed view instead, and where the manager cannot read `gateway.ini` a notice naming the file in place of the address and limits (brief 124, 41c082f2), and while the node has no key a warning (the gateway enabled on a network address, with Create a key) or a note (loopback, or not yet switched on) from `open` (brief 68 NK4, babc4c9a): `fe/src/SettingsGateway.tsx`, `fe/src/GatewayKeys.tsx` | signed in; otherwise the sign-in form in its place |
 | `#/traffic` | The gateway's live traffic, in a window of its own without header or menu ([below](#the-live-traffic-window)) | signed in; otherwise the sign-in form in its place |
+| `#/speeds`, `#/speeds/<config>` | The configurations with a speed history, and one configuration's charts, in a window of their own ([below](#the-speed-history-windows)) | signed in; otherwise the sign-in form in its place |
 | `#/metrics/<metric>` | One metric's history in a window of its own, opened by a tile of the node page ([above](#the-logs-and-the-nodes-metrics)); an address that names no metric says so | signed in; otherwise the sign-in form in its place |
 | anything else | Not found | anyone |
 
@@ -1974,8 +1975,8 @@ traffic** in Settings > Gateway, which reads none of the traffic itself.
 - **The speed charts**, above the tree (`GatewaySpeeds.tsx`, SH8a): a row for each configuration
   that writes text now or has a point, with its prefill and generation over the last five minutes,
   no work drawn as a gap. Read from `/api/gateway/speeds?range=5m&poll=1` with each read of the
-  routes (an older gateway is asked again after 30 s at the soonest). Its links to `#/speeds` have
-  no page yet (`PLAN.md` step 53).
+  routes (an older gateway is asked again after 30 s at the soonest). Each row links to its
+  [history](#the-speed-history-windows).
 - **The tree**: Clients, the Gateway with its path, one branch per endpoint and a row per model and
   instance, from `/api/gateway/routes` (every 5 s while the window is visible and Live updates is
   on) and the traffic stream. A wave runs along the lines that carry traffic, in and out apart. The
@@ -2044,6 +2045,20 @@ traffic** in Settings > Gateway, which reads none of the traffic itself.
 - **Built by `xtask build`**, embedded in the binary by `crates/bff/build.rs`: which directory it
   embeds and when it notices a new `fe/dist` are in
   ["The web UI and pai-bff"](../../docs/build-compiling.md#the-web-ui-and-pai-bff).
+
+### The speed history windows
+
+`fe/src/SpeedHistory.tsx` over the frame it shares with the metric windows (`LiveWindow.tsx`; brief
+`fe/briefs/136-speed-charts.md`), opened from the live charts' **Speed history** and row links.
+
+- **`#/speeds`** lists every configuration with a history, the last to answer first.
+- **`#/speeds/<config>`** shows prefill, generation and conversation length on one time axis, over
+  1 h, 4 h, 24 h, 7 d, 30 d or 1 y, with each speed's average and its figures as a table, and a
+  choice of instance when there are several. Changes of settings or engine version are numbered on
+  the plots and listed below them.
+- **Reads**: the timed ones carry `poll=1` (every 60 s to every hour, by range, while the window is
+  visible and Live updates is on); only opening the window and the user's choices move the idle
+  deadline, so an open history window does not keep the session.
 
 ## Tests
 
