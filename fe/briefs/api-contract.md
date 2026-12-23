@@ -815,7 +815,8 @@ Body: `{"repo": string, "file": string, "sidecars": [string], "name": string}`; 
 `DFlash`, `DSpark` (case-insensitive), may be empty. **202** `{"job": "<id>"}`. Errors, each
 `{"key", "args"}`: 400 `downloads-malformed`; 413 `payload-too-large`; 422 `invalid-model-profile-id`
 `[name]` and **409 `model-profile-name-taken`** `[name]` (both with `"field": "name"`); 409
-`download-busy`; 422 `download-placed-path-refused` `[text]`; 422 `not-on-this-os` (Windows). The write's
+`download-busy`; 422 `download-name-unwritable` `[text]` (the repo or file name) and
+422 `download-placed-path-refused` `[text]` (a sidecar); 422 `not-on-this-os` (Windows). The write's
 15 s limit.
 
 ### `GET /api/downloads`

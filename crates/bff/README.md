@@ -1587,8 +1587,8 @@ without control characters; `sidecars` is a list, possibly empty, of `mmproj`, `
 (case-insensitive) with at most one speculator. Any other body is 400 `downloads-malformed`, a body too large
 413 `payload-too-large`, the manager not asked. The answer is 202 `{"job"}`. The manager's refusals keep their
 keys: 409 `model-profile-name-taken` `[name]` and 422 `invalid-model-profile-id` `[name]`, both with
-`field: "name"`; 409 `download-busy`; 422 `download-placed-path-refused` `[text]` and 422 `not-on-this-os`
-(Windows). The write runs under its 15 s.
+`field: "name"`; 409 `download-busy`; 422 `download-name-unwritable` `[text]` (the repo or file name),
+422 `download-placed-path-refused` `[text]` (a sidecar) and 422 `not-on-this-os` (Windows). The write runs under its 15 s.
 
 **The list** answers `{"jobs"}` in start order, each job `{"job", "state", "name", "repo", "done", "total",
 "profile", "error"}`. `state` is `running`, `done`, `failed` or `cancelled`; `done` and `total` are the job's

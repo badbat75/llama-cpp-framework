@@ -2,7 +2,7 @@
 //! child `pai-manager probe-write` is retired. Run as built, it is no
 //! subcommand: a folder a write would pass is refused as an unknown command,
 //! and no probe file is made. The parse is pinned in
-//! `src/manager/write_probe_tests.rs`.
+//! `src/manager/group_list_tests.rs`.
 //!
 //! Every run gets a data root of its own (`PRIVATE_AI_DATA_ROOT`).
 

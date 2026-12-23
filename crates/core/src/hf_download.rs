@@ -148,10 +148,9 @@ use crate::hf::{
 };
 use crate::strings;
 
-/// The ModelsDir subfolder each file kind lives in: the same four names
-/// `pai-app`'s `model_scan::Category` holds for the folder scans (core reads
-/// no folders, so it keeps its own copy). The download puts its files there
-/// (`placements`) and the delete rules prune below there (`linked_files`).
+/// The ModelsDir subfolder each file kind lives in (`pai-app` re-exports it as
+/// `model_scan::Category`). The download puts its files there (`placements`)
+/// and the delete rules prune below there (`linked_files`).
 #[derive(Copy, Clone, Debug)]
 pub enum Category {
     Model,
@@ -449,12 +448,6 @@ impl DownloadJob {
             }
         }
         Ok(out)
-    }
-
-    /// Where the job stages its partials (its `staging` field): the folder a
-    /// resume reads and, for the manager's jobs, the one it drops.
-    pub fn staging_dir(&self) -> PathBuf {
-        self.staging.clone()
     }
 
     fn staging(&self) -> PathBuf {

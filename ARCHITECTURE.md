@@ -5252,7 +5252,7 @@ What stays from it:
 - `checks::DOWNLOAD_KEYS = ["hf-repo", "hf-repo-draft", "model-url", "mmproj-url", "docker-repo"]`, now the keys a model profile write
   refuses (`model-profile-download-key`). The long spellings only; llama.cpp also takes `hf`, `hfr`, `hfd`, `hfrd`, `spec-draft-hf`,
   `mu`, `mmu`, `dr` (`common/arg.cpp`), which no reader of ours models.
-- The privilege drop (`write_probe::probe_group_list` and the `pre_exec` order), used by the download job, the adoption, the file delete
+- The privilege drop (`group_list::probe_group_list` and the `pre_exec` order), used by the download job, the adoption, the file delete
   and the models-folder probe: a child spawned with a cleared environment, cwd `/`, and a `pre_exec` calling
   `setgroups(<getgrouplist(private-ai) plus render and video>)`, `setgid`, `setuid` in that order, the list computed before the spawn.
   `Command::uid`/`gid` are not used: with `uid` set and no groups std calls `setgroups(0, NULL)`, `CommandExt::groups` is nightly-only,

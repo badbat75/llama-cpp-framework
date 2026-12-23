@@ -453,7 +453,7 @@ pub fn placed_refused_note(repo: &str) -> String {
 /// writes: a regular file below one of ModelsDir's four subfolders
 /// ([`super::download::check_placed`], decision 4's check over the adoption),
 /// and no text the pool or the origin row would carry (the repo, the commit,
-/// every placed name and target) holds a control character or a bracket
+/// every placed name and target) is one the files cannot hold
 /// ([`super::download::writable_result_text`]).
 #[cfg(not(windows))]
 pub fn plan_writable(plan: &RepoPlan, models_dir: &Path) -> bool {
@@ -538,7 +538,7 @@ impl AdoptChild for AdoptSpawner {
                 .flatten()
                 .map(|g| g.gid.as_raw())
         };
-        let groups: Vec<Gid> = super::write_probe::probe_group_list(
+        let groups: Vec<Gid> = super::group_list::probe_group_list(
             user.gid.as_raw(),
             &account_groups,
             group_of("render"),

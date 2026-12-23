@@ -481,11 +481,11 @@ pub(super) fn failure_text(error: &ManagerError) -> String {
 
 /// Whether a text of the child's result can go into the files the job writes,
 /// the profile's values and the origin row (CM3 D4): no control character (a
-/// line break forges the next line of an INI file) and no `[` or `]` (the
-/// section header's brackets), the rule a model profile's free text is held to
-/// plus the brackets.
+/// line break forges the next line of an INI file), no `[` or `]` (the
+/// section header's brackets) and no `;` or `#` (the INI readers, ours and
+/// llama-server's, cut a value there).
 pub(super) fn writable_result_text(text: &str) -> bool {
-    !text.contains(['[', ']']) && !text.chars().any(char::is_control)
+    !text.contains(['[', ']', ';', '#']) && !text.chars().any(char::is_control)
 }
 
 /// The texts of a child result that go into the files the job writes: the
@@ -647,13 +647,17 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         // row's values), so they are held to the rule a child result is, and a
         // text that fails it is refused at start: no job registered, nothing
         // written.
-        let texts = std::iter::once(request.repo.as_str())
-            .chain(std::iter::once(request.file.as_str()))
-            .chain(request.sidecars.iter().map(String::as_str));
-        for text in texts {
+        let names = [&request.repo, &request.file]
+            .into_iter()
+            .map(|text| ("download-name-unwritable", text));
+        let sidecars = request
+            .sidecars
+            .iter()
+            .map(|text| ("download-placed-path-refused", text));
+        for (key, text) in names.chain(sidecars) {
             if !writable_result_text(text) {
                 return Err(ManagerError::Invalid(pai_core::checks::Refusal {
-                    key: "download-placed-path-refused",
+                    key,
                     values: vec![text.to_string()],
                 }));
             }
@@ -1121,7 +1125,7 @@ pub(super) fn account_drop(account: &str) -> Option<AccountDrop> {
             .flatten()
             .map(|g| g.gid.as_raw())
     };
-    let groups: Vec<Gid> = super::write_probe::probe_group_list(
+    let groups: Vec<Gid> = super::group_list::probe_group_list(
         user.gid.as_raw(),
         &account_groups,
         group_of("render"),

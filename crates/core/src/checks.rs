@@ -110,6 +110,7 @@ pub const KEYS: &[&str] = &[
     "download-busy",
     "download-running",
     "download-placed-path-refused",
+    "download-name-unwritable",
     "download-child-not-wired",
     "download-unknown",
     "not-on-this-os",
@@ -347,6 +348,7 @@ impl Refusal {
             "download-placed-path-refused" => {
                 strings::fill("download-placed-path-refused", &[&v(0)])
             }
+            "download-name-unwritable" => strings::fill("download-name-unwritable", &[&v(0)]),
             "download-child-not-wired" => strings::t("download-child-not-wired"),
             "download-unknown" => strings::fill("download-unknown", &[&v(0)]),
             "not-on-this-os" => strings::t("not-on-this-os"),

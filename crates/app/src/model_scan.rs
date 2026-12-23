@@ -2,26 +2,7 @@
 //! subfolder each file kind lives in (`Category::subdir`) and the multi-shard
 //! suffix the GGUF reader splits (`split_shard_suffix`).
 
-#[derive(Copy, Clone, Debug)]
-pub enum Category {
-    Model,
-    Mmproj,
-    /// Draft / Multi-Token Prediction head GGUFs (scanned from `mtps\`).
-    Mtp,
-    /// DFlash block-diffusion drafter GGUFs (scanned from `dflashs\`).
-    Dflash,
-}
-
-impl Category {
-    pub fn subdir(self) -> &'static str {
-        match self {
-            Category::Model => "models",
-            Category::Mmproj => "mmprojs",
-            Category::Mtp => "mtps",
-            Category::Dflash => "dflashs",
-        }
-    }
-}
+pub use pai_core::hf_download::Category;
 
 /// Split a `-NNNNN-of-NNNNN` multi-shard suffix off a file stem.
 /// Returns `(base, shard_counter)`, e.g. `("model", "00002")`.

@@ -345,7 +345,7 @@ fn cm3_the_job_stages_in_the_folder_the_manager_discards() {
     )
     .expect("CM3 D5: the job is built");
     assert_eq!(
-        job.staging_dir(),
+        job.staging,
         models.join(PARTIALS_DIR),
         "CM3 D5: the job stages in the folder the manager discards, not `.hf-staging`"
     );
@@ -417,5 +417,25 @@ fn cm3_result_line_with_a_draft_object_missing_its_path_is_refused() {
             "CM3: a draft object without a path is refused with the path's error"
         ),
         _ => panic!("CM3: a draft object without a path is an error, not an answer"),
+    }
+}
+
+// ── A name the profile would read back cut ───────────────────────────────────
+
+/// `pai_core::ini` and llama-server both cut a value at the first `;` or `#`,
+/// spaced or not: a placed file so named cannot be written into a profile.
+#[test]
+fn a_file_name_the_profile_would_read_back_cut_is_not_writable() {
+    let accepted = "mmproj-Qwen4, v2 (Q8_0).gguf";
+    assert!(writable_result_text(accepted), "refused: {accepted}");
+    for name in [
+        "Qwen4;Q8_0.gguf",
+        "Qwen4#Q8_0.gguf",
+        "mmproj-Qwen4;F16.gguf",
+        "mmproj-Qwen4 #2.gguf",
+        "drafter ;Q8_0.gguf",
+        "drafter#Q8_0.gguf",
+    ] {
+        assert!(!writable_result_text(name), "accepted: {name}");
     }
 }

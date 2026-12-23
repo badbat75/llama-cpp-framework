@@ -29,9 +29,9 @@ pub mod vulkan_child;
 // The Windows side's decisions, OS-neutral (the Win32 glue is cfg(windows)).
 pub mod windows;
 // CM8 (ARCHITECTURE.md "DW1 to DW7 and the dedup key"): the `probe-write`
-// child is retired; the module keeps only the group list the download,
-// removal and adoption children share.
-pub mod write_probe;
+// child is retired; what is left is the group list the download, removal and
+// adoption children share.
+pub mod group_list;
 // CM3 (ARCHITECTURE.md "An instance serves only its own model profiles"): the
 // manager's model downloads, the job's placement, profile and origin row.
 pub mod download;

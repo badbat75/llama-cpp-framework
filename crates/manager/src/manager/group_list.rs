@@ -1,5 +1,5 @@
 //! CM8 (`ARCHITECTURE.md`, "DW1 to DW7 and the dedup key"): the `probe-write`
-//! child and the warning it fed are retired. The module keeps only the
+//! child and the warning it fed are retired. What is here is the
 //! supplementary group list for the instance account, used by the download
 //! jobs, the adoption and the file removal.
 
@@ -26,5 +26,5 @@ pub fn probe_group_list(
 }
 
 #[cfg(test)]
-#[path = "write_probe_tests.rs"]
+#[path = "group_list_tests.rs"]
 mod tests;

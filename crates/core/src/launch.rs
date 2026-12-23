@@ -379,16 +379,6 @@ pub fn instance_command(
         }
         cfg.hostname = Some(host);
     }
-    // The node's `[Node] ModelsDir` in `manager.ini`, when it has the key, over
-    // the default folder (`ARCHITECTURE.md`, "The rule until UL0"; the profile's
-    // ModelsDir is not used under the manager, F5). A refused value answers the
-    // default folder; an unreadable file is no setting.
-    if let Some(setting) = std::fs::read_to_string(crate::paths::manager_ini())
-        .ok()
-        .and_then(|text| crate::node_config::models_dir_setting(&text))
-    {
-        cfg.models_dir = Some(setting.dir.to_string_lossy().into_owned());
-    }
     // Before the spawn, as in `start()`: llama.cpp refuses a missing
     // `--slot-save-path` directory during argument parsing.
     if cfg.save_state_on_shutdown_or_default() {
