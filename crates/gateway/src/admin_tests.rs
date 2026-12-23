@@ -320,3 +320,120 @@ async fn lt1_no_frame_is_built_with_no_watcher() {
     assert!(frame["traffic"].is_array(), "{frame}");
     assert!(gateway.traffic_frames() > 0);
 }
+
+/// An engine that lists `alpha` and never sends a first byte of any other answer.
+async fn silent_engine() -> std::net::SocketAddr {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let mut held = Vec::new();
+        while let Ok((mut socket, _)) = listener.accept().await {
+            let mut head = [0u8; 4096];
+            let n = socket.read(&mut head).await.unwrap_or(0);
+            if head[..n].starts_with(b"GET ") {
+                let body = r#"{"data":[{"id":"alpha","source":"preset"}]}"#;
+                let answer = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = socket.write_all(answer.as_bytes()).await;
+            } else {
+                held.push(socket);
+            }
+        }
+    });
+    address
+}
+
+/// The stream's next traffic frames, up to the first that satisfies `ok`.
+fn frames_until(stream: &mut UnixStream, what: &str, ok: impl Fn(&Value) -> bool) -> Value {
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    let mut last = Value::Null;
+    while std::time::Instant::now() < deadline {
+        let Ok(Some(body)) = read_frame(stream) else {
+            break;
+        };
+        let frame: Value = serde_json::from_slice(&body).expect("a JSON frame");
+        if frame.get("heartbeat").is_some() {
+            continue;
+        }
+        if ok(&frame) {
+            return frame;
+        }
+        last = frame;
+    }
+    panic!("never {what}; the last frame: {last}");
+}
+
+/// The row counted on the model `alpha`.
+fn alpha_row(frame: &Value) -> &Value {
+    let rows = frame["traffic"].as_array().expect("traffic");
+    rows.iter()
+        .find(|row| row["model"] == "alpha")
+        .unwrap_or(&Value::Null)
+}
+
+/// LT1: a request that runs into the first-byte limit is no longer under way.
+#[tokio::test(flavor = "multi_thread")]
+async fn lt1_an_engine_with_no_first_byte_leaves_nothing_under_way() {
+    use axum::body::Body;
+    use tower::ServiceExt;
+    let dir = tempfile::tempdir().unwrap();
+    let mut limits = crate::Limits::DESIGN;
+    limits.first_byte = Duration::from_secs(1);
+    let gateway = Gateway::new(Arc::new(NullLog)).with_limits(limits);
+    let mut answer = ready_shared().lock().answer.as_deref().unwrap().clone();
+    answer.backends[0].state = BackendState::Running;
+    answer.backends[0].address = silent_engine().await;
+    gateway.shared.install(answer);
+    gateway.probe_round().await;
+    let _task = serve(
+        sock(dir.path()),
+        gateway.shared.clone(),
+        fixed(Some(own_uid(dir.path()))),
+    )
+    .await
+    .unwrap();
+    let mut stream = connect(&sock(dir.path()));
+    write_frame(&mut stream, br#"{"read":"traffic"}"#).unwrap();
+
+    let request = axum::http::Request::post("/v1/chat/completions")
+        .body(Body::from(r#"{"model":"alpha"}"#))
+        .unwrap();
+    let asked = tokio::spawn(gateway.router().oneshot(request));
+    // Positive control: the request is counted while the engine is silent.
+    let mut stream = tokio::task::spawn_blocking(move || {
+        frames_until(&mut stream, "working", |f| alpha_row(f)["working"] == 1);
+        stream
+    })
+    .await
+    .unwrap();
+    let response = asked.await.unwrap().unwrap();
+    assert_eq!(response.status(), 504);
+    drop(response);
+    tokio::task::spawn_blocking(move || {
+        frames_until(&mut stream, "idle after the timeout", |f| {
+            let row = alpha_row(f);
+            row["sent"] == 1
+                && [
+                    "queued",
+                    "receiving",
+                    "held",
+                    "reading",
+                    "working",
+                    "answering",
+                ]
+                .iter()
+                .all(|phase| {
+                    f["traffic"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .all(|r| r[*phase] == 0)
+                })
+        })
+    })
+    .await
+    .unwrap();
+}
