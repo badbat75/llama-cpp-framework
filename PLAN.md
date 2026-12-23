@@ -600,10 +600,17 @@ and the user's restart of the node.
   models, so it does not say which model answers which endpoint; the service's name is not shown.
 - Decided (user, 2026-12-23): for each path who would answer now, and how many requests each is serving at this moment. No list of
   recent requests.
+- Also (user, 2026-12-23): the traffic seen live as animated lines, a wave moving along the line while something is served, with its
+  direction, in or out, over a tree: clients, gateway, then the paths with their engines and models.
+- For that design: "in" is a request on its way to the engine and its prompt being read, "out" the answer streaming back, so the gateway
+  must tell the two apart; a poll every 5 s is too coarse for it (a stream of events, as the logs have, or a faster poll, against the cost
+  on the gateway); how a client is named (its API key's name, never its key; no address without asking the user); the same facts in words
+  beside the drawing, and still lines under `prefers-reduced-motion`; the animation costs nothing with the window hidden.
 - To design (architect, then designer): how the gateway knows which model answers which endpoint (an embedding or a rerank model answers
   only its own; which endpoints Strata answers), `/v1/models` answered by the gateway itself, the requests in flight counted per path
   and backend (today per backend only: `crates/gateway/src/balance.rs`), the unit's name per OS.
-- Done when: each path of `/v1` shows its engines, services and models with their state, and the requests in flight move within 5 s.
+- Done when: each path of `/v1` shows its engines, services and models with their state, and a request is seen going in and
+  its answer coming out as it happens, in the drawing and in words.
 
 ### 38. Strata on Windows: our MSI (S10f) (user, 2026-12-17)
 
