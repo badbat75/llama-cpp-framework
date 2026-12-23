@@ -138,9 +138,10 @@ pub(crate) fn ns2_the_four_values_are_answered_with_the_line_and_the_effective_v
             "web.listen",
             "gateway.listen",
             "node.engine-ports",
-            "node.models-dir"
+            "node.models-dir",
+            "web.session-idle"
         ],
-        "NS2: the four settings, always, in the design's order"
+        "NS2: the settings, always, in the design's order"
     );
     let want = |value: &str, effective: &str| NodeSettingRow {
         name: String::new(),
@@ -426,7 +427,7 @@ pub(crate) fn ns2_a_caller_with_no_right_is_answered_phase() {
     let reply = manager
         .node_settings(&Caller(DESKTOP.into()))
         .expect("NS2: a read with no right asked");
-    assert_eq!(reply.settings.len(), 4);
+    assert_eq!(reply.settings.len(), 5);
 }
 
 // ── NK2: the gateway's `open` word, computed from the same keyless rule ──

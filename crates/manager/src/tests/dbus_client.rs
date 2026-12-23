@@ -5898,9 +5898,12 @@ pub(crate) fn ns2_the_dbus_client_reads_the_node_settings() {
             "web.listen",
             "gateway.listen",
             "node.engine-ports",
-            "node.models-dir"
+            "node.models-dir",
+            "web.session-idle"
         ]
     );
+    assert_eq!(reply.settings[4].value, None);
+    assert_eq!(reply.settings[4].effective.as_deref(), Some("30"));
     assert_eq!(reply.settings[0].value, None);
     assert_eq!(
         reply.settings[0].effective.as_deref(),

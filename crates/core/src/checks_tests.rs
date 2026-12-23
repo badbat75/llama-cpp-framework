@@ -3978,3 +3978,26 @@ fn gw6a_the_group_refusals_have_texts() {
         assert!(text.contains("ZZ-NAMED"), "{key}: {text}");
     }
 }
+
+/// ST2: `session-idle-invalid` is a key of [`KEYS`] (the wire decodes no
+/// other), and its text shows what was given and the range.
+#[test]
+fn st2_session_idle_invalid_is_keyed_and_its_text_shows_the_value_and_range() {
+    assert!(
+        KEYS.contains(&"session-idle-invalid"),
+        "session-idle-invalid missing from checks::KEYS"
+    );
+    let cli = crate::strings::parse(include_str!("../strings/cli.toml"));
+    let text = cli
+        .get("session-idle-invalid")
+        .expect("session-idle-invalid missing from cli.toml");
+    assert_eq!(placeholders(text), 3, "cli.toml: {text:?}");
+    let shown = Refusal {
+        key: "session-idle-invalid",
+        values: vec!["never".into(), "15".into(), "1440".into()],
+    }
+    .text();
+    for part in ["never", "15", "1440"] {
+        assert!(shown.contains(part), "{part} in {shown:?}");
+    }
+}

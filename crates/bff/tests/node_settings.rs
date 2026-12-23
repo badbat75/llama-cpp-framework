@@ -49,6 +49,7 @@ fn with_defaults(mut doc: Value) -> Value {
             "node.models-dir",
             pai_core::paths::default_models_dir().display().to_string(),
         ),
+        ("web.session-idle", "30".to_string()),
     ];
     for (name, default) in defaults {
         doc["settings"][name]["default"] = json!(default);
@@ -97,6 +98,7 @@ fn reply() -> NodeSettingsReply {
                 Some("/srv/models"),
                 None,
             ),
+            row("web.session-idle", Some("45"), Some("45"), None),
         ],
         gateway: GatewayUnit {
             installed: true,
@@ -523,5 +525,29 @@ async fn ns6c_settings_read_marks_models_dir_as_windows_on_windows() {
         settings["node.models-dir"].get("readOnly").is_none(),
         "{}",
         rep.body
+    );
+}
+
+/// ST2: the idle limit's row carries `default` "30"; an older manager's reply
+/// has no such row and the read is still 200, without it.
+#[tokio::test]
+async fn st2_the_session_idle_row_carries_its_default_and_is_optional() {
+    let app = app();
+    let cookie = app.sign_in().await;
+    let doc = app.settings(Some(&cookie)).await.json();
+    assert_eq!(
+        doc["settings"]["web.session-idle"]["default"], "30",
+        "{doc}"
+    );
+    assert_eq!(doc["settings"]["web.session-idle"]["value"], "45", "{doc}");
+    let mut old = reply();
+    old.settings.retain(|r| r.name != "web.session-idle");
+    *app.answer.lock().unwrap_or_else(|e| e.into_inner()) = Ok(old);
+    let r = app.settings(Some(&cookie)).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert!(
+        r.json()["settings"].get("web.session-idle").is_none(),
+        "{}",
+        r.body
     );
 }

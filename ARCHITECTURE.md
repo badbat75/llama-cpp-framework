@@ -5467,7 +5467,7 @@ director's node settings (step 14: the director forwards these verbs unchanged t
    target when the request's peer is not loopback, which makes this remote lock-out impossible but means closing the LAN needs a shell on
    the machine. A LAN IP the browser cannot route to stays possible under both.
 
-### The session's idle limit as a setting (ST, `PLAN.md` step 52, user 2026-12-23): designed 2026-12-23, ST1 built
+### The session's idle limit as a setting (ST, `PLAN.md` step 52, user 2026-12-23): designed 2026-12-23, ST1 and ST2 built
 
 **User, 2026-12-23**: "the timeout of the authenticated session must be configurable too". Today: `IDLE`, 30 minutes, in `crates/bff/src/session.rs`, the only limit a session has.
 

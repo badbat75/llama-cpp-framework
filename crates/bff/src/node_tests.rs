@@ -125,7 +125,7 @@ fn moved_url_wildcard_with_a_bracketed_ipv6_host_keeps_brackets_and_takes_the_ne
     );
 }
 
-/// The four rows the read carries, every value unset: the document's shape is
+/// The rows the read carries, every value unset: the document's shape is
 /// all that these pins read.
 fn four_rows() -> NodeSettingsReply {
     let names = [
@@ -133,6 +133,7 @@ fn four_rows() -> NodeSettingsReply {
         "gateway.listen",
         "node.engine-ports",
         "node.models-dir",
+        "web.session-idle",
     ];
     NodeSettingsReply {
         settings: names
@@ -166,7 +167,12 @@ fn four_rows() -> NodeSettingsReply {
 fn ns6b2_settings_json_marks_only_the_models_dir_as_windows() {
     let doc = settings_json(&four_rows(), true);
     assert_eq!(doc["settings"]["node.models-dir"]["windows"], true, "{doc}");
-    for name in ["web.listen", "gateway.listen", "node.engine-ports"] {
+    for name in [
+        "web.listen",
+        "gateway.listen",
+        "node.engine-ports",
+        "web.session-idle",
+    ] {
         assert!(
             doc["settings"][name].get("windows").is_none(),
             "{name} carries windows: {doc}"
@@ -187,6 +193,7 @@ fn ns6b2_settings_json_has_no_windows_member_off_windows() {
         "gateway.listen",
         "node.engine-ports",
         "node.models-dir",
+        "web.session-idle",
     ] {
         for member in ["windows", "readOnly"] {
             assert!(

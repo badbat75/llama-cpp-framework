@@ -6244,6 +6244,7 @@ fn ns4b_reply() -> pai_core::client::NodeSettingsReply {
             ),
             row("node.engine-ports", None, Some("23620-23699")),
             row("node.models-dir", None, None),
+            row("web.session-idle", Some("45"), Some("45")),
         ],
         gateway: GatewayUnit {
             open: "no".into(),
@@ -11698,4 +11699,76 @@ fn cm2_placement_help_names_same_as() {
         .render_long_help()
         .to_string();
     assert!(help.contains("same-as="), "{help}");
+}
+
+// ── ST2: `pai node set session-idle` and its row in `pai node show` ──
+
+/// ST2: minutes, `default` and the empty value parse; no value does not.
+#[test]
+fn st2_the_session_idle_command_parses() {
+    for value in ["60", "default", ""] {
+        let args = ["pai", "node", "set", "session-idle", value];
+        assert!(Cli::try_parse_from(args).is_ok(), "ST2: {args:?} parses");
+    }
+    assert!(Cli::try_parse_from(["pai", "node", "set", "session-idle"]).is_err());
+}
+
+/// ST2: the write sends the line the node holds as `expected`; `default` and
+/// the empty value both send the removal.
+#[test]
+fn st2_pai_node_set_session_idle_writes_with_the_line_it_read() {
+    for (typed, sent) in [("60", "60"), ("default", ""), ("", "")] {
+        let fake = NodeSettingsFake::new(ns4b_reply());
+        let calls = fake.calls.clone();
+        ns6b_run(fake, &["node", "set", "session-idle", typed]).expect("ST2: the write");
+        assert_eq!(
+            *calls.lock().unwrap(),
+            vec![
+                "node_settings".to_string(),
+                format!("set_node_setting|web.session-idle|{sent}|45"),
+            ],
+            "ST2: {typed:?}"
+        );
+    }
+}
+
+/// ST2: a refused value fails the command with its text: the value and range.
+#[test]
+fn st2_pai_node_set_session_idle_refusal_names_the_value_and_range() {
+    let mut fake = NodeSettingsFake::new(ns4b_reply());
+    fake.refuse = Some(pai_core::client::ClientError::Invalid(
+        pai_core::checks::Refusal {
+            key: "session-idle-invalid",
+            values: vec!["14".into(), "15".into(), "1440".into()],
+        },
+    ));
+    let err = ns6b_run(fake, &["node", "set", "session-idle", "14"])
+        .expect_err("ST2: a refused value fails the command");
+    let text = format!("{err:#}");
+    for part in ["14", "15", "1440"] {
+        assert!(text.contains(part), "ST2: {part} in {text:?}");
+    }
+    assert!(!text.contains("session-idle-invalid"), "ST2: {text:?}");
+}
+
+/// ST2: `pai node show` prints the row with the minutes in use.
+#[test]
+fn st2_pai_node_show_prints_the_session_idle() {
+    const MARKER: &str = "PAI_ST2_CHILD";
+    const PATH: &str = "cli::tests::st2_pai_node_show_prints_the_session_idle";
+    if std::env::var(MARKER).is_ok_and(|m| m == PATH) {
+        ns4b_run(NodeSettingsFake::new(ns4b_reply()), &["node", "show"]).expect("ST2: show");
+        return;
+    }
+    let run = std::process::Command::new(std::env::current_exe().expect("this test binary"))
+        .args(["--exact", PATH, "--nocapture"])
+        .env(MARKER, PATH)
+        .output()
+        .expect("spawn the child");
+    let stdout = String::from_utf8_lossy(&run.stdout).to_string();
+    assert!(
+        run.status.success() && stdout.contains("1 passed"),
+        "{stdout}"
+    );
+    assert!(stdout.contains("web.session-idle  45"), "ST2: {stdout}");
 }

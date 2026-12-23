@@ -113,6 +113,9 @@ Open work, by area (each small; take them as one slice per area, a designer brie
 - **sccache and nvcc** (seen 2026-12-23): rebuilding llama.cpp v1.2.0, already built on 2026-12-20, hit the cache for HIP and most C++, but
   at least 144 of the 172 CUDA files were compiled again (up to 42 s each, `.ninja_log`). To find: what changes in nvcc's key (build
   twice in a row and compare sccache's debug log).
+- **A BOM at the start of bff.ini or gateway.ini** (seen 2026-12-23): `bind_form` and the `remove_key` of `Bind`/`Port` in the manager's
+  `service.rs` miss a section on the first line behind it, so a save answers Ok and writes a second section nobody reads, or nothing.
+  `node_settings::apply` is fixed (ST2).
 - **"Default" ticked on the older Gateway fields** shows the figure in use, not the default (designer, 2026-12-23; moves pins of briefs 68, 75, 77).
 
 Done when each category's keys are read and saved from its page, each save checked as `pai` checks it, and the web UI's own move ends on the new address.

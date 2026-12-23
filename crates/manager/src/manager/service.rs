@@ -1905,6 +1905,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             }
         });
         settings.extend(node_rows(&node));
+        settings.push(session_idle_row(&bff));
         let (enabled, state) = match unit {
             Some(state) if installed => (
                 self.components
@@ -2681,8 +2682,8 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     /// install's address) and `expected` the value the caller read (the file's
     /// own line, `""` for none): another value now is [`ManagerError::Changed`]
     /// with nothing written. `web.listen`, `gateway.listen`,
-    /// `node.engine-ports` and `node.models-dir` are the settings this manager
-    /// writes, and GQ2b's one setting `gateway` ([`pai_core::node_settings::GATEWAY`],
+    /// `node.engine-ports`, `node.models-dir` and `web.session-idle` are the
+    /// settings this manager writes, and GQ2b's one setting `gateway` ([`pai_core::node_settings::GATEWAY`],
     /// not in the closed list until its row joins `NodeSettings`): a
     /// `gateway.listen` save try-restarts an active gateway, an
     /// inactive one stays stopped, a `node.models-dir` save probes the folder
@@ -2717,6 +2718,9 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                 }
                 Some(pai_core::node_settings::Setting::ModelsDir) => {
                     self.set_models_dir(value, expected)
+                }
+                Some(pai_core::node_settings::Setting::WebSessionIdle) => {
+                    self.set_session_idle(value, expected)
                 }
                 // A name the closed list holds no: the key's refusal, nothing
                 // written. A new setting of the list is a compile error here
@@ -3309,6 +3313,45 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         super::rekey::write_whole(&path, &written, None, super::rekey::POOL_MODE)
             .map_err(|e| ManagerError::Io(e.kind()))?;
         Ok(())
+    }
+
+    /// The `web.session-idle` write of [`Self::set_node_setting`], under the
+    /// `writing` lock: the value judged (minutes in the range; empty removes the
+    /// line), `expected` judged against `bff.ini`'s own line and the one line
+    /// written. Nothing restarts: the web service reads the line at each use.
+    fn set_session_idle(&self, value: &str, expected: &str) -> Result<(), ManagerError> {
+        use pai_core::bff_cfg::{SESSION_IDLE_MAX, SESSION_IDLE_MIN};
+        let range = SESSION_IDLE_MIN..=SESSION_IDLE_MAX;
+        if !value.is_empty() && !value.parse().is_ok_and(|n| range.contains(&n)) {
+            return Err(ManagerError::Invalid(pai_core::checks::Refusal {
+                key: "session-idle-invalid",
+                values: vec![
+                    value.to_string(),
+                    SESSION_IDLE_MIN.to_string(),
+                    SESSION_IDLE_MAX.to_string(),
+                ],
+            }));
+        }
+        let path = pai_core::bff_cfg::config_path();
+        let text = match std::fs::read_to_string(&path) {
+            Ok(text) => text,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+            Err(e) => return Err(ManagerError::Io(e.kind())),
+        };
+        if session_idle_line(&text).unwrap_or_default() != expected {
+            return Err(ManagerError::Changed);
+        }
+        let written = pai_core::node_settings::apply(
+            &text,
+            pai_core::node_settings::Setting::WebSessionIdle,
+            value,
+        );
+        if written == text {
+            return Ok(());
+        }
+        std::fs::create_dir_all(crate::paths::system_config_dir())
+            .map_err(|e| ManagerError::Io(e.kind()))?;
+        write_web_ini(&path, &written).map_err(|e| ManagerError::Io(e.kind()))
     }
 
     /// The `node.models-dir` write of [`Self::set_node_setting`], under the
@@ -10645,6 +10688,58 @@ fn listen_choice(
         _ => Vec::new(),
     };
     (bind, port, legacy, revision, urls)
+}
+
+/// The `[Bff] SessionIdle` line of a `bff.ini` text as written.
+fn session_idle_line(text: &str) -> Option<String> {
+    pai_core::ini::parse_sections(text.strip_prefix('\u{feff}').unwrap_or(text))
+        .into_iter()
+        .filter(|s| s.id.eq_ignore_ascii_case("Bff"))
+        .find_map(|s| s.keys.get("SessionIdle").cloned())
+}
+
+/// The row of `bff.ini`'s `SessionIdle`: the line, the minutes in use and why
+/// a refused line is not.
+fn session_idle_row(file: &SettingFile) -> pai_core::client::NodeSettingRow {
+    use pai_core::bff_cfg::{SESSION_IDLE, SESSION_IDLE_MAX, SESSION_IDLE_MIN};
+    let text = match file {
+        None => Ok(""),
+        Some(Ok(text)) => Ok(text.as_str()),
+        Some(Err(())) => Err(unreadable_reason("bff.ini")),
+    };
+    let (value, effective, reason) = match text {
+        Err(reason) => (None, None, Some(reason)),
+        Ok(text) => {
+            let (minutes, reason) = match pai_core::bff_cfg::session_idle(text) {
+                Ok(minutes) => (minutes, None),
+                Err(given) => (
+                    SESSION_IDLE,
+                    Some(pai_core::client::Reason {
+                        key: "session-idle-invalid".into(),
+                        args: vec![
+                            given,
+                            SESSION_IDLE_MIN.to_string(),
+                            SESSION_IDLE_MAX.to_string(),
+                        ],
+                    }),
+                ),
+            };
+            (session_idle_line(text), Some(minutes.to_string()), reason)
+        }
+    };
+    pai_core::client::NodeSettingRow {
+        name: pai_core::node_settings::Setting::WebSessionIdle
+            .name()
+            .into(),
+        value,
+        effective,
+        reason,
+        bind: None,
+        port: None,
+        legacy: None,
+        revision: None,
+        urls: Vec::new(),
+    }
 }
 
 /// The rows of `manager.ini`'s `EnginePorts` and `ModelsDir`.

@@ -922,3 +922,47 @@ async fn bl5_a_value_object_of_another_shape_is_400_and_the_manager_is_not_asked
         assert!(app.calls().is_empty(), "{value}: {:?}", app.calls());
     }
 }
+
+/// ST2: `web.session-idle` is written under its GET name, the value as sent
+/// (an empty one, the default, too).
+#[tokio::test]
+async fn st2_settings_write_takes_the_session_idle() {
+    let app = app();
+    let cookie = app.sign_in().await;
+    for body in [
+        r#"{"value":"60","expected":"45"}"#,
+        r#"{"value":"","expected":"60"}"#,
+    ] {
+        let r = app.put("web.session-idle", Some(&cookie), body).await;
+        assert_eq!(r.status, StatusCode::NO_CONTENT, "{}", r.body);
+    }
+    assert_eq!(
+        app.calls(),
+        vec![
+            "set_node_setting|web.session-idle|60|45".to_string(),
+            "set_node_setting|web.session-idle||60".to_string(),
+        ]
+    );
+}
+
+/// ST2: the manager's refusal is 422 with the key, its values and the field.
+#[tokio::test]
+async fn st2_settings_write_of_a_refused_session_idle_is_422_with_the_field() {
+    let app = app();
+    app.refuse_with(ClientError::Invalid(Refusal {
+        key: "session-idle-invalid",
+        values: vec!["14".into(), "15".into(), "1440".into()],
+    }));
+    let cookie = app.sign_in().await;
+    let body = r#"{"value":"14","expected":""}"#;
+    let r = app.put("web.session-idle", Some(&cookie), body).await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+    assert_eq!(
+        r.json(),
+        json!({
+            "key": "session-idle-invalid",
+            "args": ["14", "15", "1440"],
+            "field": "web.session-idle"
+        })
+    );
+}

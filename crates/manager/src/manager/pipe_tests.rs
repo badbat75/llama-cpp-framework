@@ -3068,8 +3068,14 @@ fn ns2_node_settings_are_answered_over_the_pipe_in_the_routes_shape_phase() {
             "gateway.listen",
             "node.engine-ports",
             "node.models-dir",
-            "web.listen"
+            "web.listen",
+            "web.session-idle"
         ]
+    );
+    assert_eq!(
+        settings["web.session-idle"],
+        json!({"value": null, "effective": "30", "reason": null}),
+        "ST2: no line, the default in use"
     );
     assert_eq!(
         settings["node.engine-ports"],

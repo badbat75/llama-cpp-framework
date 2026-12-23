@@ -140,3 +140,37 @@ fn a_crlf_file_without_the_section_gets_it_appended_in_crlf() {
         "[Hf]\r\nClientId = abc\r\n\r\n[Node]\r\nModelsDir = /srv/models\r\n"
     );
 }
+
+#[test]
+fn st2_session_idle_is_the_bff_key_written_alone() {
+    let setting = Setting::from_name("web.session-idle").expect("ST2: in the closed list");
+    assert_eq!(
+        (setting.name(), setting.section(), setting.key()),
+        ("web.session-idle", "Bff", "SessionIdle")
+    );
+    let text = "; web\n[Bff]\nListen = 127.0.0.1:8590\nSessionIdle = 45\n\n[Hf]\nClientId = abc\n";
+    assert_eq!(
+        apply(text, setting, "60"),
+        text.replace("SessionIdle = 45", "SessionIdle = 60")
+    );
+    assert_eq!(
+        apply(text, setting, ""),
+        text.replace("SessionIdle = 45\n", "")
+    );
+}
+
+/// A byte order mark in front of a first-line section: the line is changed or
+/// removed in place, the mark kept, no second section.
+#[test]
+fn st2_a_bom_file_has_its_first_section_edited_in_place() {
+    let setting = Setting::from_name("web.session-idle").expect("ST2: in the closed list");
+    let text = "\u{feff}[Bff]\nSessionIdle = 45\nBind = localhost\n";
+    assert_eq!(
+        apply(text, setting, "60"),
+        "\u{feff}[Bff]\nSessionIdle = 60\nBind = localhost\n"
+    );
+    assert_eq!(
+        apply(text, setting, ""),
+        "\u{feff}[Bff]\nBind = localhost\n"
+    );
+}

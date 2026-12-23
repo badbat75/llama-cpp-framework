@@ -290,6 +290,7 @@ mod rekey_instance_e2e;
 mod rekey_wire_e2e;
 // STEP 31 review (architect, afe791fd): the Shadow migration at the start, after its failures and with no models.ini.
 mod shadow_start_e2e;
+mod st2_session_idle;
 // S6b (ARCHITECTURE.md "S6 decisions" 4): the Strata launch's command runs and its server reads ready.
 #[cfg(unix)]
 mod strata_launch_e2e;
@@ -9708,5 +9709,78 @@ fn sw1_a_switch_figure_with_another_change_restarts_once() {
     isolated(
         "tests::sw1_a_switch_figure_with_another_change_restarts_once",
         crate::tests::gq2b_gateway_setting::sw1_a_switch_figure_with_another_change_restarts_once_phase,
+    );
+}
+
+// ST2 (ARCHITECTURE.md "The session's idle limit as a setting"): `st2_session_idle.rs`.
+#[test]
+fn st2_the_row_answers_the_line_the_minutes_in_use_and_the_reason() {
+    isolated(
+        "tests::st2_the_row_answers_the_line_the_minutes_in_use_and_the_reason",
+        crate::tests::st2_session_idle::st2_the_row_answers_the_line_the_minutes_in_use_and_the_reason_phase,
+    );
+}
+
+#[test]
+fn st2_a_save_changes_that_line_alone_and_restarts_nothing() {
+    isolated(
+        "tests::st2_a_save_changes_that_line_alone_and_restarts_nothing",
+        crate::tests::st2_session_idle::st2_a_save_changes_that_line_alone_and_restarts_nothing_phase,
+    );
+}
+
+#[test]
+fn st2_a_value_out_of_range_or_no_number_writes_nothing() {
+    isolated(
+        "tests::st2_a_value_out_of_range_or_no_number_writes_nothing",
+        crate::tests::st2_session_idle::st2_a_value_out_of_range_or_no_number_writes_nothing_phase,
+    );
+}
+
+#[test]
+fn st2_a_stale_expected_is_changed() {
+    isolated(
+        "tests::st2_a_stale_expected_is_changed",
+        crate::tests::st2_session_idle::st2_a_stale_expected_is_changed_phase,
+    );
+}
+
+#[test]
+fn st2_a_non_member_is_refused() {
+    isolated(
+        "tests::st2_a_non_member_is_refused",
+        crate::tests::st2_session_idle::st2_a_non_member_is_refused_phase,
+    );
+}
+
+#[test]
+fn st2_an_unreadable_bff_ini_fails_the_save() {
+    isolated(
+        "tests::st2_an_unreadable_bff_ini_fails_the_save",
+        crate::tests::st2_session_idle::st2_an_unreadable_bff_ini_fails_the_save_phase,
+    );
+}
+
+#[test]
+fn st2_an_address_save_after_it_is_not_stale() {
+    isolated(
+        "tests::st2_an_address_save_after_it_is_not_stale",
+        crate::tests::st2_session_idle::st2_an_address_save_after_it_is_not_stale_phase,
+    );
+}
+
+#[test]
+fn st2_a_save_over_a_listen_form_file_keeps_its_lines() {
+    isolated(
+        "tests::st2_a_save_over_a_listen_form_file_keeps_its_lines",
+        crate::tests::st2_session_idle::st2_a_save_over_a_listen_form_file_keeps_its_lines_phase,
+    );
+}
+
+#[test]
+fn st2_a_save_with_no_bff_ini_creates_it() {
+    isolated(
+        "tests::st2_a_save_with_no_bff_ini_creates_it",
+        crate::tests::st2_session_idle::st2_a_save_with_no_bff_ini_creates_it_phase,
     );
 }

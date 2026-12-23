@@ -103,6 +103,7 @@ pub const KEYS: &[&str] = &[
     "gateway-switch-invalid",
     "node-listen-unavailable",
     "node-setting-unknown",
+    "session-idle-invalid",
     "profile-bad-name",
     "profile-name-taken",
     "hf-token-invalid",
@@ -350,6 +351,7 @@ impl Refusal {
             }
             "node-listen-unavailable" => strings::fill("node-listen-unavailable", &[&v(0)]),
             "node-setting-unknown" => strings::fill("node-setting-unknown", &[&v(0)]),
+            "session-idle-invalid" => strings::fill("session-idle-invalid", &[&v(0), &v(1), &v(2)]),
             "profile-bad-name" => strings::fill("profile-bad-name", &[&v(0)]),
             "profile-name-taken" => strings::fill("profile-name-taken", &[&v(0)]),
             "hf-token-invalid" => strings::t("hf-token-invalid"),

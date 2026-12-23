@@ -11,6 +11,7 @@ pub enum Setting {
     GatewayListen,
     EnginePorts,
     ModelsDir,
+    WebSessionIdle,
 }
 
 impl Setting {
@@ -20,6 +21,7 @@ impl Setting {
             Setting::GatewayListen,
             Setting::EnginePorts,
             Setting::ModelsDir,
+            Setting::WebSessionIdle,
         ]
         .into_iter()
         .find(|s| s.name() == name)
@@ -31,12 +33,13 @@ impl Setting {
             Setting::GatewayListen => "gateway.listen",
             Setting::EnginePorts => "node.engine-ports",
             Setting::ModelsDir => "node.models-dir",
+            Setting::WebSessionIdle => "web.session-idle",
         }
     }
 
     pub fn section(self) -> &'static str {
         match self {
-            Setting::WebListen => "Bff",
+            Setting::WebListen | Setting::WebSessionIdle => "Bff",
             Setting::GatewayListen => "Gateway",
             Setting::EnginePorts | Setting::ModelsDir => "Node",
         }
@@ -47,16 +50,21 @@ impl Setting {
             Setting::WebListen | Setting::GatewayListen => "Listen",
             Setting::EnginePorts => "EnginePorts",
             Setting::ModelsDir => "ModelsDir",
+            Setting::WebSessionIdle => "SessionIdle",
         }
     }
 }
 
 /// `text` with the setting's key set to `value` in its section, every other
 /// byte kept; an empty value removes the line, a value with a line break writes nothing.
+/// A byte order mark stays, and hides no section on the first line.
 pub fn apply(text: &str, setting: Setting, value: &str) -> String {
     let (section, key) = (setting.section(), setting.key());
     if value.contains(['\n', '\r']) {
         return text.to_string();
+    }
+    if let Some(rest) = text.strip_prefix('\u{feff}') {
+        return format!("\u{feff}{}", apply(rest, setting, value));
     }
     if value.is_empty() {
         return ini::text::remove_key(text, section, key);

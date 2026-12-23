@@ -1140,3 +1140,7 @@ turns-not-put-back = "`{0}` keeps the new turns, its old text could not be writt
 xtask-no-patchelf = "patchelf not found: the engine's packages cannot be given their RUNPATH. Run scripts/00-install-prerequisites.sh (or: sudo apt-get install patchelf)"
 # `xtask install` picked a llama.cpp package whose GPU libraries were packages of their own: {0} is the file.
 xtask-old-engine-package = "{0} still names the llama.cpp-<sdk> GPU packages, so it would be installed with no GPU library. Run cargo run -p xtask -- package llama.cpp first."
+
+# The setting `web.session-idle` (ARCHITECTURE.md "The session's idle limit as a setting"):
+# {0} is what was given, {1} and {2} the range in minutes.
+session-idle-invalid = "the session's idle limit is a whole number of minutes from {1} to {2}: {0} is not"

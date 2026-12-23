@@ -539,6 +539,9 @@ ends. With no failure `nodeInfo` is absent. The web UI reads it for the node's p
   ([crates/README.md](../README.md#through-the-manager-linux-windows), "The node settings"); the
   manager writes `web.listen`, `gateway.listen`, `node.engine-ports` and `node.models-dir`
   (NS6a 831773c4; on Windows with its own checks, NS6w-2, and the read marks the row `windows`).
+  It also writes `web.session-idle` (`bff.ini` `[Bff] SessionIdle`, minutes, 15 to 1440, an empty
+  value for the default; 204, no restart; 422 `session-idle-invalid` `[given, 15, 1440]`; the
+  read's row is absent with an older manager).
   A listen setting's `value` may be the bind choice `{"bind": "<choice>", "port": <n>}` (BL5, a
   string `bind` and a number `port`, another shape 400 `settings-malformed`), handed to the manager
   as the JSON text, with the row's `revision` as `expected`; the manager writes `Bind` and `Port` and
@@ -558,7 +561,7 @@ ends. With no failure `nodeInfo` is absent. The web UI reads it for the node's p
   moves nothing. A `gateway.listen` write on an active gateway restarts it through the service
   manager (a refusal is 502 `client-service-failed`). The checks answer in this order: 401 `session-required` with no session, the manager not
   asked; 413 `payload-too-large` over `origin::MAX_BODY`; 400 `settings-malformed` for a body that is
-  not those two strings, before 404 `node-setting-unknown` `[setting]` for a name outside the four of
+  not those two strings, before 404 `node-setting-unknown` `[setting]` for a name outside those of
   `GET /api/settings`, neither asking the manager. The manager's refusals: 422 `{key, args, field}`
   for a refused value, its check's key and values, `field` the setting's name; 422 `{key, args}` with
   no `field` for an address another holder has, `bff-port-in-use` `[]`, `gateway-port-in-use` `[]` or

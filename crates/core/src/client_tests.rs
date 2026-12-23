@@ -1984,3 +1984,45 @@ fn sw1_a_malformed_switch_member_fails_the_row() {
         );
     }
 }
+
+// ── ST2: the `web.session-idle` row, optional when read ──
+
+fn st2_reply(names: &[&str]) -> NodeSettingsReply {
+    let mut reply = nk2_reply("no");
+    reply.settings = names
+        .iter()
+        .map(|name| NodeSettingRow {
+            name: (*name).into(),
+            value: Some("45".into()),
+            effective: Some("45".into()),
+            reason: None,
+            bind: None,
+            port: None,
+            legacy: None,
+            revision: None,
+            urls: Vec::new(),
+        })
+        .collect();
+    reply
+}
+
+const ST2_OLD_NAMES: [&str; 4] = [
+    "web.listen",
+    "gateway.listen",
+    "node.engine-ports",
+    "node.models-dir",
+];
+
+#[test]
+fn st2_the_session_idle_row_reads_back_from_the_document() {
+    let mut names = ST2_OLD_NAMES.to_vec();
+    names.push("web.session-idle");
+    let reply = st2_reply(&names);
+    assert_eq!(node_settings_of(&node_settings_json(&reply)), Some(reply));
+}
+
+#[test]
+fn st2_a_reply_without_the_session_idle_row_still_reads() {
+    let reply = st2_reply(&ST2_OLD_NAMES);
+    assert_eq!(node_settings_of(&node_settings_json(&reply)), Some(reply));
+}

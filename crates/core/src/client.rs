@@ -2062,12 +2062,13 @@ pub struct NodeSettingsReply {
     pub gateway_row: Option<crate::node_settings::GatewayFigures>,
 }
 
-/// The names of the four settings, in the order a reply lists them.
-const NODE_SETTING_NAMES: [&str; 4] = [
+/// The names of the settings, in the order a reply lists them.
+const NODE_SETTING_NAMES: [&str; 5] = [
     "web.listen",
     "gateway.listen",
     "node.engine-ports",
     "node.models-dir",
+    "web.session-idle",
 ];
 
 /// The JSON of a `NodeSettings` answer, the shape of the web route: `settings`
@@ -2154,8 +2155,9 @@ fn gateway_row_json(figures: &crate::node_settings::GatewayFigures) -> serde_jso
     row
 }
 
-/// The `NodeSettingsReply` a reply's JSON holds, the four rows in the design's
-/// order; `None` when a part is missing or of another shape.
+/// The `NodeSettingsReply` a reply's JSON holds, the rows in the design's
+/// order; `None` when a part is missing or of another shape. The
+/// `web.session-idle` row alone may be absent: an older manager has none.
 pub fn node_settings_of(v: &serde_json::Value) -> Option<NodeSettingsReply> {
     use serde_json::Value;
     let text = |v: &Value, key: &str| match v.get(key)? {
@@ -2173,6 +2175,11 @@ pub fn node_settings_of(v: &serde_json::Value) -> Option<NodeSettingsReply> {
     let settings = v.get("settings")?;
     let rows = NODE_SETTING_NAMES
         .iter()
+        .filter(|name| {
+            settings.get(name).is_some()
+                || crate::node_settings::Setting::from_name(name)
+                    != Some(crate::node_settings::Setting::WebSessionIdle)
+        })
         .map(|name| {
             let row = settings.get(name)?;
             let reason = match row.get("reason")? {

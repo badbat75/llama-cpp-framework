@@ -112,7 +112,7 @@ pub struct NodeSet {
 
 /// A setting `pai node set` writes (NS4b, GQ4): the closed list, the command
 /// line's spelling of the manager's names (`web.listen`, `gateway.listen`,
-/// `gateway`, `node.engine-ports`, `node.models-dir`). Each variant is the
+/// `gateway`, `node.engine-ports`, `node.models-dir`, `web.session-idle`). Each variant is the
 /// setting's own value shape: a listen setting takes the literal `ip:port`
 /// line or the bind choice with its port (BL5, ARCHITECTURE.md "Bind
 /// addresses as a choice, and a dynamic port"), the two one choice; `gateway`
@@ -139,6 +139,12 @@ pub enum NodeSetting {
     /// The node's models folder (`manager.ini`, `[Node] ModelsDir`; NS6).
     ModelsDir {
         /// The value to write: the folder; empty removes the line.
+        value: String,
+    },
+    /// The web UI session's idle limit in minutes (`bff.ini`, `[Bff]
+    /// SessionIdle`).
+    SessionIdle {
+        /// The value to write: the minutes; `default` or empty removes the line.
         value: String,
     },
 }
@@ -1325,10 +1331,14 @@ fn run_node_set(b: &server_control::Backend, a: NodeSet) -> Result<()> {
         NodeSetting::WebListen(v) => run_node_set_web_listen(b, v),
         NodeSetting::EnginePorts { value } => run_node_set_line(b, "node.engine-ports", &value),
         NodeSetting::ModelsDir { value } => run_node_set_line(b, "node.models-dir", &value),
+        NodeSetting::SessionIdle { value } => {
+            let value = if value == "default" { "" } else { &value };
+            run_node_set_line(b, "web.session-idle", value)
+        }
     }
 }
 
-/// `pai node set engine-ports | models-dir` (NS4b, NS6b): the line as written,
+/// `pai node set engine-ports | models-dir | session-idle` (NS4b, NS6b): the line as written,
 /// the line the node holds as `expected`, so the manager refuses (`Changed`) a
 /// file that moved under the read; an unset line is the empty text.
 fn run_node_set_line(b: &server_control::Backend, key: &str, value: &str) -> Result<()> {

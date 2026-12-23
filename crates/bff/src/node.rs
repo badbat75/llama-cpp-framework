@@ -381,7 +381,7 @@ async fn interfaces(
 }
 
 /// The document of `GET /api/settings`: [`pai_core::client::node_settings_json`]
-/// of the reply with each of the four rows carrying `default`, the text of the
+/// of the reply with each of its rows carrying `default`, the text of the
 /// value the node uses when its file says nothing (brief 55 decision 3, NS4c.1):
 /// the pai-core constants the manager itself reads the rows from. A row the
 /// reply holds no keeps its shape, without the member.
@@ -402,6 +402,10 @@ fn settings_json(reply: &pai_core::client::NodeSettingsReply, windows: bool) -> 
         (
             "node.models-dir",
             pai_core::paths::default_models_dir().display().to_string(),
+        ),
+        (
+            "web.session-idle",
+            pai_core::bff_cfg::SESSION_IDLE.to_string(),
         ),
     ];
     for (name, default) in defaults {
