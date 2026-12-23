@@ -61,6 +61,20 @@ fn write_model(path: &Path, ctx_len: u32, tensors: &[(&str, u64)]) {
     );
 }
 
+/// The model file of [`seed`], sparse: written, never copied, so no test writes its full size.
+fn write_alpha(path: &Path) {
+    write_model(
+        path,
+        262_144,
+        &[
+            ("token_embd.weight", 200 << 20),
+            ("blk.0.attn_q.weight", 300 << 20),
+            ("blk.1.attn_q.weight", 300 << 20),
+            ("output.weight", 200 << 20),
+        ],
+    );
+}
+
 /// The manager over the redirected tree: `running` are the units the service
 /// manager answers active, `card` the MiB of the node's one `CUDA0` card.
 fn manager(running: &[&str], card: u64) -> Manager<FakeService, FakeAuthority, FakeResolver> {
@@ -89,16 +103,7 @@ fn seed(root: &Path, sys: &Path, entry_keys: &str) -> String {
     let models = root.join("models");
     std::fs::create_dir_all(&models).expect("models dir");
     let model = models.join("alpha.gguf");
-    write_model(
-        &model,
-        262_144,
-        &[
-            ("token_embd.weight", 200 << 20),
-            ("blk.0.attn_q.weight", 300 << 20),
-            ("blk.1.attn_q.weight", 300 << 20),
-            ("output.weight", 200 << 20),
-        ],
-    );
+    write_alpha(&model);
     let path = model.to_string_lossy().into_owned();
     let write = |name: &str, text: &str| {
         std::fs::write(sys.join(name), text).expect(name);
@@ -1333,4 +1338,160 @@ pub(crate) fn no_dedup_cache_models_e2e() {
             "CM8 e2e: the render of {id} carries no `dedup-cache-models`: {text}"
         );
     }
+}
+
+// ── CM2: the model of a configuration ──────────────────────────────────
+
+/// [`seed`] with a second model profile `d5e6f7a8` on its own file, a Strata-only model profile
+/// `5a5a5a5a`, and two configurations of `b2c3d4e5`: `c0ffee01` named `Chat`, on, and `beef0002`
+/// named `Side`, off. Answers the two model files.
+fn cm2_seed(root: &Path, sys: &Path) -> (String, String) {
+    let alpha = seed(root, sys, "");
+    let beta = root.join("models").join("beta.gguf");
+    write_alpha(&beta);
+    let beta = beta.to_string_lossy().into_owned();
+    let pool = std::fs::read_to_string(sys.join(POOL)).expect(POOL);
+    std::fs::write(
+        sys.join(POOL),
+        format!("{pool}\n[d5e6f7a8]\nmodel = {beta}\ntemp = 0.5\n"),
+    )
+    .expect(POOL);
+    std::fs::write(
+        sys.join(PROFILES),
+        "[a1b2c3d4]\nServerProfile = 5d2e3f40\n[a1b2c3d4/c0ffee01]\nsame-as = b2c3d4e5\ndisplay-name = Chat\nctx-size = 1024\n[a1b2c3d4/beef0002]\nsame-as = b2c3d4e5\ndisplay-name = Side\nenabled = false\nctx-size = 1024\n",
+    )
+    .expect(PROFILES);
+    let strata = crate::paths::engine_config_dir_of(pai_core::engine::Engine::Strata);
+    std::fs::create_dir_all(&strata).expect("Strata's folder");
+    std::fs::write(
+        strata.join(POOL),
+        "[5a5a5a5a]\ndisplay-name = Other engine\n",
+    )
+    .expect("Strata's models");
+    (alpha, beta)
+}
+
+/// E2E phase: CM2, the model change on llama.cpp. A save without `same-as` is byte for byte;
+/// with it that line alone moves, the render serves the new model under the kept name, the running
+/// instance is named and nothing is started or stopped.
+pub(crate) fn cm2_llama_model_change_e2e() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    let sys = crate::paths::engine_config_dir();
+    let (alpha, beta) = cm2_seed(dir.path(), &sys);
+    let m = manager(&["desk"], BIG_CARD);
+    m.start_up();
+    assert!(m.render_failures().is_empty(), "CM2: the seed renders");
+    mark_applied("desk");
+    let alice = Caller(":1.42".into());
+    let pool = || std::fs::read_to_string(sys.join(PROFILES)).expect(PROFILES);
+    let save = |entry: &str, pairs: &[(&str, &str)]| {
+        m.set_instance_profile_model(&alice, "a1b2c3d4", entry, &vals(pairs), &pool())
+            .map(|a| a.running)
+    };
+    let served = |name: &str| {
+        let text = std::fs::read_to_string(sys.join("models@desk.ini")).expect("the render");
+        pai_core::ini::text::section_text(&text, name).unwrap_or_default()
+    };
+    let before = pool();
+    save("c0ffee01", &[("ctx-size", "1024")]).expect("CM2: a save with no same-as");
+    assert_eq!(pool(), before, "CM2: without same-as, byte for byte");
+
+    assert_eq!(
+        save("c0ffee01", &[("same-as", "d5e6f7a8"), ("ctx-size", "1024")]),
+        Ok(vec!["desk".to_string()]),
+        "CM2: the change lands and names the running instance"
+    );
+    let moved = before.replacen(
+        "same-as = b2c3d4e5\ndisplay-name = Chat",
+        "same-as = d5e6f7a8\ndisplay-name = Chat",
+        1,
+    );
+    assert_eq!(pool(), moved, "CM2: the same-as line alone");
+    assert!(
+        served("Chat").contains(&beta),
+        "CM2: the new model under the kept name: {:?}",
+        served("Chat")
+    );
+    let calls = m.service().calls.lock().expect("calls");
+    assert!(
+        !calls.iter().any(|c| !matches!(
+            c,
+            crate::manager::service::fakes::Call::Status(_)
+                | crate::manager::service::fakes::Call::BootEnabled(_)
+        )),
+        "CM2: the save restarts nothing: {calls:?}"
+    );
+    drop(calls);
+
+    save(
+        "c0ffee01",
+        &[
+            ("display-name", "Talk"),
+            ("same-as", "b2c3d4e5"),
+            ("ctx-size", "1024"),
+        ],
+    )
+    .expect("CM2: a model and a name in one save");
+    let renamed = before.replacen("display-name = Chat", "display-name = Talk", 1);
+    assert_eq!(pool(), renamed, "CM2: both lines in one write");
+    assert!(
+        served("Talk").contains(&alpha),
+        "CM2: the render carries both: {:?}",
+        served("Talk")
+    );
+
+    save("beef0002", &[("same-as", "d5e6f7a8"), ("ctx-size", "1024")])
+        .expect("CM2: an off configuration");
+    assert_eq!(
+        pool(),
+        renamed.replacen(
+            "same-as = b2c3d4e5\ndisplay-name = Side",
+            "same-as = d5e6f7a8\ndisplay-name = Side",
+            1
+        ),
+        "CM2: the configuration stays off"
+    );
+}
+
+/// E2E phase: CM2, the model changes llama.cpp refuses, nothing written.
+pub(crate) fn cm2_llama_model_change_refusals_e2e() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    let sys = crate::paths::engine_config_dir();
+    cm2_seed(dir.path(), &sys);
+    let m = manager(&[], BIG_CARD);
+    m.start_up();
+    let alice = Caller(":1.42".into());
+    let pool = || std::fs::read_to_string(sys.join(PROFILES)).expect(PROFILES);
+    let before = pool();
+    let save = |pairs: &[(&str, &str)], revision: &str| {
+        m.set_instance_profile_model(&alice, "a1b2c3d4", "c0ffee01", &vals(pairs), revision)
+            .map(|a| a.running)
+    };
+    // Unknown, only Strata's, and the right id in another letter case.
+    for id in ["0000beef", "5a5a5a5a", "D5E6F7A8"] {
+        let answer = save(&[("same-as", id)], &before);
+        assert!(
+            refused_key(&answer, "no-model-profile-named", &[id]),
+            "CM2: {id} is no-model-profile-named: {answer:?}"
+        );
+        assert_eq!(pool(), before, "CM2: {id} writes nothing");
+    }
+    let answer = save(&[("same-as", "d5e6f7a8"), ("same-as", "b2c3d4e5")], &before);
+    assert!(
+        refused_key(&answer, "model-profile-stay-key", &["same-as"]),
+        "CM2: a second same-as: {answer:?}"
+    );
+    let answer = save(&[("same-as", "d5e6f7a8\n[evil]")], &before);
+    assert!(
+        matches!(answer, Err(ManagerError::Invalid(_))),
+        "CM2: a newline in the id: {answer:?}"
+    );
+    assert_eq!(
+        save(&[("same-as", "d5e6f7a8")], "stale"),
+        Err(ManagerError::Changed),
+        "CM2: a stale revision"
+    );
+    assert_eq!(pool(), before, "CM2: nothing is written");
 }

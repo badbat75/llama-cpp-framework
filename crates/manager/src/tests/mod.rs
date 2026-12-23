@@ -8035,10 +8035,10 @@ fn s7m6_17_an_entry_save_names_the_running_instance() {
 }
 
 #[test]
-fn s7m6_18_an_entry_save_with_same_as_is_refused() {
+fn s7m6_18_an_entry_save_with_same_as_moves_the_model() {
     isolated(
-        "tests::s7m6_18_an_entry_save_with_same_as_is_refused",
-        crate::tests::s7m6_strata_shadow_verbs::s7m6_18_an_entry_save_with_same_as_is_refused_phase,
+        "tests::s7m6_18_an_entry_save_with_same_as_moves_the_model",
+        crate::tests::s7m6_strata_shadow_verbs::s7m6_18_an_entry_save_with_same_as_moves_the_model_phase,
     );
 }
 
@@ -9611,5 +9611,45 @@ fn gw10a_the_dbus_client_reads_an_older_managers_states() {
     isolated(
         "tests::gw10a_the_dbus_client_reads_an_older_managers_states",
         dbus_client::gw10a_the_dbus_client_reads_an_older_managers_states,
+    );
+}
+
+#[test]
+fn cm2_llama_model_change_e2e() {
+    isolated(
+        "tests::cm2_llama_model_change_e2e",
+        instance_profile_entries::cm2_llama_model_change_e2e,
+    );
+}
+
+#[test]
+fn cm2_llama_model_change_refusals_e2e() {
+    isolated(
+        "tests::cm2_llama_model_change_refusals_e2e",
+        instance_profile_entries::cm2_llama_model_change_refusals_e2e,
+    );
+}
+
+#[test]
+fn cm2_strata_a_model_with_no_form_is_refused() {
+    isolated(
+        "tests::cm2_strata_a_model_with_no_form_is_refused",
+        crate::tests::s7m6_strata_shadow_verbs::cm2_strata_a_model_with_no_form_is_refused_phase,
+    );
+}
+
+#[test]
+fn cm2_strata_a_key_the_new_model_does_not_take_is_refused() {
+    isolated(
+        "tests::cm2_strata_a_key_the_new_model_does_not_take_is_refused",
+        crate::tests::s7m6_strata_shadow_verbs::cm2_strata_a_key_the_new_model_does_not_take_is_refused_phase,
+    );
+}
+
+#[test]
+fn cm2_strata_the_same_model_again_judges_nothing() {
+    isolated(
+        "tests::cm2_strata_the_same_model_again_judges_nothing",
+        crate::tests::s7m6_strata_shadow_verbs::cm2_strata_the_same_model_again_judges_nothing_phase,
     );
 }

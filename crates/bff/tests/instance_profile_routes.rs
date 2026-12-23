@@ -4934,3 +4934,56 @@ async fn s35c_switching_back_on_reads_enabled_true_again() {
         "off then on leaves the Shadow as it was"
     );
 }
+
+/// CM2 (guard): each refusal of a model change is a 422 with the manager's key and args, the key
+/// a Strata shape does not take first in them; the model and the cache fields are marked.
+#[tokio::test]
+async fn cm2_a_refused_model_change_is_422_and_names_what_the_page_needs() {
+    for (key, args, field) in [
+        ("no-model-profile-named", vec!["nope"], Some("model")),
+        ("model-profile-stay-key", vec!["same-as"], Some("same-as")),
+        (
+            "moe-cache-below-floor",
+            vec!["26", "27"],
+            Some("moe-cache-mib"),
+        ),
+        ("strata-shape-key", vec!["kv", "nemochonk"], None),
+        ("strata-kv-value", vec!["int8", "hy4"], None),
+        ("strata-model-key-missing", vec!["mmproj"], None),
+        ("strata-expert-profile-save-twice", vec![], None),
+    ] {
+        let app = app_for(
+            Fixture::default()
+                .with_pool()
+                .set_entry_fails(ClientError::Invalid(Refusal {
+                    key,
+                    values: args.iter().map(|v| v.to_string()).collect(),
+                })),
+        );
+        let (entry, _) = app.entry("alpha", "alpha1").await;
+        let (reply, _) = app
+            .save_entry(
+                "alpha",
+                "alpha1",
+                &json!({ "values": { "same-as": "nope" }, "revision": entry.revision() }),
+            )
+            .await;
+        match field {
+            Some(field) => reply.assert_refused(key, &args, field),
+            None => {
+                assert_eq!(
+                    reply.status,
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    "{}",
+                    reply.body
+                );
+                assert_eq!(
+                    reply.json(),
+                    json!({ "key": key, "args": args }),
+                    "{}",
+                    reply.body
+                );
+            }
+        }
+    }
+}

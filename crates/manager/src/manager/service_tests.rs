@@ -26312,9 +26312,9 @@ fn sh2b_add_from_an_entry_copies_its_hardware() {
 
 // (c) The entry save ───────────────────────────────────────────────────────
 
-/// (c) A save of a Shadow's hardware keeps its `same-as` and `display-name`
-/// (the manager's save drops them today), and a save that names either is
-/// refused `model-profile-stay-key`.
+/// (c) A save of a Shadow's hardware keeps its `same-as` and `display-name`,
+/// and a save that names `enabled` is refused `model-profile-stay-key` (`same-as`
+/// and `display-name` are the save's to move, CM2 and S34a).
 fn sh2c_a_save_keeps_the_reserved_lines_and_refuses_them_body() {
     let sys = s17a_seed(&sh2_pool(SH2_SHADOW), S17A_MODELS, false);
     let bff = Caller(":1.9".into());
@@ -26346,12 +26346,12 @@ fn sh2c_a_save_keeps_the_reserved_lines_and_refuses_them_body() {
         &alice,
         "gpu",
         "d4e5f6a7",
-        &[("same-as".to_string(), "c3d4e5f6".to_string())],
+        &[("enabled".to_string(), "false".to_string())],
         &s17a_pool_of(&sys),
     );
     assert!(
         matches!(&refused, Err(ManagerError::Invalid(r)) if r.key == "model-profile-stay-key"),
-        "STEP 31 (c): a save cannot re-point a Shadow: {refused:?}"
+        "STEP 31 (c): the save never moves the switch: {refused:?}"
     );
 }
 
@@ -27377,40 +27377,6 @@ fn s34a_rename_refuses_an_empty_name() {
     pai_core::isolated::isolated(
         "manager::service::tests::s34a_rename_refuses_an_empty_name",
         s34a_rename_refuses_an_empty_name_body,
-    );
-}
-
-/// S34a 11: `same-as` sent in the values stays refused `model-profile-stay-key`
-/// (a Shadow's original never changes through a save), nothing written.
-fn s34a_save_still_refuses_same_as_body() {
-    let sys = s34a_seed();
-    let before = s17a_pool_of(&sys);
-    let bff = Caller(":1.9".into());
-    let alice = ip3fix_member(&bff, "alice");
-    let answer = s17a_manager(&bff).set_instance_profile_model(
-        &alice,
-        "gpu",
-        "d4e5f6a7",
-        &[("same-as".to_string(), "c3d4e5f6".to_string())],
-        &before,
-    );
-    assert_eq!(
-        answer,
-        Err(ip3fix_refusal("model-profile-stay-key", &["same-as"])),
-        "S34a 11: same-as in the values is refused as a key that stays"
-    );
-    assert_eq!(
-        s17a_pool_of(&sys),
-        before,
-        "S34a 11: the refusal writes no byte"
-    );
-}
-
-#[test]
-fn s34a_save_still_refuses_same_as() {
-    pai_core::isolated::isolated(
-        "manager::service::tests::s34a_save_still_refuses_same_as",
-        s34a_save_still_refuses_same_as_body,
     );
 }
 
@@ -34409,6 +34375,199 @@ fn migration_moves_a_moe_cache_below_the_floor() {
             ip2_manager().migrate_model_files();
             let pool = std::fs::read_to_string(sys.join(INSTANCE_PROFILES_FILE)).expect("pool");
             assert!(pool.contains("moe-cache-mib = 1"), "{pool}");
+        },
+    );
+}
+
+/// [`floor_seed`] with a second model profile `0000f00d` on the MoE file; the entry's own,
+/// `b2c3d4e5`, names a file that is not there, so no floor is known of it.
+fn cm2_floor_seed() -> std::path::PathBuf {
+    let sys = floor_seed("n-cpu-moe = 99\nmoe-cache-mib = 26\n", "missing.gguf");
+    let pool = std::fs::read_to_string(sys.join("models.ini")).expect("models.ini");
+    std::fs::write(
+        sys.join("models.ini"),
+        format!(
+            "{pool}[0000f00d]\ndisplay-name = MoE model\nmodel = {}\n",
+            sys.join("moe.gguf").display()
+        ),
+    )
+    .expect("models.ini");
+    sys
+}
+
+/// CM2: the MoE cache floor is judged against the NEW model when `same-as` moves, though no key
+/// the floor depends on did.
+#[test]
+fn cm2_a_model_change_judges_the_moe_floor_of_the_new_model() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::cm2_a_model_change_judges_the_moe_floor_of_the_new_model",
+        || {
+            let sys = cm2_floor_seed();
+            let before = dv1b_pool(&sys);
+            let got = dv1b_save(
+                &before,
+                &[
+                    ("same-as", "0000f00d"),
+                    ("n-cpu-moe", "99"),
+                    ("moe-cache-mib", "26"),
+                ],
+            );
+            assert_eq!(
+                got,
+                Err(ip3fix_refusal("moe-cache-below-floor", &["26", "27"]))
+            );
+            assert_eq!(dv1b_pool(&sys), before, "a refused save writes nothing");
+        },
+    );
+}
+
+/// CM2: a new device outside the server profile's `Devices`, sent with a model change, is refused
+/// naming the NEW model.
+#[test]
+fn cm2_a_model_change_names_the_new_model_in_the_device_refusal() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::cm2_a_model_change_names_the_new_model_in_the_device_refusal",
+        || {
+            let sys = cm2_floor_seed();
+            let before = dv1b_pool(&sys);
+            let got = dv1b_save(&before, &[("same-as", "0000f00d"), ("device", "ROCm2")]);
+            assert_eq!(
+                got,
+                Err(ip3fix_refusal(
+                    "model-profile-device-outside",
+                    &["MoE model", "gpu", "device", "ROCm2"],
+                ))
+            );
+            assert_eq!(dv1b_pool(&sys), before, "a refused save writes nothing");
+        },
+    );
+}
+
+/// CM2: an entry with no `same-as` line (left by a start that skipped the Shadow migration, or
+/// written by hand) is no Shadow to move: a sent `same-as` stays `model-profile-stay-key`.
+#[test]
+fn cm2_an_entry_with_no_same_as_takes_none() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::cm2_an_entry_with_no_same_as_takes_none",
+        || {
+            let sys = cm2_floor_seed();
+            let pool = "[gpu]\nServerProfile = srv1\n\n[gpu/b2c3d4e5]\ndevice = ROCm0\n";
+            std::fs::write(sys.join(INSTANCE_PROFILES_FILE), pool).expect("the pool");
+            assert_eq!(
+                dv1b_save(pool, &[("same-as", "0000f00d")]),
+                Err(ip3fix_refusal("model-profile-stay-key", &["same-as"]))
+            );
+            assert_eq!(dv1b_pool(&sys), pool, "nothing is written");
+        },
+    );
+}
+
+/// An entry edited by hand to hold `same-as` twice, `first` then `b2c3d4e5`: the reader serves the
+/// last line.
+fn cm2_twice(first: &str) -> (std::path::PathBuf, String) {
+    let sys = cm2_floor_seed();
+    let pool = format!(
+        "[gpu]\nServerProfile = srv1\n[gpu/b2c3d4e5]\nsame-as = {first}\nsame-as = b2c3d4e5\nn-gpu-layers = 20\n"
+    );
+    std::fs::write(sys.join(INSTANCE_PROFILES_FILE), &pool).expect("the pool");
+    (sys, pool)
+}
+
+/// CM2: a save that sends no `same-as` keeps both hand-written lines byte for byte.
+#[test]
+fn cm2_a_save_without_same_as_keeps_both_hand_written_lines() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::cm2_a_save_without_same_as_keeps_both_hand_written_lines",
+        || {
+            let (sys, pool) = cm2_twice("0000f00d");
+            assert_eq!(dv1b_save(&pool, &[("n-gpu-layers", "20")]), Ok(()));
+            assert_eq!(dv1b_pool(&sys), pool);
+        },
+    );
+}
+
+/// CM2: sending the line that is not served is a real change, judged as one: a first line the
+/// pool does not hold is `no-model-profile-named`.
+#[test]
+fn cm2_sending_the_line_not_served_is_judged_as_a_change() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::cm2_sending_the_line_not_served_is_judged_as_a_change",
+        || {
+            let (sys, pool) = cm2_twice("dead0000");
+            assert_eq!(
+                dv1b_save(&pool, &[("same-as", "dead0000"), ("n-gpu-layers", "20")]),
+                Err(ip3fix_refusal("no-model-profile-named", &["dead0000"]))
+            );
+            assert_eq!(dv1b_pool(&sys), pool, "nothing is written");
+        },
+    );
+}
+
+/// CM2: and with a model the pool holds, the entry serves it after the save.
+#[test]
+fn cm2_sending_the_line_not_served_serves_it_after() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::cm2_sending_the_line_not_served_serves_it_after",
+        || {
+            let (sys, pool) = cm2_twice("0000f00d");
+            assert_eq!(
+                dv1b_save(&pool, &[("same-as", "0000f00d"), ("n-gpu-layers", "20")]),
+                Ok(())
+            );
+            let entry = pai_core::instance_profiles::parse(&dv1b_pool(&sys))
+                .remove(0)
+                .entries
+                .remove(0);
+            assert_eq!(entry.same_as.as_deref(), Some("0000f00d"));
+        },
+    );
+}
+
+/// [`cm2_floor_seed`] with llama-server's global `[*]` in `models.ini`.
+fn cm2_star_seed() -> (std::path::PathBuf, String) {
+    let sys = cm2_floor_seed();
+    let models = std::fs::read_to_string(sys.join("models.ini")).expect("models.ini");
+    std::fs::write(
+        sys.join("models.ini"),
+        format!("[*]\ntop-p = 0.9\n{models}"),
+    )
+    .expect("models.ini");
+    let pool = dv1b_pool(&sys);
+    (sys, pool)
+}
+
+/// CM2: `[*]` is no model profile: the save refuses `same-as = *`.
+#[test]
+fn cm2_a_save_refuses_the_global_section_as_a_model() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::cm2_a_save_refuses_the_global_section_as_a_model",
+        || {
+            let (sys, pool) = cm2_star_seed();
+            assert_eq!(
+                dv1b_save(&pool, &[("same-as", "*")]),
+                Err(ip3fix_refusal("no-model-profile-named", &["*"]))
+            );
+            assert_eq!(dv1b_pool(&sys), pool, "nothing is written");
+        },
+    );
+}
+
+/// CM2: and so does the add.
+#[test]
+fn cm2_an_add_refuses_the_global_section_as_a_model() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::cm2_an_add_refuses_the_global_section_as_a_model",
+        || {
+            let (sys, pool) = cm2_star_seed();
+            let bff = Caller(":1.9".into());
+            let alice = ip3fix_member(&bff, "alice");
+            let got =
+                s17a_manager(&bff).add_instance_profile_shadow(&alice, "gpu", "*", "Star", "", "");
+            assert_eq!(
+                got.map(|_| ()),
+                Err(ip3fix_refusal("no-model-profile-named", &["*"]))
+            );
+            assert_eq!(dv1b_pool(&sys), pool, "nothing is written");
         },
     );
 }

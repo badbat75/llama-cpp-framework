@@ -1123,6 +1123,27 @@ pub fn check_serveable(
     Ok(())
 }
 
+/// Whether the Shadow keys `shadow` fit the model profile `profile` a save moves the Shadow to:
+/// the refusals the start would give on the model's shape and files (`render_run_for`).
+pub fn check_new_original(
+    profile: &BTreeMap<String, String>,
+    shadow: &BTreeMap<String, String>,
+) -> Result<(), Refusal> {
+    check_shape(
+        profile.get("shape").map_or("default", String::as_str),
+        profile.iter().chain(shadow.iter()),
+        profile.get("kv").into_iter().chain(shadow.get("kv")),
+    )?;
+    if shadow.get("vision").is_some_and(|vision| vision != "off") {
+        required(profile, "mmproj")?;
+    }
+    let learning = shadow.get("expert-profile-learn").map(String::as_str) == Some("on");
+    if learning && profile.contains_key("expert-profile-save") {
+        return Err(refusal("strata-expert-profile-save-twice", &[]));
+    }
+    Ok(())
+}
+
 /// The configuration values of a Shadow entry (S7m1): `same-as` and `enabled` are the save's own
 /// (`model-profile-stay-key`); any other key is a Shadow key, its value judged by
 /// `checks::model_value_text` and then by the key.

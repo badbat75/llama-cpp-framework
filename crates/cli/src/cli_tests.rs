@@ -11520,3 +11520,29 @@ fn gw6a_instance_group_and_gateway_start_ask_the_manager() {
         "{calls:?}"
     );
 }
+
+/// CM2 (guard): `placement <profile> <entry> same-as=<id>` sends the id with the entry's keys.
+#[test]
+fn cm2_placement_sends_same_as_with_the_entry() {
+    let c = Ip7dManager::new();
+    let saved = c.entries.clone();
+    ip7d_placement(c, &["same-as=ip7dsrcmodel"]).expect("placement");
+    assert_eq!(
+        saved.lock().unwrap()[0].values,
+        ip7d_entry_with(&[("same-as", IP7D_SOURCE_MODEL)])
+    );
+}
+
+/// CM2: the help of `placement` names `same-as`.
+#[test]
+fn cm2_placement_help_names_same_as() {
+    use clap::CommandFactory;
+    let mut command = Cli::command();
+    let help = command
+        .find_subcommand_mut("instance-profile")
+        .and_then(|c| c.find_subcommand_mut("placement"))
+        .expect("instance-profile placement")
+        .render_long_help()
+        .to_string();
+    assert!(help.contains("same-as="), "{help}");
+}

@@ -1184,7 +1184,12 @@ async fn save_entry(
         // A Strata entry's keys are judged here, before any write (98d.B1).
         let strata = strata_on && is_strata(&*client, &info.server_profile)?;
         if strata {
-            let map: std::collections::BTreeMap<String, String> = values.iter().cloned().collect();
+            // `same-as` is the save's own, judged by the manager.
+            let map: std::collections::BTreeMap<String, String> = values
+                .iter()
+                .filter(|(key, _)| !key.eq_ignore_ascii_case(instance_profiles::SAME_AS))
+                .cloned()
+                .collect();
             strata_cfg::entry_values(&map).map_err(ClientError::Invalid)?;
         }
         let mut retried = false;

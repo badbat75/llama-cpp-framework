@@ -456,24 +456,144 @@ pub(crate) fn s7m6_17_an_entry_save_names_the_running_instance_phase() {
     );
 }
 
-/// S7m6.18 (failure): an entry save that names `same-as` is `model-profile-stay-key`, and the
-/// pool is unchanged.
-pub(crate) fn s7m6_18_an_entry_save_with_same_as_is_refused_phase() {
+/// Strata's model pool for the model changes: `swift`, a second plain profile and one for each
+/// thing a shape or a file of the model can ask of the configuration's keys.
+const CHANGE_MODELS: &str = "[swift]\ndisplay-name = Swift\n[other]\ndisplay-name = Other\n[nemo]\ndisplay-name = Nemo\nshape = nemochonk\n[hy]\ndisplay-name = Hy\nshape = hy4\n[saver]\ndisplay-name = Saver\nexpert-profile-save = /m/table.bin\n";
+
+fn seed_change(profiles: &str) {
+    seed_strata(profiles);
+    std::fs::write(strata_dir().join("models.ini"), CHANGE_MODELS).expect("Strata's models");
+}
+
+/// One save of the Shadow `shadow` of `sp`, on the pool as it reads now.
+fn change(shadow: &str, values: &[(&str, &str)]) -> Result<Vec<String>, ManagerError> {
+    let values: Vec<(String, String)> = values
+        .iter()
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect();
+    mgr_active(DRAWS, &["aaaaaaaa"])
+        .set_instance_profile_model(&alice(), "sp", shadow, &values, &read(strata_pool()))
+        .map(|affected| affected.running)
+}
+
+/// CM2 (was S7m6.18, which refused `same-as`): an entry save with `same-as` moves that line
+/// alone, with a `display-name` both lines, a switched-off configuration stays off, and the
+/// running instance is named with nothing restarted.
+pub(crate) fn s7m6_18_an_entry_save_with_same_as_moves_the_model_phase() {
     let _root = fresh_root();
-    seed_strata(SP_ON);
-    let before = read(strata_pool());
-    let values = vec![("same-as".to_string(), "swift".to_string())];
-    let answer =
-        mgr(DRAWS).set_instance_profile_model(&alice(), "sp", "swift-27b", &values, &before);
-    assert!(
-        matches!(&answer, Err(ManagerError::Invalid(r)) if r.key == "model-profile-stay-key"),
-        "S7m6.18: same-as in an entry save is model-profile-stay-key, got {answer:?}"
+    seed_change(
+        "[sp]\nServerProfile = srv\n[sp/swift-27b]\nsame-as = swift\ndisplay-name = Chat\nkv = int8\n[sp/c0ffee01]\nsame-as = swift\ndisplay-name = Side\nenabled = false\n",
     );
+    let before = read(strata_pool());
+    assert_eq!(
+        change("swift-27b", &[("same-as", "other"), ("kv", "int8")]),
+        Ok(vec!["aaaaaaaa".to_string()]),
+        "CM2: the model change lands and names the running instance"
+    );
+    let moved = before.replacen(
+        "same-as = swift\ndisplay-name = Chat",
+        "same-as = other\ndisplay-name = Chat",
+        1,
+    );
+    assert_eq!(read(strata_pool()), moved, "CM2: the same-as line alone");
+
+    change(
+        "swift-27b",
+        &[
+            ("display-name", "Talk"),
+            ("same-as", "swift"),
+            ("kv", "int8"),
+        ],
+    )
+    .expect("CM2: a model and a name in one save");
+    let renamed = before.replacen("display-name = Chat", "display-name = Talk", 1);
+    assert_eq!(read(strata_pool()), renamed, "CM2: both lines in one write");
+
+    change("c0ffee01", &[("same-as", "other")]).expect("CM2: an off configuration");
     assert_eq!(
         read(strata_pool()),
-        before,
-        "S7m6.18: Strata's instance profiles are unchanged"
+        renamed.replacen(
+            "same-as = swift\ndisplay-name = Side",
+            "same-as = other\ndisplay-name = Side",
+            1
+        ),
+        "CM2: the configuration stays off"
     );
+}
+
+/// CM2 (failure): a model with no Strata form (llama.cpp's own id, an unknown id) is
+/// `no-model-profile-named`; a second `same-as` is `model-profile-stay-key`. Nothing is written.
+pub(crate) fn cm2_strata_a_model_with_no_form_is_refused_phase() {
+    let _root = fresh_root();
+    seed_change(SP_ON);
+    let before = read(strata_pool());
+    for id in ["20000001", "nope"] {
+        let answer = change("swift-27b", &[("same-as", id)]);
+        assert!(
+            matches!(&answer, Err(ManagerError::Invalid(r))
+                if r.key == "no-model-profile-named" && r.values == [id]),
+            "CM2: {id} is no-model-profile-named, got {answer:?}"
+        );
+        assert_eq!(read(strata_pool()), before, "CM2: {id} writes nothing");
+    }
+    let answer = change("swift-27b", &[("same-as", "other"), ("same-as", "nemo")]);
+    assert!(
+        matches!(&answer, Err(ManagerError::Invalid(r))
+            if r.key == "model-profile-stay-key" && r.values == ["same-as"]),
+        "CM2: a second same-as is model-profile-stay-key, got {answer:?}"
+    );
+    assert_eq!(read(strata_pool()), before, "CM2: nothing is written");
+}
+
+/// The new model, the one key sent with it, and the refusal's key and values.
+type Case<'a> = (&'a str, (&'a str, &'a str), &'a str, &'a [&'a str]);
+
+/// CM2 (failure): the new model profile and the sent keys are judged together with the start's
+/// refusals, a switched-off configuration included, and the refused key is named.
+pub(crate) fn cm2_strata_a_key_the_new_model_does_not_take_is_refused_phase() {
+    let _root = fresh_root();
+    seed_change(SP_OFF);
+    let before = read(strata_pool());
+    let cases: [Case; 4] = [
+        (
+            "nemo",
+            ("kv", "int8"),
+            "strata-shape-key",
+            &["kv", "nemochonk"],
+        ),
+        ("hy", ("kv", "int8"), "strata-kv-value", &["int8", "hy4"]),
+        (
+            "other",
+            ("vision", "gpu"),
+            "strata-model-key-missing",
+            &["mmproj"],
+        ),
+        (
+            "saver",
+            ("expert-profile-learn", "on"),
+            "strata-expert-profile-save-twice",
+            &[],
+        ),
+    ];
+    for (model, pair, key, values) in cases {
+        let answer = change("swift-27b", &[("same-as", model), pair]);
+        assert!(
+            matches!(&answer, Err(ManagerError::Invalid(r))
+                if r.key == key && r.values == values),
+            "CM2: {model} with {pair:?} is {key} {values:?}, got {answer:?}"
+        );
+        assert_eq!(read(strata_pool()), before, "CM2: {key} writes nothing");
+    }
+}
+
+/// CM2: a `same-as` equal to the file's is no change and judges nothing about the model.
+pub(crate) fn cm2_strata_the_same_model_again_judges_nothing_phase() {
+    let _root = fresh_root();
+    seed_change("[sp]\nServerProfile = srv\n[sp/swift-27b]\nsame-as = swift\nvision = gpu\n");
+    let before = read(strata_pool());
+    change("swift-27b", &[("same-as", "swift"), ("vision", "gpu")])
+        .expect("CM2: the held model is not judged again");
+    assert_eq!(read(strata_pool()), before, "CM2: byte for byte");
 }
 
 /// S7m6.19 (failure): a remove of an entry the profile does not list is refused, and nothing is

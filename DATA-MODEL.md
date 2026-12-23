@@ -63,7 +63,7 @@ Where each id and name lives (`profile_ids.rs`, `instance_profiles.rs`):
 | Server profile | the file name, `server@<id>.ini` | `Name` in `[Server]` | `ServerProfile = <id>` in `instance-profiles.ini` |
 | Model profile | the section header in `models.ini`, `[<id>]` | `display-name` in that section (the template's label) | `same-as` of the Shadows; the sections of `model-tags.ini` |
 | Instance profile | the section header `[<id>]` in `instance-profiles.ini`, and the prefix of its entries `[<id>/<s>]` | `Name` in `[<id>]` | `InstanceProfile = <id>` in `instances.ini` |
-| Shadow | the second half of its entry header, `[<p>/<s>]` | `display-name` in the entry: the name served and selected, set at creation, renamed through the entry save (user, 2026-12-16; locked until then); its `same-as` never changes until step 44 is built (designed 2026-12-23: the entry save may name another model profile, the Shadow's id kept). A Strata prepare's Shadow is named by the job's `name` (the new model profile's), else the first free `<name>_cpNN`, else its id (SD107, ARCHITECTURE.md "Strata as the second engine" section (7) decision 7); the job's row reports that name as `shadow_name` (in memory only, not re-read after a rename) | an argument of the entry verbs and routes |
+| Shadow | the second half of its entry header, `[<p>/<s>]` | `display-name` in the entry: the name served and selected, set at creation, renamed through the entry save (user, 2026-12-16; locked until then); the same save may name another model profile in `same-as`, the Shadow's id kept (step 44). A Strata prepare's Shadow is named by the job's `name` (the new model profile's), else the first free `<name>_cpNN`, else its id (SD107, ARCHITECTURE.md "Strata as the second engine" section (7) decision 7); the job's row reports that name as `shadow_name` (in memory only, not re-read after a rename) | an argument of the entry verbs and routes |
 | Instance | the section header in `instances.ini` | `Label` | none |
 
 - **The id rule.** A generated id is 8 lowercase hex digits drawn from 4 random bytes
@@ -452,13 +452,12 @@ silently by the reader.
    lowercase hex digits.
 3. **Names are unique** ignoring case: per kind per engine for profiles, on the node for instance
    labels (judged in both records by a rename, in the create's own record by a create), per instance
-   profile for Shadow names (section 1). A Shadow's original cannot be
-   changed by any verb (`model-profile-stay-key`) until step 44 is built (designed 2026-12-23,
-   ARCHITECTURE.md "Changing the model of a Shadow": the entry save, judged as invariant 5); its name only through the entry save, judged by the
-   same rules (step 34).
+   profile for Shadow names (section 1). A Shadow's original changes only through
+   the entry save (step 44, ARCHITECTURE.md "Changing the model of a Shadow", judged as
+   invariant 5); its name likewise, judged by the same rules (step 34).
 4. **The port of an engine belongs to one instance of the node**, whatever the host (`AddressInUse`,
    `service.rs`); a label never has the form `<engine> :<digits>` (`instance-bad-label`).
-5. **Every Shadow's `same-as` names a model profile section.** Enforced at creation
+5. **Every Shadow's `same-as` names a model profile section.** Enforced at creation and when the entry save changes it
    (`no-model-profile-named`): the add's original must match a `models.ini` header exactly, letter case
    included (`pool_names_exactly`, in the instance profile's own engine's `models.ini`), though its id
    draw skips a section in any letter case (`instance_profile_id_taken`, section 1); by step 4 (which prunes a dangling Shadow at the next start), and by the

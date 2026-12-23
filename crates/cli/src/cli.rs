@@ -963,7 +963,8 @@ pub enum InstanceProfileCmd {
         profile: String,
         model: String,
         /// A key of the entry and its value: `n-gpu-layers=20` writes it,
-        /// `tensor-split=` takes it out.
+        /// `tensor-split=` takes it out. `same-as=<model profile id>` changes
+        /// the entry's model profile, keeping its name and other keys.
         #[arg(value_name = "KEY=VALUE")]
         changes: Vec<String>,
     },

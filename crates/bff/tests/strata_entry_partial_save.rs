@@ -58,6 +58,8 @@ struct FakeManager {
     log: Log,
     /// The instances the manager answers as running after an entry save.
     running: Vec<String>,
+    /// The pool once a save carrying `same-as` landed: that line moved, as the manager leaves it.
+    landed: Arc<Mutex<Option<String>>>,
 }
 
 impl FakeManager {
@@ -133,7 +135,12 @@ impl ManagerClient for FakeManager {
             id: "p".into(),
             server_profile: self.server.into(),
             entries: vec!["s1".into()],
-            revision: self.pool.into(),
+            revision: self
+                .landed
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .clone()
+                .unwrap_or_else(|| self.pool.into()),
         })
     }
     fn instances(&self) -> Result<Vec<InstanceInfo>, ClientError> {
@@ -152,6 +159,12 @@ impl ManagerClient for FakeManager {
         let mut keys: Vec<String> = values.iter().map(|(k, v)| format!("{k}={v}")).collect();
         keys.sort();
         self.record(format!("set {profile} {model} {}", keys.join(";")));
+        if let Some((_, id)) = values.iter().find(|(k, _)| k == "same-as") {
+            let moved = self
+                .pool
+                .replace("same-as = gamma", &format!("same-as = {id}"));
+            *self.landed.lock().unwrap_or_else(|e| e.into_inner()) = Some(moved);
+        }
         Ok(Affected {
             running: self.running.clone(),
             not_converged: Vec::new(),
@@ -191,12 +204,14 @@ fn app_running(server: &'static str, pool: &'static str, running: &[&str]) -> Ap
     }
     let log = Log::default();
     let l = log.clone();
+    let landed = Arc::new(Mutex::new(None));
     let connect: Connect = Arc::new(move |_principal: Option<&str>| {
         Ok(Box::new(FakeManager {
             server,
             pool,
             log: l.clone(),
             running: running.clone(),
+            landed: landed.clone(),
         }) as Client)
     });
     let clock = FakeClock(Arc::new(Mutex::new(Instant::now())));
@@ -386,4 +401,45 @@ async fn a_strata_entry_rename_answers_the_running_instance() {
 async fn a_strata_entry_key_save_answers_the_running_instance() {
     let body = answer_of(json!({ "gpu": "0,2" })).await;
     assert_eq!(body["running"], json!(["0f902a3d"]), "{body}");
+}
+
+/// CM2: a model change of a configuration on `server`: what the manager was handed, and the
+/// original the read answers after it.
+async fn model_change(server: &'static str) -> (Vec<String>, Value) {
+    let app = app(server, HELD);
+    let (_, doc) = app
+        .call(Method::GET, "/api/profiles/instance/p/models/s1", None)
+        .await;
+    let (status, body) = app
+        .call(
+            Method::PUT,
+            "/api/profiles/instance/p/models/s1",
+            Some(json!({ "values": { "same-as": "delta" }, "revision": doc["revision"] })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (_, after) = app
+        .call(Method::GET, "/api/profiles/instance/p/models/s1", None)
+        .await;
+    (app.calls(), after["shadowOf"]["id"].clone())
+}
+
+/// CM2: the Strata pre-check lets `same-as` through, the entry's other keys go with it, and the
+/// read answers the new model.
+#[tokio::test]
+async fn cm2_a_strata_model_change_reaches_the_manager_with_the_held_keys() {
+    let (calls, original) = model_change("beta").await;
+    assert_eq!(
+        calls,
+        ["set p s1 gpu=0,1;kv=int8;max-context=262144;same-as=delta;vision=gpu"]
+    );
+    assert_eq!(original, json!("delta"));
+}
+
+/// CM2 (guard): llama.cpp's save passes `same-as` on as it is sent.
+#[tokio::test]
+async fn cm2_a_llama_model_change_reaches_the_manager() {
+    let (calls, original) = model_change("alpha").await;
+    assert_eq!(calls, ["set p s1 same-as=delta"]);
+    assert_eq!(original, json!("delta"));
 }

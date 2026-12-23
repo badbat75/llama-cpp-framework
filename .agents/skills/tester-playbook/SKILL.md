@@ -193,3 +193,4 @@ the isolated e2e phases, `PAI_TEST_ISOLATED_BOUND_MS`) is in `crates/README.md` 
 - pai-core panics when a test asks for the machine's config folders unredirected: `handed(..)`, `paths::no_machine_config()` (this thread only) or `isolated`.
 - Check that a finding or an old brief's criterion is reachable and still wanted before writing its red: later briefs' "Dropped" and "Choices" sections, and the live file, settled two of them (2026-12-23).
 - Gateway: `Upstream::set_listing` scripts `/v1/models` mid-test; a new `rm` in a core package script also goes in `hf_removal_lines`; a recorded bench run needs a real model file (`model_file()` in `served_name_tests.rs`).
+- Never `fs::copy` a sparse GGUF fixture: the copy writes it in full and trips the M4 write bound. Write a second one with `write_gguf_kv`.

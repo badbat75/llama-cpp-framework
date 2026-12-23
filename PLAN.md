@@ -613,7 +613,8 @@ remove the configuration and add another, losing its settings.
   layers, batch, cache), its place and its on/off state stay; the name clients ask for stays unless changed in the same save. Nothing
   restarts by itself. After step 10's switching slices.
 - Design: ARCHITECTURE.md "Changing the model of a Shadow" (the entry's save takes `same-as`, no new verb). CM1 (Strata's learnt
-  expert table per model instead of per instance) is done. Left: CM2, the save on both engines, `pai` included; CM3, the page,
+  expert table per model instead of per instance) and CM2 (the save on both
+  engines, `pai` included) are done. Left: CM3, the page,
   brief `fe/briefs/128-change-configuration-model.md` (coordinator, 2026-12-23: Save removes, after naming them, the Strata settings
   the new model cannot take, since each would be refused).
 - Done when: from the web UI, a configuration's model is changed in one save on both engines, a model its engine cannot serve is refused

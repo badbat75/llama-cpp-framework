@@ -6241,7 +6241,13 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                 pai_core::strata_cfg::check_one_model(shadows_on(&next, profile))
                     .map_err(ManagerError::Invalid)?;
                 let keys = pai_core::ini::section_keys(&text, &format!("{profile}/{shadow}"));
-                self.check_strata_serveable(&text, profile, shadow, &keys)?;
+                let original = keys
+                    .iter()
+                    .rfind(|(key, _)| {
+                        key.eq_ignore_ascii_case(pai_core::instance_profiles::SAME_AS)
+                    })
+                    .map_or(shadow, |(_, value)| value);
+                self.check_strata_serveable(original, false, &keys)?;
             }
             self.write_pool_in(engine, &text, &next).and_then(|pass| {
                 Ok(self.affected_of(&pass, self.running_using_in(engine, profile)?))
@@ -6297,28 +6303,31 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         Ok(())
     }
 
-    /// A Strata entry save's merged keys (its original model profile's, then the sent ones) must
-    /// be ones `strata serve` can start (`strata_cfg::check_serveable`).
+    /// A Strata entry save's merged keys (its original model profile `original`'s, then the sent
+    /// ones) must be ones `strata serve` can start (`strata_cfg::check_serveable`); a save that
+    /// `moved` the original also judges them against its shape and files
+    /// (`strata_cfg::check_new_original`).
     fn check_strata_serveable(
         &self,
-        text: &str,
-        profile: &str,
-        model: &str,
+        original: &str,
+        moved: bool,
         values: &[(String, String)],
     ) -> Result<(), ManagerError> {
-        let original = pai_core::ini::section_keys(text, &format!("{profile}/{model}"))
-            .into_iter()
-            .find(|(key, _)| key == pai_core::instance_profiles::SAME_AS)
-            .map_or_else(|| model.to_string(), |(_, value)| value);
         let pool = read_models_pool_of(&self.dirs(), Engine::Strata)?;
         let keys = |pairs: Vec<(String, String)>| {
             pairs
                 .into_iter()
                 .collect::<std::collections::BTreeMap<_, _>>()
         };
-        let model_keys = keys(pai_core::ini::section_keys(&pool, &original));
-        pai_core::strata_cfg::check_serveable(&model_keys, &keys(values.to_vec()))
-            .map_err(ManagerError::Invalid)
+        let model_keys = keys(pai_core::ini::section_keys(&pool, original));
+        let shadow_keys = keys(values.to_vec());
+        pai_core::strata_cfg::check_serveable(&model_keys, &shadow_keys)
+            .map_err(ManagerError::Invalid)?;
+        if moved {
+            pai_core::strata_cfg::check_new_original(&model_keys, &shadow_keys)
+                .map_err(ManagerError::Invalid)?;
+        }
+        Ok(())
     }
 
     /// Writes the keys of the entry `[profile/model]` of `instance-profiles.ini`
@@ -6349,6 +6358,11 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     /// A `display-name` renames the Shadow (S34a): the first one is judged as a
     /// new Shadow's name is and takes the entry's name line, or a new line after
     /// `same-as`; a second one is refused `model-profile-stay-key`.
+    /// A `same-as` moves the Shadow to another model profile, its other lines
+    /// kept: the first one must name a model profile of the profile's engine
+    /// exactly (`no-model-profile-named`), and every check that reads the
+    /// original reads the new one; a second one is refused
+    /// `model-profile-stay-key`, as is any on an entry that holds none.
     /// Answers [`Affected`], as every save that re-renders does: the running
     /// instances the write left drifting, beside the rows of every instance whose
     /// pair the write did not leave ([`Self::affected_of`], IP3c). The save names
@@ -6403,10 +6417,33 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                 pai_core::profile_ids::check_names_unique(name, names)
                     .map_err(ManagerError::Invalid)?;
             }
+            // A `same-as` moves a Shadow to another model profile: the first one
+            // is taken out as the name is, on an entry that holds the line.
+            // Of two hand-written lines the reader serves the last.
+            let held = pai_core::ini::section_keys(&text, &format!("{profile}/{model}"))
+                .into_iter()
+                .rfind(|(key, _)| key.eq_ignore_ascii_case(pai_core::instance_profiles::SAME_AS))
+                .map(|(_, value)| value);
+            let same_at = values.iter().position(|(key, _)| {
+                held.is_some() && key.eq_ignore_ascii_case(pai_core::instance_profiles::SAME_AS)
+            });
+            // The model profile the entry serves once saved: the one sent, else
+            // its `same-as`, else its own id.
+            let original = same_at
+                .map(|at| values[at].1.clone())
+                .or_else(|| held.clone())
+                .unwrap_or_else(|| model.to_string());
+            let moved = same_at.is_some() && held.as_ref() != Some(&original);
+            if moved {
+                let models = read_models_pool_of(&self.dirs(), engine)?;
+                if !pool_names_exactly(&models, &original) {
+                    return Err(one_value_refusal("no-model-profile-named", &original));
+                }
+            }
             let values: Vec<(String, String)> = values
                 .iter()
                 .enumerate()
-                .filter(|(at, _)| Some(*at) != name_at)
+                .filter(|(at, _)| Some(*at) != name_at && Some(*at) != same_at)
                 .map(|(_, pair)| pair.clone())
                 .collect();
             check_shadow_values(engine, &values).map_err(ManagerError::Invalid)?;
@@ -6417,17 +6454,12 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                     &held.into_iter().collect(),
                 )
                 .map_err(ManagerError::Invalid)?;
-                self.check_strata_serveable(&text, profile, model, &values)?;
+                self.check_strata_serveable(&original, moved, &values)?;
             }
             // DV1b: a NEW `device` outside the instance profile's server
             // profile's `Devices` refuses here, before a byte is written
             // (ARCHITECTURE.md "DV", decision 3).
-            // The refusal names the model profile the entry is of: a Shadow's
-            // original (`same-as`), the entry's own id for an entry with none.
-            let original = pai_core::ini::section_keys(&text, &format!("{profile}/{model}"))
-                .into_iter()
-                .find(|(key, _)| key == pai_core::instance_profiles::SAME_AS)
-                .map_or_else(|| model.to_string(), |(_, value)| value);
+            // The refusal names the model profile the entry serves once saved.
             if engine == Engine::LlamaCpp {
                 check_entry_device_bound(
                     &self.dirs(),
@@ -6444,8 +6476,8 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             // The entry as the page sent it, written whole: every key it
             // carried and is not sent is gone, and the entry holds exactly what
             // the page sent, in the order it sent it. A Shadow keeps its
-            // `same-as` line, first, as it is (STEP 31); its name is the sent
-            // one (S34a), else the file's.
+            // `same-as` line, first (STEP 31), naming the sent model, else the
+            // file's; its name is the sent one (S34a), else the file's.
             let mut reserved: Vec<(String, String)> =
                 pai_core::ini::section_keys(&text, &format!("{profile}/{model}"))
                     .into_iter()
@@ -6455,6 +6487,11 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                             if key.eq_ignore_ascii_case(pai_core::profile_ids::MODEL_NAME_KEY) =>
                         {
                             (key, name.clone())
+                        }
+                        _ if moved
+                            && key.eq_ignore_ascii_case(pai_core::instance_profiles::SAME_AS) =>
+                        {
+                            (key, original.clone())
                         }
                         _ => (key, value),
                     })
@@ -11568,9 +11605,9 @@ fn check_entry_device_bound(
 
 /// The entry save's MoE cache floor ([`pai_core::moe_cache::check_floor`]) on
 /// the values sent, against the model file of the model profile the entry is of
-/// (its `same-as`, else its id). A Strata entry's file has no such header, and
+/// (the `same-as` sent, else the held one, else its id). A Strata entry's file has no such header, and
 /// its keys are none of the floor's.
-/// Judged only when a key the floor depends on differs from the one the entry
+/// Judged only when the model, or a key the floor depends on, differs from what the entry
 /// section `[profile/model]` of `pool` holds, so a stored value below it does
 /// not block a save of another key.
 fn check_entry_moe_floor(
@@ -11594,13 +11631,20 @@ fn check_entry_moe_floor(
             .find(|(k, _)| k.eq_ignore_ascii_case(key))
             .map(|(_, value)| value.trim().to_string())
     };
-    if pai_core::moe_cache::DEPENDS_ON
+    let same_as = held(pai_core::instance_profiles::SAME_AS);
+    let new = values
         .iter()
-        .all(|key| sent(key) == held(key))
+        .find(|(k, _)| k.eq_ignore_ascii_case(pai_core::instance_profiles::SAME_AS))
+        .map(|(_, value)| value.clone());
+    let moved = new.is_some() && new != same_as;
+    if !moved
+        && pai_core::moe_cache::DEPENDS_ON
+            .iter()
+            .all(|key| sent(key) == held(key))
     {
         return Ok(());
     }
-    let original = held(pai_core::instance_profiles::SAME_AS).unwrap_or_else(|| model.to_string());
+    let original = new.or(same_as).unwrap_or_else(|| model.to_string());
     let models = read_models_pool_of(dirs, Engine::LlamaCpp).unwrap_or_default();
     let file = pai_core::ini::section_keys(&models, &original)
         .into_iter()
@@ -12855,13 +12899,13 @@ fn engine_has_rocm(config: &std::path::Path) -> bool {
 }
 
 /// Whether the pool `text` holds a model profile named `id` exactly, letter case
-/// included. This is the manager's own input rule for a Shadow's original: the
+/// included; the global section `[*]` is none. This is the manager's own input rule for a Shadow's original: the
 /// name an add stores verbatim as `same-as` must be the header as written. It
 /// makes no claim about other readers, which find a section ignoring case.
 fn pool_names_exactly(text: &str, id: &str) -> bool {
     pai_core::ini::parse_sections(text)
         .iter()
-        .any(|section| section.id == id)
+        .any(|section| section.id == id && id != "*")
 }
 
 /// Whether the instance profile pool `text` holds `id` as a profile or as the
