@@ -453,9 +453,9 @@ Waiting for a start, a measurement or upstream:
   reading and on CPU the same evening: the prefill comes from the always built mask, whose indexer, computed also up to `top_k` cells, costs the
   6 %; the 3 % past it is unexplained. Candidate: `variant-C/0009-candidate.patch` beside the raw results, the indexer built but not computed up
   to `top_k`, the same answers and no re-plan on CPU; but its review found that
-  on a GPU the mask's copy can be freed before its last reader (wrong answers): being reworked as `variant-C2`, proven on a backend with
-  copies. Left: that proof and its review, then a second live run of about 3
-  minutes a side (user's go-ahead; it empties NemoChonk's cached conversations). Into this node's build only then, and out of `next/` at the first release that has `nemochonk`.
+  on a GPU the mask's copy could be freed before its last reader (wrong answers, reproduced on two rpc-server devices). `variant-C2` corrects it
+  (same tokens, probabilities and draft counts there, 0 re-plans) and passed the review. Left: a second live run of about 3 minutes a side,
+  first below and across 2048 cells with the draft's counts compared (user's go-ahead; it empties NemoChonk's cached conversations). Into this node's build only then, and out of `next/` at the first release that has `nemochonk`.
 - **At the next llama.cpp release, patch 0006 needs one context line refreshed** (`hparams.n_embd_out()` is `n_embd_nextn()` upstream, seen at
   b13550 on 2026-12-23): it was left out of this node's `+pai5+b13550` build for that (user), and is back, refreshed, in `+pai6+b13550`.
 - **At the next llama.cpp or Strata release, first the newest SDKs** (user, 2026-12-23; not in 2.99.8): seen that day CUDA 13.5.1 (here
