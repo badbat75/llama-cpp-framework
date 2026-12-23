@@ -25,6 +25,8 @@ use tokio::net::{TcpStream, UnixStream};
 use tokio::sync::{oneshot, Notify};
 
 const WAIT: Duration = Duration::from_secs(10);
+const STARTS: u32 = 5;
+type Ended = Result<(), (i32, String)>;
 const CHAT: &str = "/v1/chat/completions";
 const EMBEDDINGS: &str = "/v1/embeddings";
 const MODELS: &str = "/v1/models";
@@ -56,6 +58,25 @@ async fn node(rows: Vec<GatewayBackend>, ini: &str, listed: &[&str]) -> Node {
 }
 
 async fn node_for(rows: Vec<GatewayBackend>, ini: &str, listed: &[&str], own: bool) -> Node {
+    // The port is free when chosen, not reserved: another socket may take it
+    // before the gateway binds it, which ends the service. Then start again.
+    let mut ended = None;
+    for _ in 0..STARTS {
+        match start(rows.clone(), ini, listed, own).await {
+            Ok(node) => return node,
+            Err(end) => ended = Some(end),
+        }
+    }
+    panic!("the gateway did not start: {ended:?}");
+}
+
+/// One start over a chosen port; `Err` with the service's end when it ended.
+async fn start(
+    rows: Vec<GatewayBackend>,
+    ini: &str,
+    listed: &[&str],
+    own: bool,
+) -> Result<Node, Ended> {
     let dir = tempfile::tempdir().unwrap();
     let port = TcpListener::bind("127.0.0.1:0")
         .unwrap()
@@ -96,7 +117,7 @@ async fn node_for(rows: Vec<GatewayBackend>, ini: &str, listed: &[&str], own: bo
         probe: Duration::from_millis(10),
         stop_grace: Duration::from_millis(100),
     };
-    tokio::spawn(serve_set(path, dynamic, sink, cadence, net, async {
+    let serving = tokio::spawn(serve_set(path, dynamic, sink, cadence, net, async {
         let _ = stopped.await;
     }));
     let node = Node {
@@ -109,14 +130,17 @@ async fn node_for(rows: Vec<GatewayBackend>, ini: &str, listed: &[&str], own: bo
     };
     let deadline = Instant::now() + WAIT;
     loop {
+        if serving.is_finished() {
+            return Err(serving.await.expect("the service's task"));
+        }
         if TcpStream::connect(node.addr).await.is_ok() {
             if !own {
-                return node;
+                return Ok(node);
             }
             if let Some(routes) = node.routes().await {
                 let available = routes["available"].as_array().cloned().unwrap_or_default();
                 if listed.iter().all(|name| available.contains(&json!(name))) {
-                    return node;
+                    return Ok(node);
                 }
             }
         }

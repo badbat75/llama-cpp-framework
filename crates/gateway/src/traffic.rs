@@ -7,7 +7,9 @@
 use std::collections::BTreeMap;
 use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Instant;
 
+use crate::speed::{Meter, Rates, Reading};
 use crate::{router, Shared};
 
 #[derive(Clone, Copy)]
@@ -30,9 +32,28 @@ struct Row {
     answered: u64,
 }
 
+/// The speeds of one model at one backend.
+#[derive(Default)]
+struct Speeds {
+    meter: Meter,
+    live: Rates,
+    last: Rates,
+}
+
+/// Whether a request of `model` is sent to `backend` and not over yet.
+fn serves(rows: &BTreeMap<Key, Row>, backend: &str, model: &str) -> bool {
+    rows.iter().any(|((_, m, b), row)| {
+        m.as_deref() == Some(model)
+            && b.as_deref() == Some(backend)
+            && row.now[Phase::Reading as usize..].iter().any(|n| *n > 0)
+    })
+}
+
 #[derive(Default)]
 pub(crate) struct Traffic {
     rows: Mutex<BTreeMap<Key, Row>>,
+    /// By backend and model. Taken after `rows` when both are.
+    speeds: Mutex<BTreeMap<(String, String), Speeds>>,
     /// Told at each change.
     changed: tokio::sync::watch::Sender<()>,
     /// The frames built.
@@ -42,6 +63,79 @@ pub(crate) struct Traffic {
 impl Traffic {
     fn lock(&self) -> MutexGuard<'_, BTreeMap<Key, Row>> {
         self.rows.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn speeds(&self) -> MutexGuard<'_, BTreeMap<(String, String), Speeds>> {
+        self.speeds.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Whether a traffic stream is open.
+    pub fn watched(&self) -> bool {
+        self.changed.receiver_count() > 0
+    }
+
+    /// The models with a request under way, by backend.
+    pub fn serving(&self) -> BTreeMap<String, Vec<String>> {
+        let mut serving: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        let rows = self.lock();
+        for (_, model, backend) in rows.keys() {
+            if let (Some(model), Some(backend)) = (model, backend) {
+                let models = serving.entry(backend.clone()).or_default();
+                if !models.contains(model) && serves(&rows, backend, model) {
+                    models.push(model.clone());
+                }
+            }
+        }
+        serving.retain(|_, models| !models.is_empty());
+        serving
+    }
+
+    /// The reading of `model` at `backend` made at `at`; dropped when the model
+    /// has no request there any more.
+    pub fn read(&self, backend: &str, model: &str, at: Instant, reading: Option<Reading>) {
+        let rows = self.lock();
+        if !serves(&rows, backend, model) {
+            return;
+        }
+        let mut speeds = self.speeds();
+        let entry = speeds
+            .entry((backend.to_string(), model.to_string()))
+            .or_default();
+        let live = entry.meter.add(at, reading);
+        let changed = live != entry.live;
+        entry.live = live;
+        drop(speeds);
+        drop(rows);
+        if changed {
+            self.changed.send_replace(());
+        }
+    }
+
+    /// Drops the readings and the live figures of the backends not `read` now.
+    pub fn forget_live(&self, read: impl Fn(&str) -> bool) {
+        let mut changed = false;
+        for ((backend, _), speeds) in self.speeds().iter_mut() {
+            if !read(backend) {
+                changed |= speeds.live != (None, None);
+                speeds.meter = Meter::default();
+                speeds.live = (None, None);
+            }
+        }
+        if changed {
+            self.changed.send_replace(());
+        }
+    }
+
+    /// Keeps the speeds of the last finished answer.
+    pub fn finished(&self, backend: &str, model: &str, last: Rates) {
+        if last == (None, None) {
+            return;
+        }
+        self.speeds()
+            .entry((backend.to_string(), model.to_string()))
+            .or_default()
+            .last = last;
+        self.changed.send_replace(());
     }
 
     /// One good answer of `GET /v1/models`, which has no phase.
@@ -77,7 +171,19 @@ impl Traffic {
                 })
             })
             .collect();
-        json!({ "traffic": rows })
+        let engines: Vec<serde_json::Value> = self
+            .speeds()
+            .iter()
+            .filter(|(_, speeds)| (speeds.live, speeds.last) != Default::default())
+            .map(|((backend, model), speeds)| {
+                json!({
+                    "backend": backend, "model": model,
+                    "readingRate": speeds.live.0, "answeringRate": speeds.live.1,
+                    "lastReadingRate": speeds.last.0, "lastAnsweringRate": speeds.last.1,
+                })
+            })
+            .collect();
+        json!({ "traffic": rows, "engines": engines })
     }
 }
 
@@ -125,9 +231,10 @@ impl Flow {
     fn shift(&mut self, next: Option<(Key, Phase)>, sent: u64, answered: u64) {
         let traffic = &self.shared.traffic;
         let mut rows = traffic.lock();
-        if let Some((key, phase)) = self.at.take() {
-            if let Some(row) = rows.get_mut(&key) {
-                row.now[phase as usize] -= 1;
+        let left = self.at.take();
+        if let Some((key, phase)) = &left {
+            if let Some(row) = rows.get_mut(key) {
+                row.now[*phase as usize] -= 1;
             }
         }
         if let Some((key, phase)) = &next {
@@ -135,6 +242,16 @@ impl Flow {
             row.now[*phase as usize] += 1;
             row.sent += sent;
             row.answered += answered;
+        }
+        // The model's last request there is over: its live figures go at once.
+        if let Some(((_, Some(model), Some(backend)), _)) = &left {
+            if !serves(&rows, backend, model) {
+                let at = (backend.clone(), model.clone());
+                if let Some(speeds) = traffic.speeds().get_mut(&at) {
+                    speeds.meter = Meter::default();
+                    speeds.live = (None, None);
+                }
+            }
         }
         drop(rows);
         self.at = next;

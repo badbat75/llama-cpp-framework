@@ -30,6 +30,10 @@ mod probe;
 mod relay;
 mod router;
 pub mod run;
+mod speed;
+#[cfg(test)]
+#[path = "speed_tests.rs"]
+mod speed_tests; // LT1b
 mod state;
 mod sync;
 #[cfg(all(unix, test))]

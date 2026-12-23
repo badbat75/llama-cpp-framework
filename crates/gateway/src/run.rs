@@ -18,7 +18,7 @@ use tokio::time::MissedTickBehavior;
 use pai_core::client::{ClientError, GatewayConfig};
 use pai_core::gateway_cfg::{self, Config};
 
-use crate::{listener, log, Gateway, Keepalive, Limits, LogSink, Source};
+use crate::{listener, log, speed, Gateway, Keepalive, Limits, LogSink, Source};
 
 /// How often the driver pulls the source, probes the backends and waits for a
 /// stop, with the bound one pull may take.
@@ -347,6 +347,20 @@ impl Drop for EndNote {
     }
 }
 
+/// As [`serve_set`], reading the engines' counters for the watchers each
+/// `speeds_every` (LT1b): the tests' way to a short period.
+pub async fn serve_set_paced(
+    path: PathBuf,
+    source: Arc<dyn Source>,
+    log: Arc<dyn LogSink>,
+    cadence: Cadence,
+    net: Net,
+    speeds_every: Duration,
+    stop: impl Future<Output = ()> + Send + 'static,
+) -> Result<(), (i32, String)> {
+    serve_reading(path, source, log, cadence, net, speeds_every, stop).await
+}
+
 /// Serves one socket per address of the file's bind choice (BL4), and runs the
 /// driver, until `stop` resolves. A choice that names an interface is followed
 /// on each re-read: it gains the sockets of the addresses it resolves to now
@@ -360,7 +374,19 @@ pub async fn serve_set(
     source: Arc<dyn Source>,
     log: Arc<dyn LogSink>,
     cadence: Cadence,
+    net: Net,
+    stop: impl Future<Output = ()> + Send + 'static,
+) -> Result<(), (i32, String)> {
+    serve_reading(path, source, log, cadence, net, speed::EVERY, stop).await
+}
+
+async fn serve_reading(
+    path: PathBuf,
+    source: Arc<dyn Source>,
+    log: Arc<dyn LogSink>,
+    cadence: Cadence,
     mut net: Net,
+    speeds_every: Duration,
     stop: impl Future<Output = ()> + Send + 'static,
 ) -> Result<(), (i32, String)> {
     let text = match std::fs::read_to_string(&path) {
@@ -389,6 +415,9 @@ pub async fn serve_set(
     let (ended_tx, mut ended_rx) = tokio::sync::mpsc::unbounded_channel();
     let (stop_tx, stop_rx) = tokio::sync::watch::channel(false);
     let mut driver = tokio::spawn(drive(gateway.clone(), source, cadence, wait_for(stop_rx)));
+    // The engines' speeds, for the watchers: ends with this run, its reads too.
+    let mut speeds = tokio::task::JoinSet::new();
+    speeds.spawn(speed::watch_engines(gateway.shared.clone(), speeds_every));
     // The admin socket of the web UI's synopsis: a socket that cannot be
     // opened is a line, and the listeners go on.
     #[cfg(unix)]

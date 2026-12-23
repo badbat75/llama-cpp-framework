@@ -16,7 +16,7 @@ use crate::hold::Wait;
 use crate::metrics::{self, Timings, Usage};
 use crate::router;
 use crate::traffic::Flow;
-use crate::{log, Shared};
+use crate::{log, speed, Shared};
 
 /// The status a line names when the client left before any status was sent.
 const CLIENT_GONE_STATUS: u16 = 499;
@@ -173,6 +173,15 @@ impl Drop for RequestLine {
             completion_tokens: self.completion_tokens,
         });
         self.shared.log.line(&line);
+        if outcome == "done" {
+            if let (Some(backend), Some(model), Some(timings)) =
+                (&self.backend, &self.model, &self.timings)
+            {
+                self.shared
+                    .traffic
+                    .finished(backend, model, speed::last(timings));
+            }
+        }
         // The scrape itself is no traffic: it feeds no series, or the collector's
         // own requests would count in what they scrape.
         if self.route != router::METRICS_ROUTE {
