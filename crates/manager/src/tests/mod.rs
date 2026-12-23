@@ -9437,3 +9437,51 @@ fn ns6w2_the_probes_refusal_is_the_saves_answer() {
         crate::tests::ns6a_models_dir::ns6w2_the_probes_refusal_is_the_saves_answer_phase,
     );
 }
+
+#[test]
+fn sp2_a_profile_save_adding_spec_over_no_prefill_is_refused() {
+    isolated(
+        "tests::sp2_a_profile_save_adding_spec_over_no_prefill_is_refused",
+        crate::tests::s7m6_strata_shadow_verbs::sp2_a_profile_save_adding_spec_over_no_prefill_is_refused_phase,
+    );
+}
+
+#[test]
+fn sp2b_a_profile_save_adding_spec_over_a_prefill_lands() {
+    isolated(
+        "tests::sp2b_a_profile_save_adding_spec_over_a_prefill_lands",
+        crate::tests::s7m6_strata_shadow_verbs::sp2b_a_profile_save_adding_spec_over_a_prefill_lands_phase,
+    );
+}
+
+#[test]
+fn sp3_switching_on_with_spec_and_no_prefill_is_refused() {
+    isolated(
+        "tests::sp3_switching_on_with_spec_and_no_prefill_is_refused",
+        crate::tests::s7m6_strata_shadow_verbs::sp3_switching_on_with_spec_and_no_prefill_is_refused_phase,
+    );
+}
+
+#[test]
+fn sp4_a_switched_off_configuration_does_not_block_the_save() {
+    isolated(
+        "tests::sp4_a_switched_off_configuration_does_not_block_the_save",
+        crate::tests::s7m6_strata_shadow_verbs::sp4_a_switched_off_configuration_does_not_block_the_save_phase,
+    );
+}
+
+#[test]
+fn sp5_a_save_of_another_key_with_spec_already_there_passes() {
+    isolated(
+        "tests::sp5_a_save_of_another_key_with_spec_already_there_passes",
+        crate::tests::s7m6_strata_shadow_verbs::sp5_a_save_of_another_key_with_spec_already_there_passes_phase,
+    );
+}
+
+#[test]
+fn sp6_switching_off_with_spec_and_no_prefill_lands() {
+    isolated(
+        "tests::sp6_switching_off_with_spec_and_no_prefill_lands",
+        crate::tests::s7m6_strata_shadow_verbs::sp6_switching_off_with_spec_and_no_prefill_lands_phase,
+    );
+}

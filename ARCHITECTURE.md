@@ -6976,9 +6976,9 @@ package ships no default instance: a Strata instance needs a model, which no pac
      `true`), `--expert-profile-save`, `--adapt-every`, `--adapt-swaps`), then `--vision` when `vision` is not `off`.
      `vision` (`cpu`, `gpu`) needs `mmproj` and becomes strata-start's `vision` object (`mmproj`, `model` = `native`,
      `exe`, `cpu_exe` on hip, `gpu`, `max_tokens`, `threads` on cpu), `gpu` adding `--vram-reserve-mib 700` unless set.
-     For nemochonk the branch is its own (NM, "The shape engines" below): `args` are `--model`, `--ctx`, `--kv` in that
-     order, and `vision` (not `off`) writes the keys `nemochonk_vision` and `nemochonk_vision_device` in `vision`'s slot
-     instead of the object.
+     For nemochonk the branch is its own (NM, "The shape engines" below): `args` are `--model`, `--ctx` and the two
+     conversation-cache flags in that order (no `--kv`: NM4a), and `vision` (not `off`)
+     writes the keys `nemochonk_vision` and `nemochonk_vision_device` in `vision`'s slot instead of the object.
      `gpu` (comma list of card indices) -> the number list `gpu` plus `gpus_asked: true`; `layer-split` -> the string
      `layer_split`; `Parallel` and `replicas` -> numbers.
   5. **Tokenizer**: the model profile's `tokenizer`, else `<pack>/tokenizer` (strata-start `build`); `pack` and `native` are
@@ -7015,7 +7015,7 @@ package ships no default instance: a Strata instance needs a model, which no pac
   | `q4_lite` | `strata` | `shapes/q4_lite/engine/<package>/` | as `default` | as `default`, plus `fp8` | `pack`, `native` |
   | `hy4` | `strata-hy4` | `shapes/hy4/engine/<package>/` | `native`, `max-context`, `kv` | `fp16`, `q8`, `auto` | `native`, `tokenizer` |
   | `inkling2` | `strata-inkling` | `shapes/inkling2/engine/<package>/` | `native`, `max-context`, `kv`, `vram-reserve-mib` | `auto`, `fp16`, `fp8` | `native`, `tokenizer` |
-  | `nemochonk` | `strata-nemochonk` | `shapes/nemochonk/engine/<package>/` | `pack` (rendered `--model`), `max-context` (rendered `--ctx`), `kv`, `conversation-cache-mib`, `conversation-cache-slots` (both rendered in the args), `ram-gib` (rendered into `user_args`) | `bf16`, `q8_0`, `q4_0` | `pack`, `tokenizer` |
+  | `nemochonk` | `strata-nemochonk` | `shapes/nemochonk/engine/<package>/` | `pack` (rendered `--model`), `max-context` (rendered `--ctx`), `conversation-cache-mib`, `conversation-cache-slots` (both rendered in the args), `ram-gib` (rendered into `user_args`); `kv` until NM4a | none (NM4a, not built; the code still takes `bf16`, `q8_0`, `q4_0`) | `pack`, `tokenizer` |
 
   - **Folder.** A shape's folder is the ONE subfolder of `shapes/<shape>/engine/` that holds the shape's engine file; none or
     several is `strata-shape-engine` (shape, backend). Before SH1 the rule looked for `strata` in every shape, so `hy4` and
@@ -7028,6 +7028,21 @@ package ships no default instance: a Strata instance needs a model, which no pac
     for the rest, the keys `nemochonk_vision`/`nemochonk_vision_device` for nemochonk). A key the shape does not take is
     `strata-shape-key` (key, shape); a `kv` value it does not take, `strata-kv-value` (value, shape). Refused, never dropped
     silently (coordinator's call overnight 2026-12-18, for the user to review).
+  - **The whole-number keys at the save** (designed 2026-12-23, not built). `max-context` is a whole number from 1,
+    `conversation-cache-mib` and `conversation-cache-slots` from 0, all to i32 max, the same on every shape and with no word
+    (`auto`, `-1`): "let the engine choose" is the key unset. Else `not-whole-number-in-range` (key, value, low, high). Read
+    in the 0.2.38 source: the base program refuses a context of 0 or less and any cache value that is not wholly a
+    nonnegative number (`generate.cpp:4490`, `4714-4729`, `6275`), but reads a context by its leading digits; the others
+    read every number so (`atoi`: `hy4_main.hip.cpp:410`, `ink_main.cpp:1140`, `ncx_main.cu:4624-4634`), so `16 GiB` is 16
+    MiB on nemochonk. A 0 is the cache off; for the slots that holds on the base program only, nemochonk reads 0 slots as 1
+    (`ncx_serve.inc:362`).
+    - **Where:** a function of its own in `strata_cfg.rs`, given the new keys and the held ones, which judges these three keys
+      only where the value differs from the held one. Not `check_shadow_value`: the render calls it, and a stored
+      `131072 tokens`, which starts today, would stop starting. Not `entry_values` either: the manager calls it on the
+      WHOLE entry, so a stored value would block the save of another key.
+    - **Callers:** the manager's `set_instance_profile_model` (held: the entry in the pool text it read under the lock) and
+      the import's `judge` (held: nothing), before any object is made. The bff relays the refusal. A copy of an entry, the
+      switch on and off, the render and the start do not call it.
   - **Where it is judged.** At a Strata model profile's create (`judge_strata_model_profile`,
     `crates/manager/src/manager/service.rs:4622`, `check_model_profile` at `:4640`), at every write of Strata's pool for the
     sections that changed (`models_file`, `strata_cfg.rs:897`), and at the render over the model profile and the Shadow
@@ -7053,22 +7068,37 @@ package ships no default instance: a Strata instance needs a model, which no pac
     `strata serve` does with them was read from the installed 0.1.88 Terminal's own sources (`serve/nemochonk_kind.py`
     `memory_args`, `serve/server.py` `engine_args`, `strata_control/user_args.py`), not from a start. They are a different
     vocabulary from the base engine's and the other shapes': the model file as `--model FILE` (not `--pack`, not `--native`),
-    the context as `--ctx N` (not `--max-context`), the KV cache as `--kv`, which takes `bf16`, `q8_0` or `q4_0` (the family
-    module's `KV_FORMATS`, default `bf16`; the pack ABI's `fp8` and `k8v4` are not parsed by it), and the picture reader as
+    the context as `--ctx N` (not `--max-context`), and the picture reader as
     `--vision FILE` with `--vision-mode` (default `auto`). It takes no `--native`, no `--pack`, no `--max-context` and no
     sampling flag: `temperature`, `top-p`, `top-k`, `min-p`, `reasoning-effort` and `gpu` are run-config fields for every
     shape, not engine flags, and stay so. The binary's own context default is 8192; the model's card default is 131072
     (max 1048576), so a profile sets `max-context`.
+  - **What nemochonk's program does not do, and NM4a** (read in the 0.2.38 source 2026-12-23; designed, not built). `--kv` is
+    a bare switch of `--info` and the word after it is skipped (`ncx_main.cu:4614`): the format comes from `NCX_KV_TYPE`,
+    which the framework does not set, and steps down from bf16 to q8_0 to q4_0 by itself when the context starves the
+    experts (`:409`, `:1528-1549`). `layer-split` splits nothing: serve never passes it for this family
+    (`serve/server_parts/engines.py:799`, `layer_split_of`); its one effect is that a value other than `auto` stops serve
+    from putting the faster of two cards last (`serve/server.py:4677`). The engine loads on the first card it is given
+    (`cudaSetDevice(0)`, `:1452`) and uses a second only with `--peer-device` or `--peer-auto` (`:4646`), which nothing
+    passes: `gpu = 0,1` runs on one card, and of two unequal cards usually on the slower, so one index in `gpu` is how a card is
+    chosen. `replicas` still starts one engine per group of cards.
+    - **NM4a refuses both keys, as SH2 refuses every key a shape does not take:** `kv` leaves the shape's `shape_flags`, its
+      `shape_kv` is empty, and `check_shape` refuses `layer-split` unless it is exactly `auto`, each `strata-shape-key` (key,
+      `nemochonk`); the render writes no `--kv`. `pai strata import` refuses `--kv` (`strata-import-flag`) and a `layer_split`
+      other than `auto` (`strata-import-key`) before any object is made, on this shape only.
+    - **An entry that already holds one** starts today and would not after NM4a: the start names the key, and clearing it
+      (`null`) is always accepted, since a cleared key is not judged. No migration: no entry on this node holds one (read
+      2026-12-23), checked again before the deploy. The manager's save stays shape-blind (SH2c's known limit); the web UI
+      marks the key and refuses the save (brief 126).
   - **nemochonk's render.** The generic `FLAGS` loop does not fit (it requires `native` for every shape), so
     `render_run` gives the shape one branch: it requires `pack` and `tokenizer` (`strata-model-key-missing`), never
-    `native`, and builds `args` in a fixed order `--model <pack>`, `--ctx <max-context>`, `--kv <kv>` (the last two
-    when set); `arch` defaults to `nemochonk` with none set, as `q4_lite` defaults its arch; the `tokenizer` field is
+    `native`, and builds `args` in a fixed order `--model <pack>`, `--ctx <max-context>` (when set), then
+    NM6's two cache flags (`--kv <kv>` after `--ctx` until NM4a); `arch` defaults to `nemochonk` with none set, as `q4_lite` defaults its arch; the `tokenizer` field is
     the profile's (the pack's `tokenizer/` folder; the `<pack>/tokenizer` fallback is not used; NM5's start confirmed
      serve reads the folder: `generated missing tokenizer from .../tokenizer/tokenizer.json`, the path elided). The framework key
     `pack` names the model's `.strata` file for this shape (rendered as `--model`), not a pack folder.
-    `shape_flags` is nemochonk's own list (`pack`, `max-context`, `kv`) and `shape_kv` its three, so `native`, `mtp`
-    or any other flag key is `strata-shape-key` and a `kv` outside the three is `strata-kv-value`, refused, never
-    dropped (SH2). Touchpoints: `check_model_value`'s shape `one_of` list, `shape_flags`, `shape_kv` and
+    `shape_flags` is nemochonk's own list (the table above), so `native`, `mtp` or any other flag key is
+    `strata-shape-key`, refused, never dropped (SH2). Touchpoints: `check_model_value`'s shape `one_of` list, `shape_flags`, `shape_kv` and
     `engine_file` (`strata-nemochonk`); `engine_folder` is generic over `engine_file` and needs no change.
   - **nemochonk's vision.** Not `--vision` in the args: strata's serve rebuilds the picture reader's flags from
     run-config keys at every start and drops what the args carry (`terminal/serve/nemochonk_kind.py` `_pack_keys`:
@@ -7089,7 +7119,7 @@ package ships no default instance: a Strata instance needs a model, which no pac
     (`--model <pack> --ctx N`, `adopt.py:326`), so the choice is (a) refuse `--model`/`--ctx` (`strata-import-flag`)
     and the user rewrites every config into the framework's flag names (`--pack`, `--max-context`, already mapped),
     or (b) **recommended, taken and implemented**: when the shape is nemochonk, `--model` maps to `pack` and `--ctx` to `max-context`
-    (`--kv` is already mapped); any other engine flag (`--ids`, `--gen`, `--dmtp5`, ...) stays `strata-import-flag`,
+    (`--kv`, mapped until now, is refused by NM4a); any other engine flag (`--ids`, `--gen`, `--dmtp5`, ...) stays `strata-import-flag`,
     and on other shapes `--model`/`--ctx` stay refused. (a) costs a rewrite of every config and breaks the round
     trip (a run config the framework itself renders carries `--model`/`--ctx`); (b) costs a shape-gated branch in
     the arg loop and its tests. The user took (b), since the user writes the run config. (2) The run-config keys
@@ -7107,18 +7137,22 @@ package ships no default instance: a Strata instance needs a model, which no pac
     off (copy the slab instead)`; prefill streamed expert slabs over PCIe at 6.0-7.0 GiB/s per chunk even with the
     pool). Why serve pinned: its `memory_args` (`serve/nemochonk_kind.py:316`) drops a `--ram-gib` it finds in the
     run config's `args` and recomputes it at every start from the live free RAM less a reserve (`total, avail =
-    _ram_now()`), and appends it; the engine's own default without the flag is the free RAM less 20 GiB. The person's
+    _ram_now()`), and appends it; the engine's own default without the flag is the free RAM less 2 GiB, capped at 85% of the
+    kernel's TTM page limit (`ncx_main.cu:2285-2320`). The person's
     own flag survives only in the run config's `user_args` (`strata_control/user_args.py`: the person's options, same
     form as `args`; `engine_args` merges them over the generated ones at every start, and the drop loop skips a flag
-    found there: `if flag not in mine`), so a cap the framework renders into `args` would never reach the engine.
+    found there: `if flag not in mine`), so a value the framework renders into `args` would never reach the engine.
     The engine takes `--conversation-cache-slots`, `--conversation-cache-mib` and `--conversation-cache-min-tokens`
     (usage text), and serve's nemochonk branch of `engine_args` returns early, so serve adds no conversation-cache
     flags of its own for this shape: what the run config's `args` carry is what the engine gets.
     - **Decision 1, the pinned-expert-RAM key: (a) taken, a new Shadow key `ram-gib`, rendered into the run config's
       `user_args` as `["--ram-gib", "<n>"]`; (b) refused, the run-config `env` reserve `STRATA_RAM_KEEP_GIB`.** (a)
       is the engine's own flag in the only place serve keeps it. The default of 0 (`ram-gib` unset) renders
-      `--ram-gib 0`, and serve passes it to the engine without recomputing it. Zero pinned expert RAM and reads
-      from the pack are the intended engine behavior, unverified until NM6d. (b) is a reserve, not a cap: serve
+      `--ram-gib 0`, and serve passes it to the engine without recomputing it. With 0 the engine pins nothing
+      and skips its pageable tier too, so experts are read from the pack (`ncx_main.cu:2289-2324`, `2393`; not seen in a
+      start until NM6d). **Above 0 it is not a cap** (corrected 2026-12-23): the engine pins that much, then also loads the
+      experts left over into pageable RAM until about 4 GiB is free (`:2393-2405`), which is what the user ruled out, so
+      0 is the only value that keeps the RAM for parked conversations. (b) is a reserve, not a cap: serve
       computes free RAM less the keep at every start (`person_ram_reserve_gib`, `nemochonk_kind.py:306`), so the
       pinned amount drifts with the node's state (NM5: 42.17 of about 43 GiB free) and it cannot say "pin nothing"
       (a keep of 0 is read as no reserve at all,
@@ -7132,9 +7166,8 @@ package ships no default instance: a Strata instance needs a model, which no pac
       deliberately unreachable through the framework; a word meaning "auto" would be a later key if ever asked.
     - **Value rule of `ram-gib`:** a whole number of GiB, `INT_NON_NEGATIVE` (`0..=i32::MAX`; `checks::whole_number`):
       0 allowed, it is the default; no fractions (the engine takes a float, but serve's 42.17 is serve's own sizing,
-      and a person's cap is whole GiB; a finer step is a later change); no upper bound in the framework (the render
-      is pure and reads no node RAM; a cap above the RAM fails at the start with the engine's error, the known SH2c
-      limit). `ram-gib` joins `SHADOW_KEYS` (19 to 20) and nemochonk's `shape_flags`; `check_shadow_value` gains the
+      a person's figure is whole GiB; a finer step is a later change); no upper bound in the framework (the render
+      is pure and reads no node RAM; when the pinning fails the engine backs off by itself, `ncx_main.cu:2326-2355`). `ram-gib` joins `SHADOW_KEYS` (19 to 20) and nemochonk's `shape_flags`; `check_shadow_value` gains the
       whole-number arm; `emits_flag` counts it for every value, 0 included (it decides the render). Every other shape
       refuses it `strata-shape-key`: hy4 and inkling2 through their lists, and default and q4_lite (no list) through
       one explicit guard in `check_shape`, since a key in `SHADOW_KEYS` that no branch renders would save and then
@@ -7143,10 +7176,9 @@ package ships no default instance: a Strata instance needs a model, which no pac
       through `strata_cfg::entry_values` (`service.rs:10558`), one key list in pai-core, and the fe type guards ignore
       additive reply fields.
     - **Decision 2, the conversation-cache flags:** the two Shadow keys exist since S5 and are judged by shape only
-      at the render and the pool writes, so nemochonk needs them in `shape_flags` (`pack`, `max-context`, `kv`,
-      `conversation-cache-mib`, `conversation-cache-slots`, `ram-gib`) and the render's nemochonk branch writes them
-      into `args` after `--kv`, `--conversation-cache-mib <n>` then `--conversation-cache-slots <n>`, each when set,
-      the order of `FLAGS_AFTER` (the base engine's argv order); `shape_kv` and the model keys unchanged. Not keys,
+      at the render and the pool writes, so nemochonk needs them in `shape_flags` and the render's nemochonk branch writes them
+      into `args` after `--ctx`, `--conversation-cache-mib <n>` then `--conversation-cache-slots <n>`, each when set,
+      the order of `FLAGS_AFTER` (the base engine's argv order); the model keys unchanged. Not keys,
       recorded so nobody adds them by accident: `--conversation-cache-min-tokens` (the engine's default governs until
       a need is measured) and `--cpu-experts` (the engine's pinned H2D probe already decides the CPU pool by
       measurement, NM5's log), both deferred; `--conversation-cache-min-free-mib` is not a flag of this binary at all
@@ -7156,16 +7188,14 @@ package ships no default instance: a Strata instance needs a model, which no pac
       Shadow key in the same shape-gated branch as `--model`/`--ctx`; on other shapes it stays `strata-import-flag`,
       as do `--vram-gib`/`--vram-gib1`. On nemochonk, when both lists carry `--ram-gib`, `user_args` wins, matching
       serve's merge. A repeated flag within either list is `strata-import-twice`. A round trip holds: the framework's
-      own nemochonk config carries `user_args` (`--ram-gib 0` or the cap) and imports back to an explicit value.
+      own nemochonk config carries `user_args` (`--ram-gib 0` or the value set) and imports back to an explicit value.
       Known limit, not widened: `args_written` (a config Strata's app stamped) is still `strata-import-key`;
       serve never stamps the file it runs (no `stamp()` call in `serve/server.py` or `nemochonk_kind.py`), so no
       config of ours ever grows the key.
     - **What only the NM6 start verifies** (a real effect, the user's go-ahead, Swift stopped first: the two do not
-      fit the two R9700s together, NM5): (1) the engine accepts `--ram-gib 0` and pins nothing. The failure mode to
-      watch: a program may read 0 as unset and fall back to its own rule, which here is the free RAM less 20 GiB
-      (the `memory_args` docstring's words for ncx's default); the log's `pinned RAM` figure decides, and if 0 is
-      read as unset the fallback (a small cap the user chooses) is a decision for the user. (2) the log's first
-      line confirms the argv established by the render and serve's source: `--ram-gib 0` (or the cap) and no
+      fit the two R9700s together, NM5): (1) with `--ram-gib 0` the log shows no
+      pinned and no pageable tier (the source says 0 is not read as unset; the start shows it). (2) the log's first
+      line confirms the argv established by the render and serve's source: `--ram-gib 0` and no
       serve-sized `--ram-gib`.
       (3) the conversation cache is ON with the profile's two values (the wording is the engine's; first start with
       the cache, the framework pins the values, not the words). (4) the expert tier reads from the pack (`ssd_reads`
@@ -7176,17 +7206,14 @@ package ships no default instance: a Strata instance needs a model, which no pac
       131072`, `vision = gpu`): add `conversation-cache-slots = 7` and `conversation-cache-mib = 16384`, leave
       `ram-gib` unset (the render writes `--ram-gib 0`): Swift's two numbers, the user's ask, and the default of the
       new key.
-    - **NM4 impact** (the web UI, its brief after these lists land): `fe/src/strataShape.ts` mirrors the Rust lists
-      (`SHAPE_FLAGS` gains nemochonk with the six keys, `SHAPE_KV` its three), and `ram-gib` cannot ride `FLAG_KEYS`
-      alone: `shapeTakes` answers true for every flag key on a shape with no `SHAPE_FLAGS` entry (default, q4_lite),
-      while the Rust refuses `ram-gib` there, so the fe mirror needs its own nemochonk-only marker for the key. The
-      configuration page gains one row for it (hint: unset uses 0; a whole-GiB cap otherwise); the conversation-cache
-      rows exist since S5 and only become effective on this shape; the model form
-      is unchanged (no new model key); the UX stub's nemochonk state carries the keys.
+    - **NM4 impact** (the web UI: brief 126, `fe/briefs/126-nemochonk-web-ui.md`): `fe/src/strataShape.ts` mirrors the Rust
+      lists as NM4a leaves them (no `kv`, `layer-split` refused on this shape), and needs a nemochonk-only marker for
+      `ram-gib`, which the shapes with no list of their own refuse. The configuration page gains one row for it, and says
+      that a number above 0 is not a limit.
     - **Trust boundary, unchanged:** the key reaches the engine only through the same path as every Shadow key, the
       closed-list save (`entry_values`) and the manager's render into `/run/strata-<id>/run@<id>.json` (0700, the
-      unit's user); a `pai` member can set a cap for pinned expert RAM, including requesting zero, the same power
-      `vram-reserve-mib` has over VRAM today, and nothing new is writable by anyone the path did not already trust.
+      unit's user); a `pai` member can make the engine take the node's RAM down to about 4 GiB free (any number above 0) or
+      none of it (0), a power over the node's memory they already have by the conversation cache's size, and nothing new is writable by anyone the path did not already trust.
   - **Slices** (test-first, in order; each done when): **NM1**, the core lists above: a profile with
     `shape = nemochonk` saves with exactly those keys and values, `native`/`mtp`/`vram-reserve-mib` refused
     `strata-shape-key`, `kv = fp8` refused `strata-kv-value` (strata_cfg_tests.rs), and `engine_folder` finds a fake
@@ -7198,7 +7225,7 @@ package ships no default instance: a Strata instance needs a model, which no pac
     `conversation-cache-slots`/`conversation-cache-mib`/`ram-gib`, `ram-gib` refused on default, q4_lite, hy4 and
     inkling2 (`strata-shape-key`), `ram-gib = -1` and `ram-gib = x` refused by the value rule, 0 accepted
     (strata_cfg_tests.rs). **NM6b**, the render: the nemochonk goldens carry `--conversation-cache-mib` then
-    `--conversation-cache-slots` in `args` when set and `user_args = ["--ram-gib", "0"]` (or the cap) always; the
+    `--conversation-cache-slots` in `args` when set and `user_args = ["--ram-gib", "0"]` (or the value set) always; the
     hy4/inkling2/q4_lite/default goldens stay byte-identical (no `user_args` entry outside nemochonk). NM6a's shape
     refusals are pinned at the render (the helper of the SH2a tests), not at the entry save: `entry_values` is
     shape-blind and keeps accepting a wrong shape's `ram-gib` until the start refuses it, the SH2c limit. **NM6c**, the
@@ -7206,10 +7233,10 @@ package ships no default instance: a Strata instance needs a model, which no pac
     `args` maps on nemochonk and is refused elsewhere, and `--vram-gib` is refused. When both lists have `--ram-gib`,
     `user_args` wins (0 there and 8 in `args` imports as 0); a repeated flag within either list is
     `strata-import-twice`. The round trip of the framework's own config is pinned (strata_import_tests.rs).
-    **NM4**, the web UI (a designer
-    brief first): `fe/src/strataShape.ts`'s SHAPE_FLAGS/SHAPE_KV and `StrataModelForm.tsx`'s SHAPES gain
-    nemochonk, the mmproj row shows, the kv hint words the three values; the page offers nemochonk with its three
-    rows and the UX check is green; NM4 is the slice left. **NM5**, a start on this node (the user's go-ahead, a real
+    **NM4**, the web UI, is the slice left, in three (brief 126): **NM4a**, core and bff, above: `kv` and a `layer-split`
+    other than `auto` refused at the render and the import, no `--kv` in the goldens, the other shapes' goldens
+    byte-identical, and a Strata row's `model` in `GET /api/profiles/model` is `native`, else `pack`; **NM4b**, the model
+    profile page; **NM4c**, the configuration page. **NM5**, a start on this node (the user's go-ahead, a real
     effect), **done 2026-12-21**: instance 609b1812 (port 23623) and its profile made by `pai strata import` from the
     official packs (Ultra as `pack`, Vision as `mmproj`, the tokenizer folder, `max-context` 131072, sampling
     1.0/1.0/0.005, reasoning effort high; the server profile cloned from Swift's: Parallel 4, AllowedHosts,
@@ -7226,7 +7253,7 @@ package ships no default instance: a Strata instance needs a model, which no pac
     the check the user asked Swift back: NemoChonk stopped, Swift on :23622 again. NM5 ran after the kpack fix below,
     which the start confirmed. **NM6d**, the start with NM6 built (the user's go-ahead, a real effect; Swift stopped
     first): the five checks in the NM6 record above (the argv, the cache ON with 7 slots and 16384 MiB, pinned RAM
-    0 or the cap, the pack tier, an answer) and the prefill and decode figures recorded against the 6-7 GiB/s PCIe
+    0, the pack tier, an answer) and the prefill and decode figures recorded against the 6-7 GiB/s PCIe
     baseline.
   - **kpack before the first start** (the NM precondition, `PLAN.md` 13c; facts read 2026-12-21, confirmed by NM5's
     start the same day). The ncx package carries
@@ -8276,6 +8303,7 @@ the import needs all exist (S6c, S7m): `CreateServerProfileNamed`, `ReadFile`/`W
 | `--ple-io <v>` | E `ple-io` | with the env mapping too: `strata-import-twice` (`ple-io`) |
 | `--vision` (bare) | dropped | the render adds it from E `vision`; without a `vision` object: `strata-import-key` (`--vision`) |
 | run `user_args` | E `ram-gib` (nemochonk) | NM6: the person's own flags (`strata_control/user_args.py`, the same form as `args`); only `--ram-gib <n>` is known, any other flag in it `strata-import-flag`; the render writes the key back, so the round trip holds |
+| `--kv <v>` in `args`, run `layer_split` | E `kv`, `layer-split` | on nemochonk refused once NM4a is built (designed 2026-12-23): `strata-import-flag` (`--kv`), `strata-import-key` (`layer_split`, unless `auto`) |
 | `--ram-gib <n>` in `args` | E `ram-gib` | nemochonk only, in the branch that maps `--model`/`--ctx`; on other shapes `strata-import-flag`; `--vram-gib`/`--vram-gib1` stay `strata-import-flag` everywhere (serve's own sizing, never a key) |
 | any other flag, or a value with no flag | refused | `strata-import-flag` (the flag, or the position) |
 | a conf model key beside `PROFILE` (`PACK`, `GGUF`, `ENGINE`, `GPUS`, `EXTRA_ARGS`, ...) | refused | `strata-import-key` (the key), as strata-start |
@@ -8294,7 +8322,8 @@ the run config keys `nemochonk_vision` (a path) and `nemochonk_vision_device` (`
 nemochonk config is already refused (its `vision.model` must equal a `native` nemochonk has none of). NM6 adds a third
 branch: the run config's `user_args` (the person's own flags, `strata_control/user_args.py`) maps `--ram-gib <n>` to
 E `ram-gib`, any other flag in it `strata-import-flag`, and in `args` the same flag maps on this shape alone (NM6,
-"The shape engines"). No new refusal key.
+"The shape engines"). NM4a (designed, not built) refuses `--kv` and a `layer_split` other than `auto` on this shape. No new
+refusal key.
 
 **S5's lists gain two Shadow keys** (S8a): `ple-io` (`direct`, `mmap`, `ram`, `not-one-of`; flag `--ple-io`, in
 `FLAGS_AFTER` after `--conversation-cache-slots`) and `expert-profile-learn` (`on`, `off`). New refusal keys, each in

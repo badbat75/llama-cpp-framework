@@ -66,7 +66,7 @@ pub const MODEL_KEYS: [&str; 21] = [
 
 /// The keys a Strata Shadow (an entry of the instance profile) may name. `same-as` is the reserved
 /// name key of the original model profile; the render never writes it.
-const SHADOW_KEYS: [&str; 20] = [
+const SHADOW_KEYS: [&str; 21] = [
     "display-name",
     "same-as",
     "gpu",
@@ -78,6 +78,7 @@ const SHADOW_KEYS: [&str; 20] = [
     "vram-reserve-mib",
     "conversation-cache-mib",
     "conversation-cache-slots",
+    "conversation-cache-min-free-mib",
     "ram-gib",
     "mmap-experts",
     "vision",
@@ -105,11 +106,15 @@ pub(crate) const FLAGS: [(&str, &str); 11] = [
 ];
 
 /// The keys that become engine flags with a value, after `FLAGS`, in the live run config's order.
-pub(crate) const FLAGS_AFTER: [(&str, &str); 5] = [
+pub(crate) const FLAGS_AFTER: [(&str, &str); 6] = [
     ("native-dense-gguf", "--native-dense-gguf"),
     ("vram-reserve-mib", "--vram-reserve-mib"),
     ("conversation-cache-mib", "--conversation-cache-mib"),
     ("conversation-cache-slots", "--conversation-cache-slots"),
+    (
+        "conversation-cache-min-free-mib",
+        "--conversation-cache-min-free-mib",
+    ),
     ("ple-io", "--ple-io"),
 ];
 
@@ -447,7 +452,9 @@ pub fn check_shadow_value(key: &str, value: &str) -> Result<(), Refusal> {
         "mmap-experts" => checks::one_of(key, value, &["true", "false"]),
         "ple-io" => checks::one_of(key, value, &["direct", "mmap", "ram"]),
         "expert-profile-learn" => checks::one_of(key, value, &["on", "off"]),
-        "ram-gib" => checks::whole_number(key, value, &ini::INT_NON_NEGATIVE),
+        "ram-gib" | "conversation-cache-min-free-mib" => {
+            checks::whole_number(key, value, &ini::INT_NON_NEGATIVE)
+        }
         "gpu" => gpu_indices(value)
             .map(|_| ())
             .ok_or_else(|| refusal("strata-gpu-list", &[&value])),

@@ -4061,3 +4061,53 @@ fn s10b_22_the_r9700_default_is_hip_s_and_yields_to_a_choice() {
         );
     }
 }
+
+// PLAN.md 13c: the RAM floor of the conversation cache, `--conversation-cache-min-free-mib`
+// (the engine's own usage text: a nonnegative integer).
+
+/// CF1: a configuration takes the key, zero included.
+#[test]
+fn cf1_shadow_save_takes_the_conversation_cache_floor() {
+    for value in ["0", "4096"] {
+        entry_values(&entry(&[("conversation-cache-min-free-mib", value)]))
+            .expect("CF1: the Shadow save takes the floor");
+    }
+}
+
+/// CF2: the floor is a whole, non-negative number of MiB.
+#[test]
+fn cf2_the_conversation_cache_floor_is_a_nonnegative_whole_number() {
+    for value in ["-1", "x", "1.5"] {
+        let refusal = entry_values(&entry(&[("conversation-cache-min-free-mib", value)]))
+            .expect_err("CF2: a nonsense floor is refused");
+        assert_eq!(refusal.key, "not-whole-number-in-range", "CF2: {value}");
+    }
+}
+
+/// CF3: the floor renders as the engine's flag with its value.
+#[test]
+fn cf3_the_conversation_cache_floor_renders_as_its_flag() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let install = install_tree(root.path(), "hip");
+    let mut shadow = swift_shadow();
+    shadow.insert(
+        "conversation-cache-min-free-mib".to_string(),
+        "4096".to_string(),
+    );
+    let text = render_with(
+        root.path(),
+        &install,
+        SERVER,
+        &["hip"],
+        &swift_profile(),
+        &shadow,
+        "swift-profile",
+    )
+    .expect("CF3: the render");
+    let args = sh2_args(Ok(text));
+    assert!(
+        args.windows(2)
+            .any(|pair| pair == ["--conversation-cache-min-free-mib", "4096"]),
+        "CF3: {args:?}"
+    );
+}

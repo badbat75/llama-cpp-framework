@@ -651,3 +651,108 @@ pub(crate) fn se4_a_control_character_in_a_llama_entry_value_is_refused_phase() 
     );
     assert_eq!(read(pool), before, "SE4: nothing is written");
 }
+
+/// Strata's model profile `swift` saved with `spec` added, while its configuration `Chat`
+/// holds `shadow_keys`. Answers the save and Strata's model pool after it.
+fn save_swift_adding_spec(shadow_keys: &str) -> (Result<(), ManagerError>, String) {
+    let _root = fresh_root();
+    seed_strata(&format!(
+        "[sp]\nServerProfile = srv\n\n[sp/swift-27b]\nsame-as = swift\ndisplay-name = Chat\n{shadow_keys}"
+    ));
+    let pool = read(strata_dir().join("models.ini"));
+    let view = pai_core::model_pool::view(Engine::Strata, "", &pool);
+    let revision = pai_core::ini::text::section_text(&view, "swift").expect("the section");
+    let form = vec![
+        ("temperature".to_string(), "0.7".to_string()),
+        ("spec".to_string(), "3".to_string()),
+    ];
+    let answer = mgr(DRAWS)
+        .update_model_profile(&alice(), "swift", "strata", &[], &form, &revision)
+        .map(|_| ());
+    (answer, read(strata_dir().join("models.ini")))
+}
+
+/// SP2 (red): a model profile save that adds `spec` while a configuration of the profile has no
+/// `prefill` is refused, naming that configuration, nothing written (the instance would fail at
+/// its start).
+pub(crate) fn sp2_a_profile_save_adding_spec_over_no_prefill_is_refused_phase() {
+    let (answer, pool) = save_swift_adding_spec("");
+    assert!(
+        matches!(&answer, Err(ManagerError::Invalid(r))
+            if r.key.starts_with("strata-spec-needs-prefill")
+                && r.values.iter().any(|value| value.contains("Chat"))),
+        "SP2: the refusal names the configuration with no prefill, got {answer:?}"
+    );
+    assert_eq!(pool, STRATA_MODELS, "SP2: nothing is written");
+}
+
+/// SP2b (positive control, green today): the same save lands when the configuration has a
+/// `prefill`.
+pub(crate) fn sp2b_a_profile_save_adding_spec_over_a_prefill_lands_phase() {
+    let (answer, pool) = save_swift_adding_spec("prefill = 2048\n");
+    answer.expect("SP2b: the save lands");
+    assert!(pool.contains("spec = 3"), "SP2b: spec is written: {pool}");
+}
+
+/// SP3: switching on a configuration with no `prefill` whose model profile sets `spec` is
+/// refused, nothing written: the configuration stays off.
+pub(crate) fn sp3_switching_on_with_spec_and_no_prefill_is_refused_phase() {
+    let _root = fresh_root();
+    seed_strata(SP_OFF);
+    std::fs::write(
+        strata_dir().join("models.ini"),
+        "[swift]\ndisplay-name = Swift\nspec = 3\n",
+    )
+    .expect("a model profile with spec");
+    let answer = mgr(DRAWS).set_instance_profile_shadow_enabled(&alice(), "sp", "swift-27b", true);
+    assert!(
+        matches!(&answer, Err(ManagerError::Invalid(r)) if r.key == "strata-spec-needs-prefill"),
+        "SP3: the switch on is strata-spec-needs-prefill, got {answer:?}"
+    );
+    assert_eq!(read(strata_pool()), SP_OFF, "SP3: the entry stays off");
+}
+
+/// SP4 (guard): a switched-off configuration with no `prefill` does not block the profile save
+/// that adds `spec`.
+pub(crate) fn sp4_a_switched_off_configuration_does_not_block_the_save_phase() {
+    let (answer, pool) = save_swift_adding_spec("enabled = false\n");
+    answer.expect("SP4: the save lands");
+    assert!(pool.contains("spec = 3"), "SP4: spec is written: {pool}");
+}
+
+/// SP5 (guard): with `spec` already in the model profile, a save of another key passes.
+pub(crate) fn sp5_a_save_of_another_key_with_spec_already_there_passes_phase() {
+    let _root = fresh_root();
+    seed_strata(SP_ON);
+    let held = "[swift]\ndisplay-name = Swift\ntemperature = 0.7\nspec = 3\n";
+    std::fs::write(strata_dir().join("models.ini"), held).expect("a model profile with spec");
+    let view = pai_core::model_pool::view(Engine::Strata, "", held);
+    let revision = pai_core::ini::text::section_text(&view, "swift").expect("the section");
+    let form = vec![
+        ("temperature".to_string(), "0.5".to_string()),
+        ("spec".to_string(), "3".to_string()),
+    ];
+    mgr(DRAWS)
+        .update_model_profile(&alice(), "swift", "strata", &[], &form, &revision)
+        .expect("SP5: the save lands");
+    let pool = read(strata_dir().join("models.ini"));
+    assert!(pool.contains("temperature = 0.5"), "SP5: written: {pool}");
+}
+
+/// SP6 (guard): switching off a configuration that could not start is never refused.
+pub(crate) fn sp6_switching_off_with_spec_and_no_prefill_lands_phase() {
+    let _root = fresh_root();
+    seed_strata(SP_ON);
+    std::fs::write(
+        strata_dir().join("models.ini"),
+        "[swift]\ndisplay-name = Swift\nspec = 3\n",
+    )
+    .expect("a model profile with spec");
+    mgr(DRAWS)
+        .set_instance_profile_shadow_enabled(&alice(), "sp", "swift-27b", false)
+        .expect("SP6: the switch off lands");
+    assert!(
+        read(strata_pool()).contains("enabled = false"),
+        "SP6: the entry is off"
+    );
+}

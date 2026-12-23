@@ -4214,6 +4214,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                     let old = read_models_form_of(&self.dirs(), Engine::Strata)?;
                     pai_core::strata_cfg::models_file(&after, &old)
                         .map_err(ManagerError::Invalid)?;
+                    self.check_strata_spec_added(profile, &old, &after)?;
                 }
                 Engine::LlamaCpp => {
                     check_contents(
@@ -5938,6 +5939,8 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             if engine == Engine::Strata && enabled {
                 pai_core::strata_cfg::check_one_model(shadows_on(&next, profile))
                     .map_err(ManagerError::Invalid)?;
+                let keys = pai_core::ini::section_keys(&text, &format!("{profile}/{shadow}"));
+                self.check_strata_serveable(&text, profile, shadow, &keys)?;
             }
             self.write_pool_in(engine, &text, &next).and_then(|pass| {
                 Ok(self.affected_of(&pass, self.running_using_in(engine, profile)?))
@@ -5951,6 +5954,40 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             &answer,
         );
         answer
+    }
+
+    /// A Strata model profile save that adds `spec` is refused while a configuration of the
+    /// profile that is switched on could not start with it, naming that configuration.
+    fn check_strata_spec_added(
+        &self,
+        profile: &str,
+        before: &str,
+        after: &str,
+    ) -> Result<(), ManagerError> {
+        let keys = |text: &str, section: &str| {
+            pai_core::ini::section_keys(text, section)
+                .into_iter()
+                .collect::<std::collections::BTreeMap<_, _>>()
+        };
+        let model = keys(after, profile);
+        if !model.contains_key("spec") || keys(before, profile).contains_key("spec") {
+            return Ok(());
+        }
+        let text =
+            read_pool_of(&self.dirs(), Engine::Strata).map_err(|e| ManagerError::Io(e.kind()))?;
+        for found in pai_core::instance_profiles::parse(&text) {
+            for entry in found.entries.iter().filter(|entry| entry.enabled) {
+                let original = entry.same_as.as_ref().unwrap_or(&entry.model);
+                let shadow = entry.keys.iter().cloned().collect();
+                if original == profile
+                    && pai_core::strata_cfg::check_serveable(&model, &shadow).is_err()
+                {
+                    let name = entry.name.as_ref().unwrap_or(&entry.model);
+                    return Err(one_value_refusal("strata-spec-needs-prefill-in", name));
+                }
+            }
+        }
+        Ok(())
     }
 
     /// A Strata entry save's merged keys (its original model profile's, then the sent ones) must

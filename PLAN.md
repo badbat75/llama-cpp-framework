@@ -456,11 +456,13 @@ record: `git log`). Its open items were rechecked against the code on 2026-12-23
 
 - The Strata server page's Backend select, when the file names a build that is not installed (`Backend = cuda`, only `hip` there): it
   shows the one build, picking it fires no change and the save stays refused (`fe/src/StrataServerForm.tsx`).
-- NM4, the NemoChonk web UI (user, 2026-12-20): a nemochonk model profile and its configuration edit in the web UI, `ram-gib` included,
-  refusing keys outside its shape (ARCHITECTURE.md "The shape engines"; the core is built, NM6a to NM6c). Not now: DMTP5,
-  `nemochonk_vision_ram_gib`, `--vision-mode auto`, the scan and the fit estimate.
-- `conversation-cache-min-free-mib`: a flag `docs/strata.md` names and no configuration key takes; add it if 0.2.38 still has it.
-- A model profile save that adds `spec` over a configuration with no prefill is not checked: it fails at the start.
+- NM4, the NemoChonk web UI (user, 2026-12-20; brief `fe/briefs/126-nemochonk-web-ui.md`): **NM4a** core and bff (`kv` and a
+  `layer-split` other than `auto` refused, they have no use there; the list's `model` falls back to `pack`; the whole-number rule of
+  `max-context` and the two cache keys, ARCHITECTURE.md "The shape engines"), **NM4b** the model profile page, **NM4c** the
+  configuration page. Not now: DMTP5, `nemochonk_vision_ram_gib`, `--vision-mode auto`, the scan and the fit estimate.
+- Adding a configuration with no prefill to a Strata model profile with `spec` is allowed (decided 2026-12-23: else none could be added
+  and then completed); it fails at the start until prefill is set or it is switched off and on.
+- The page has no field for `conversation-cache-min-free-mib` (the core takes it since 2026-12-23): with NM4c.
 - `Conflicts` and `Breaks` of the Strata packages name the version being packaged, not the first framework release that runs Strata.
 - Small: `redirect_lint` misses a direct `set_var("PRIVATE_AI_DATA_ROOT"`; `fe/src/PrepareDone.tsx`'s fallback label reads an entry id as
   a model id (dead while the row carries a name); a hand-edited key in another case or held twice survives a `null` save.
@@ -479,7 +481,8 @@ Waiting for a start, a measurement or upstream:
   3.3 s. Why one buffer is slow is not known; next measurement: the same six switches with both variables at 0.
 - NM6d, NemoChonk on Strata (user, 2026-12-21: the RAM is for parked conversations, not for experts): the start on the node, with the
   user's go-ahead, must show the conversation cache at 7 slots and 16384 MiB, no pinned expert RAM or the cap the user chooses, and an
-  answer. If the engine reads `--ram-gib 0` as unset, the cap is the user's to choose.
+  answer. Read in the source: 0 pins nothing, and a number above 0 is no cap (the engine also fills the free RAM down to about 4 GiB),
+  so 0 stays; to measure, how much slower it is.
 - Strata 0.2.37 and 0.2.38 hang on every prompt of about 33k tokens on the two R9700 (2026-12-22): their R9700 path became
   "fast" by default. `STRATA_R9700_Q4_EXACT=1` or `STRATA_R9700_Q4=0` cures it (0.2.38: 4 of 4 fresh long prompts each, no
   page fault; exact is the faster reader); more free VRAM, `GPU_MAX_HW_QUEUES=2`, `STRATA_PF_FUSED=0` and

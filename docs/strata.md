@@ -62,7 +62,7 @@ prompts of about 33,000 tokens on Swift-Qwen4-35B-A3B-Q8_K_XL stopped the engine
 - **Drafter.** The MTP head comes from the model's MTP tensors, built by Strata's own setup. `--spec 4` drafts 3 tokens
   per window (read in the 0.2.22 source), and 1.75 of them were accepted per window (2026-11-27).
 - **Conversation cache.** A finished conversation is kept in RAM so its next turn re-reads only the new tokens. Parking
-  is skipped when free RAM is under the snapshot plus `--conversation-cache-min-free-mib` (the floor; 2,560 MiB by default
+  is skipped when free RAM is under the snapshot plus `--conversation-cache-min-free-mib` (the floor, the configuration key `conversation-cache-min-free-mib`; 2,560 MiB by default
   in the source, and the 2026-11-10 Linux conf sets 1,024). Under load a snapshot that does not fit is skipped and the conversation is re-read from zero (2026-11-09).
 - **Conversation snapshot fault.** Copying a conversation snapshot failed with `an illegal memory access was encountered`
   on Qwen4-35B-A3B: once on 2026-10-30 (UD-Q4_K_XL, after a park and a manual stop, not clear which) and twice on
