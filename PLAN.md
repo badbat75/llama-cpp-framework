@@ -92,7 +92,7 @@ No run in bench.db is on v0.9.0 or later. What was checked among the out-of-tree
 
 ### 42. The order of work (user, 2026-12-23)
 
-Close 13f, 10 and 49, in this order, then 51 and 52 (added by the user the same day); 2.99.8, 35 and 50 are closed (2026-12-23). Every
+Close 13f, 10 and 49, in this order, then 52 and 53 (added by the user the same day); 2.99.8, 35, 50 and 51 are closed (2026-12-23). Every
 other step waits for the user. Remove this section when the list is done.
 
 ### 13f. A Settings menu for PAI's own components (user, 2026-12-04)
@@ -592,24 +592,6 @@ restart of the node, in step 42's order.
   Dropped: asking llama.cpp for `prompt_progress` inside a client's stream, and any guess of an answer's length (LT6).
 - Done when: each path of `/v1` shows its engines, services and models with their state, and a request is seen going in and
   its answer coming out as it happens, in the drawing and in words.
-
-### 51. The gateway's switching figures as settings (user, 2026-12-23)
-
-Covers: R11. The user's words, after seeing the figures (the 2 minutes a running engine stays, the 10 minutes of pause after a failure, the
-limits of a close, a stop and a start, the 15 minutes and the 16 requests that may wait, the retry hint): "questi parametri possono essere
-configurabili nei settaggi del gateway". Today they are constants (`crates/manager/src/manager/switcher.rs`, `Limits::DESIGN` in
-`crates/gateway/src/lib.rs`).
-
-- The defaults stay today's values, "at once" for an idle engine included (user, earlier the same day).
-- Designed 2026-12-23 (ARCHITECTURE.md "The switching figures as settings (SW)"): nine keys of `gateway.ini`, read live, no restart; the
-  stop and start limits take narrow ranges, since the engines' own limits end them first. Slices: SW1 the setting end to end (core,
-  manager, bff); SW2 the manager obeys; SW3 the gateway obeys; SW4 `SwitchIdle`, a wait after the last answer, 0 by default (offered,
-  not asked by the user: dropped if he says so); SW5 `pai node set gateway` and the docs; SW6 the page
-  (`fe/briefs/133-switching-figures-and-session-timeout.md`, 133b). SW2 and SW3 need
-  SW1, SW4 needs SW2.
-- Built 2026-12-23, all six slices, architect's review without deviation. Left: the live check below.
-- Done when: each figure the design makes a setting is read and changed in Settings > Gateway and from `pai`, a wrong value is refused with
-  a clear text, and a changed stay is seen to rule a switch on this node.
 
 ### 52. The web UI's session timeout as a setting (user, 2026-12-23)
 
