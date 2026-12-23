@@ -5198,8 +5198,8 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         let path = server_profile_path(&dir, profile)
             .ok_or_else(|| one_value_refusal("server-profile-bad-id", profile))?;
         if std::fs::symlink_metadata(&path).is_ok() {
-            return Err(ManagerError::ServerProfileExists(server_label_on_disk(
-                profile,
+            return Err(ManagerError::ServerProfileExists(server_label_at(
+                &path, profile,
             )));
         }
         if let Some(name) = name {
@@ -5739,7 +5739,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             let pool = read_pool_of(&self.dirs(), kind).map_err(io)?;
             if let Some(holder) = record_holder(&record, &pool, profile) {
                 return Err(ManagerError::ServerProfileInUse(
-                    server_label_on_disk(profile),
+                    server_label_at(&path, profile),
                     holder,
                 ));
             }
@@ -11221,13 +11221,19 @@ fn server_label(text: &str, id: &str) -> String {
     label(text, "Server", pai_core::profile_ids::Kind::Server, id)
 }
 
-/// [`server_label`] of the server profile `id` as its file is on disk. A file
-/// that cannot be read gives the id: the read is never a refusal of its own.
+/// [`server_label`] of the server profile `id` from its file `path`, in the
+/// folder of its engine. A file that cannot be read gives the id: the read is
+/// never a refusal of its own.
+fn server_label_at(path: &std::path::Path, id: &str) -> String {
+    server_label(&std::fs::read_to_string(path).unwrap_or_default(), id)
+}
+
+/// [`server_label_at`] of the server profile `id` in llama.cpp's folder.
 fn server_label_on_disk(id: &str) -> String {
-    let text = crate::paths::instance_ini(id)
-        .and_then(|path| std::fs::read_to_string(path).ok())
-        .unwrap_or_default();
-    server_label(&text, id)
+    match crate::paths::instance_ini(id) {
+        Some(path) => server_label_at(&path, id),
+        None => id.to_string(),
+    }
 }
 
 /// The name an instance profile shows, from the text of the pool: the name key

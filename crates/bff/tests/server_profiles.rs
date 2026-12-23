@@ -579,6 +579,14 @@ impl ManagerClient for FakeManager {
     }
     fn delete_server_profile(&self, engine: &str, profile: &str) -> Result<(), ClientError> {
         self.record(format!("delete {engine} {profile}"));
+        // The manager looks in the named engine's folder only.
+        let elsewhere = self.fixture.profiles.as_ref().is_ok_and(|rows| {
+            rows.iter()
+                .any(|row| row.id == profile && row.engine != engine)
+        });
+        if elsewhere {
+            return Err(ClientError::NoServerProfile(profile.to_string()));
+        }
         self.fixture.delete.clone()
     }
     fn copy_server_profile(
@@ -1127,7 +1135,6 @@ async fn a_manager_gone_on_a_read_is_503_and_lost_on_a_write_is_504() {
     gone.profiles = Err(ClientError::Unavailable);
     gone.read_fail = Some(ClientError::Unavailable);
     gone.create = Err(ClientError::Unavailable);
-    gone.delete = Err(ClientError::Unavailable);
     let app = app_for(gone);
     let reads = [
         ("list", app.list().await.0),
@@ -1137,19 +1144,28 @@ async fn a_manager_gone_on_a_read_is_503_and_lost_on_a_write_is_504() {
         reply.assert_error(StatusCode::SERVICE_UNAVAILABLE, "client-unavailable", &[]);
         let _ = what;
     }
-    let writes = [
-        (
-            "create",
-            app.create(json!({"engine": ENGINE, "id": "new", "port": 9000}))
-                .await
-                .0,
-        ),
-        ("delete", app.delete("big").await.0),
-    ];
-    for (what, reply) in writes {
-        reply.assert_error(StatusCode::GATEWAY_TIMEOUT, "client-timeout", &[]);
-        let _ = what;
-    }
+    app.create(json!({"engine": ENGINE, "id": "new", "port": 9000}))
+        .await
+        .0
+        .assert_error(StatusCode::GATEWAY_TIMEOUT, "client-timeout", &[]);
+
+    // A delete lists the profiles first, for the engine. A listing that fails
+    // sends no delete, so none lands in llama.cpp's folder by default.
+    app.delete("big").await.0.assert_error(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "client-unavailable",
+        &[],
+    );
+    assert_eq!(deletes(&app), Vec::<String>::new(), "a delete was sent");
+
+    let mut lost = Fixture::pool(&[("big", 8123)]);
+    lost.delete = Err(ClientError::Unavailable);
+    let app = app_for(lost);
+    app.delete("big")
+        .await
+        .0
+        .assert_error(StatusCode::GATEWAY_TIMEOUT, "client-timeout", &[]);
+    assert_eq!(deletes(&app), vec!["delete llama.cpp big"]);
 }
 
 /// Any other failure is 502 `client-other`, with the manager's detail left out
@@ -1906,7 +1922,7 @@ async fn a_copy_of_a_taken_name_is_409_naming_it() {
 // ── Deleting a profile ───────────────────────────────────────────────────
 
 /// An unused profile goes: 204 with no body, for the signed-in user, on the
-/// engine the node has.
+/// engine that holds it.
 #[tokio::test]
 async fn a_delete_of_an_unused_profile_is_204() {
     let app = app_for(Fixture::pool(&[("default", 8080), ("spare", 8124)]));
@@ -1914,15 +1930,42 @@ async fn a_delete_of_an_unused_profile_is_204() {
     assert_eq!(reply.status, StatusCode::NO_CONTENT, "{}", reply.body);
     assert!(reply.body.is_empty(), "204 with a body: {}", reply.body);
     assert_eq!(
-        app.calls(),
+        deletes(&app),
         vec!["delete llama.cpp spare"],
-        "the verb, on the one engine, naming the profile"
+        "the verb, on the profile's engine, naming the profile"
     );
     assert_eq!(
         principals_of(&app.principals),
         vec![Some("alice".to_string())],
         "the write acts for the signed-in user"
     );
+}
+
+/// The `delete` verbs the manager was asked, in order.
+fn deletes(app: &App) -> Vec<String> {
+    let mut calls = app.calls();
+    calls.retain(|call| call.starts_with("delete "));
+    calls
+}
+
+/// An unused Strata profile is deleted in Strata, a llama.cpp one of the same
+/// pool in llama.cpp: the manager looks only in the engine the delete names.
+#[tokio::test]
+async fn a_delete_asks_the_engine_that_holds_the_profile() {
+    for (id, engine) in [("srv", "strata"), ("spare", "llama.cpp")] {
+        let mut fixture = Fixture::pool(&[("spare", 8124)]);
+        if let Ok(rows) = &mut fixture.profiles {
+            rows.push(profile("srv", "strata", 23620, &[], None));
+        }
+        let app = app_for(fixture);
+        let (reply, _) = app.delete(id).await;
+        assert_eq!(reply.status, StatusCode::NO_CONTENT, "{id}: {}", reply.body);
+        assert_eq!(
+            deletes(&app),
+            vec![format!("delete {engine} {id}")],
+            "{id}: the engine that holds it"
+        );
+    }
 }
 
 /// A profile an instance's section names is refused: 409

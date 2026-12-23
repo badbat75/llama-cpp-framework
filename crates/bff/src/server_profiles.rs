@@ -514,10 +514,11 @@ async fn remove(
     let mine = state.clone();
     let ask = tokio::task::spawn_blocking(move || -> Result<(), ClientError> {
         let client = connect(Some(user.as_str()))?;
+        let engine = engine_of(&*client, &id)?;
         if !mine.may_write() {
             return Ok(());
         }
-        client.delete_server_profile(ENGINE_LLAMA_CPP, &id)?;
+        client.delete_server_profile(&engine, &id)?;
         mine.landed();
         Ok(())
     });

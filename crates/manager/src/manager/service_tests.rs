@@ -29662,7 +29662,10 @@ pub(crate) fn s6c_26_delete_of_a_strata_profile_in_use_by_a_strata_instance_is_r
     let who = ip3fix_member(&bff, "alice");
     let m = ip3fix_manager(&bff);
     match m.delete_server_profile(&who, "strata", "srv") {
-        Err(ManagerError::ServerProfileInUse(_, _)) => {}
+        Err(ManagerError::ServerProfileInUse(name, holder)) => {
+            assert_eq!(holder, "aaaaaaaa", "S6c.26: the refusal names the holder");
+            assert_eq!(name, "Swift", "S6c.26: the profile's name in Strata's file");
+        }
         other => {
             panic!("S6c.26: a profile a Strata instance uses is ServerProfileInUse, got {other:?}")
         }
