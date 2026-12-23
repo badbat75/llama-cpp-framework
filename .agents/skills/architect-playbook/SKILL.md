@@ -104,3 +104,4 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
 - Before a `pai` member may choose a folder on Windows, list what SYSTEM deletes or reads under it: "below this folder" stops being a bound once the caller picks the folder.
 - Before closing a "SYSTEM contacts a host" path on Windows, check what a profile's `model` path already lets a `pai` member do; LocalSystem and the virtual accounts are the same computer account on the network.
 - When something new can start a unit by itself, list everything that stops a unit meaning to start it again (package scripts, a re-key, sweeps) and give each a hold the starter reads.
+- Before letting a reference be re-pointed, list the files keyed by its holder (state folder, snapshots, learnt tables), not only the readers of the configuration.

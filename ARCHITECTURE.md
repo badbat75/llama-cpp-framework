@@ -6354,14 +6354,15 @@ five checks and the locked-read race (4); `configure`, no new permission (5). If
 instance" rather than "listed by another profile", the mark's data source would change (the instances' running state);
 the 2026-12-15 ruling leaves the listing reading untouched (the marks stay, only the flag goes).
 
-## Shadows: a model profile is a template, each instance profile entry is a Shadow of it (user, 2026-12-15): built (afe791fd, 2026-12-16; all five slices in one commit; the start's guard after a failed step, 3454f411); the rename of a Shadow (user, 2026-12-16) built (34a 789b6612, 34b 9b13ab90, 34c f6a39c00); switching a Shadow off (user, 2026-12-16) built (35a to 35d, PROTOCOL 16)
+## Shadows: a model profile is a template, each instance profile entry is a Shadow of it (user, 2026-12-15): built (afe791fd, 2026-12-16; all five slices in one commit; the start's guard after a failed step, 3454f411); the rename of a Shadow (user, 2026-12-16) built (34a 789b6612, 34b 9b13ab90, 34c f6a39c00); switching a Shadow off (user, 2026-12-16) built (35a to 35d, PROTOCOL 16); changing a Shadow's model (user, 2026-12-23) designed, not built
 
 This record REPLACES the earlier "Variants" design of the same day (the `[<p>/<m>#<v>]` key, `AddInstanceProfileVariant`, the
 default entry that stayed `[<p>/<m>]`). The user's second ruling (2026-12-15), not to reopen: a model profile holds the
 model's own settings (sampling, chat, speculation, source) exactly once and is a template, NO instance serves it directly;
 every time one is added to an instance profile a **Shadow** is created, with a name the user types at creation (what a
 client sees and selects; locked afterwards in this ruling, renamable since the user's ruling of 2026-12-16, "Renaming a
-Shadow" below, while its link to the original stays fixed) and no model settings of its own; the render takes every model key from
+Shadow" below; its link to the original stayed fixed until the user's request of 2026-12-23, "Changing the model of a
+Shadow" below, not built) and no model settings of its own; the render takes every model key from
 the original and the hardware keys (placement and memory) from the Shadow's entry; Shadows are not in the model profile list
 and not editable as model profiles, they are rows of the instance profile page ("Shadow of <original>") whose entry page edits
 the hardware keys as today; one original may have several Shadows in one instance profile (`Qwen4`, `Qwen4_v2`), each with its
@@ -6410,7 +6411,7 @@ model and instance profile draws skip every Shadow id too. An entry is still add
 `write_new_instance_profile`, reached from the two copy verbs and a create with a `from`) draws a FRESH
 `<s>` and keeps its `same-as`, `display-name` and hardware keys; the carry list keeps naming the
 SOURCE's Shadow ids. `same-as` is not a placement key, so an entry save refuses it
-(`model-profile-stay-key`): the original cannot be re-pointed. `display-name` was refused the same way
+(`model-profile-stay-key`) as built; step 44 lets the save re-point it ("Changing the model of a Shadow" below, not built). `display-name` was refused the same way
 (the name locked, user 2026-12-15) until the user's ruling of 2026-12-16: the entry save now takes it,
 judged by the name rules ("Renaming a Shadow" below). The entry writers keep the two lines first when
 they rewrite the keys (`set_entry_keys`).
@@ -6830,6 +6831,87 @@ ambiguous `{m}`, a malformed body, each with nothing written.
    offer from `running`, the last-one notice, how an off row looks. Check: the brief's tests and the UX check.
 5. **docs.** `fe/briefs/api-contract.md`, `crates/bff/README.md`, `crates/README.md` (the verb, PROTOCOL 16).
    Check: docs build.
+
+### Changing the model of a Shadow (`PLAN.md` step 44, user 2026-12-23): designed 2026-12-23, not built
+
+The request: "be able to change the model inside a configuration of the instance". It replaces the part of the rulings of
+2026-12-15 and 16 that kept a Shadow's `same-as` fixed. The entry `[<p>/<s>]` names another model profile; its id, its
+place in the file, its on/off state and its hardware keys stay; its name stays unless the same save sends one.
+
+| Option | Cost | Verdict |
+| --- | --- | --- |
+| **A. The entry save takes `same-as`** among its values, as it takes `display-name`; absent keeps the file's | One more reserved value lifted out before the key checks, on both engines; no verb, transport, client or PROTOCOL change; one revision covers the model, the name and the hardware keys | **Taken** |
+| B. A verb of its own, `SetShadowModel(profile, shadow, model)` | Service, both transports, client, PROTOCOL, a bff route. Two writes where the user makes one change: a layer split that fits only the new model cannot be saved with it, and the first write moves the revision under the open form | Rejected, as for the rename |
+
+**Design (A).**
+
+- **Wire.** `SetInstanceProfileModel(profile, model, values, revision)` and `PUT /api/profiles/instance/{p}/models/{m}`
+  `{values, revision}` keep their shapes; `values` may hold one `same-as`, a model profile ID. Right `tune`, as adding a
+  Shadow. An older manager answers `model-profile-stay-key` with nothing written.
+- **What the save judges.** The first `same-as` is taken out of the values as the first `display-name` is (a second one
+  stays and is refused `model-profile-stay-key`). Equal to the file's, it is no change and judges nothing. Otherwise, under
+  `writing`, before a byte is written:
+  1. the profile's own engine's `models.ini` has that exact section (`pool_names_exactly`), else `no-model-profile-named`
+     (422, field `model`). That is the add's rule, and it is the engine check: a model with no form on this engine has no
+     section there. The exact match also bars a caller's newline or comment marker;
+  2. every check that reads the original reads the NEW one: the MoE cache floor (`check_entry_moe_floor`, judged when
+     `same-as` moves even if none of its `DEPENDS_ON` keys does), the label in the device refusal, Strata's `check_serveable`;
+  3. Strata, only when `same-as` moves: the new model profile and the sent entry judged together, with the refusals the
+     start would give: a key or `kv` value the shape does not take (`strata-shape-key`, `strata-kv-value`), `vision` on
+     with no `mmproj` (`strata-model-key-missing`), learning with an `expert-profile-save`
+     (`strata-expert-profile-save-twice`). One pure function in `strata_cfg`, over the existing `check_shape`, called for
+     a Shadow that is off too. Whether the shape's program is installed stays the start's check, as after an add.
+- **The entry's keys: kept, or refused by name; never dropped.** A Strata key the new shape does not take refuses the save
+  and names the key; the user clears it in the same form. On llama.cpp nothing needs refusing: the draft and projector
+  placement keys (`device-draft`, `n-gpu-layers-draft`, `spec-draft-*`, `mmproj-device`, `mmproj-offload`) are read only
+  when the model profile names those files (`has_dft()` and `mmproj.path`, `tools/server/server-context.cpp:1338-1370` of
+  the clone), so they wait unused. Keys that are valid but were chosen for the old model (`tensor-split`,
+  `override-tensor`, `n-gpu-layers`, `n-cpu-moe`, `ctx-size`; Strata `layer-split`, `max-context`) cannot be judged by
+  a rule: the PAGE says which of them the configuration sets, before the save.
+- **The fit** is the render's, as for every entry save: a model the cards cannot hold is saved and answered in
+  `notConverged` (`model-profile-over-memory`), and that instance keeps its last good pair, so it goes on serving the OLD
+  model even after a restart until the entry fits. The page must say that, not "restart to apply". Strata's sizing is the engine's.
+- **A running instance** keeps the old model until its next start; the save restarts nothing and lists it in `running`
+  (restart pending, both engines: the pair digest, and `inputs_digest`, which holds the original's id). The next start is
+  whoever's: the user's, or the engine switching's (step 10).
+- **The revision** needs nothing new: the entry's covers `same-as` (`entry_bytes`), the manager compares the whole pool
+  text under `writing`, and a model profile deleted meanwhile is `no-model-profile-named`.
+- **The bff** forwards `same-as` on llama.cpp already (`values_of`); its Strata pre-check (`strata_cfg::entry_values`,
+  which refuses the key) must leave it out. The read's `shadowOf` answers the new original.
+- **`pai`** gains it with no new command: `pai instance-profile placement <p> <entry> same-as=<model profile id>` already
+  sends the key and shows the manager's refusal; the help names it. An id, not a name. Bench's sweep strips the key and is unchanged.
+- **macOS** has no instance profiles: nothing.
+
+**What else holds the old pair.**
+
+| Holder | What happens |
+| --- | --- |
+| Tags | The model profile's; the Shadow has none. The instance's own tags stay |
+| The gateway | Routes by served name: unchanged name, no gap in `/v1/models`, the old model answers until the restart. The row's profile id is the new one at once. Stickiness is keyed by the name and stays |
+| Clients | They get another model under the old name: the page says so and offers the name field beside it |
+| `bench.db` | Runs keep the model profile they were recorded with. A live run between the save and the restart would be recorded under the new model while the old one answers: the window any model profile edit already has; restart first |
+| KV snapshots (`<served name>.llamastate`) | Safe: the sidecar names the weights and a mismatch is not restored (`slot_save::sidecar_text`) |
+| Strata's learnt expert table (`state/<id>/expert-profile.bin`) | **Not safe today**: one file per instance, passed back whatever model the Shadow names. The engine has an error for a table of another shape ("it is a profile for a different artifact", in the 0.1.90 binary's strings; that it stops the start was not run), and a table of the same shape would seed the wrong experts. Switching which Shadow is on already meets it. The file becomes `expert-profile-<model profile id>.bin`; the old file is not read or converted (whose it is cannot be known), so each learning instance seeds once more from the model's own table and learns again |
+| The old model profile | Loses this Shadow, so it can be deleted (`model-profile-assigned` counts Shadows), even while the old engine still runs it: as after removing an entry today |
+
+**Trust boundaries.** None new: the same session and `Origin` guards, the same `tune` right that can already remove the
+Shadow and add another; the manager is the only judge. Fails closed, nothing written: an unknown model, a stale revision, a
+key the new shape refuses.
+
+**Slices (test first, after step 10's switching slices).**
+
+1. **CM1, `pai-core`: the learnt table per model.** Done when two model profiles rendered for one instance name two files,
+   a file learnt under one is not passed for the other, and an existing `expert-profile.bin` is ignored; the symlink and
+   directory refusals hold on the new name. Before CM2, or changing a learning Shadow's model can break its start.
+2. **CM2, `pai-core`, manager, bff, `pai`: `same-as` in the entry save**, with the api contract and the READMEs. Done when,
+   on both engines, a save with `same-as` moves that line alone (id, place, `enabled`, name and keys as before), with a
+   `display-name` moves both, renders the new model under the kept name and lists the running instance; refused with
+   nothing written: an unknown id, an id with a form only on the other engine, a second `same-as`, a stale revision, a
+   Strata key the new shape does not take, a MoE cache under the new model's floor. A save without it is byte for byte
+   today's. The tests that pin the old refusal of `same-as` (`s7m6_strata_shadow_verbs.rs` S7m6.18) are rewritten;
+   `strata_cfg::entry_values` keeps refusing the key (S7m1.10), being called without it.
+3. **CM3, web UI** (designer's brief first): the model as a field of the configuration's page, saved by its Save. Done when
+   step 44's Done-when holds in the browser on both engines.
 
 ### Questions only the user can answer
 

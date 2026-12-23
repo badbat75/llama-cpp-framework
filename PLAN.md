@@ -612,7 +612,11 @@ remove the configuration and add another, losing its settings.
 
 - As read by the coordinator, told to the user: the same configuration serves another model profile; its settings (context, GPUs,
   layers, batch, cache), its place and its on/off state stay; the name clients ask for stays unless changed in the same save. Nothing
-  restarts by itself. The design is in ARCHITECTURE.md; after step 10's switching slices.
+  restarts by itself. After step 10's switching slices.
+- Design: ARCHITECTURE.md "Changing the model of a Shadow" (the entry's save takes `same-as`, no new verb). Slices: CM1, Strata's learnt
+  expert table per model instead of per instance (first: a table of another model's shape may stop the engine's start); at its deploy
+  the coordinator copies the Swift instance's present table to the new name by hand, so nothing is learnt again. CM2, the save on both
+  engines, `pai` included. CM3, the page (a brief first).
 - Done when: from the web UI, a configuration's model is changed in one save on both engines, a model its engine cannot serve is refused
   in words, and the instance says a restart is needed.
 
