@@ -1329,10 +1329,11 @@ pub(crate) fn shipped_versions_dirs() -> Vec<PathBuf> {
 /// The engines of every folder, one row per engine, the first folder naming
 /// an engine winning.
 fn merged_installed(dirs: &[PathBuf]) -> Vec<pai_core::versions::Engine> {
+    let runtimes = pai_core::bff_cfg::runtimes_dir();
     let mut all: Vec<pai_core::versions::Engine> = Vec::new();
     for engine in dirs
         .iter()
-        .flat_map(|dir| pai_core::versions::installed(dir))
+        .flat_map(|dir| pai_core::versions::installed(dir, runtimes.as_deref()))
     {
         if !all.iter().any(|seen| seen.engine == engine.engine) {
             all.push(engine);

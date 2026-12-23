@@ -156,11 +156,10 @@ fn vulkan_candidates_for(server: Option<&Path>) -> Vec<PathBuf> {
     let mut found: Vec<PathBuf> = Vec::new();
     #[cfg(not(windows))]
     found.extend(server_dir.and_then(Path::parent).into_iter().flat_map(|d| {
+        let runtimes = d.join("lib").join("private-ai").join("lib");
         [
-            d.join("lib")
-                .join("private-ai")
-                .join("lib")
-                .join(VULKAN_LIBRARY),
+            runtimes.join("vulkan").join("lib").join(VULKAN_LIBRARY),
+            runtimes.join(VULKAN_LIBRARY),
             d.join("lib").join(VULKAN_LIBRARY),
         ]
     }));
@@ -182,7 +181,9 @@ fn hip_candidates_for(server: Option<&Path>) -> Vec<PathBuf> {
     #[cfg(not(windows))]
     let (prefix, suffix, system) = {
         if let Some(d) = server_dir.and_then(Path::parent) {
-            dirs.push(d.join("lib").join("private-ai").join("lib"));
+            let runtimes = d.join("lib").join("private-ai").join("lib");
+            dirs.push(runtimes.join("rocm").join("lib"));
+            dirs.push(runtimes);
             dirs.push(d.join("lib"));
         }
         for var in ["HIP_PATH", "ROCM_PATH"] {
@@ -602,6 +603,37 @@ mod tests {
             "Vulkan"
         );
         assert_eq!(first(hip_candidates_for(Some(&server))), canon(&hip), "HIP");
+    }
+
+    /// RT1: the runtimes behind the engine's folder links, each in its own
+    /// `lib/`, still ahead of the system's.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn rt1_the_runtimes_behind_the_folder_links_come_first() {
+        let root = tempfile::tempdir().unwrap();
+        let server = touch(root.path(), "usr/bin/llama-server");
+        let lib = root.path().join("usr/lib/private-ai/lib");
+        std::fs::create_dir_all(&lib).unwrap();
+        for (sdk, file) in [("vulkan", "libvulkan.so.1"), ("rocm", "libamdhip64.so.7")] {
+            touch(
+                root.path(),
+                &format!("usr/lib/private-ai/{sdk}/1.0/lib/{file}"),
+            );
+            touch(root.path(), &format!("usr/lib/{file}"));
+            std::os::unix::fs::symlink(format!("../{sdk}/1.0"), lib.join(sdk)).unwrap();
+        }
+
+        let first = |c: Vec<PathBuf>| c.iter().find_map(|p| canon(p));
+        assert_eq!(
+            first(vulkan_candidates_for(Some(&server))),
+            canon(&lib.join("vulkan/lib/libvulkan.so.1")),
+            "Vulkan"
+        );
+        assert_eq!(
+            first(hip_candidates_for(Some(&server))),
+            canon(&lib.join("rocm/lib/libamdhip64.so.7")),
+            "HIP"
+        );
     }
 
     /// A tree under its own prefix (macOS, /opt/private-ai) keeps the runtimes

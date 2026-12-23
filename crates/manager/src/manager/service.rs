@@ -12891,7 +12891,8 @@ fn instance_is_rocm(dir: &std::path::Path, id: &str) -> bool {
 #[cfg(target_os = "linux")]
 fn engine_has_rocm(config: &std::path::Path) -> bool {
     let dir = pai_core::bff_cfg::versions_dir().unwrap_or_else(|| config.join("versions"));
-    pai_core::versions::installed(&dir)
+    let runtimes = pai_core::bff_cfg::runtimes_dir();
+    pai_core::versions::installed(&dir, runtimes.as_deref())
         .into_iter()
         .filter(|engine| engine.engine == "llama.cpp")
         .flat_map(|engine| engine.backends)

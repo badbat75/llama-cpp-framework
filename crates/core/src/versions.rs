@@ -47,7 +47,13 @@ const STRATA: &str = "strata";
 /// nothing). No directory, no engine: a tree build, an older package, no engine
 /// installed. Read at each request, so an engine upgrade shows without a
 /// restart of the reader.
-pub fn installed(dir: &Path) -> Vec<Engine> {
+///
+/// The engine ships the version files of what llama.cpp was built with:
+/// `runtimes` is the folder of the links to those runtimes
+/// (`bff_cfg::runtimes_dir`), and a llama.cpp backend whose link there dangles
+/// is not installed. With no link of its name it is listed, and Strata's
+/// runtimes are its own files.
+pub fn installed(dir: &Path, runtimes: Option<&Path>) -> Vec<Engine> {
     let entries: Vec<(String, PathBuf)> = match std::fs::read_dir(dir) {
         Ok(entries) => entries
             .flatten()
@@ -69,8 +75,21 @@ pub fn installed(dir: &Path) -> Vec<Engine> {
     [LLAMA_CPP, STRATA]
         .into_iter()
         .filter_map(|engine| engine_of(&entries, engine))
+        .map(|mut engine| {
+            if let Some(dir) = runtimes.filter(|_| engine.engine == LLAMA_CPP) {
+                engine
+                    .backends
+                    .retain(|backend| !dangles(&dir.join(&backend.name)));
+            }
+            engine
+        })
         .filter(|engine| engine.engine == LLAMA_CPP || !engine.backends.is_empty())
         .collect()
+}
+
+/// Whether `link` is a symbolic link that resolves to nothing.
+fn dangles(link: &Path) -> bool {
+    link.is_symlink() && !link.exists()
 }
 
 /// The engine `engine` names among the files of `entries`, `None` when its own
@@ -191,7 +210,7 @@ mod tests {
             ("llama.cpp-rocm", "10.1.0\n"),
         ]);
         assert_eq!(
-            installed(dir.path()),
+            installed(dir.path(), None),
             vec![engine(
                 "llama.cpp",
                 Some("1:1.0.0+pai2"),
@@ -210,7 +229,7 @@ mod tests {
     fn an_engine_alone_has_no_backend() {
         let dir = dir_with(&[("llama.cpp", "1:1.0.0+pai2\n")]);
         assert_eq!(
-            installed(dir.path()),
+            installed(dir.path(), None),
             vec![engine("llama.cpp", Some("1:1.0.0+pai2"), vec![])]
         );
     }
@@ -221,7 +240,7 @@ mod tests {
     #[test]
     fn a_runtime_without_the_engine_file_is_no_engine() {
         let dir = dir_with(&[("llama.cpp-cuda", "13.5.0\n")]);
-        assert_eq!(installed(dir.path()), Vec::<Engine>::new());
+        assert_eq!(installed(dir.path(), None), Vec::<Engine>::new());
     }
 
     /// No directory at all: a tree build, an older package, no engine
@@ -230,9 +249,9 @@ mod tests {
     fn no_directory_is_no_engine() {
         let dir = tempfile::tempdir().expect("tempdir");
         let missing = dir.path().join("versions");
-        assert_eq!(installed(&missing), Vec::<Engine>::new());
+        assert_eq!(installed(&missing, None), Vec::<Engine>::new());
         let empty = dir_with(&[]);
-        assert_eq!(installed(empty.path()), Vec::<Engine>::new());
+        assert_eq!(installed(empty.path(), None), Vec::<Engine>::new());
     }
 
     /// An empty file is the entry with no version: the package is there, its
@@ -241,7 +260,7 @@ mod tests {
     fn an_empty_file_is_an_entry_with_no_version() {
         let dir = dir_with(&[("llama.cpp", ""), ("llama.cpp-rocm", "")]);
         assert_eq!(
-            installed(dir.path()),
+            installed(dir.path(), None),
             vec![engine("llama.cpp", None, vec![("rocm", None)])]
         );
     }
@@ -255,7 +274,7 @@ mod tests {
             ("llama.cpp-rocm", "\t10.1.0\t\r\n"),
         ]);
         assert_eq!(
-            installed(dir.path()),
+            installed(dir.path(), None),
             vec![engine(
                 "llama.cpp",
                 Some("1:1.0.0+pai2"),
@@ -276,7 +295,7 @@ mod tests {
             ("llama.cpp-rocm", "10.1.0\n"),
         ]);
         assert_eq!(
-            installed(dir.path()),
+            installed(dir.path(), None),
             vec![engine(
                 "llama.cpp",
                 Some(at.as_str()),
@@ -296,7 +315,7 @@ mod tests {
             ("llama.cpp-vulkan", "1.4.363.1+nö"),
         ]);
         assert_eq!(
-            installed(dir.path()),
+            installed(dir.path(), None),
             vec![engine(
                 "llama.cpp",
                 Some("1:1.0.0"),
@@ -322,7 +341,7 @@ mod tests {
         ]);
         std::fs::create_dir(dir.path().join("llama.cpp-vulkan")).expect("directory");
         assert_eq!(
-            installed(dir.path()),
+            installed(dir.path(), None),
             vec![engine("llama.cpp", Some("1:1.0.0"), vec![])],
             "only the engine's own file is an entry"
         );
@@ -341,7 +360,7 @@ mod tests {
             std::fs::Permissions::from_mode(0o000),
         )
         .expect("chmod");
-        let got = installed(dir.path());
+        let got = installed(dir.path(), None);
         if std::fs::read(dir.path().join("llama.cpp-rocm")).is_err() {
             assert_eq!(got, vec![engine("llama.cpp", Some("1:1.0.0"), vec![])]);
         }
@@ -373,7 +392,7 @@ mod tests {
         let dir = dir_with(&[("llama.cpp", "1:1.0.0")]);
         grown(dir.path(), "llama.cpp-cuda", b"", 4 * 1024 * 1024);
         assert_eq!(
-            installed(dir.path()),
+            installed(dir.path(), None),
             vec![engine("llama.cpp", Some("1:1.0.0"), vec![])],
             "the megabyte file is left out, not read"
         );
@@ -392,7 +411,7 @@ mod tests {
             4 * 1024 * 1024,
         );
         assert_eq!(
-            installed(dir.path()),
+            installed(dir.path(), None),
             vec![engine("llama.cpp", Some("1:1.0.0"), vec![])],
             "the length over the cap is what skips it, not the content"
         );
@@ -425,5 +444,83 @@ mod tests {
             "the read is not bounded: std::io::Read::take to {} bytes",
             MAX_FILE_BYTES + 1
         );
+    }
+
+    /// The folder of the runtime links: each `(name, lives)` is a link to a
+    /// runtime's folder, which is there only when `lives`.
+    #[cfg(unix)]
+    fn links(of: &[(&str, bool)]) -> tempfile::TempDir {
+        let root = tempfile::tempdir().expect("tempdir");
+        std::fs::create_dir(root.path().join("lib")).expect("lib");
+        for (name, lives) in of {
+            let target = root.path().join(name).join("1.0");
+            if *lives {
+                std::fs::create_dir_all(&target).expect("runtime");
+            }
+            let relative = format!("../{name}/1.0");
+            std::os::unix::fs::symlink(relative, root.path().join("lib").join(name)).expect("link");
+        }
+        root
+    }
+
+    /// RT1: the engine ships the version files of what it was built with, so a
+    /// llama.cpp runtime counts only when its link resolves. A CUDA-only node
+    /// is not ROCm. Strata's runtimes are its own files, not behind a link.
+    #[cfg(unix)]
+    #[test]
+    fn rt1_a_runtime_whose_link_dangles_is_not_listed() {
+        let dir = dir_with(&[
+            ("llama.cpp", "1"),
+            ("llama.cpp-cuda", "13.5.0"),
+            ("llama.cpp-rocm", "10.2.0"),
+            ("llama.cpp-vulkan", "1.4"),
+            ("strata", "2"),
+            ("strata-rocm", "10.2.0"),
+        ]);
+        let root = links(&[("cuda", true), ("rocm", false), ("vulkan", true)]);
+        assert_eq!(
+            installed(dir.path(), Some(&root.path().join("lib"))),
+            vec![
+                engine(
+                    "llama.cpp",
+                    Some("1"),
+                    vec![("cuda", Some("13.5.0")), ("vulkan", Some("1.4"))]
+                ),
+                engine("strata", Some("2"), vec![("rocm", Some("10.2.0"))]),
+            ]
+        );
+    }
+
+    /// RT1: the layout of the `llama.cpp-<sdk>` packages has its files in the
+    /// folder itself and no link of a runtime's name: it reads as before.
+    #[cfg(unix)]
+    #[test]
+    fn rt1_a_folder_with_no_link_of_the_name_reads_as_before() {
+        let dir = dir_with(&[("llama.cpp", "1"), ("llama.cpp-rocm", "10.2.0")]);
+        let old = dir_with(&[("librocblas.so.5", "")]);
+        std::fs::create_dir(old.path().join("llvm")).expect("llvm");
+        assert_eq!(
+            installed(dir.path(), Some(old.path())),
+            vec![engine(
+                "llama.cpp",
+                Some("1"),
+                vec![("rocm", Some("10.2.0"))]
+            )]
+        );
+    }
+
+    /// RT1: the two production readers hand the reader the runtime links'
+    /// folder. That folder is none under a test's data root, so no behaviour
+    /// test of theirs can see it.
+    #[test]
+    fn rt1_the_manager_and_the_bff_read_through_the_runtime_links() {
+        for file in ["manager/src/manager/service.rs", "bff/src/node.rs"] {
+            let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join(file);
+            let text = std::fs::read_to_string(&path).expect("the caller's source");
+            assert!(
+                text.contains("bff_cfg::runtimes_dir()"),
+                "{file} reads the versions without the runtime links' folder"
+            );
+        }
     }
 }

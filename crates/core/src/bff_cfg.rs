@@ -151,6 +151,14 @@ pub fn versions_dir() -> Option<std::path::PathBuf> {
     engine_share_dir(&crate::paths::engine_config_dir())
 }
 
+/// The folder holding the links to the GPU runtimes llama.cpp was built with,
+/// `None` where an install has none: anywhere but Linux, and under the test
+/// redirect.
+pub fn runtimes_dir() -> Option<std::path::PathBuf> {
+    (cfg!(target_os = "linux") && crate::paths::data_root_override().is_none())
+        .then(|| std::path::PathBuf::from("/usr/lib/private-ai/lib"))
+}
+
 /// The version files of `engine`'s package: on Linux `/usr/share/private-ai/<package>/versions`,
 /// under the test redirect `<root>/versions/<package>`; on Windows llama.cpp's
 /// install folder (`versions_dir`) and Strata's recorded one. `None` where the install

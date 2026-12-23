@@ -402,6 +402,25 @@ fn s4_engine_config_dir_of_under_the_redirect() {
 }
 
 #[test]
+fn rt1_the_runtime_links_folder() {
+    crate::isolated::isolated("tests::rt1_the_runtime_links_folder", || {
+        assert_eq!(
+            crate::bff_cfg::runtimes_dir(),
+            None,
+            "a redirected data root is no install"
+        );
+        // The child process runs this test alone.
+        std::env::remove_var("PRIVATE_AI_DATA_ROOT");
+        if cfg!(target_os = "linux") {
+            assert_eq!(
+                crate::bff_cfg::runtimes_dir(),
+                Some(std::path::PathBuf::from("/usr/lib/private-ai/lib"))
+            );
+        }
+    });
+}
+
+#[test]
 fn s4_versions_dir_of_under_the_redirect() {
     // ── S4.18: each engine's version files under the redirect ──────────
     isolated(
