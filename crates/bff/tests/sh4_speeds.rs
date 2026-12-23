@@ -250,9 +250,52 @@ async fn sh4_the_history_is_asked_as_the_user_and_rebuilt_field_by_field() {
             "average": {"prefill": {"rate": 790.2, "context": 40100}, "generation": null},
             "prefill": [{"t": 120, "rate": 812.4, "context": 41200}, null],
             "generation": [null, null],
-            "marks": [{"t": 121, "instance": "0f902a3d", "kind": "version", "version": "0.1.92"},
-                {"t": 100, "instance": "0f902a3d", "kind": "settings", "version": null}]}]})
+            "marks": [{"t": 121, "instance": "0f902a3d", "kind": "version", "version": "0.1.92",
+                    "before": null, "after": null},
+                {"t": 100, "instance": "0f902a3d", "kind": "settings", "version": null,
+                    "before": null, "after": null}]}]})
     );
+}
+
+/// The marks of the answer to `SPEEDS` when the observer's one mark has these
+/// sides.
+async fn passed(before: Value, after: Value) -> (Value, Value) {
+    let mut reply = answered();
+    reply["configurations"][0]["marks"] = json!([{"t": 100, "instance": "0f902a3d",
+        "kind": "settings", "version": null, "before": before, "after": after}]);
+    let app = app(Gateway::replying(Some(reply)));
+    let cookie = app.sign_in().await;
+    let (status, body) = app.get(SPEEDS, Some(&cookie)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let mark = &body["configurations"][0]["marks"][0];
+    (mark["before"].clone(), mark["after"].clone())
+}
+
+#[tokio::test]
+async fn sh10_both_sides_of_a_mark_are_passed_field_by_field() {
+    let before = json!({"answers": 412, "secret": "no",
+        "prefill": {"rate": 790.2, "context": 40100, "secret": "no"},
+        "generation": {"rate": 43.1, "context": 39000}});
+    let after = json!({"answers": 7, "prefill": null, "generation": null});
+    assert_eq!(
+        passed(before, after.clone()).await,
+        (
+            json!({"answers": 412, "prefill": {"rate": 790.2, "context": 40100},
+                "generation": {"rate": 43.1, "context": 39000}}),
+            after
+        )
+    );
+}
+
+#[tokio::test]
+async fn sh10_a_side_or_phase_that_is_no_object_is_null() {
+    let odd = json!({"answers": 30, "prefill": "secret", "generation": [1]});
+    let (before, after) = passed(odd, json!("secret")).await;
+    assert_eq!(
+        before,
+        json!({"answers": 30, "prefill": null, "generation": null})
+    );
+    assert_eq!(after, Value::Null);
 }
 
 #[tokio::test]

@@ -88,7 +88,7 @@ const TABLE_HELD: &str = "CREATE TABLE buckets (\
 
 /// The speeds' tables (SH3; DATA-MODEL.md 3.2), each as SQLite holds its
 /// creating statement, which the check of an existing store compares against.
-const SPEED_TABLES: [(&str, &str); 4] = [
+const SPEED_TABLES: [(&str, &str); 5] = [
     (
         "speed_series",
         "CREATE TABLE speed_series (id INTEGER PRIMARY KEY, config TEXT NOT NULL, \
@@ -112,6 +112,13 @@ const SPEED_TABLES: [(&str, &str); 4] = [
         "speed_marks",
         "CREATE TABLE speed_marks (series INTEGER NOT NULL, at INTEGER NOT NULL, \
          engine_version TEXT, settings TEXT, PRIMARY KEY (series, at)) WITHOUT ROWID",
+    ),
+    (
+        "speed_spans",
+        "CREATE TABLE speed_spans (series INTEGER NOT NULL, at INTEGER NOT NULL, \
+         prompt_tokens REAL NOT NULL, prompt_s REAL NOT NULL, prompt_ctx REAL NOT NULL, \
+         gen_tokens REAL NOT NULL, gen_s REAL NOT NULL, gen_ctx REAL NOT NULL, \
+         answers INTEGER NOT NULL, PRIMARY KEY (series, at)) WITHOUT ROWID",
     ),
 ];
 
@@ -231,6 +238,12 @@ fn insert_speeds(tx: &Transaction, speeds: &SpeedsCommit) -> rusqlite::Result<Op
         "DELETE FROM speed_marks WHERE series NOT IN (SELECT id FROM speed_series)",
         [],
     )?;
+    // The sums of a mark go with it.
+    tx.execute(
+        "DELETE FROM speed_spans WHERE NOT EXISTS (SELECT 1 FROM speed_marks AS m \
+         WHERE m.series = speed_spans.series AND m.at = speed_spans.at)",
+        [],
+    )?;
     position(tx)
 }
 
@@ -273,37 +286,78 @@ pub fn add_sums(
 }
 
 /// The values of the series `id` that differ from the last stored, one row at
-/// the second of the first answer that says them (SH7).
-fn insert_marks(tx: &Transaction, id: i64, said: &[(u64, Values)]) -> rusqlite::Result<()> {
+/// the second of the first answer that says them (SH7), and the answers' sums
+/// added to the row they were given under (SH10).
+fn insert_marks(tx: &Transaction, id: i64, said: &[(u64, Values, Sums)]) -> rusqlite::Result<()> {
     if said.is_empty() {
         return Ok(());
     }
     let mut last = tx
         .query_row(
-            "SELECT engine_version, settings FROM speed_marks WHERE series = ?1 \
+            "SELECT at, engine_version, settings FROM speed_marks WHERE series = ?1 \
              ORDER BY at DESC LIMIT 1",
             [id],
             |r| {
-                Ok(Values {
-                    engine_version: r.get(0)?,
-                    settings: r.get(1)?,
-                })
+                let values = Values {
+                    engine_version: r.get(1)?,
+                    settings: r.get(2)?,
+                };
+                Ok((r.get::<_, i64>(0)?, values))
             },
         )
         .optional()?;
-    for (at, values) in said {
+    for (at, values, sums) in said {
         let now = values
             .clone()
-            .over(last.as_ref().unwrap_or(&Values::default()));
-        if last.as_ref() == Some(&now) {
-            continue;
+            .over(&last.as_ref().map(|(_, v)| v.clone()).unwrap_or_default());
+        let row = match &last {
+            // A row of a store that had no sums gets one with its first answer.
+            Some((row, held)) if *held == now => (sums.answers > 0).then_some(*row),
+            _ => {
+                let at = *at as i64;
+                tx.execute(
+                    "INSERT OR REPLACE INTO speed_marks VALUES (?1, ?2, ?3, ?4)",
+                    params![id, at, now.engine_version, now.settings],
+                )?;
+                tx.execute(
+                    "DELETE FROM speed_spans WHERE series = ?1 AND at = ?2",
+                    params![id, at],
+                )?;
+                last = Some((at, now));
+                Some(at)
+            }
+        };
+        if let Some(row) = row {
+            add_span(tx, id, row, sums)?;
         }
-        tx.execute(
-            "INSERT OR REPLACE INTO speed_marks VALUES (?1, ?2, ?3, ?4)",
-            params![id, *at as i64, now.engine_version, now.settings],
-        )?;
-        last = Some(now);
     }
+    Ok(())
+}
+
+/// Adds `s` to the sums of the mark at `at` of the series `id`.
+fn add_span(tx: &Transaction, id: i64, at: i64, s: &Sums) -> rusqlite::Result<()> {
+    tx.execute(
+        "INSERT INTO speed_spans VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9) \
+         ON CONFLICT (series, at) DO UPDATE SET \
+         prompt_tokens = prompt_tokens + excluded.prompt_tokens, \
+         prompt_s = prompt_s + excluded.prompt_s, \
+         prompt_ctx = prompt_ctx + excluded.prompt_ctx, \
+         gen_tokens = gen_tokens + excluded.gen_tokens, \
+         gen_s = gen_s + excluded.gen_s, \
+         gen_ctx = gen_ctx + excluded.gen_ctx, \
+         answers = answers + excluded.answers",
+        params![
+            id,
+            at,
+            s.prompt_tokens,
+            s.prompt_s,
+            s.prompt_ctx,
+            s.gen_tokens,
+            s.gen_s,
+            s.gen_ctx,
+            s.answers as i64,
+        ],
+    )?;
     Ok(())
 }
 

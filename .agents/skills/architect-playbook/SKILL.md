@@ -119,3 +119,4 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
 - When a time limit becomes a setting, check that raising it cannot revive entries already expired but not yet swept.
 - Before designing a channel from the gateway to the observer, consider the gateway's journal line: the observer already reads that journal, and a cursor saved with the figures counts each line exactly once across restarts.
 - Before designing a before/after comparison, run it on stretches where nothing changed: the noise decides what is worth storing. Before calling a speed difference a change of measure, compare answers of like tokens read and like context.
+- To try a store upgrade on real data, copy the store into a test's `Node` in a worktree of your own; that harness restores no node history, so `buckets` comes out empty.

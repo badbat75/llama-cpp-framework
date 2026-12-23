@@ -17,7 +17,8 @@ fn answered(cursor: &str, at: u64, version: Value, settings: Value) -> String {
     line(cursor, at, message)
 }
 
-/// The marks of `A` over `range` at `at`, by time then kind.
+/// The marks of `A` over `range` at `at`, by time then kind, without their
+/// sides (`sh10_tests.rs`).
 fn marks(node: &Node, at: u64, range: &str) -> Vec<Value> {
     let answer = speeds(node, at, range, A);
     let mut marks = only(&answer)["marks"].as_array().expect("marks").clone();
@@ -27,6 +28,11 @@ fn marks(node: &Node, at: u64, range: &str) -> Vec<Value> {
             m["kind"].as_str().map(str::to_string),
         )
     });
+    for mark in &mut marks {
+        let mark = mark.as_object_mut().expect("a mark");
+        mark.remove("before");
+        mark.remove("after");
+    }
     marks
 }
 

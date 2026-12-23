@@ -8,7 +8,7 @@ use super::store;
 use pai_core::speeds::TIERS;
 use rusqlite::{params, Connection, OpenFlags};
 use serde_json::{json, Value};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
 use std::time::Duration;
 
@@ -50,6 +50,59 @@ impl Phase {
         (self.tokens > 0.0 && self.seconds > 0.0)
             .then(|| (self.tokens / self.seconds, self.context / self.seconds))
     }
+}
+
+/// The answers a side of a change needs for a figure.
+const SIDE_ANSWERS_MIN: i64 = 20;
+
+/// The sums of the answers of one stretch between two changes (SH10).
+#[derive(Default, Clone, Copy)]
+struct Side {
+    sums: Sums,
+    answers: i64,
+}
+
+/// What a mark says of one side: `null` when no sums are held, the count alone
+/// with too few answers for a figure.
+fn side(side: Option<Side>) -> Value {
+    let Some(side) = side else {
+        return Value::Null;
+    };
+    let figures = |phase: Phase| {
+        phase
+            .figures()
+            .filter(|_| side.answers >= SIDE_ANSWERS_MIN)
+            .map(|(rate, context)| json!({"rate": rate, "context": context}))
+    };
+    json!({
+        "answers": side.answers,
+        "prefill": figures(side.sums.prompt),
+        "generation": figures(side.sums.generation),
+    })
+}
+
+/// The sums of the series `id`, by the time of their mark.
+fn spans(conn: &Connection, id: i64) -> rusqlite::Result<HashMap<i64, Side>> {
+    conn.prepare(
+        "SELECT at, prompt_tokens, prompt_s, prompt_ctx, gen_tokens, gen_s, gen_ctx, answers \
+         FROM speed_spans WHERE series = ?1",
+    )?
+    .query_map([id], |r| {
+        let phase = |first: usize| -> rusqlite::Result<Phase> {
+            Ok(Phase {
+                tokens: r.get(first)?,
+                seconds: r.get(first + 1)?,
+                context: r.get(first + 2)?,
+            })
+        };
+        let sums = Sums {
+            prompt: phase(1)?,
+            generation: phase(4)?,
+        };
+        let answers = r.get(7)?;
+        Ok((r.get(0)?, Side { sums, answers }))
+    })?
+    .collect()
 }
 
 fn open(dir: &Path) -> Option<Connection> {
@@ -206,22 +259,44 @@ fn marks(conn: &Connection, of: &[&Series], start: u64) -> rusqlite::Result<Vec<
                 },
             ))
         })?;
+        // A store written before the sums has no table of them.
+        let spans = spans(conn, one.id).unwrap_or_default();
+        // The stretches between changes, and each mark with the one it opens.
+        let mut stretches: Vec<Option<Side>> = vec![None];
+        let mut opened: Vec<(u64, Value, usize)> = Vec::new();
         let mut before = Values::default();
         for row in rows {
             let (at, now) = row?;
             let changed = |was: &Option<String>, is: &Option<String>| was.is_some() && was != is;
+            let version = changed(&before.engine_version, &now.engine_version);
+            let settings = changed(&before.settings, &now.settings);
+            if version || settings {
+                stretches.push(None);
+            }
+            let stretch = stretches.len() - 1;
+            if let Some(span) = spans.get(&(at as i64)) {
+                let sum = stretches[stretch].get_or_insert_with(Side::default);
+                sum.sums.prompt.add(span.sums.prompt);
+                sum.sums.generation.add(span.sums.generation);
+                sum.answers += span.answers;
+            }
             let mut mark = |kind: &str, version: Option<&String>| {
                 let mark = json!({"t": at, "instance": one.instance, "kind": kind,
                     "version": version});
-                found.push((at, mark));
+                opened.push((at, mark, stretch));
             };
-            if at >= start && changed(&before.engine_version, &now.engine_version) {
+            if at >= start && version {
                 mark("version", now.engine_version.as_ref());
             }
-            if at >= start && changed(&before.settings, &now.settings) {
+            if at >= start && settings {
                 mark("settings", None);
             }
             before = now;
+        }
+        for (at, mut mark, stretch) in opened {
+            mark["before"] = side(stretches[stretch - 1]);
+            mark["after"] = side(stretches[stretch]);
+            found.push((at, mark));
         }
     }
     found.sort_by_key(|(at, _)| std::cmp::Reverse(*at));

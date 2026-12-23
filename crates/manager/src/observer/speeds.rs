@@ -51,8 +51,9 @@ pub(super) struct Series {
     /// By (tier, start of the step).
     pub sums: BTreeMap<(usize, u64), Sums>,
     /// The second of each answer whose values differ from the ones before it
-    /// in this batch, with them, oldest first (SH7).
-    pub values: Vec<(u64, Values)>,
+    /// in this batch, with them, oldest first (SH7), and the sums of the
+    /// answers since that name their settings (SH10).
+    pub values: Vec<(u64, Values, Sums)>,
 }
 
 /// The engine version and the settings hash an answer's line says.
@@ -359,11 +360,18 @@ fn add(all: &mut HashMap<(String, String), Series>, message: &str, end_us: u64, 
             .filter(|s| pai_core::ids::is_generated_id(s))
             .map(str::to_string),
     };
+    let named = said.settings.is_some();
     if said != Values::default() {
-        let before = series.values.last().map(|(_, v)| v.clone());
+        let before = series.values.last().map(|(_, v, _)| v.clone());
         let now = said.over(before.as_ref().unwrap_or(&Values::default()));
         if before.as_ref() != Some(&now) {
-            series.values.push((end_s, now));
+            series.values.push((end_s, now, Sums::default()));
+        }
+    }
+    if let Some((_, _, sums)) = series.values.last_mut().filter(|_| named) {
+        // The answer whole, as its steps add up to it.
+        for step in spread(&answer, TIERS[TIERS.len() - 1].step_s).into_values() {
+            *sums += step;
         }
     }
     series.first_s = series.first_s.min(end_s);

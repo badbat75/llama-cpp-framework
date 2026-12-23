@@ -192,3 +192,4 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills". The 
 - After a fit refusal the source files, the pair on disk and the running engine can all differ: never derive what runs from the sources or from `pair_moved` (ARCHITECTURE.md "What names the running engine").
 - Gateway `state::{Model,Backend,Answer}` are built literally in the src `*_tests.rs`: a new field there breaks them.
 - A new fe string key has no `mark`, `logo` or `hearth` segment, even if a brief names it (HearthMark H3.9). A scratch Playwright script on the UX stub needs `bypassCSP: true` to inject CSS.
+- A new `table` that must scroll rather than break words needs its own `overflow-wrap: normal` on `th` and `td`, which Reflow R1.1's list must name.

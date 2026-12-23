@@ -238,6 +238,26 @@ mod history {
         all.map(|one| pick(one, keys)).collect()
     }
 
+    /// A mark with its two sides; a side the observer does not send is `null`.
+    fn mark(one: &Value) -> Value {
+        let mut mark = pick(one, &["t", "instance", "kind", "version"]);
+        if mark.is_object() {
+            mark["before"] = side(&one["before"]);
+            mark["after"] = side(&one["after"]);
+        }
+        mark
+    }
+
+    fn side(one: &Value) -> Value {
+        let mut side = pick(one, &["answers"]);
+        if side.is_object() {
+            for phase in ["prefill", "generation"] {
+                side[phase] = pick(&one[phase], &["rate", "context"]);
+            }
+        }
+        side
+    }
+
     fn configuration(one: &Value) -> Value {
         let mut entry = pick(one, &["config", "name", "engine", "instances", "untimed"]);
         let average = |phase: &str| pick(&one["average"][phase], &["rate", "context"]);
@@ -248,7 +268,8 @@ mod history {
         for chart in ["prefill", "generation"] {
             entry[chart] = each(&one[chart], &["t", "rate", "context"]);
         }
-        entry["marks"] = each(&one["marks"], &["t", "instance", "kind", "version"]);
+        let marks = one["marks"].as_array().into_iter().flatten();
+        entry["marks"] = marks.map(mark).collect();
         entry
     }
 }
