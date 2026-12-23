@@ -35,7 +35,8 @@ What this brief does not name stays as briefs 130 (the node's tiles), 132, 134, 
 | the read failed | yes, as the menu's entry: the window says what is wrong |
 
   It does not depend on the list of instances: it stands there while that loads, when it failed and when it is empty.
-- **SP138.3 (PL1)** Settings > Gateway keeps its link, in both its places. The stale line of the list stays the next thing after the row.
+- **SP138.3 (PL1)** Settings > Gateway keeps its link, in both its places. **Changed by the user, 2026-12-24:** the link leaves Settings > Gateway, from both
+  its places; the Overview's is the only way to the traffic window (built with PL2). The stale line of the list stays the next thing after the row.
 - **SP138.4 (PL1)** Layout: `.instance-state-row`'s flex row (centred, wrapping, `--space-4` between), the link right after the name, not at the far end; the room above and under the `h2` is the row's, so the tiles do not move against today. A long host name breaks anywhere; at 320 px and 200 % text the link goes under it, whole. Tab: the link, then the tiles.
 
 No new text.
