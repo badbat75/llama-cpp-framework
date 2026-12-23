@@ -112,14 +112,14 @@ The web UI's own leftovers were triaged on 2026-12-23 (`fe/briefs/123-small-left
 The Settings menu (Network, System, Gateway) and every slice listed here before 2026-12-15 are built; the record is `git log` and ARCHITECTURE.md (13f, "Bind addresses as a choice, and a dynamic port", "DV", "BLs", "LV", "No key, no header", "Waiting for a place", "NS5 as designed on what NS4 built", "NS6 as designed on what NS4, NS5 and CM built", "Live GPU memory on the node page", "An instance serves only its own model profiles"). What binds the open work:
 
 - User rulings (2026-12-04 to 2026-12-11): a change to the web UI's own address asks for confirmation naming the new address, restarts the web service and shows a link; saving a different address or port of a running instance asks first and, at OK, saves and restarts it (a stopped one just saves); a gateway key may be created off loopback with a note that the key crosses the network in clear, no last-used column; the Settings menu's Gateway entry is hidden while the node has no gateway and shown on a failed read; the node's models folder is saved only where the manager can check it (Linux as `private-ai`, Windows the services' rights, NS6w); the user zooms with Ctrl +, so text-only-zoom advice is not planned; the memory reads used of total; Start and Restart answer at once and the state follows from the unit.
-- Moving the real web UI on this node, the live checks that restart instances (DV1's embedder restart, BLs1's start of `e3c2f44b` while Strata holds :8580) and any model load need the user's go-ahead.
+- Moving the real web UI on this node, any live check that restarts instances and any model load need the user's go-ahead.
 - Accepted limit: a page opened through an SSH tunnel on 127.0.0.1 with the gateway on the wildcard shows a 127.0.0.1 URL the tunnel does not forward.
 
 Open work, by area (each small; take them as one slice per area, a designer brief first where the user sees it):
 
 - **BL leftovers**: BL3d and BLs6 are Windows only, type-checked, a Stop during the up-to-30 s wait is refused (worth a line in the docs), checked only on a real machine (`installer/TEST-PLAN.md`).
-- **Devices (DV)**: DV1's live check; the write-time startup count in `pai server set` counts the pool on every backend, macOS-specific only in consequence.
-- **Failed starts (BLs)**: BLs1's live check.
+- **Devices (DV)**: DV1 seen live 2026-12-23 for a model's own pin (no server profile sets `Devices` here, so its bound was not); the write-time startup count in `pai server set` counts the pool on every backend, macOS-specific only in consequence.
+- **Failed starts (BLs)**: BLs1 seen live 2026-12-23 (a held port reads `failed` after 2.1 s, with the reason). Left: `pai control start` answers "started" at once for a start that then fails; it should say starting (BLs design 5).
 
 Done when each category's keys are read and saved from its page, each save checked as `pai` checks it, and the web UI's own move ends on the new address.
 
