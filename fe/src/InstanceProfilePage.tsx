@@ -1910,6 +1910,10 @@ function ModelSection({
             field: '',
             reread: true,
           },
+          'strata-spec-needs-prefill': {
+            words: () => t('api-strata-spec-needs-prefill'),
+            field: '',
+          },
         }),
       () => ({ ok: false as const, ...FAILED }),
     )

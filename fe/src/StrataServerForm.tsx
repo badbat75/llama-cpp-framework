@@ -406,6 +406,12 @@ export default function StrataServerForm({
   // the Save bar is not drawn; Delete stays.
   const frozen = doc.engineAvailable === false
   const v = draft
+  // The file's build where it is not installed (13c): the select keeps it.
+  const stored = textOf(loaded.values, 'Backend')
+  const missing =
+    stored === undefined || stored === '' || backends.includes(stored)
+      ? undefined
+      : stored
 
   return (
     <FieldsOff.Provider value={frozen}>
@@ -420,7 +426,8 @@ export default function StrataServerForm({
           {/* One build installed and named or unset: nothing to choose, so
               the build shows as text (120 FU120.4). A file naming a build not
               installed keeps the select, so the refusal can be fixed. */}
-          {backends.length === 1 &&
+          {missing === undefined &&
+          backends.length === 1 &&
           (v.Backend === '' || v.Backend === backends[0]) ? (
             <p id={`${fid}-Backend-control`}>{backendName(backends[0]!)}</p>
           ) : (
@@ -449,6 +456,11 @@ export default function StrataServerForm({
                   {backendName(build)}
                 </option>
               ))}
+              {missing !== undefined && (
+                <option value={missing}>
+                  {t('strata-backend-not-installed', backendName(missing))}
+                </option>
+              )}
             </select>
           )}
         </GroupField>

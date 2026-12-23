@@ -30,6 +30,7 @@ const FLAG_KEYS = [
   'vram-reserve-mib',
   'conversation-cache-mib',
   'conversation-cache-slots',
+  'conversation-cache-min-free-mib',
   'mmap-experts',
   'adapt-every',
   'adapt-swaps',

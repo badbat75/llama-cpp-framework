@@ -12,7 +12,8 @@ test('SP: the web UI has the text of the strata-spec-needs-prefill refusal', () 
     text,
     'api-strata-spec-needs-prefill is missing from en_US.json',
   ).toBeTruthy()
-  expect(text).toMatch(/prefill/i)
+  // The page's own label of the key, what the user looks for.
+  expect(text).toContain(strings['strata-entry-prefill'])
   expect(text).not.toContain('{0}')
   expect(text).not.toContain('\u2014')
 })

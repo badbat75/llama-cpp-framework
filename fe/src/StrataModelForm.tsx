@@ -177,6 +177,8 @@ export const STRATA_REFUSALS: RefusalTable = {
         return t('api-strata-model-key-missing', ...args)
       case 'strata-shape-engine':
         return t('api-strata-shape-engine', ...args)
+      case 'strata-spec-needs-prefill-in':
+        return t('api-strata-spec-needs-prefill-in', ...args)
       case 'strata-shape-key':
         return t('api-strata-shape-key', ...args)
       case 'strata-kv-value':
@@ -214,6 +216,8 @@ export const STRATA_REFUSALS: RefusalTable = {
         return args[0]
       case 'strata-kv-value':
         return 'shape'
+      case 'strata-spec-needs-prefill-in':
+        return 'spec'
       default:
         return undefined
     }

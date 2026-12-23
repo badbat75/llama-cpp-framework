@@ -41,9 +41,10 @@ export const EN: Record<string, string> = {
   // server profile page. The en_US.json keys these name are the coder's to add.
   'strata-backend-hip': 'AMD (HIP)',
   'strata-backend-cuda': 'NVIDIA (CUDA)',
+  'strata-backend-not-installed': '{0} (not installed)',
   'strata-server-backend': 'Backend',
   'strata-server-backend-hint':
-    "The Strata build that runs the instance: HIP for AMD cards, CUDA for NVIDIA cards. Only the builds installed on this node are listed.\ndefault = the only build installed, the framework's. With two installed you must choose.\nKey: Backend",
+    "The Strata build that runs the instance: HIP for AMD cards, CUDA for NVIDIA cards. The list has the builds installed on this node, and the profile's own build marked (not installed) when it is missing: choose an installed one to run the instance.\ndefault = the only build installed, the framework's. With two installed you must choose.\nKey: Backend",
   'strata-server-parallel': 'Parallel requests',
   'strata-server-parallel-hint':
     "How many requests the engine works on at once (its slots).\ndefault = 1, one request at a time, per Strata's Terminal.\nKey: Parallel",
@@ -2496,7 +2497,9 @@ export const EN: Record<string, string> = {
   'api-strata-one-model':
     'A Strata instance serves one model: switch off the configuration that is on before switching another on.',
   'api-strata-spec-needs-prefill':
-    'A Strata configuration needs a prefill chunk when its model profile sets speculative decoding.',
+    'This configuration needs a Prompt chunk, because its model profile sets a Draft window.',
+  'api-strata-spec-needs-prefill-in':
+    'The configuration {0} has no Prompt chunk, which a Draft window needs: set it there first, or leave Draft window at default.',
   'strata-entry-placement': 'Placement',
   'strata-entry-gpu': 'GPUs',
   // Brief 109 (SG109): the GPUs as checkboxes, the layer split and the expert cache sliders.

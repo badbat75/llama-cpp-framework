@@ -454,8 +454,6 @@ Windows CI 51170694143 green on 32e5b8b7, macOS CI 51192866430 green on 6d61e602
 ones; built, packaged and in use on this node (the design and its slices: ARCHITECTURE.md "Strata as the second engine"; the
 record: `git log`). Its open items were rechecked against the code on 2026-12-23; what was done or overtaken is out. Left, ours:
 
-- The Strata server page's Backend select, when the file names a build that is not installed (`Backend = cuda`, only `hip` there): it
-  shows the one build, picking it fires no change and the save stays refused (`fe/src/StrataServerForm.tsx`).
 - NM4, the NemoChonk web UI (user, 2026-12-20; brief `fe/briefs/126-nemochonk-web-ui.md`): **NM4a** core and bff (`kv` and a
   `layer-split` other than `auto` refused, they have no use there; the list's `model` falls back to `pack`; the whole-number rule of
   `max-context` and the two cache keys, ARCHITECTURE.md "The shape engines"), **NM4b** the model profile page, **NM4c** the

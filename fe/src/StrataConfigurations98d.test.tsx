@@ -493,3 +493,17 @@ test('98 98d.6: the two-on Notice counts only the switches whose write answered,
     ).toHaveLength(1),
   )
 })
+
+// PLAN.md 13c: switching on a configuration with no prefill chunk under a model
+// profile that sets speculative decoding is refused by the manager.
+test('13c SP: a strata-spec-needs-prefill on a switch shows its text in the table alert and the switch stays off', async () => {
+  const { main } = await loaded([row(A, NAME_A, false)], {
+    instanceProfileEntryEnabled: () =>
+      reply(422, { key: 'strata-spec-needs-prefill', args: [] }),
+  })
+  const s = await section(main)
+  fireEvent.click(switchFor(s, NAME_A))
+  const alert = await within(s).findByText(en('api-strata-spec-needs-prefill'))
+  expect(alert.closest('[role="alert"]'), 'in the table alert').not.toBeNull()
+  expect(switchFor(s, NAME_A).checked, 'still off').toBe(false)
+})

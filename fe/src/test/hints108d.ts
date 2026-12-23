@@ -10,7 +10,7 @@ export const HINTS_108D: Record<string, string> = {
   'server-log-level-hint':
     "How much llama-server writes to its log. Each level includes the ones below it: OUTPUT:0 writes almost nothing, DEBUG:5 everything.\ndefault = TRACE:4, the framework's (llama.cpp's own is INFO:3); it records each request in the instance's log. DEBUG:5 also logs the per-tensor lines tools\\report-memory.ps1 reads.\nFlag: --log-verbosity",
   'strata-server-backend-hint':
-    "The Strata build that runs the instance: HIP for AMD cards, CUDA for NVIDIA cards. Only the builds installed on this node are listed.\ndefault = the only build installed, the framework's. With two installed you must choose.\nKey: Backend",
+    "The Strata build that runs the instance: HIP for AMD cards, CUDA for NVIDIA cards. The list has the builds installed on this node, and the profile's own build marked (not installed) when it is missing: choose an installed one to run the instance.\ndefault = the only build installed, the framework's. With two installed you must choose.\nKey: Backend",
   'strata-server-parallel-hint':
     "How many requests the engine works on at once (its slots).\ndefault = 1, one request at a time, per Strata's Terminal.\nKey: Parallel",
   'strata-server-shutdown-hint':
