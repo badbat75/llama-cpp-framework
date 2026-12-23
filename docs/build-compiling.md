@@ -1,7 +1,7 @@
 ---
 title: Compiling llama.cpp and the framework
 type: reference
-updated: 2026-12-21
+updated: 2026-12-23
 ---
 
 # Compiling llama.cpp and the framework
@@ -662,9 +662,8 @@ loader finds by SONAME.
 engine 0.1.83. The coordinator checked its stage against what `02-build.sh` leaves; the values above are read back from
 `build-info.sh`. Checked again 2026-12-21: Strata v0.2.36.1, engine 0.1.88, the first build with the NemoChonk engine;
 its package carries `shapes/nemochonk/engine/0.1.88-linux-x86_64-hip/strata-nemochonk`, whose `--version` names
-0.1.88. Checked again 2026-12-22: Strata v0.2.38, engine 0.1.90, the build installed on this node; the manager starts it
-in the R9700 path's exact mode, without which it stops on long prompts
-([the Strata packages](build-packaging.md#the-strata-packages-linux)). The NemoChonk instance `609b1812` started and answered
+0.1.88. Checked again 2026-12-23: Strata v0.2.40, engine 0.1.92, the build installed on this node; the manager starts it
+in the R9700 path's exact mode ([the Strata packages](build-packaging.md#the-strata-packages-linux)). The NemoChonk instance `609b1812` started and answered
 requests on engine 0.1.88 (2026-12-21). The start, packages and remaining 13c NM
 work: [build-packaging.md](build-packaging.md#the-strata-packages-linux) and [PLAN.md](../PLAN.md) step 13c. The `cuda` build has not run.
 

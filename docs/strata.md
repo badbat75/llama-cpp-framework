@@ -13,7 +13,7 @@ updated: 2026-12-23
 Reference for [Strata](https://github.com/Niko1221/Strata), an inference engine of its own (not llama.cpp) that serves
 Qwen models, Inkling-2-Mini and NemoChonk-Nano on AMD Radeon AI PRO R9700s, on Linux and, for part of the work, on Windows. Its settings are
 `strata.conf` keys, `ENV_*` lines (environment variables the engine reads at start) and run-config JSON, not
-llama.cpp's `models.ini` profile keys. Measured with Strata 0.2.7 to 0.2.38. Each row gives its date, or says "undated in the source"; the method of
+llama.cpp's `models.ini` profile keys. Measured with Strata 0.2.7 to 0.2.40. Each row gives its date, or says "undated in the source"; the method of
 a measurement is in the section that states it (the 2026-10-29 rows use an older method, [section 4](#4-profiling)).
 No Strata run is in `benchmarks/bench.db`: no value on this page is in bench.db. Model facts
 are in [Qwen3.8-Flash-Next](qwen3.8_flash_next.md#8-on-strata), card and host facts in
@@ -25,10 +25,12 @@ chipset uplink first, holding 22 layers (`GPUS=1,0`, `LAYER_SPLIT=22`), the MTP 
 on the second and third of them (2026-11-10), and a median of 93 tok/s over a day of traffic (2026-11-27). For two conversations at once,
 `PARALLEL=2` with `--batch-mtp` and `ENV_STRATA_PIPED_MTP=1` gave 52 to 69 tok/s each (late October 2026).
 
-**Long prompts on 0.2.37 and 0.2.38.** In their default "fast" R9700 mode both stop on long prompts: on this machine,
-prompts of about 33,000 tokens on Swift-Qwen4-35B-A3B-Q8_K_XL stopped the engine with GPU page faults (seen by hand,
-2026-12-22). The framework's manager starts a `hip` Strata in "exact" mode. A Strata started by hand needs
-`STRATA_R9700_Q4_EXACT=1` in its environment (in `strata.conf`, `ENV_STRATA_R9700_Q4_EXACT=1`). Upstream:
+**Long prompts: use 0.2.40, or exact mode.** On the two R9700s, 0.2.37 and 0.2.38 in their default "fast" R9700 mode
+stop on prompts of about 33,000 tokens on Swift-Qwen4-35B-A3B-Q8_K_XL, with GPU page faults (seen by hand,
+2026-12-22). 0.2.40 passes them in both modes (layer split, 2026-12-23, by hand): 4 of 4 long prompts in exact mode,
+8 of 8 in fast mode (`STRATA_R9700_Q4=1`), then two mixed rounds in each, with no GPU page fault. The machine was busy,
+so that test gives no speed. The framework's manager starts a `hip` Strata in exact mode. A 0.2.37 or 0.2.38 started by
+hand needs `STRATA_R9700_Q4_EXACT=1` in its environment (in `strata.conf`, `ENV_STRATA_R9700_Q4_EXACT=1`). Upstream:
 [issue #7242](https://github.com/Niko1221/Strata/issues/7242#issuecomment-7970888993).
 
 ## 1. Engine facts
@@ -37,7 +39,7 @@ prompts of about 33,000 tokens on Swift-Qwen4-35B-A3B-Q8_K_XL stopped the engine
   NVIDIA. Its CMake refuses both in one build, and it has no Vulkan engine. On Linux, `xtask build strata --backend hip|cuda`
   and `xtask package strata --backend hip|cuda` do it ([build-compiling.md](build-compiling.md#strata-engine-build),
   [build-packaging.md](build-packaging.md#the-strata-packages-linux)); the hip build has run, the cuda one has not.
-- **Versions.** The Linux machine has 0.2.38+pai3 (engine 0.1.90) installed (`dpkg -l`, 2026-12-23). The measurements
+- **Versions.** The Linux machine has 0.2.40+pai3 (engine 0.1.92) installed (`dpkg -l`, 2026-12-23). The measurements
   here were made on earlier releases, from 0.2.7 (2026-10-29); each row names its release or gives its date.
 - **Server.** OpenAI-compatible, on the `PORT` and `HOST` of the conf: `/v1/chat/completions`, `/v1/models`,
   `/v1/messages` (Anthropic), `/health`, `/props`, `/slots`, `/models`, `/metrics` (2026-10-29, 0.2.7). `MODEL_NAME` is

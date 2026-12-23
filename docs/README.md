@@ -29,7 +29,7 @@ written is in [AGENTS.md](AGENTS.md). For easier reading, the same pages are on 
 
 | page | covers |
 | --- | --- |
-| [Strata](strata.md) | the inference engine that is not llama.cpp: Qwen3.8-Flash-Next, Qwen4-35B-A3B, Inkling-2-Mini and NemoChonk-Nano on the R9700s (Linux, Windows in part); Strata 0.2.7 to 0.2.38, no `llama-cpp` key, nothing in bench.db |
+| [Strata](strata.md) | the inference engine that is not llama.cpp: Qwen3.8-Flash-Next, Qwen4-35B-A3B, Inkling-2-Mini and NemoChonk-Nano on the R9700s (Linux, Windows in part); Strata 0.2.7 to 0.2.40, no `llama-cpp` key, nothing in bench.db |
 
 ## References (`type: reference`)
 

@@ -654,23 +654,23 @@ those, with `LicenseRef-NVIDIA-CUDA-EULA` for NVIDIA's terms.
 **`xtask package strata --backend hip|cuda` builds two packages per format beside the nine, from the last
 `xtask build strata` of that backend (the [Strata build](build-compiling.md#strata-engine-build)).** They are not
 in `xtask package` with no product, and `xtask package llama.cpp` or `pai` leave them alone. Both `.deb` and `.rpm` are
-written to `dist/` as `strata-v0.2.38+pai3-<arch>` and `strata-hip-v0.2.38+pai3-<arch>` (the tag's version, `+pai`
+written to `dist/` as `strata-v0.2.40+pai3-<arch>` and `strata-hip-v0.2.40+pai3-<arch>` (the tag's version, `+pai`
 and the packaging's number, `strata_package.rs` `REVISION`).
 
 | Package | Holds | Relations |
 | --- | --- | --- |
-| `strata` | The core: `strata@.service` (`ExecStart=pai-manager run-instance strata %i`, `ManagedOOMPreference=avoid`, `Restart=on-abnormal`), `strata.target` with its `multi-user.target.wants/` link, the tmpfiles line that creates `/etc/strata` (0755 root), the version file `/usr/share/private-ai/strata/versions/strata` | No dependency. `Breaks: private-ai-framework-core (<< 2.99.6)` (the `.rpm` `Conflicts`): the framework release that first knows Strata, 2.99.6 in the run below (an open choice in `PLAN.md`) |
+| `strata` | The core: `strata@.service` (`ExecStart=pai-manager run-instance strata %i`, `ManagedOOMPreference=avoid`, `Restart=on-abnormal`), `strata.target` with its `multi-user.target.wants/` link, the tmpfiles line that creates `/etc/strata` (0755 root), the version file `/usr/share/private-ai/strata/versions/strata` | No dependency. `Breaks: private-ai-framework-core (<< <framework version>)` (the `.rpm` `Conflicts`): the version being packaged, 2.99.7 in the 0.2.40 `.deb`, not the first release that runs Strata (open in `PLAN.md`) |
 | `strata-hip` | `/opt/strata/hip/`: `engine/` (the engine and its licences, `engine/licenses/`), `shapes/` (`hy4`, `inkling2`, `q4_lite`, `nemochonk`), `.kpack/`, `terminal/<version>` with a `current` link, `bin/strata` (a link into the Terminal), the version file `strata-hip`, the licences under `/usr/share/private-ai/licenses/strata-hip/` | `strata (= same version)` (`.rpm`: `Requires strata = <version>-pai<N>`), `private-ai-rocm-<dist> (>= <n>)`, then the libraries of the ELF files |
 | `strata-cuda` | `/opt/strata/cuda/`: the engine (cuBLAS), `terminal/`, `bin/strata`, its version file and licences | As `strata-hip`. **Not built**: `--backend cuda` has not run |
 
 **`strata-hip`'s ROCm libraries, kernel files and `.kpack` archives are links into
-[the shared runtime](#the-shared-rocm-runtime)** (7885 in the 0.2.38+pai3 `.deb`); of the engine's libraries
+[the shared runtime](#the-shared-rocm-runtime)** (7885 in the 0.2.40+pai3 `.deb`); of the engine's libraries
 only `libomp.so` is its own, and equal files left under `engine/` and `shapes/` are hard links. Packaging a hip
 build, `.rpm` included, needs the runtime's `.deb` in `dist/` (`xtask package llama.cpp` makes it, also with
 `--rpm`) and `patchelf`. It stops on a library that differs from the runtime's by more than its RUNPATH or is
 missing from it, and when llama.cpp's `gpu_targets` do not cover Strata's.
 
-Its `Depends` come from `dpkg-shlibdeps`: in 0.2.38+pai3, `libc6 (>= 2.43), libgcc-s1 (>= 12),
+Its `Depends` come from `dpkg-shlibdeps`: in 0.2.40+pai3, `libc6 (>= 2.43), libgcc-s1 (>= 12),
 libstdc++6 (>= 13.1)` beside the core and the runtime. The Terminal is a vendored Python
 runtime: it carries its own licence texts in its tree (`terminal/current/python/lib/python3.12/LICENSE.txt` and the
 `*.dist-info` licences), which the package's copyright names. The licence check of the engine and the shapes is
@@ -682,18 +682,20 @@ instance is started by hand, through the manager, once its run exists (S6).
 **Payload.** Strata's packages are xz (`-Zxz -z6`, the `.rpm` `w6T0.xzdio`), for GitHub's release asset limit of
 2,147,483,648 bytes; a package at or over it is still built, with a warning (`xtask/src/linux/package_strata.rs`).
 
-**What has run.** `xtask package strata --backend hip` on this machine (v0.2.38, engine 0.1.90), sizes of the
+**What has run.** `xtask package strata --backend hip` on this machine (v0.2.40, engine 0.1.92), sizes of the
 `strata-hip` files in `dist/`:
 
-| `strata-hip` 0.2.38 | `.deb` bytes | `.rpm` bytes |
+| `strata-hip` | `.deb` bytes | `.rpm` bytes |
 | --- | --- | --- |
-| `+pai1`, its own copies | 2,097,901,772 | 2,096,562,315 |
-| `+pai2`, hard links within the package | 945,310,232 | 945,775,271 |
-| `+pai3`, links into the shared runtime | 250,303,024 | 253,675,719 |
+| 0.2.38 `+pai1`, its own copies | 2,097,901,772 | 2,096,562,315 |
+| 0.2.38 `+pai2`, hard links within the package | 945,310,232 | 945,775,271 |
+| 0.2.38 `+pai3`, links into the shared runtime | 250,303,024 | 253,675,719 |
+| 0.2.40 `+pai3`, links into the shared runtime | 253,958,512 | 257,485,303 |
 
-The `+pai3` `.deb`s are installed beside `private-ai-rocm-10.2.0` (`dpkg -l`, 2026-12-23). On them Swift on
-Strata and NemoChonk both loaded ROCm from the shared folder with no GPU page fault (2026-12-23, by hand,
-not in bench.db). The `+pai3` `.rpm` was built, never installed.
+The 0.2.40+pai3 `.deb`s are installed beside `private-ai-rocm-10.2.0` (`dpkg -l`, 2026-12-23). On 0.2.38+pai3
+Swift on Strata and NemoChonk both loaded ROCm from the shared folder with no GPU page fault; on 0.2.40+pai3
+Swift passed the long prompts below (both 2026-12-23, by hand, not in bench.db; NemoChonk was not tried on 0.2.40).
+No `+pai3` `.rpm` was installed.
 
 **NemoChonk on this node** (2026-12-21, read by hand from the engine log, the journal and the live Strata configuration, not in bench.db). `pai strata import`
 created instance `609b1812` (`:23623`) from the local Ultra and Vision packs and the separate `tokenizer/` directory. The live model profile records
@@ -708,7 +710,8 @@ The manager's Strata launch (`strata_instance_launch`, `crates/manager/src/manag
 - On `hip`, `STRATA_R9700_Q4_EXACT=1`, unless the manager's own environment already holds `STRATA_R9700_Q4` or
   `STRATA_R9700_Q4_EXACT`, so a unit drop-in wins. From 0.2.37 Strata's R9700 path is "fast" by default, and on this
   machine's two R9700 (kernel 7.0.0-48) 0.2.37 and 0.2.38 then stopped on prompts of about 33,000 tokens with GPU page
-  faults (2026-12-22, Swift-Qwen4-35B-A3B-Q8_K_XL). Upstream:
+  faults (2026-12-22, Swift-Qwen4-35B-A3B-Q8_K_XL). 0.2.40 passed such prompts in both modes
+  ([strata.md](strata.md)); the manager still sets the variable. Upstream:
   [issue #7242](https://github.com/Niko1221/Strata/issues/7242#issuecomment-7970888993).
 
 With Swift stopped, the engine was ready in 15.2 s and printed `PLAN: context 0.78 + trunk 4.33 + state 1.29 (kv_max 1.25) + scratch 0.57 + experts 19.32 (pool 6206) = 28.56 GiB of budget 28.93 GiB`.
