@@ -257,15 +257,23 @@ fn ns6w1_a_real_service_token_holds_the_five_sids() {
         .prefix("pai-ns6w1-")
         .tempdir_in(std::env::var("ProgramData").expect("ProgramData"))
         .expect("a folder under ProgramData");
-    let groups = dir.path().join("groups.csv");
+    let groups = dir.path().join("groups.txt");
     let name = format!("pai-ns6w1-{}", std::process::id());
     let system = PathBuf::from(std::env::var("SystemRoot").expect("SystemRoot")).join("System32");
+    let powershell = system.join(r"WindowsPowerShell\v1.0\powershell.exe");
+    // The SIDs as they are in the token: `whoami` looks each one up by name, and on CI
+    // wrote nothing while the SCM was starting the service. `Groups` lists the enabled
+    // groups only, the ones an allow entry counts for.
+    // No double quote in it, so it passes through `binPath=` as written; the folder has
+    // no space or apostrophe.
     // Not a service program: the SCM reports an error once it exits, after it wrote.
+    let out = groups.display();
     let command = format!(
-        "{} /c {} /groups /fo csv /nh > {} 2>&1",
-        system.join("cmd.exe").display(),
-        system.join("whoami.exe").display(),
-        groups.display()
+        "{} -NoProfile -NonInteractive -Command \
+         try {{ [IO.File]::WriteAllLines('{out}', \
+         [string[]][Security.Principal.WindowsIdentity]::GetCurrent().Groups.Value) }} \
+         catch {{ [IO.File]::WriteAllLines('{out}', [string[]]$_.ToString()) }}",
+        powershell.display()
     );
     let account = format!("NT SERVICE\\{name}");
     let _service = Throwaway(name.clone());
@@ -302,7 +310,7 @@ fn ns6w1_a_real_service_token_holds_the_five_sids() {
     let token = token.unwrap_or_default();
     for sid in std::iter::once(ALL_SERVICES).chain(SERVICE_GROUPS) {
         assert!(
-            token.contains(&format!("\"{sid}\"")),
+            token.lines().any(|line| line == sid),
             "{sid} is not there\n{why}"
         );
     }
