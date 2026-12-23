@@ -4,10 +4,10 @@
 //! only the Win32 calls.
 
 use super::{
-    boot_enabled_of, boot_start_type, engine_scm_error, image_path, ready_strata_instance,
-    restart_failure_line, restart_stop_wait, scm_error, scm_wide_error, service_name, service_plan,
-    service_spec, start_failure, status_failure, stop_failure, unit_state, RestartGate,
-    ServiceSpec, StrataSteps, SyncFailure,
+    boot_enabled_of, boot_start_type, engine_scm_error, image_path, instance_state,
+    ready_strata_instance, restart_failure_line, restart_stop_wait, scm_error, scm_wide_error,
+    service_name, service_plan, service_spec, start_failure, status_failure, stop_failure,
+    unit_state, RestartGate, ServiceSpec, StrataSteps, SyncFailure,
 };
 use crate::manager::service::{ActionLog, NoActionLog, ServiceControl, ServiceError, UnitState};
 use pai_core::engine::Engine;
@@ -142,6 +142,33 @@ impl ScmService {
         failures
     }
 
+    /// Ask the SCM to stop the instance's service.
+    fn ask_stop(&self, engine: Engine, id: &str) -> Result<(), ServiceError> {
+        let name = service_name(engine, id).ok_or_else(|| engine_scm_error(engine, id, INVALID))?;
+        let stopped = open_scm(SC_MANAGER_CONNECT)
+            .and_then(|scm| open_service(&scm, &name, SERVICE_STOP))
+            .and_then(|service| {
+                let mut status = SERVICE_STATUS::default();
+                // SAFETY: a valid service handle and status out-parameter.
+                ok(unsafe { ControlService(service.0, SERVICE_CONTROL_STOP, &mut status) })
+            });
+        match stopped {
+            Ok(()) => Ok(()),
+            Err(code) => stop_failure(id, code).map_err(|_| engine_scm_error(engine, id, code)),
+        }
+    }
+
+    /// The `SERVICE_STATUS` of the service `name`.
+    fn query(&self, name: &str) -> Result<SERVICE_STATUS, u32> {
+        open_scm(SC_MANAGER_CONNECT)
+            .and_then(|scm| open_service(&scm, name, SERVICE_QUERY_STATUS))
+            .and_then(|service| {
+                let mut status = SERVICE_STATUS::default();
+                // SAFETY: a valid service handle and status out-parameter.
+                ok(unsafe { QueryServiceStatus(service.0, &mut status) }).map(|()| status)
+            })
+    }
+
     fn spec(&self, engine: Engine, id: &str) -> Result<ServiceSpec, ServiceError> {
         service_spec(engine, id, &self.exe).ok_or_else(|| engine_scm_error(engine, id, INVALID))
     }
@@ -240,23 +267,12 @@ impl ServiceControl for ScmService {
     }
 
     fn stop(&self, engine: Engine, id: &str) -> Result<(), ServiceError> {
-        let name = service_name(engine, id).ok_or_else(|| engine_scm_error(engine, id, INVALID))?;
         // The generation goes up before the stop is asked of the SCM: the
         // thread of a delayed start starts the service as soon as its status
         // is no longer active, so a generation raised once the stop returns
         // can arrive after that start.
         self.gate.cancel(id);
-        let stopped = open_scm(SC_MANAGER_CONNECT)
-            .and_then(|scm| open_service(&scm, &name, SERVICE_STOP))
-            .and_then(|service| {
-                let mut status = SERVICE_STATUS::default();
-                // SAFETY: a valid service handle and status out-parameter.
-                ok(unsafe { ControlService(service.0, SERVICE_CONTROL_STOP, &mut status) })
-            });
-        match stopped {
-            Ok(()) => Ok(()),
-            Err(code) => stop_failure(id, code).map_err(|_| engine_scm_error(engine, id, code)),
-        }
+        self.ask_stop(engine, id)
     }
 
     /// Stop, answer once the stop is accepted, then start the service again
@@ -265,26 +281,38 @@ impl ServiceControl for ScmService {
     /// never happens is recorded on the log of who acted, as the manager
     /// records the calls it answers.
     ///
-    /// The start is the gate's: it takes the instance's generation after the
-    /// stop (the stop cancels, so a generation taken before it would be made
-    /// stale by this restart's own stop) and starts only while that
-    /// generation is still the current one. A Stop of the instance, or a
-    /// newer Restart, asked while this thread waits stands: the delayed start
-    /// it makes stale starts nothing and records nothing, the caller's own
-    /// record already says what was asked.
+    /// The start is the gate's: the restart is pending there from before its
+    /// stop is asked until the delayed start has been asked, was cancelled or
+    /// timed out, so the instance reads activating throughout. It starts only
+    /// while its generation is still the current one: a Stop of the instance,
+    /// or a newer Restart, asked while this thread waits stands, and the
+    /// delayed start it makes stale starts nothing and records nothing, the
+    /// caller's own record already says what was asked.
     fn restart(&self, engine: Engine, id: &str) -> Result<(), ServiceError> {
-        self.stop(engine, id)?;
+        let name = service_name(engine, id).ok_or_else(|| engine_scm_error(engine, id, INVALID))?;
         let generation = self.gate.begin(id);
+        // Not the public stop, which cancels.
+        if let Err(e) = self.ask_stop(engine, id) {
+            self.gate.finish(id, generation);
+            return Err(e);
+        }
         let (id, scm) = (id.to_string(), self.clone());
         std::thread::spawn(move || {
             let deadline = Instant::now() + restart_stop_wait(engine);
+            // The SCM's own state: the instance's reads activating while this
+            // restart is pending.
             while matches!(
-                scm.status(engine, &id),
+                scm.query(&name).map(|s| unit_state(
+                    s.dwCurrentState,
+                    s.dwWin32ExitCode,
+                    s.dwServiceSpecificExitCode
+                )),
                 Ok(UnitState::Active) | Ok(UnitState::Activating) | Ok(UnitState::Deactivating)
             ) {
                 if Instant::now() >= deadline {
                     let failed = engine_scm_error(engine, &id, TIMEOUT);
                     scm.log.record(&restart_failure_line(&id, &failed.0));
+                    scm.gate.finish(&id, generation);
                     return;
                 }
                 std::thread::sleep(Duration::from_millis(250));
@@ -294,6 +322,7 @@ impl ServiceControl for ScmService {
                     scm.log.record(&restart_failure_line(&id, &e.0));
                 }
             }
+            scm.gate.finish(&id, generation);
         });
         Ok(())
     }
@@ -317,18 +346,16 @@ impl ServiceControl for ScmService {
 
     fn status(&self, engine: Engine, id: &str) -> Result<UnitState, ServiceError> {
         let name = service_name(engine, id).ok_or_else(|| engine_scm_error(engine, id, INVALID))?;
-        let queried = open_scm(SC_MANAGER_CONNECT)
-            .and_then(|scm| open_service(&scm, &name, SERVICE_QUERY_STATUS))
-            .and_then(|service| {
-                let mut status = SERVICE_STATUS::default();
-                // SAFETY: a valid service handle and status out-parameter.
-                ok(unsafe { QueryServiceStatus(service.0, &mut status) }).map(|()| status)
-            });
-        match queried {
-            Ok(s) => Ok(unit_state(
+        // Read on both sides of the query, so a restart that begins or ends
+        // around it is not read as a stopped instance.
+        let pending = self.gate.is_pending(id);
+        match self.query(&name) {
+            Ok(s) => Ok(instance_state(
                 s.dwCurrentState,
+                s.dwControlsAccepted,
                 s.dwWin32ExitCode,
                 s.dwServiceSpecificExitCode,
+                pending || self.gate.is_pending(id),
             )),
             Err(code) => status_failure(id, code).map_err(|_| engine_scm_error(engine, id, code)),
         }

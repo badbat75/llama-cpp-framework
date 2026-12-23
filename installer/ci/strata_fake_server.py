@@ -38,6 +38,15 @@ def main():
     (Path(os.environ["LOCALAPPDATA"]) / "ci-fake.txt").write_text("written", encoding="utf-8")
     say(f"[ci-fake] home written: {os.environ['LOCALAPPDATA']}")
 
+    # GW8a: an engine that never listens, so its instance stays loading.
+    if Path(__file__).with_name("ci-hold").exists():
+        say("[ci-fake] holding back: no listener")
+        while os.read(args.owner_fd, 4096):
+            pass
+        say("[ci-fake] the owner's pipe closed")
+        say("[strata] stopped")
+        return
+
     class Health(BaseHTTPRequestHandler):
         def do_GET(self):
             if self.path != "/health":

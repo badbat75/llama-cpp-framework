@@ -8,10 +8,12 @@ use super::pipe_server::{self, WinManager};
 use super::remove_by_handle::NtfsHandles;
 use super::scm::{ScmComponents, ScmService};
 use super::{
-    controls_accepted, ends_instance, ends_manager, exit_report, instance_save_target,
-    manager_controls_accepted, record_sync, secure_strata_folders, service_name, stop_checkpoint,
-    strata_command, strata_stop, strata_stop_deadline, walks_contents, RecordSync, SyncFailure,
-    TokenAuthority, ERROR_SERVICE_SPECIFIC_ERROR, STOP_TICK, STOP_WAIT_HINT,
+    controls_accepted, ends_instance, ends_manager, engine_ready, exit_report,
+    instance_save_target, manager_controls_accepted, ready_controls_accepted,
+    ready_deadline_report, record_sync, secure_strata_folders, service_name, stop_checkpoint,
+    strata_command, strata_stop, strata_stop_deadline, wait_for_ready, walks_contents, ReadyWait,
+    RecordSync, SyncFailure, TokenAuthority, ERROR_SERVICE_SPECIFIC_ERROR, STOP_TICK,
+    STOP_WAIT_HINT,
 };
 use crate::manager::action_log::{manager_log_path, FileActionLog};
 use crate::manager::remove_files::HandleRemover;
@@ -19,9 +21,11 @@ use crate::manager::service::{
     os_random, ActionLog, HostNodeFacts, Manager, ProbedGpus, ServiceError, SystemResolver,
 };
 use crate::manager::{
-    health_of, restore_when_ready, strata_windows_launch, write_line, Health, WAIT_READY_INTERVAL,
+    health_of, launch_flag, restore_when_ready, strata_health_of, strata_windows_launch,
+    write_line, Health, WAIT_READY_INTERVAL,
 };
 use pai_core::engine::Engine;
+use pai_core::http::Endpoint;
 use std::ffi::{OsStr, OsString};
 use std::io::Write;
 use std::process::Command;
@@ -35,6 +39,12 @@ use windows_service::service_control_handler::{
     self, ServiceControlHandlerResult, ServiceStatusHandle,
 };
 use windows_service::{define_windows_service, service_dispatcher};
+use windows_sys::Win32::Foundation::{ERROR_INSUFFICIENT_BUFFER, NO_ERROR};
+use windows_sys::Win32::NetworkManagement::IpHelper::{
+    GetExtendedTcpTable, MIB_TCP6ROW_OWNER_PID, MIB_TCP6TABLE_OWNER_PID, MIB_TCPROW_OWNER_PID,
+    MIB_TCPTABLE_OWNER_PID, TCP_TABLE_OWNER_PID_LISTENER,
+};
+use windows_sys::Win32::Networking::WinSock::{AF_INET, AF_INET6};
 
 /// The dispatcher's error when the process was not started by the SCM.
 const NOT_A_SERVICE: i32 = 1063;
@@ -232,6 +242,10 @@ enum End {
     Stop,
     /// Its work failed with this Win32 error.
     Failed(u32),
+    /// The instance's engine is ready.
+    Ready,
+    /// The instance's engine was not ready within the bound.
+    NeverReady,
 }
 
 fn serve_main(_arguments: Vec<OsString>) {
@@ -254,7 +268,7 @@ fn serve_main(_arguments: Vec<OsString>) {
     });
     let exit = match rx.recv() {
         Ok(End::Failed(code)) => ServiceExitCode::Win32(code),
-        Ok(End::Stop) | Err(_) => ServiceExitCode::NO_ERROR,
+        _ => ServiceExitCode::NO_ERROR,
     };
     set(
         &status,
@@ -273,7 +287,7 @@ fn instance_main(_arguments: Vec<OsString>) {
         return;
     };
     let (tx, rx) = mpsc::channel();
-    let Ok(status) = register(&name, tx, ends_instance) else {
+    let Ok(status) = register(&name, tx.clone(), ends_instance) else {
         return;
     };
     let failed = |status: &ServiceStatusHandle| {
@@ -350,6 +364,13 @@ fn instance_main(_arguments: Vec<OsString>) {
     let target = cmd.as_ref().ok().and_then(|cmd| {
         instance_save_target(&cmd.get_args().map(OsStr::to_os_string).collect::<Vec<_>>())
     });
+    let endpoint = cmd.as_ref().ok().and_then(|cmd| {
+        launch_endpoint(
+            &cmd.get_args()
+                .map(|arg| arg.to_string_lossy().into_owned())
+                .collect::<Vec<_>>(),
+        )
+    });
     let spawned = cmd.and_then(|mut cmd| {
         let (out, err) = (log.try_clone(), log.try_clone());
         out.and_then(|out| cmd.stdout(out).stderr(err?).spawn())
@@ -381,6 +402,13 @@ fn instance_main(_arguments: Vec<OsString>) {
     // the flag tells it the child is over, and the child's kill breaks its
     // request. No `--slot-save-path` in the launch, no thread.
     let child_over = Arc::new(AtomicBool::new(false));
+    watch_readiness(
+        child.id(),
+        endpoint,
+        Engine::LlamaCpp,
+        Arc::clone(&child_over),
+        tx,
+    );
     if let (Some((ep, dir)), Ok(mut restore_log)) = (target.clone(), log.try_clone()) {
         let child_over = Arc::clone(&child_over);
         std::thread::spawn(move || {
@@ -406,12 +434,29 @@ fn instance_main(_arguments: Vec<OsString>) {
             );
         });
     }
+    let mut ready = false;
     let (requested, code) = loop {
         if let Ok(Some(exit)) = child.try_wait() {
             child_over.store(true, Ordering::SeqCst);
             break (false, exit.code());
         }
-        if let Ok(End::Stop) = rx.recv_timeout(Duration::from_millis(500)) {
+        let end = rx.recv_timeout(Duration::from_millis(500));
+        if let Ok(End::Ready) = end {
+            ready = true;
+            set(
+                &status,
+                ServiceState::Running,
+                ServiceExitCode::NO_ERROR,
+                0,
+                ready_controls_accepted,
+            );
+        }
+        if let Ok(End::NeverReady) = end {
+            child_over.store(true, Ordering::SeqCst);
+            end_unready(&mut child);
+            break (false, None);
+        }
+        if let Ok(End::Stop) = end {
             // The child is going: the restore thread stops probing it before
             // the snapshots are written and the kill sent.
             child_over.store(true, Ordering::SeqCst);
@@ -427,8 +472,9 @@ fn instance_main(_arguments: Vec<OsString>) {
             // thread raises a checkpoint every STOP_TICK so the SCM
             // sees progress within every announced hint. The model
             // rows go to the instance's log, as the launch's output
-            // does.
-            if let Some((ep, dir)) = target {
+            // does. An engine never ready holds nothing to save, and its
+            // port may be another process's.
+            if let Some((ep, dir)) = target.filter(|_| ready) {
                 let (done, progress) = mpsc::channel();
                 std::thread::spawn(move || {
                     let _ = done.send(pai_core::slot_save::save_all(
@@ -477,10 +523,16 @@ fn instance_main(_arguments: Vec<OsString>) {
     set(
         &status,
         ServiceState::Stopped,
-        exit_code(requested, code),
+        final_exit_code(requested, ready, code),
         0,
         controls_accepted,
     );
+}
+
+/// Ends and reaps an engine that was not ready within the bound.
+fn end_unready(child: &mut std::process::Child) {
+    let _ = child.kill();
+    let _ = child.wait();
 }
 
 fn strata_main(_arguments: Vec<OsString>) {
@@ -491,7 +543,7 @@ fn strata_main(_arguments: Vec<OsString>) {
         return;
     };
     let (tx, rx) = mpsc::channel();
-    let Ok(status) = register(&name, tx, ends_instance) else {
+    let Ok(status) = register(&name, tx.clone(), ends_instance) else {
         return;
     };
     let failed = |status: &ServiceStatusHandle| {
@@ -513,15 +565,16 @@ fn strata_main(_arguments: Vec<OsString>) {
     // Built here, not ahead of the dispatcher: the bind's wait would pass the SCM's start limit.
     let spawned = strata_windows_launch(&id, &mut |report| set_start_pending(&status, report))
         .and_then(|(launch, shutdown_timeout)| {
+            let endpoint = launch_endpoint(&launch.args);
             let (out, err) = (log.try_clone(), log.try_clone());
             strata_command(&launch)
                 .and_then(|mut cmd| cmd.stdout(out?).stderr(err?).spawn())
-                .map(|child| (child, shutdown_timeout))
+                .map(|child| (child, shutdown_timeout, endpoint))
                 .map_err(|e| {
                     crate::strings::fill("manager-launch-failed", &[&launch.program.display(), &e])
                 })
         });
-    let (mut child, shutdown_timeout) = match spawned {
+    let (mut child, shutdown_timeout, endpoint) = match spawned {
         Ok(spawned) => spawned,
         Err(text) => {
             write_line(&mut log, &text);
@@ -535,11 +588,32 @@ fn strata_main(_arguments: Vec<OsString>) {
         0,
         controls_accepted,
     );
+    let child_over = Arc::new(AtomicBool::new(false));
+    watch_readiness(
+        child.id(),
+        endpoint,
+        Engine::Strata,
+        Arc::clone(&child_over),
+        tx,
+    );
+    let mut ready = false;
     let (requested, code) = loop {
         if let Ok(Some(exit)) = child.try_wait() {
             break (false, exit.code());
         }
-        if let Ok(End::Stop) = rx.recv_timeout(Duration::from_millis(500)) {
+        let end = rx.recv_timeout(Duration::from_millis(500));
+        if let Ok(End::Ready) = end {
+            ready = true;
+            set(
+                &status,
+                ServiceState::Running,
+                ServiceExitCode::NO_ERROR,
+                0,
+                ready_controls_accepted,
+            );
+        }
+        if let Ok(End::Stop | End::NeverReady) = end {
+            child_over.store(true, Ordering::SeqCst);
             let mut pending = |checkpoint| {
                 set(
                     &status,
@@ -551,13 +625,18 @@ fn strata_main(_arguments: Vec<OsString>) {
             };
             pending(0);
             let deadline = strata_stop_deadline(shutdown_timeout);
-            break (true, strata_stop(&mut child, deadline, &mut pending));
+            let code = strata_stop(&mut child, deadline, &mut pending);
+            // Ended here for not being ready, its code says nothing.
+            let requested = matches!(end, Ok(End::Stop));
+            break (requested, code.filter(|_| requested));
         }
     };
+    // Over in every case: the readiness thread stops probing.
+    child_over.store(true, Ordering::SeqCst);
     set(
         &status,
         ServiceState::Stopped,
-        exit_code(requested, code),
+        final_exit_code(requested, ready, code),
         0,
         controls_accepted,
     );
@@ -592,6 +671,133 @@ fn wait_for_bind(id: &str, status: &ServiceStatusHandle) {
     );
 }
 
+/// Where the launch with the arguments `args` answers. None for a `--port`
+/// that is no listener.
+fn launch_endpoint(args: &[String]) -> Option<Endpoint> {
+    let port = match launch_flag(args, "--port") {
+        Some(text) => text.parse::<u16>().ok().filter(|port| *port != 0)?,
+        None => crate::server_cfg::DEFAULT_PORT as u16,
+    };
+    let host = crate::http::dial_host(launch_flag(args, "--host").unwrap_or_default());
+    Some(Endpoint { host, port })
+}
+
+/// The readiness wait of the engine with process id `child`, on a thread
+/// nothing joins: it sends [`End::Ready`] or [`End::NeverReady`] to the
+/// service main, which alone reports to the SCM, and ends with nothing once
+/// `child_over` is set. The control handler and the main loop never wait for
+/// it.
+fn watch_readiness(
+    child: u32,
+    endpoint: Option<Endpoint>,
+    engine: Engine,
+    child_over: Arc<AtomicBool>,
+    tx: mpsc::Sender<End>,
+) {
+    std::thread::spawn(move || {
+        let started = std::time::Instant::now();
+        let waited = wait_for_ready(
+            &mut || {
+                endpoint.as_ref().is_some_and(|ep| {
+                    let health = match engine {
+                        Engine::LlamaCpp => health_of(&ep.host, ep.port, WAIT_READY_INTERVAL),
+                        Engine::Strata => strata_health_of(&ep.host, ep.port, WAIT_READY_INTERVAL),
+                    };
+                    // The owners are asked only of a port that answers ready.
+                    health == Health::Ready
+                        && engine_ready(health, &listener_owners(ep.port), child)
+                })
+            },
+            &mut || child_over.load(Ordering::SeqCst),
+            &mut |pause| std::thread::sleep(pause),
+            &mut || started.elapsed(),
+        );
+        let _ = match waited {
+            ReadyWait::Ready => tx.send(End::Ready),
+            ReadyWait::Deadline => tx.send(End::NeverReady),
+            ReadyWait::ChildEnded => Ok(()),
+        };
+    });
+}
+
+/// The process id of every listener on the TCP port `port`, IPv4 and IPv6.
+/// A table that cannot be read gives an empty list: no owner is known.
+fn listener_owners(port: u16) -> Vec<u32> {
+    let (Some(v4), Some(v6)) = (tcp_listeners(AF_INET), tcp_listeners(AF_INET6)) else {
+        return Vec::new();
+    };
+    // The port is in network byte order in the low 16 bits.
+    let on_port = |local: u32| u16::from_be(local as u16) == port;
+    // SAFETY: each buffer holds the table of its family, a count followed by
+    // that many rows.
+    let (v4, v6) = unsafe {
+        let v4 = v4.as_ptr().cast::<MIB_TCPTABLE_OWNER_PID>();
+        let v6 = v6.as_ptr().cast::<MIB_TCP6TABLE_OWNER_PID>();
+        (
+            std::slice::from_raw_parts(
+                std::ptr::addr_of!((*v4).table).cast::<MIB_TCPROW_OWNER_PID>(),
+                (*v4).dwNumEntries as usize,
+            ),
+            std::slice::from_raw_parts(
+                std::ptr::addr_of!((*v6).table).cast::<MIB_TCP6ROW_OWNER_PID>(),
+                (*v6).dwNumEntries as usize,
+            ),
+        )
+    };
+    let v4 = v4.iter().map(|row| (row.dwLocalPort, row.dwOwningPid));
+    let v6 = v6.iter().map(|row| (row.dwLocalPort, row.dwOwningPid));
+    v4.chain(v6)
+        .filter(|&(local, _)| on_port(local))
+        .map(|(_, owner)| owner)
+        .collect()
+}
+
+/// `GetExtendedTcpTable`'s listeners of address family `family`, with their
+/// owning process ids; `u32`s for the table's alignment.
+fn tcp_listeners(family: u16) -> Option<Vec<u32>> {
+    let mut table: Vec<u32> = Vec::new();
+    let mut size = 0u32;
+    // The table can grow between the call that sizes it and the next one.
+    for _ in 0..5 {
+        let buffer = if table.is_empty() {
+            std::ptr::null_mut()
+        } else {
+            table.as_mut_ptr().cast()
+        };
+        // SAFETY: a null buffer, or one of at least `size` bytes.
+        let code = unsafe {
+            GetExtendedTcpTable(
+                buffer,
+                &mut size,
+                0,
+                u32::from(family),
+                TCP_TABLE_OWNER_PID_LISTENER,
+                0,
+            )
+        };
+        match code {
+            NO_ERROR if !table.is_empty() => return Some(table),
+            NO_ERROR | ERROR_INSUFFICIENT_BUFFER => {
+                table = vec![0; (size as usize).div_ceil(4).max(1)];
+                size = (table.len() * 4) as u32;
+            }
+            _ => return None,
+        }
+    }
+    None
+}
+
+/// The exit code of an instance service's run: [`exit_code`], but an engine
+/// that was never ready and was not asked to stop reads failed with code 0
+/// too.
+fn final_exit_code(requested: bool, ready: bool, child: Option<i32>) -> ServiceExitCode {
+    if !requested && !ready && matches!(child, None | Some(0)) {
+        ServiceExitCode::ServiceSpecific(ready_deadline_report().1)
+    } else {
+        exit_code(requested, child)
+    }
+}
+
 /// The SCM's exit code for [`exit_report`].
 fn exit_code(requested: bool, child: Option<i32>) -> ServiceExitCode {
     match exit_report(requested, child) {
@@ -620,7 +826,10 @@ fn register(
             ServiceControlHandlerResult::NoError
         } else {
             match control {
-                ServiceControl::Interrogate => ServiceControlHandlerResult::NoError,
+                // The mark of a ready engine: accepted, and does nothing.
+                ServiceControl::Interrogate | ServiceControl::ParamChange => {
+                    ServiceControlHandlerResult::NoError
+                }
                 _ => ServiceControlHandlerResult::NotImplemented,
             }
         }

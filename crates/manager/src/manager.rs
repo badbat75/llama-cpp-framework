@@ -468,7 +468,7 @@ pub enum ReadyFailure {
 /// The value of a launch flag in its space form, the LAST occurrence when the
 /// flag appears twice (the engine keeps the last), as `slot_save` reads it: a
 /// flag with nothing after it has no value.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 fn launch_flag<'a>(args: &'a [String], flag: &str) -> Option<&'a str> {
     args.windows(2)
         .rev()

@@ -4546,7 +4546,10 @@ nothing when the load fails, and the gateway would answer its waiters 503. So `S
 | `/health` asked in `status` | An HTTP call from LocalSystem to a port a stranger may hold, in every list |
 
 Ready is Linux's `wait-ready`: `/health` 200 (Strata: `loaded: true`) with the listening port owned by the child (`GetExtendedTcpTable`), each 2 s; after 600 s the engine is ended and the
-service stops with a code, read `failed`. Both mains, llama.cpp's and Strata's. A service left running by an older `pai-manager` never sets the mark; the framework's upgrade recreates the instance services, so none survives it.
+service stops with a code, read `failed`. "Owned by the child" means every listener on the port, IPv4 or IPv6, is the child's own process: a
+foreign listener beside it, or a table that cannot be read, is not ready. An engine that ends by itself before it was ready, with exit code 0 too, and with no stop
+asked, reads `failed`. The wait runs on a thread nothing joins and reports to the service main, which alone talks to the SCM: a Stop is taken at any time while
+loading, and saves no snapshot of an engine never ready. Both mains, llama.cpp's and Strata's. A service left running by an older `pai-manager` never sets the mark; the framework's upgrade recreates the instance services, so none survives it.
 
 **(8) Never two engines up.** Three gaps against Linux:
 

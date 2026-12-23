@@ -1653,6 +1653,26 @@ fn s10e_the_strata_script_drives_the_whole_life_and_cleans_up() {
     }
 }
 
+/// GW8a, what only Windows shows: a port held by a foreign listener stays `activating`, a Stop
+/// ends that load, and a restart is never read `inactive`.
+#[test]
+fn gw8a_the_strata_script_checks_loading_and_restarting() {
+    let script = read(STRATA_SCRIPT);
+    let code = code_lines(&script).join("\n");
+    for needle in [
+        "ci-hold",
+        "http.server",
+        "'a foreign listener stays activating'",
+        "'a stop ends a loading instance'",
+        "'a restart never reads inactive'",
+        "'the manager says active' ([bool](Wait-For",
+    ] {
+        assert!(code.contains(needle), "the script lacks `{needle}`");
+    }
+    let fake = read(STRATA_FAKE);
+    assert!(fake.contains("ci-hold"), "the fake server cannot hold back");
+}
+
 const MODELS_SCRIPT: &str = "installer/ci/models_folder.ps1";
 
 /// NS6w-2: the installed products save the models folder, on the Python of the Terminal the

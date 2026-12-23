@@ -2406,8 +2406,17 @@ fn stop_cancels_the_pending_restart_of_its_instance() {
         .find(".cancel(")
         .expect("stop cancels the restart of its instance that is waiting");
     let control = body
-        .find("ControlService(")
+        .find(".ask_stop(")
         .expect("stop keeps asking the SCM for the stop");
+    let ask = scm_fn("ask_stop");
+    assert!(
+        ask.contains("ControlService(") && ask.contains("SERVICE_CONTROL_STOP"),
+        "ask_stop no longer asks the SCM for the stop:\n{ask}"
+    );
+    assert!(
+        !ask.contains(".gate."),
+        "ask_stop is the restart's stop too: it must leave the gate alone"
+    );
     assert!(
         cancel < control,
         "the generation goes up before the stop is asked, so the thread \
@@ -2438,16 +2447,16 @@ fn without_receiver(text: &str) -> &str {
     rest
 }
 
-/// The restart takes its generation from the gate after the stop (the
-/// stop cancels, so a generation taken before it would be cancelled by
-/// the restart's own stop) and before the thread is spawned; the delayed
+/// The restart takes its generation from the gate before its stop (it is
+/// pending from then on), so that stop is one that does not cancel, and
+/// before the thread is spawned; the delayed
 /// start asks the gate, as the condition of the start, before it starts.
 /// The generation it asks about is the one that restart took.
 #[test]
 fn the_delayed_start_checks_its_generation_before_it_starts() {
     let body = scm_fn("restart");
     let stop = body
-        .find("stop(engine, id)")
+        .find(".ask_stop(")
         .expect("restart keeps asking for the stop first");
     let begin = body
         .find(".begin(")
@@ -2455,10 +2464,10 @@ fn the_delayed_start_checks_its_generation_before_it_starts() {
     let spawn = body
         .find("thread::spawn")
         .expect("the wait and the start stay on a spawned thread");
+    assert!(begin < stop, "pending from before the stop is asked");
     assert!(
-        stop < begin,
-        "`stop` cancels, so restart must take its generation after the \
-             stop: one taken before it is made stale by the restart's own stop"
+        !body.contains("self.stop(") && !body.contains(".cancel("),
+        "a cancel after `begin` makes the restart's own generation stale"
     );
     assert!(
         begin < spawn,
@@ -4277,4 +4286,275 @@ fn ns6w2_the_models_folder_glue_sets_no_rights() {
     ] {
         assert!(!glue.contains(call), "models_folder.rs holds {call}");
     }
+}
+
+// ── GW8a: ready and restarting ───────────────────────────────────────
+// ARCHITECTURE.md, "The gateway on Windows (GW8)", 7 and 8. SCM states:
+// 1 stopped, 2 start pending, 3 stop pending, 4 running. The mark of a
+// ready engine is `SERVICE_ACCEPT_PARAMCHANGE` (0x8).
+
+/// The masks of a running instance: none, this release's before its engine
+/// is ready (also every service an older `pai-manager` left running), and
+/// Stop alone.
+const UNMARKED: [u32; 3] = [0, 0x1 | 0x100, 0x1];
+const MARKED: u32 = 0x1 | 0x8 | 0x100;
+
+#[test]
+fn gw8a_a_running_instance_without_the_ready_mark_is_activating() {
+    for mask in UNMARKED {
+        assert_eq!(
+            instance_state(4, mask, 0, 0, false),
+            UnitState::Activating,
+            "mask {mask:#x}"
+        );
+    }
+}
+
+#[test]
+fn gw8a_the_mark_reads_active_and_says_nothing_of_the_other_states() {
+    assert_eq!(instance_state(4, MARKED, 0, 0, false), UnitState::Active);
+    for mask in [0, 0x1, MARKED] {
+        for (scm, win32, specific, want) in [
+            (1, 0, 0, UnitState::Inactive),
+            (1, 1077, 0, UnitState::Inactive),
+            (1, 1067, 0, UnitState::Failed),
+            (1, ERROR_SERVICE_SPECIFIC_ERROR, 1, UnitState::Failed),
+            (2, 0, 0, UnitState::Activating),
+            (3, 0, 0, UnitState::Deactivating),
+        ] {
+            assert_eq!(
+                instance_state(scm, mask, win32, specific, false),
+                want,
+                "state {scm}, mask {mask:#x}, exit {win32}/{specific}"
+            );
+        }
+    }
+}
+
+/// Between a restart's stop and its delayed start the SCM reads stopped:
+/// the switcher must not start a neighbour then.
+#[test]
+fn gw8a_a_pending_restart_reads_activating_whatever_the_scm_says() {
+    for (scm, mask, win32) in [
+        (1, 0, 0),
+        (1, 0, 1067),
+        (2, 0, 0),
+        (3, 0, 0),
+        (4, MARKED, 0),
+    ] {
+        assert_eq!(
+            instance_state(scm, mask, win32, 0, true),
+            UnitState::Activating,
+            "state {scm}, mask {mask:#x}, exit {win32}"
+        );
+    }
+}
+
+/// The second control is added by a ready engine alone: it keeps Stop and
+/// Preshutdown, is not the mask of a service still loading nor of the
+/// manager, and the control itself ends nothing.
+#[test]
+fn gw8a_the_ready_mask_adds_paramchange_to_the_running_instance_s() {
+    assert_eq!(SERVICE_ACCEPT_PARAMCHANGE, 0x8);
+    assert_eq!(ready_controls_accepted(true), MARKED);
+    assert_eq!(ready_controls_accepted(false), 0);
+    assert_eq!(controls_accepted(true) & 0x8, 0);
+    assert_eq!(manager_controls_accepted(true) & 0x8, 0);
+    assert!(!ends_instance(0x6), "SERVICE_CONTROL_PARAMCHANGE");
+}
+
+#[test]
+fn gw8a_a_restart_is_pending_until_its_start_is_asked_or_a_stop_cancels_it() {
+    let gate = RestartGate::default();
+    assert!(!gate.is_pending("a"));
+    let generation = gate.begin("a");
+    assert!(gate.is_pending("a"), "from its begin");
+    assert!(!gate.is_pending("b"), "that instance alone");
+    gate.finish("a", generation);
+    assert!(
+        !gate.is_pending("a"),
+        "its start asked, refused or timed out"
+    );
+
+    gate.begin("a");
+    gate.cancel("a");
+    assert!(!gate.is_pending("a"), "cancelled by a stop");
+}
+
+#[test]
+fn gw8a_a_replaced_restart_does_not_end_the_newer_one_s_wait() {
+    let gate = RestartGate::default();
+    let old = gate.begin("a");
+    gate.begin("a");
+    gate.finish("a", old);
+    assert!(gate.is_pending("a"));
+}
+
+/// `wait_for_ready` on a fake clock: the engine is ready from probe
+/// `ready_at` on, the child over once `ends_at` probes have run. Answers the
+/// outcome and the pauses.
+fn ready_wait(
+    ready_at: Option<usize>,
+    ends_at: Option<usize>,
+) -> (ReadyWait, Vec<std::time::Duration>) {
+    use std::cell::{Cell, RefCell};
+    let now = Cell::new(std::time::Duration::ZERO);
+    let probes = Cell::new(0usize);
+    let sleeps = RefCell::new(Vec::new());
+    let outcome = wait_for_ready(
+        &mut || {
+            let n = probes.get();
+            probes.set(n + 1);
+            ready_at.is_some_and(|r| n >= r)
+        },
+        &mut || ends_at.is_some_and(|e| probes.get() >= e),
+        &mut |d| {
+            assert!(sleeps.borrow().len() < 1000, "the wait never ends");
+            sleeps.borrow_mut().push(d);
+            now.set(now.get() + d);
+        },
+        &mut || now.get(),
+    );
+    (outcome, sleeps.into_inner())
+}
+
+const TWO_SECONDS: std::time::Duration = std::time::Duration::from_secs(2);
+
+#[test]
+fn gw8a_an_engine_never_ready_ends_the_wait_at_600_s() {
+    let (outcome, sleeps) = ready_wait(None, None);
+    assert_eq!(outcome, ReadyWait::Deadline);
+    assert_eq!(sleeps, vec![TWO_SECONDS; 300]);
+}
+
+/// A child that ended (or is being stopped: the caller says so the same way)
+/// ends the wait, and is never marked ready, even if the port still answers.
+#[test]
+fn gw8a_a_child_that_ends_ends_the_wait_unready() {
+    assert_eq!(
+        ready_wait(None, Some(3)),
+        (ReadyWait::ChildEnded, vec![TWO_SECONDS; 3])
+    );
+    assert_eq!(ready_wait(Some(0), Some(0)).0, ReadyWait::ChildEnded);
+}
+
+#[test]
+fn gw8a_the_wait_probes_at_once_and_then_every_2_s_until_ready() {
+    assert_eq!(ready_wait(Some(0), None), (ReadyWait::Ready, Vec::new()));
+    assert_eq!(
+        ready_wait(Some(3), None),
+        (ReadyWait::Ready, vec![TWO_SECONDS; 3])
+    );
+}
+
+#[test]
+fn gw8a_a_200_from_a_port_the_child_does_not_own_is_not_ready() {
+    use crate::manager::Health;
+    assert!(!engine_ready(Health::Ready, &[], 42), "no owner read");
+    assert!(!engine_ready(Health::Ready, &[7], 42), "a foreign listener");
+    assert!(!engine_ready(Health::Loading, &[42], 42));
+    assert!(!engine_ready(Health::Unreachable, &[42], 42));
+    assert!(engine_ready(Health::Ready, &[42], 42));
+}
+
+/// The engine ended at the bound leaves a failed instance, not a stopped one,
+/// whatever it exits with.
+#[test]
+fn gw8a_an_engine_ended_for_not_being_ready_reads_failed() {
+    let (win32, specific) = ready_deadline_report();
+    assert_eq!(unit_state(1, win32, specific), UnitState::Failed);
+}
+
+/// Both mains' wiring (cfg(windows), pinned from the text).
+#[test]
+fn gw8a_the_instance_services_wait_for_readiness_and_set_the_mark() {
+    let entry = entry_code();
+    for want in [
+        "wait_for_ready(",
+        "engine_ready(",
+        "strata_health_of(",
+        "ready_controls_accepted",
+        "ready_deadline_report(",
+    ] {
+        assert!(entry.contains(want), "entry.rs does not use {want}");
+    }
+    let windows = [entry, include_str!("windows/scm.rs").to_string()].concat();
+    assert!(
+        windows.contains("GetExtendedTcpTable"),
+        "the listener's owner is never asked"
+    );
+}
+
+#[test]
+fn gw8a_the_handler_accepts_the_paramchange_control() {
+    let register = entry_fn("register");
+    assert!(register.contains("ParamChange"), "{register}");
+}
+
+#[test]
+fn gw8a_the_status_of_an_instance_reads_the_mask_and_the_pending_restart() {
+    let status = scm_fn("status");
+    for want in ["instance_state(", "dwControlsAccepted", "is_pending("] {
+        assert!(status.contains(want), "status lacks {want}:\n{status}");
+    }
+}
+
+/// The restart is pending from before its stop is asked, so that stop must
+/// not be the public one, which cancels; and the thread waits on the SCM's
+/// own state, since `status` reads activating for as long as it waits.
+#[test]
+fn gw8a_the_restart_is_pending_from_before_its_stop_until_its_start() {
+    let restart = scm_fn("restart");
+    let begin = restart.find(".begin(").expect("restart opens at the gate");
+    let stop = restart.find("stop(").expect("restart asks the stop");
+    assert!(begin < stop, "pending only after the stop is asked");
+    assert!(
+        !restart.contains("self.stop("),
+        "the public stop cancels the restart just begun"
+    );
+    assert!(restart.contains(".finish("), "the wait is never ended");
+    let spawned = &restart[restart.find("thread::spawn").expect("a thread")..];
+    assert!(
+        !spawned.contains(".status("),
+        "the thread waits on a state its own pending restart holds"
+    );
+}
+
+/// An engine that ends by itself before it was ready, with code 0 too, and
+/// no stop asked, leaves a failed instance (entry.rs, pinned from the text).
+#[test]
+fn gw8a_an_engine_gone_before_ready_reads_failed_even_with_code_0() {
+    let code = entry_fn("final_exit_code");
+    for want in [
+        "!requested && !ready",
+        "None | Some(0)",
+        "ServiceExitCode::ServiceSpecific(ready_deadline_report().1)",
+    ] {
+        assert!(code.contains(want), "final_exit_code lacks {want}:\n{code}");
+    }
+    for main in ["instance_main", "strata_main"] {
+        let body = entry_fn(main);
+        assert!(
+            body.contains("final_exit_code(requested, ready, code)"),
+            "{main} stops with another exit code"
+        );
+        assert!(body.contains("let mut ready = false;"), "{main}");
+        assert_eq!(body.matches("ready = true;").count(), 1, "{main}");
+        let told = body.find("End::Ready").expect("the wait's answer");
+        assert!(
+            told < body.find("ready = true;").expect("counted"),
+            "{main} is ready before the wait says so"
+        );
+    }
+}
+
+/// Never ready, so nothing to save, and the port may be another process's.
+#[test]
+fn gw8a_a_llama_cpp_never_ready_saves_no_snapshot_at_its_stop() {
+    let body = entry_fn("instance_main");
+    assert_eq!(body.matches("save_all(").count(), 1);
+    let gate = body
+        .find("if let Some((ep, dir)) = target.filter(|_| ready) {")
+        .expect("the save is for a ready engine alone");
+    assert!(gate < body.find("save_all(").expect("counted"));
 }

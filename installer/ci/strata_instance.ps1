@@ -162,6 +162,25 @@ try {
   $row = "(?m)^\s*ci-strata\s.*\b$port\b"
   Expect 'pai shows the Strata instance' ($list -match $row) $list.Trim()
 
+  # GW8a: `activating` until the engine's own port answers; another process's 200 is not it.
+  Set-Content "$current\serve\ci-hold" '' -NoNewline
+  New-Item -ItemType Directory -Force "$work\foreign" | Out-Null
+  Set-Content "$work\foreign\health" '{"loaded": true}' -NoNewline
+  $foreign = Start-Process $python -PassThru -WindowStyle Hidden -ArgumentList '-I', '-B', '-m', 'http.server', "$port", '--bind', '127.0.0.1', '--directory', "`"$work\foreign`""
+  Expect 'the foreign listener answers' ([bool](Wait-For { Get-Health } 30)) "port $port" -Fatal
+  $null = Invoke-Pai 'pai starts it, its port held' 'control', 'start', '--instance', $id
+  $running = Wait-For { (Get-StrataService).State -eq 'Running' } 60
+  # Several of the service's 2 s probes.
+  $states = @(1..5 | ForEach-Object { Start-Sleep -Seconds 2; Get-State })
+  Expect 'a foreign listener stays activating' ($running -and @($states | Where-Object { $_ -ne 'activating' }).Count -eq 0) "service running $([bool]$running), Status $($states -join ', ')"
+  $null = Invoke-Pai 'pai stops it while it loads' 'control', 'stop', '--instance', $id
+  $stopped = Wait-For { (Get-StrataService).State -eq 'Stopped' } 90
+  $now = Get-State
+  Expect 'a stop ends a loading instance' ($stopped -and $now -eq 'inactive') "service stopped $([bool]$stopped), Status '$now'"
+  Stop-Process -Id $foreign.Id -Force
+  $null = $foreign.WaitForExit(10000)
+  Remove-Item -LiteralPath "$current\serve\ci-hold"
+
   # Start: its service, its account, /health.
   $null = Invoke-Pai 'pai starts it' 'control', 'start', '--instance', $id
   $health = Wait-For { Get-Health } 90
@@ -172,7 +191,8 @@ try {
   $child = Get-CimInstance Win32_Process -Filter "ProcessId=$($health.pid)"
   $owner = Invoke-CimMethod -InputObject $child -MethodName GetOwner
   Expect 'the server is the service''s child, as its account' ($child.ParentProcessId -eq $service.ProcessId -and $owner.User -eq "strata_$id") "parent $($child.ParentProcessId) (service $($service.ProcessId)), owner $($owner.Domain)\$($owner.User)"
-  Expect 'the manager says active' ((Get-State) -eq 'active') 'Status'
+  # The service marks itself ready at its next probe.
+  Expect 'the manager says active' ([bool](Wait-For { (Get-State) -eq 'active' } 30)) 'Status'
 
   # What the launch wrote in the instance's own folder.
   $state = "$data\state\$id"
@@ -230,7 +250,9 @@ try {
 
   # Restart: a new server, the old one's clean stop in the previous log.
   $null = Invoke-Pai 'pai restarts it' 'control', 'restart', '--instance', $id
-  $new = Wait-For { $h = Get-Health; if ($h.pid -ne $health.pid) { $h } } 120
+  $script:states = @()
+  $new = Wait-For { $s = Get-State; $script:states += $s; if ($s -eq 'active') { $h = Get-Health; if ($h.pid -ne $health.pid) { $h } } } 120
+  Expect 'a restart never reads inactive' ($script:states -notcontains 'inactive') "Status $($script:states -join ', ')"
   Expect 'the restart brings a new server' ([bool]$new) "server pid $($health.pid) before, $($new.pid) after" -Fatal
   $previous = "$data\logs\strata@$id.previous.log"
   $text = Read-Shared $previous

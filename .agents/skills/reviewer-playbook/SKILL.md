@@ -51,3 +51,4 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
 - Probe masking with compact JSON; count idle accept loops' places on a shared semaphore; in Windows code check that a system program runs by absolute path and that both sides of a final-path compare drop `\\?\`.
 - A "skip if not loopback" guard is checked against every `Bind` choice (an instance may listen on one LAN address only). A held or waiting request: each rule that answers only those already waiting needs a test with a request that arrives after the answer.
 - A claim about package scripts is checked for `.deb` and `.rpm` separately, last removal and failed unpack included: rpm has no abort scriptlets, and its `%preun` at removal writes no record.
+- A UI sentence inferred from a per-model flag but shown per instance needs a case with two instances serving one model.

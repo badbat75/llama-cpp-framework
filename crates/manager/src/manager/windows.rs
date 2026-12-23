@@ -672,6 +672,80 @@ pub fn unit_state(current_state: u32, win32_exit_code: u32, service_exit_code: u
     }
 }
 
+/// The core's state of an instance's service: activating while a restart of
+/// it is pending, and while it runs without the mark of a ready engine
+/// ([`SERVICE_ACCEPT_PARAMCHANGE`]).
+pub fn instance_state(
+    current_state: u32,
+    controls_accepted: u32,
+    win32_exit_code: u32,
+    service_exit_code: u32,
+    restart_pending: bool,
+) -> UnitState {
+    let loading =
+        current_state == SERVICE_RUNNING && controls_accepted & SERVICE_ACCEPT_PARAMCHANGE == 0;
+    if restart_pending || loading {
+        UnitState::Activating
+    } else {
+        unit_state(current_state, win32_exit_code, service_exit_code)
+    }
+}
+
+/// The `dwControlsAccepted` of an instance whose engine is ready: a running
+/// one's ([`controls_accepted`]) and the mark.
+pub fn ready_controls_accepted(running: bool) -> u32 {
+    if running {
+        controls_accepted(running) | SERVICE_ACCEPT_PARAMCHANGE
+    } else {
+        0
+    }
+}
+
+/// How the wait for an engine's readiness ended.
+#[derive(Debug, PartialEq, Eq)]
+pub enum ReadyWait {
+    Ready,
+    ChildEnded,
+    Deadline,
+}
+
+/// The wait for an engine's readiness: probe `ready` at once and then every
+/// `WAIT_READY_INTERVAL`, until it is, the child ended, or
+/// `WAIT_READY_DEADLINE` passed.
+pub fn wait_for_ready(
+    ready: &mut dyn FnMut() -> bool,
+    child_ended: &mut dyn FnMut() -> bool,
+    sleep: &mut dyn FnMut(std::time::Duration),
+    elapsed: &mut dyn FnMut() -> std::time::Duration,
+) -> ReadyWait {
+    loop {
+        if child_ended() {
+            return ReadyWait::ChildEnded;
+        }
+        if ready() {
+            return ReadyWait::Ready;
+        }
+        if elapsed() >= super::WAIT_READY_DEADLINE {
+            return ReadyWait::Deadline;
+        }
+        sleep(super::WAIT_READY_INTERVAL);
+    }
+}
+
+/// Whether the engine `child` is ready: its health is, and every listener on
+/// its port (`listener_owners`, their process ids) is the child itself.
+pub fn engine_ready(health: super::Health, listener_owners: &[u32], child: u32) -> bool {
+    health == super::Health::Ready
+        && !listener_owners.is_empty()
+        && listener_owners.iter().all(|&owner| owner == child)
+}
+
+/// The exit report of an engine that was never ready and was not asked to
+/// stop: ended at the bound, or gone by itself with code 0.
+pub fn ready_deadline_report() -> (u32, u32) {
+    (ERROR_SERVICE_SPECIFIC_ERROR, 1)
+}
+
 /// What `run-instance` reports as `dwWin32ExitCode` and
 /// `dwServiceSpecificExitCode` when it stops: `requested` when the SCM asked
 /// it to stop, `child` llama-server's exit code (None: it never ran).
@@ -698,6 +772,9 @@ pub const SERVICE_ACCEPT_STOP: u32 = 0x1;
 /// shutdown bit is 0x4, 0x2 is the pause/continue bit, which no service
 /// here takes.
 pub const SERVICE_ACCEPT_SHUTDOWN: u32 = 0x4;
+/// `dwControlsAccepted`: the service takes the parameter-change control;
+/// on an instance, the mark that its engine is ready (GW8a).
+pub const SERVICE_ACCEPT_PARAMCHANGE: u32 = 0x8;
 /// `dwControlsAccepted`: the service takes part in the system shutdown
 /// before the shutdown begins, on its own timeout.
 pub const SERVICE_ACCEPT_PRESHUTDOWN: u32 = 0x100;
@@ -806,24 +883,26 @@ pub fn restart_failure_line(id: &str, detail: &str) -> String {
 /// [`RestartGate::cancel`] (a stop) makes every restart of that instance
 /// stale, and the delayed start of a restart calls
 /// [`RestartGate::is_current`] with the generation it was given, before it
-/// starts the service. Held as an `Arc` by the SCM glue, so the manager's
+/// starts the service. A restart is pending from its begin until
+/// [`RestartGate::finish`] or a cancel. Held as an `Arc` by the SCM glue, so the manager's
 /// calls and the thread of a delayed start ask the same generations.
 #[derive(Default)]
 pub struct RestartGate {
-    generations: std::sync::Mutex<std::collections::HashMap<String, u64>>,
+    /// The generation of each id, and whether its restart is pending.
+    generations: std::sync::Mutex<std::collections::HashMap<String, (u64, bool)>>,
 }
 
 impl RestartGate {
     /// A restart of instance `id` begins: the id's generation goes up, and
     /// the new one is returned for the delayed start to ask about later.
     pub fn begin(&self, id: &str) -> u64 {
-        self.bump(id)
+        self.bump(id, true)
     }
 
     /// Instance `id` was stopped: its generation goes up, so every restart
     /// of it that is still waiting is no longer current.
     pub fn cancel(&self, id: &str) {
-        self.bump(id);
+        self.bump(id, false);
     }
 
     /// Whether `generation` is still the current generation of instance
@@ -832,22 +911,41 @@ impl RestartGate {
     pub fn is_current(&self, id: &str, generation: u64) -> bool {
         self.generations()
             .get(id)
-            .is_some_and(|current| *current == generation)
+            .is_some_and(|(current, _)| *current == generation)
+    }
+
+    /// The delayed start of restart `generation` is over: its start was
+    /// asked, or it never will be. A newer restart's wait goes on.
+    pub fn finish(&self, id: &str, generation: u64) {
+        if let Some((current, pending)) = self.generations().get_mut(id) {
+            if *current == generation {
+                *pending = false;
+            }
+        }
+    }
+
+    /// Whether a restart of `id` is between its stop and its start.
+    pub fn is_pending(&self, id: &str) -> bool {
+        self.generations()
+            .get(id)
+            .is_some_and(|(_, pending)| *pending)
     }
 
     /// The id's generation, one higher than it was.
-    fn bump(&self, id: &str) -> u64 {
+    fn bump(&self, id: &str, pending: bool) -> u64 {
         let mut generations = self.generations();
-        let next = *generations.get(id).unwrap_or(&0) + 1;
-        generations.insert(id.to_string(), next);
+        let next = generations.get(id).map_or(0, |(current, _)| *current) + 1;
+        generations.insert(id.to_string(), (next, pending));
         next
     }
 
     /// The generations. A panic that poisoned the lock is taken over: the
-    /// map holds `u64`s and keeps no invariant to break, and a gate that
+    /// map holds plain values and keeps no invariant to break, and a gate that
     /// refuses to answer would leave a restart hanging on a stop that is
     /// already over.
-    fn generations(&self) -> std::sync::MutexGuard<'_, std::collections::HashMap<String, u64>> {
+    fn generations(
+        &self,
+    ) -> std::sync::MutexGuard<'_, std::collections::HashMap<String, (u64, bool)>> {
         self.generations
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
