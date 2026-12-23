@@ -195,3 +195,4 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills". The 
 - A new `table` that must scroll rather than break words needs its own `overflow-wrap: normal` on `th` and `td`, which Reflow R1.1's list must name.
 - llama.cpp: with `ggml_build_forward_select` a tensor read by one branch and returned by the other is freed too early (the plan comes from one branch): `ggml_set_output` on it. A single-CPU gallocr re-plans silently: count inside `ggml_gallocr_alloc_graph`.
 - llama.cpp: prove scheduler and allocator changes on two CPU `rpc-server` devices with pipeline parallelism off: a single CPU or a pipelined run hides the lifetimes of per-device copies.
+- Judge an sccache hit by `sccache --show-stats`, not by a step's duration: an nvcc hit still takes 2 to 20 s alone, more under `-j`.

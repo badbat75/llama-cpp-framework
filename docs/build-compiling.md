@@ -261,10 +261,12 @@ An older sccache, and a version line with no readable version in it, keep nvcc u
 keeps it unwrapped for now: the gate has not been checked in a Windows build. Do not drop
 `90-virtual` to dodge the old failure, because that changes what the shipped `ggml-cuda.dll` covers.
 
-**Not yet run: no full CUDA build has gone through the wrapper.** The build machine's sccache is
-0.20.1, so the next build, of llama.cpp v1.1.0, is the first. A launcher added changes every compile
-command of the language it wraps, so that build recompiles all of ggml-cuda once, and the cache only
-pays off from the build after it.
+**CUDA compiles hit the cache through the wrapper.** Measured on 2026-12-23 with sccache 0.20.1,
+not in bench.db: three CUDA files compiled twice with an empty cache of their own gave 45 of 45 hits
+the second time, also from another output directory (72, 225 and 5.5 s cold, then 9, 20 and 2 s).
+Full builds on the build machine ran through it, and their durations suggest hits (inferred, their
+statistics were not kept); a hit of nvcc is not instant, so check `sccache --show-stats`, not a step's
+duration.
 
 **HIP is cached on Windows and Linux, by different launchers.**
 
