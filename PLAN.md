@@ -592,7 +592,8 @@ for that metric with the history of its use.
   go-ahead on 2026-12-23, found no module, since the board's SMBus controller (00:14.0) is bound to no driver; the driver was unloaded.
   The page shows a RAM temperature only where the kernel gives one.
 - Designed: ARCHITECTURE.md "GPU use, temperatures and the 5-minute charts", slices GM1 to GM4; the page's brief:
-  `fe/briefs/130-node-live-charts.md`. GM4 (the speed with and without the sampling) needs the user's go-ahead for its generations.
+  `fe/briefs/130-node-live-charts.md`. GM4 (the speed with and without the sampling): 18 generations
+  of about 1 000 tokens on NemoChonk, go-ahead given (user, 2026-12-23), once installed and while nobody uses the model, before the release.
 - Uses the separate windows of step 45.
 - Done when: the page shows the four live charts and the temperatures the machine can read, no history; a click opens the metric's
   window with its history; the speed of a generation is the same with and without the sampling.
