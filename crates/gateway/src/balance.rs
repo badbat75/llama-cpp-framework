@@ -12,7 +12,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use crate::affinity::ConversationKey;
-use crate::state::{Answer, Backend, BackendState, Model};
+use crate::state::{Answer, Backend, BackendState, Model, Served};
 use crate::{Shared, Table};
 
 /// What this gateway has in flight at one backend, and when it last chose it.
@@ -64,8 +64,8 @@ pub(crate) struct Chosen {
     pub address: SocketAddr,
     /// The profile the name is served under here: a retry keeps it.
     pub profile: String,
-    /// The configuration of the name here (SH2), fixed at the choice.
-    pub config: Option<String>,
+    /// What serves the name here, fixed at the choice.
+    pub served: Box<Served>,
     /// The generation of the backend's health when it was chosen.
     pub generation: u64,
     pub slot: Slot,
@@ -433,7 +433,12 @@ impl Shared {
             restamped = Some(Restamp { key, before });
             table.affinity.set(key, &name, Instant::now());
         }
-        let config = serving
+        let mut what = table
+            .said
+            .get(&(name.clone(), model.to_string()))
+            .cloned()
+            .unwrap_or_default();
+        what.config = serving
             .iter()
             .find(|(backend, _)| backend.name == name)
             .and_then(|(backend, _)| backend.models.iter().find(|m| m.name == model))
@@ -457,7 +462,7 @@ impl Shared {
             name,
             address,
             profile: group.to_string(),
-            config,
+            served: Box::new(what),
             generation,
             restamped,
         })

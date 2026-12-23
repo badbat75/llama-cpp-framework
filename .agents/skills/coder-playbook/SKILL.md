@@ -189,3 +189,5 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills". The 
 - A new focusable element that a poll can remove goes in GatewayRoutes' `holdFocus` selector, on the failed-read path too.
 - A new `button` rule in index.css stays below `.jump ul button` (0,1,2), or NodeHistory70b's forced-colours test goes red.
 - A one-frame bff read of the gateway that must tell `unknown-read` apart uses `logs::read_frames`; `observer::converse` folds it into `BadFrame`.
+- After a fit refusal the source files, the pair on disk and the running engine can all differ: never derive what runs from the sources or from `pair_moved` (ARCHITECTURE.md "What names the running engine").
+- Gateway `state::{Model,Backend,Answer}` are built literally in the src `*_tests.rs`: a new field there breaks them.

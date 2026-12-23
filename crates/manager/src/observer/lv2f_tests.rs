@@ -258,6 +258,7 @@ fn serve_with(j: &dyn Journal) -> Duplex {
         members: &m,
         clock: clock(),
         sampler: &super::super::sampler::Sampler::new(std::path::PathBuf::new()),
+        store: std::path::Path::new(""),
     };
     let _ = serve_connection(&mut s, BFF, BFF, &deps);
     s
@@ -365,6 +366,7 @@ fn tail_of(j: &dyn Journal, lines: usize) -> Vec<Value> {
         members: &m,
         clock: clock(),
         sampler: &super::super::sampler::Sampler::new(std::path::PathBuf::new()),
+        store: std::path::Path::new(""),
     };
     let _ = serve_connection(&mut s, BFF, BFF, &deps);
     s.frames()

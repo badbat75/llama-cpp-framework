@@ -15,6 +15,7 @@ use axum::response::Response;
 use crate::hold::Wait;
 use crate::metrics::{self, Timings, Usage};
 use crate::router;
+use crate::state::Served;
 use crate::traffic::Flow;
 use crate::{log, speed, Shared};
 
@@ -49,8 +50,8 @@ pub(crate) struct RequestLine {
     /// The tag asked for, once one was resolved to `model`.
     pub tag: Option<String>,
     pub backend: Option<String>,
-    /// The configuration serving the model on that backend (SH2).
-    pub config: Option<String>,
+    /// What serves the model on that backend.
+    pub served: Served,
     pub retried: Option<bool>,
     /// The time waiting for a place (GQ1a); present only when the request waited.
     pub queued_ms: Option<u128>,
@@ -98,7 +99,7 @@ impl RequestLine {
             model: None,
             tag: None,
             backend: None,
-            config: None,
+            served: Served::default(),
             retried: None,
             queued_ms: None,
             wait: None,
@@ -174,7 +175,9 @@ impl Drop for RequestLine {
             first_byte_ms: self.first_byte_ms,
             prompt_tokens: self.prompt_tokens,
             completion_tokens: self.completion_tokens,
-            config: self.config.as_deref(),
+            config: self.served.config.as_deref(),
+            engine_version: self.served.engine_version.as_deref(),
+            settings: self.served.settings.as_deref(),
             timings: self.timings,
         });
         self.shared.log.line(&line);
@@ -185,7 +188,7 @@ impl Drop for RequestLine {
                 self.shared
                     .traffic
                     .finished(backend, model, speed::last(timings));
-                if let Some(config) = &self.config {
+                if let Some(config) = &self.served.config {
                     let answer = pai_core::speeds::Answer {
                         ms: self.started.elapsed().as_millis() as u64,
                         prompt_n: timings.prompt_n,

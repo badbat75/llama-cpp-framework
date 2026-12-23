@@ -67,6 +67,7 @@ pub fn backend(
     models: &[(&str, &str)],
 ) -> GatewayBackend {
     GatewayBackend {
+        engine_version: None,
         name: name.into(),
         address: address.to_string(),
         state: state.into(),
@@ -75,6 +76,7 @@ pub fn backend(
         models: models
             .iter()
             .map(|(name, profile)| GatewayModel {
+                settings: None,
                 config: None,
                 name: (*name).into(),
                 profile: (*profile).into(),

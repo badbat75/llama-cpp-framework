@@ -33,6 +33,7 @@ use crate::line::RequestLine;
 use crate::metrics::{Timings, Usage};
 use crate::probe::Outcome;
 use crate::router::{refusal, LOOP_HEADER};
+use crate::state::Served;
 use crate::traffic::Phase;
 use crate::Shared;
 
@@ -383,7 +384,7 @@ async fn connect(
     let limits = shared.limits;
     let mut tried: Vec<String> = Vec::new();
     let mut profile: Option<String> = None;
-    let mut held: Option<(Reply, String, Option<String>)> = None;
+    let mut held: Option<(Reply, String, Served)> = None;
     loop {
         let chosen = match shared.choose(model, &tried, profile.as_deref(), conversation) {
             Choice::Chosen(chosen) => chosen,
@@ -396,7 +397,7 @@ async fn connect(
         *hold = None;
         line.end_wait();
         line.backend = Some(chosen.name.clone());
-        line.config = chosen.config.clone();
+        line.served = (*chosen.served).clone();
         line.retried = Some(!tried.is_empty());
         let request = upstream_request(parts, body).ok_or(Refused::Failed)?;
         line.flow
@@ -430,7 +431,7 @@ async fn connect(
             Ok(Ok(reply)) if second || !matches!(reply.status, 502 | 503) => {
                 return Ok((reply, chosen.slot))
             }
-            Ok(Ok(reply)) => held = Some((reply, chosen.name.clone(), chosen.config)),
+            Ok(Ok(reply)) => held = Some((reply, chosen.name.clone(), *chosen.served)),
             Ok(Err(error)) => {
                 if error == client::Error::ConnectRefused {
                     // The backend is down at once, as a refused probe says.
@@ -456,14 +457,14 @@ async fn connect(
 fn give_up(
     shared: &Arc<Shared>,
     line: &mut RequestLine,
-    held: Option<(Reply, String, Option<String>)>,
+    held: Option<(Reply, String, Served)>,
 ) -> Result<(Reply, Slot), Refused> {
-    let (reply, name, config) = held.ok_or(Refused::Failed)?;
+    let (reply, name, served) = held.ok_or(Refused::Failed)?;
     let slot = shared.occupy(&name);
     line.flow
         .to(unanswered(line.stream), line.model.as_deref(), Some(&name));
     line.backend = Some(name);
-    line.config = config;
+    line.served = served;
     line.retried = Some(true);
     Ok((reply, slot))
 }

@@ -693,6 +693,8 @@ pub struct StrataGathered {
     pub port: u16,
     pub bind_text: String,
     pub models: std::path::PathBuf,
+    /// The `model` line of `applied` for this launch.
+    pub model_line: String,
 }
 
 /// What [`strata_gather`] refuses: a keyed check of the render (the one-model rule, the server
@@ -899,7 +901,10 @@ pub fn strata_gather(id: &str) -> Result<StrataGathered, StrataGatherError> {
         .and_then(|text| pai_core::node_config::models_dir_setting(&text))
         .map_or_else(crate::paths::default_models_dir, |setting| setting.dir);
 
+    let model_line = gateway::strata_model_line(&serving);
+
     Ok(StrataGathered {
+        model_line,
         install,
         server,
         profile: serving.profile,
@@ -940,6 +945,7 @@ fn strata_ready(
         port,
         bind_text,
         models,
+        model_line,
     } = strata_gather(id).map_err(StrataGatherError::text)?;
     let bind_text = bind_text.as_str();
 
@@ -1011,7 +1017,7 @@ fn strata_ready(
     // What this launch starts with, for the gateway's row of the instance; a failure is one line
     // in the unit's journal, never a reason to refuse the launch.
     let digest = strata_cfg::inputs_digest(&inputs);
-    if let Err(e) = service::write_strata_applied(id, &digest, &host, port) {
+    if let Err(e) = service::write_strata_applied(id, &digest, &host, port, &model_line) {
         eprintln!(
             "{}",
             strings::fill("manager-strata-applied-failed", &[&id, &e.to_string()])
@@ -1206,9 +1212,7 @@ fn observer_role() -> Result<i32, (i32, String)> {
     // down reads as gaps; the sampling thread commits them once a minute. A
     // store that cannot be written leaves the live sample answering, with one
     // line per failure streak.
-    let state_dir = std::env::var_os("STATE_DIRECTORY")
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|| std::path::PathBuf::from("/var/lib/private-ai-observer"));
+    let state_dir = crate::observer::runtime::state_dir();
     let started_s = SystemTime::now()
         .duration_since(SystemTime::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs());

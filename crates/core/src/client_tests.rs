@@ -2026,3 +2026,51 @@ fn st2_a_reply_without_the_session_idle_row_still_reads() {
     let reply = st2_reply(&ST2_OLD_NAMES);
     assert_eq!(node_settings_of(&node_settings_json(&reply)), Some(reply));
 }
+
+/// SH7: a row's `engineVersion` and a model's `settings` cross the wire, are
+/// left out when unknown, and any other value than a text is no answer.
+#[test]
+fn sh7_the_gateway_config_carries_the_engine_version_and_the_settings() {
+    let model = GatewayModel {
+        name: "alpha".into(),
+        profile: "p1".into(),
+        settings: Some("1111aaaa".into()),
+        ..Default::default()
+    };
+    let config = GatewayConfig {
+        revision: "r".into(),
+        keys: vec![],
+        options: serde_json::json!({}),
+        keyless: true,
+        backends: vec![GatewayBackend {
+            name: "llama.cpp-00000001".into(),
+            address: "127.0.0.1:8580".into(),
+            state: "running".into(),
+            group: None,
+            startable: false,
+            models: vec![model],
+            engine_version: Some("0.5.1".into()),
+        }],
+    };
+    let wire = gateway_config_json(&config);
+    assert_eq!(wire["backends"][0]["engineVersion"], "0.5.1", "{wire}");
+    assert_eq!(wire["backends"][0]["models"][0]["settings"], "1111aaaa");
+    assert_eq!(gateway_config_of(&wire), Some(config.clone()));
+
+    let mut bare = config;
+    bare.backends[0].engine_version = None;
+    bare.backends[0].models[0].settings = None;
+    let wire = gateway_config_json(&bare);
+    assert!(wire["backends"][0].get("engineVersion").is_none(), "{wire}");
+    assert!(wire["backends"][0]["models"][0].get("settings").is_none());
+    assert_eq!(gateway_config_of(&wire), Some(bare));
+
+    for (path, value) in [
+        ("/backends/0", "engineVersion"),
+        ("/backends/0/models/0", "settings"),
+    ] {
+        let mut nonsense = wire.clone();
+        nonsense.pointer_mut(path).unwrap()[value] = serde_json::json!(7);
+        assert_eq!(gateway_config_of(&nonsense), None, "{value}");
+    }
+}

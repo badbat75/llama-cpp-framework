@@ -20,11 +20,20 @@ pub mod sampler;
 pub mod sensors; // GM2: the sensors' seams
 
 #[cfg(target_os = "linux")]
+mod history; // SH4: the reads of the store's speeds
+
+#[cfg(target_os = "linux")]
 pub mod speeds; // SH3: the gateway's journal lines, folded into the store
 
 #[cfg(all(test, target_os = "linux"))]
 #[path = "sh3_tests.rs"]
 mod sh3_tests;
+#[cfg(all(test, target_os = "linux"))]
+#[path = "sh4_tests.rs"]
+mod sh4_tests;
+#[cfg(all(test, target_os = "linux"))]
+#[path = "sh7_tests.rs"]
+mod sh7_tests;
 
 #[cfg(target_os = "linux")]
 pub mod store; // M4: the observer's SQLite store (rusqlite is a Linux-only dependency)
@@ -129,6 +138,8 @@ pub struct Deps<'a> {
     // thread steps (ARCHITECTURE.md, "Always running, and the node's
     // metrics").
     pub sampler: &'a sampler::Sampler,
+    /// The folder of the store the speeds are read from.
+    pub store: &'a std::path::Path,
 }
 
 /// The most lines a tail answer holds (ARCHITECTURE.md, LV "Bounds").
@@ -256,6 +267,52 @@ enum Request {
         last: usize,
         series: Option<String>,
     },
+    // The speeds of one configuration over one tier of `speeds::TIERS`.
+    Speeds {
+        range: &'static str,
+        tier: usize,
+        config: String,
+        instance: Option<String>,
+    },
+    // The configurations the speeds' store holds.
+    SpeedsList,
+}
+
+/// The ranges of `Speeds`, in the order of `speeds::TIERS`.
+const SPEED_RANGES: [&str; 6] = ["1h", "4h", "24h", "7d", "30d", "1y"];
+
+/// A `Speeds` or `SpeedsList` body's arguments, or the metrics refusal.
+fn parse_speeds(args: &Value, list: bool) -> Result<(Request, String), ObserverError> {
+    let bad = ObserverError::MetricsBadRequest;
+    let Some(principal) = args.get("principal").and_then(Value::as_str) else {
+        return Err(bad);
+    };
+    if list {
+        return Ok((Request::SpeedsList, principal.to_string()));
+    }
+    let range = args.get("range").and_then(Value::as_str);
+    let tier = SPEED_RANGES.iter().position(|r| Some(*r) == range);
+    let config = args
+        .get("config")
+        .and_then(Value::as_str)
+        .filter(|id| pai_core::ids::is_generated_id(id));
+    let instance = match args.get("instance") {
+        None | Some(Value::Null) => None,
+        Some(id) => match id.as_str().filter(|id| valid_instance_id(id)) {
+            Some(id) => Some(id.to_string()),
+            None => return Err(bad),
+        },
+    };
+    let (Some(tier), Some(config)) = (tier, config) else {
+        return Err(bad);
+    };
+    let request = Request::Speeds {
+        range: SPEED_RANGES[tier],
+        tier,
+        config: config.to_string(),
+        instance,
+    };
+    Ok((request, principal.to_string()))
 }
 
 /// The request a frame's body holds, with the principal the bff vouches for.
@@ -277,6 +334,12 @@ fn parse_request(body: &[u8]) -> Result<(Request, String), ObserverError> {
             .and_then(Value::as_str)
             .ok_or(ObserverError::MetricsBadRequest)?;
         return Ok((Request::Live, principal.to_string()));
+    }
+    if let Some(args) = v.get("Speeds") {
+        return parse_speeds(args, false);
+    }
+    if let Some(args) = v.get("SpeedsList") {
+        return parse_speeds(args, true);
     }
     // A `History` body: the principal a string, the range `5m` or one of the
     // tiers' retentions in `TIERS` order, matched exactly, and the series
@@ -469,6 +532,13 @@ pub fn serve_connection<S: Read + Write>(
         Request::History { tier, last, series } => {
             serve_history(stream, tier, last, series.as_deref(), deps)
         }
+        Request::Speeds {
+            range,
+            tier,
+            config,
+            instance,
+        } => serve_speeds(stream, range, tier, &config, instance.as_deref(), deps),
+        Request::SpeedsList => serve_speeds_list(stream, deps),
     }
 }
 
@@ -732,6 +802,46 @@ fn serve_follow<S: Write>(
 /// ends (ARCHITECTURE.md, "The wire").
 fn serve_live<S: Write>(stream: &mut S, deps: &Deps) -> Result<(), ObserverError> {
     write_frame(stream, deps.sampler.live().to_string().as_bytes()).map_err(ObserverError::Io)
+}
+
+/// The `Speeds` answer, one frame.
+#[cfg(target_os = "linux")]
+fn serve_speeds<S: Write>(
+    stream: &mut S,
+    range: &str,
+    tier: usize,
+    config: &str,
+    instance: Option<&str>,
+    deps: &Deps,
+) -> Result<(), ObserverError> {
+    let now = deps.sampler.history_now();
+    let body = history::speeds(deps.store, now, range, tier, config, instance);
+    write_frame(stream, body.to_string().as_bytes()).map_err(ObserverError::Io)
+}
+
+/// The `SpeedsList` answer, one frame.
+#[cfg(target_os = "linux")]
+fn serve_speeds_list<S: Write>(stream: &mut S, deps: &Deps) -> Result<(), ObserverError> {
+    let body = history::list(deps.store);
+    write_frame(stream, body.to_string().as_bytes()).map_err(ObserverError::Io)
+}
+
+/// Only Linux keeps the store: elsewhere the request is none of the observer's.
+#[cfg(not(target_os = "linux"))]
+fn serve_speeds<S: Write>(
+    stream: &mut S,
+    _range: &str,
+    _tier: usize,
+    _config: &str,
+    _instance: Option<&str>,
+    _deps: &Deps,
+) -> Result<(), ObserverError> {
+    refuse(stream, ObserverError::BadRequest)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn serve_speeds_list<S: Write>(stream: &mut S, _deps: &Deps) -> Result<(), ObserverError> {
+    refuse(stream, ObserverError::BadRequest)
 }
 
 /// The `History` answer: the tier's newest `last` buckets of every series, in

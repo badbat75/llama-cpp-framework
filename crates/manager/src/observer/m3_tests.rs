@@ -52,6 +52,7 @@ fn ask(sampler: &Sampler, members: &FakeMembers, req: &Value) -> Duplex {
         members,
         clock: c,
         sampler,
+        store: std::path::Path::new(""),
     };
     let _ = serve_connection(&mut s, BFF, BFF, &deps);
     s
@@ -286,6 +287,7 @@ fn m3_a_foreign_peer_gets_nothing() {
         members: &m,
         clock: clock(),
         sampler: &sampler,
+        store: std::path::Path::new(""),
     };
     let _ = serve_connection(&mut s, BFF + 1, BFF, &deps);
     assert!(s.output.is_empty());
@@ -348,6 +350,7 @@ fn ob1_history_buckets_by_the_wall_time_of_the_steps_not_the_monotonic_clock() {
         members: &members,
         clock: &clock,
         sampler: &sampler,
+        store: std::path::Path::new(""),
     };
     let _ = serve_connection(&mut s, BFF, BFF, &deps);
     let frames = s.frames();

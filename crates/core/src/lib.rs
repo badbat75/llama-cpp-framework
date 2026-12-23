@@ -72,6 +72,7 @@ pub mod proc;
 // the apply of the rekey map (ARCHITECTURE.md, "Amendment: generated ids for
 // every profile", UR1).
 pub mod profile_ids;
+pub mod secrets;
 pub mod server_cfg;
 // The save leg of the slot snapshots, over the router's HTTP endpoints.
 pub mod slot_save;

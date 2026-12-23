@@ -742,23 +742,33 @@ pub fn gateway_config_json(cfg: &GatewayConfig) -> serde_json::Value {
         "revision": cfg.revision,
         "keys": cfg.keys.iter().map(|k| json!({"id": k.id, "sha256": k.sha256})).collect::<Vec<_>>(),
         "options": cfg.options,
-        "backends": cfg.backends.iter().map(|b| json!({
-            "name": b.name,
-            "address": b.address,
-            "state": b.state,
-            "group": b.group,
-            "startable": b.startable,
-            "models": b.models.iter()
+        "backends": cfg.backends.iter().map(|b| {
+            let models = b.models.iter()
                 .map(|m| {
                     let mut model =
                         json!({"name": m.name, "profile": m.profile, "tags": m.tags, "use": m.usage});
                     if let Some(config) = &m.config {
                         model["config"] = json!(config);
                     }
+                    if let Some(settings) = &m.settings {
+                        model["settings"] = json!(settings);
+                    }
                     model
                 })
-                .collect::<Vec<_>>(),
-        })).collect::<Vec<_>>(),
+                .collect::<Vec<_>>();
+            let mut row = json!({
+                "name": b.name,
+                "address": b.address,
+                "state": b.state,
+                "group": b.group,
+                "startable": b.startable,
+                "models": models,
+            });
+            if let Some(version) = &b.engine_version {
+                row["engineVersion"] = json!(version);
+            }
+            row
+        }).collect::<Vec<_>>(),
         "keyless": cfg.keyless,
     })
 }
@@ -816,8 +826,14 @@ pub fn gateway_config_of(v: &serde_json::Value) -> Option<GatewayConfig> {
                         None | Some(serde_json::Value::Null) => None,
                         Some(config) => Some(config.as_str()?.to_string()),
                     };
+                    let settings = match m.get("settings") {
+                        None => None,
+                        Some(Value::String(settings)) => Some(settings.clone()),
+                        Some(_) => return None,
+                    };
                     Some(GatewayModel {
                         config,
+                        settings,
                         name: text(m, "name")?,
                         profile: text(m, "profile")?,
                         tags,
@@ -825,7 +841,13 @@ pub fn gateway_config_of(v: &serde_json::Value) -> Option<GatewayConfig> {
                     })
                 })
                 .collect::<Option<Vec<_>>>()?;
+            let engine_version = match b.get("engineVersion") {
+                None => None,
+                Some(Value::String(version)) => Some(version.clone()),
+                Some(_) => return None,
+            };
             Some(GatewayBackend {
+                engine_version,
                 name: text(b, "name")?,
                 address: text(b, "address")?,
                 state: text(b, "state")?,
@@ -864,6 +886,9 @@ pub struct GatewayBackend {
     /// False until GW6.
     pub startable: bool,
     pub models: Vec<GatewayModel>,
+    /// SH7: the version of the engine the instance runs; `None` when the
+    /// manager does not say it, or while the instance waits for a restart.
+    pub engine_version: Option<String>,
 }
 
 /// One model an instance serves, from its render: the display name and the model
@@ -872,6 +897,9 @@ pub struct GatewayBackend {
 pub struct GatewayModel {
     /// The id of the configuration (the Shadow) the model is served by.
     pub config: Option<String>,
+    /// SH7: 8 hex digits over the settings the model is served with; `None`
+    /// as `engine_version`.
+    pub settings: Option<String>,
     pub name: String,
     pub profile: String,
     pub tags: Vec<String>,

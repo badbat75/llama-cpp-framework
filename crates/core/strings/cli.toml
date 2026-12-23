@@ -909,6 +909,9 @@ observer-sample-panicked = "The metrics sampler failed one step; sampling goes o
 # running, and the node's metrics", "Across a restart"); printed once per
 # failure streak on stderr, the sampling and the live sample go on.
 observer-store-failed = "The metrics store could not be written ({0}); sampling goes on."
+# SH3: the gateway's journal could not be read for the speeds' history; printed
+# once per failure streak on stderr.
+observer-journal-failed = "The gateway's journal could not be read ({0}); the speed history waits for it."
 
 # M4e: the store's two failure texts, read from here like every other (the
 # two literals they replace lived in store.rs): a panicked commit whose

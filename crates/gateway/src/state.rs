@@ -3,6 +3,7 @@
 //! no answer, so a half-read answer never replaces the last good one.
 
 use std::collections::BTreeSet;
+use std::collections::HashMap;
 use std::net::SocketAddr;
 
 use pai_core::client::GatewayConfig;
@@ -71,6 +72,33 @@ pub struct Model {
     // Read by the synopsis alone, which is not on Windows yet (GW8e).
     #[cfg_attr(not(unix), allow(dead_code))]
     pub usage: Option<String>,
+}
+
+/// What a request's line says of what serves it: fixed when the backend is
+/// picked, so a change during the answer does not move it.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Served {
+    /// The configuration of the served name (SH2).
+    pub config: Option<String>,
+    pub engine_version: Option<String>,
+    pub settings: Option<String>,
+}
+
+/// The engine version and settings hash the source says of each name, by
+/// (backend, name); the configuration is the model's own.
+pub(crate) fn said(config: &GatewayConfig) -> HashMap<(String, String), Served> {
+    let mut all = HashMap::new();
+    for backend in &config.backends {
+        for model in &backend.models {
+            let served = Served {
+                config: None,
+                engine_version: backend.engine_version.clone(),
+                settings: model.settings.clone(),
+            };
+            all.insert((backend.name.clone(), model.name.clone()), served);
+        }
+    }
+    all
 }
 
 /// One instance of the answer.

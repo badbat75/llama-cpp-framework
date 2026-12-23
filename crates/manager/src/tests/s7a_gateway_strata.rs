@@ -25,6 +25,15 @@ const LLAMA: &str = "0a1b2c3d";
 const STRATA: &str = "5a7a0001";
 const STRATA_PORT: u16 = 23620;
 
+/// The models without their settings' hash, which `sh7_gateway_marks.rs` pins.
+fn unset(models: &[GatewayModel]) -> Vec<GatewayModel> {
+    let cleared = |model: &GatewayModel| GatewayModel {
+        settings: None,
+        ..model.clone()
+    };
+    models.iter().map(cleared).collect()
+}
+
 fn gateway() -> Caller {
     Caller(GATEWAY.into())
 }
@@ -145,6 +154,7 @@ fn strata_row(cfg: &GatewayConfig) -> Option<&GatewayBackend> {
 fn model(name: &str, profile: &str) -> GatewayModel {
     // Each fixture's Shadow entry id is its model profile's id.
     GatewayModel {
+        settings: None,
         config: Some(profile.into()),
         name: name.into(),
         profile: profile.into(),
@@ -156,6 +166,32 @@ fn model(name: &str, profile: &str) -> GatewayModel {
 // ── S7a: a Strata instance whose files cannot be gathered keeps its row ──
 // (the llama.cpp rule for a render that cannot be read: a row with no models)
 
+/// The Strata instance launched from the files as they stand: `applied` holds the
+/// digest of those inputs and the model it serves, `served`, of the
+/// configuration `d4e5f6a7` (read only when the files no longer gather).
+fn launched_strata(served: &str) {
+    let Ok(g) = crate::manager::strata_gather(STRATA) else {
+        panic!("the Strata fixture gathers");
+    };
+    let state = crate::paths::instance_state_of(pai_core::engine::Engine::Strata, STRATA)
+        .expect("the state folder");
+    let digest = pai_core::strata_cfg::inputs_digest(&pai_core::strata_cfg::RunInputs {
+        id: STRATA,
+        server: &g.server,
+        host: "127.0.0.1",
+        port: g.port,
+        original_id: &g.original,
+        profile: &g.profile,
+        shadow: &g.shadow_keys,
+        models: &g.models,
+        install: &g.install,
+        state: &state,
+    });
+    seed_applied_strata(&format!(
+        "{digest}\n127.0.0.1\n{STRATA_PORT}\nmodel d4e5f6a7 0123abcd {served}\n"
+    ));
+}
+
 /// S7a.1 (failure): a Strata instance whose server profile is missing is still one row,
 /// at its address, with no models: the gather fails, the row does not.
 pub(crate) fn s7a_1_a_strata_instance_without_its_server_profile_keeps_its_row_with_no_models_phase(
@@ -165,7 +201,7 @@ pub(crate) fn s7a_1_a_strata_instance_without_its_server_profile_keeps_its_row_w
     let cfg = answer(&mgr(&[STRATA]));
     let row = strata_row(&cfg).expect("S7a.1: the instance keeps its row");
     assert_eq!(
-        row.models,
+        unset(&row.models),
         Vec::<GatewayModel>::new(),
         "S7a.1: a Strata instance whose files do not gather serves no model"
     );
@@ -179,7 +215,7 @@ pub(crate) fn s7a_2_a_strata_instance_with_no_enabled_shadow_keeps_its_row_with_
     let cfg = answer(&mgr(&[STRATA]));
     let row = strata_row(&cfg).expect("S7a.2: the instance keeps its row");
     assert_eq!(
-        row.models,
+        unset(&row.models),
         Vec::<GatewayModel>::new(),
         "S7a.2: no switched-on Shadow serves no model"
     );
@@ -194,7 +230,7 @@ pub(crate) fn s7a_3_two_enabled_shadows_keep_the_row_with_no_models_phase() {
     let cfg = answer(&mgr(&[STRATA]));
     let row = strata_row(&cfg).expect("S7a.3: the instance keeps its row");
     assert_eq!(
-        row.models,
+        unset(&row.models),
         Vec::<GatewayModel>::new(),
         "S7a.3: two switched-on Shadows are refused, so no model is listed"
     );
@@ -239,10 +275,11 @@ pub(crate) fn s7a_5_a_stopped_strata_instance_is_a_row_in_state_stopped_phase() 
 pub(crate) fn s7a_6_the_shadow_display_name_is_the_served_name_phase() {
     let _root = fresh_root();
     seed_strata(&shadow("display-name = shadow-name"), POOL, true);
+    launched_strata("shadow-name");
     let cfg = answer(&mgr(&[STRATA]));
     let row = strata_row(&cfg).expect("S7a.6: the instance has a row");
     assert_eq!(
-        row.models,
+        unset(&row.models),
         vec![model("shadow-name", "swift")],
         "S7a.6: the Shadow's display-name is the model name, its original the profile"
     );
@@ -253,10 +290,11 @@ pub(crate) fn s7a_6_the_shadow_display_name_is_the_served_name_phase() {
 pub(crate) fn s7a_7_the_model_profile_display_name_is_the_served_name_phase() {
     let _root = fresh_root();
     seed_strata(&shadow(""), POOL, true);
+    launched_strata("qwen");
     let cfg = answer(&mgr(&[STRATA]));
     let row = strata_row(&cfg).expect("S7a.7: the instance has a row");
     assert_eq!(
-        row.models,
+        unset(&row.models),
         vec![model("qwen", "swift")],
         "S7a.7: the model profile's display-name is the model name"
     );
@@ -266,10 +304,11 @@ pub(crate) fn s7a_7_the_model_profile_display_name_is_the_served_name_phase() {
 pub(crate) fn s7a_8_the_original_id_is_the_served_name_when_no_name_is_set_phase() {
     let _root = fresh_root();
     seed_strata(&shadow(""), "[swift]\nmodel = /models/qwen.gguf\n", true);
+    launched_strata("swift");
     let cfg = answer(&mgr(&[STRATA]));
     let row = strata_row(&cfg).expect("S7a.8: the instance has a row");
     assert_eq!(
-        row.models,
+        unset(&row.models),
         vec![model("swift", "swift")],
         "S7a.8: with no display-name the original's id is the model name"
     );
@@ -283,7 +322,11 @@ pub(crate) fn s7a_9_a_strata_and_a_llama_instance_with_one_name_are_both_rows_ph
     let _root = fresh_root();
     seed_llama();
     seed_strata(&shadow(""), POOL, true);
-    let cfg = answer(&mgr(&[LLAMA, STRATA]));
+    launched_strata("qwen");
+    let m = mgr(&[LLAMA, STRATA]);
+    assert!(m.render_failures().is_empty());
+    crate::manager::service::write_applied(LLAMA).expect("the launch's record");
+    let cfg = answer(&m);
     assert!(
         strata_row(&cfg).is_some(),
         "S7a.9: the Strata row is kept beside the llama.cpp row"
@@ -294,12 +337,12 @@ pub(crate) fn s7a_9_a_strata_and_a_llama_instance_with_one_name_are_both_rows_ph
         .find(|b| b.name == format!("llama.cpp-{LLAMA}"))
         .expect("S7a.9: the llama.cpp row is kept");
     assert_eq!(
-        llama.models,
+        unset(&llama.models),
         vec![model("qwen", "20000001")],
         "S7a.9: the llama.cpp row lists its model"
     );
     assert_eq!(
-        strata_row(&cfg).map(|b| b.models.clone()),
+        strata_row(&cfg).map(|b| unset(&b.models)),
         Some(vec![model("qwen", "swift")]),
         "S7a.9: the Strata row lists the same name"
     );
@@ -513,7 +556,8 @@ pub(crate) fn s7a_18_an_unreadable_strata_record_keeps_the_llama_rows_phase() {
 /// under the same served name (the name does not depend on the install folder).
 pub(crate) fn s7a_19_the_served_name_does_not_depend_on_the_install_folder_phase() {
     let _root = fresh_root();
-    seed_strata(&shadow(""), POOL, true);
+    seed_strata("[sp/d4e5f6a7]\nsame-as = swift\n", POOL, true);
+    launched_strata("qwen");
     std::fs::remove_dir_all(
         crate::paths::strata_install_dir().expect("S7a.19: the install folder under the redirect"),
     )
@@ -521,8 +565,11 @@ pub(crate) fn s7a_19_the_served_name_does_not_depend_on_the_install_folder_phase
     let cfg = answer(&mgr(&[STRATA]));
     let row = strata_row(&cfg).expect("S7a.19: the instance keeps its row");
     assert_eq!(
-        row.models,
-        vec![model("qwen", "swift")],
+        unset(&row.models),
+        vec![GatewayModel {
+            config: Some("d4e5f6a7".into()),
+            ..model("qwen", "swift")
+        }],
         "S7a.19: the model keeps its served name with no backend installed"
     );
 }
@@ -749,6 +796,7 @@ pub(crate) fn sh1_the_strata_row_carries_the_shadows_config_phase() {
     let shadows = "[sp/aaaaaaaa]\nsame-as = swift\nenabled = false\n\
                    [sp/d4e5f6a7]\nsame-as = swift\n";
     seed_strata(shadows, POOL, true);
+    launched_strata("qwen");
     let cfg = answer(&mgr(&[STRATA]));
     let row = strata_row(&cfg).expect("the row");
     let got: Vec<(&str, Option<&str>)> = row

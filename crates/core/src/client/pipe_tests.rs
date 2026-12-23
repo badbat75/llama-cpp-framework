@@ -2923,12 +2923,14 @@ fn gw2d_the_gateway_config_request_is_a_plain_frame_and_decodes_every_field() {
             options: json!({}),
             backends: vec![
                 crate::client::GatewayBackend {
+                    engine_version: None,
                     name: "llama.cpp-0a1b2c3d".into(),
                     address: "127.0.0.1:8580".into(),
                     state: "running".into(),
                     group: None,
                     startable: false,
                     models: vec![crate::client::GatewayModel {
+                        settings: None,
                         config: None,
                         name: "qwen".into(),
                         profile: "20000001".into(),
@@ -2937,6 +2939,7 @@ fn gw2d_the_gateway_config_request_is_a_plain_frame_and_decodes_every_field() {
                     }],
                 },
                 crate::client::GatewayBackend {
+                    engine_version: None,
                     name: "llama.cpp-5e6f7a8b".into(),
                     address: "127.0.0.1:8581".into(),
                     state: "stopped".into(),

@@ -5,9 +5,11 @@
 //! configuration are added up and the answer is rebuilt field by field: 503
 //! `gateway-unreachable`, 422 `gateway-traffic-unsupported` (an older gateway),
 //! 502 `client-other`; on Windows 422 `gateway-not-installed`. The other ranges
-//! have no holder yet: 503 `metrics-unavailable`.
+//! and `GET /api/gateway/speeds/configurations` are the observer's store
+//! (`Speeds` and `SpeedsList`, one frame each), rebuilt field by field, with
+//! the failures of the node's history; on Windows 503 `metrics-unavailable`.
 
-use crate::session::{error, Sessions};
+use crate::session::{error, Identity, Sessions};
 use axum::extract::RawQuery;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
@@ -25,27 +27,50 @@ struct Asked {
     instance: Option<String>,
 }
 
-/// The route, the gateway's socket at `gateway`, its answer bounded by `timeout`.
-pub(crate) fn route(
-    sessions: Arc<Sessions>,
-    gateway: PathBuf,
-    timeout: Duration,
-) -> axum::routing::MethodRouter {
-    axum::routing::get(move |RawQuery(query): RawQuery, headers: HeaderMap| {
-        read(sessions.clone(), gateway.clone(), timeout, query, headers)
-    })
+/// Who holds the figures, and how long an answer is waited for.
+#[derive(Clone)]
+pub(crate) struct Holders {
+    pub gateway: PathBuf,
+    #[cfg_attr(not(unix), allow(dead_code))]
+    pub observer: PathBuf,
+    pub timeout: Duration,
+}
+
+/// The two routes.
+pub(crate) fn routes(sessions: Arc<Sessions>, holders: Holders) -> axum::Router {
+    let speeds = {
+        let (sessions, holders) = (sessions.clone(), holders.clone());
+        move |RawQuery(query): RawQuery, headers: HeaderMap| {
+            read(sessions.clone(), holders.clone(), query, headers)
+        }
+    };
+    let configurations = move |headers: HeaderMap| list(sessions.clone(), holders.clone(), headers);
+    axum::Router::new()
+        .route("/api/gateway/speeds", axum::routing::get(speeds))
+        .route(
+            "/api/gateway/speeds/configurations",
+            axum::routing::get(configurations),
+        )
+}
+
+async fn list(sessions: Arc<Sessions>, holders: Holders, headers: HeaderMap) -> Response {
+    let Some((session, identity)) = sessions.current(&headers) else {
+        return error(StatusCode::UNAUTHORIZED, "session-required", &[]);
+    };
+    history::list(&sessions, &session, &identity, &holders).await
 }
 
 async fn read(
     sessions: Arc<Sessions>,
-    gateway: PathBuf,
-    timeout: Duration,
+    holders: Holders,
     query: Option<String>,
     headers: HeaderMap,
 ) -> Response {
-    if crate::metrics::history_session(&sessions, &headers, query.as_deref()).is_none() {
+    let Some((session, identity)) =
+        crate::metrics::history_session(&sessions, &headers, query.as_deref())
+    else {
         return error(StatusCode::UNAUTHORIZED, "session-required", &[]);
-    }
+    };
     let query = query.unwrap_or_default();
     let range = one(&query, "range=")
         .ok()
@@ -62,13 +87,170 @@ async fn read(
     let (Ok(config), Ok(instance)) = (id("config="), id("instance=")) else {
         return error(StatusCode::BAD_REQUEST, "metrics-bad-series", &[]);
     };
-    if range != "5m" {
-        return match config {
-            None => error(StatusCode::BAD_REQUEST, "metrics-bad-series", &[]),
-            Some(_) => error(StatusCode::SERVICE_UNAVAILABLE, "metrics-unavailable", &[]),
-        };
+    if range == "5m" {
+        let asked = Asked { config, instance };
+        return live(holders.gateway, holders.timeout, asked).await;
     }
-    live(gateway, timeout, Asked { config, instance }).await
+    let Some(config) = config else {
+        return error(StatusCode::BAD_REQUEST, "metrics-bad-series", &[]);
+    };
+    history::speeds(
+        &sessions,
+        &session,
+        &identity,
+        &holders,
+        range,
+        &config,
+        instance.as_deref(),
+    )
+    .await
+}
+
+/// Windows has no observer, so no history.
+#[cfg(not(unix))]
+mod history {
+    use super::{error, Holders, Identity, Response, Sessions, StatusCode};
+
+    fn unavailable() -> Response {
+        error(StatusCode::SERVICE_UNAVAILABLE, "metrics-unavailable", &[])
+    }
+
+    pub(super) async fn speeds(
+        _: &Sessions,
+        _: &str,
+        _: &Identity,
+        _: &Holders,
+        _: &str,
+        _: &str,
+        _: Option<&str>,
+    ) -> Response {
+        unavailable()
+    }
+
+    pub(super) async fn list(_: &Sessions, _: &str, _: &Identity, _: &Holders) -> Response {
+        unavailable()
+    }
+}
+
+/// The observer's answers, rebuilt: only the fields of the wire cross, a frame
+/// of another shape is 502.
+#[cfg(unix)]
+mod history {
+    use super::{error, Holders, Identity, Response, Sessions, StatusCode};
+    use crate::metrics::observer_routes::ask_observer;
+    use axum::response::IntoResponse;
+    use serde_json::{json, Map, Value};
+
+    fn other() -> Response {
+        error(StatusCode::BAD_GATEWAY, "client-other", &[])
+    }
+
+    pub(super) async fn speeds(
+        sessions: &Sessions,
+        session: &str,
+        identity: &Identity,
+        holders: &Holders,
+        range: &str,
+        config: &str,
+        instance: Option<&str>,
+    ) -> Response {
+        let mut request = json!({"Speeds":
+            {"principal": identity.user, "range": range, "config": config}});
+        if let Some(instance) = instance {
+            request["Speeds"]["instance"] = json!(instance);
+        }
+        ask_observer(
+            sessions,
+            session,
+            &holders.observer,
+            holders.timeout,
+            1,
+            &request,
+            |frames| {
+                let Some(frame) = frames.last() else {
+                    return other();
+                };
+                let (step, start) = (frame["step"].as_u64(), frame["start"].as_u64());
+                match (step, start, rebuilt(frame, configuration)) {
+                    (Some(step), Some(start), Some(all)) => axum::Json(json!({
+                        "range": range, "step": step, "start": start, "configurations": all,
+                    }))
+                    .into_response(),
+                    _ => other(),
+                }
+            },
+        )
+        .await
+    }
+
+    pub(super) async fn list(
+        sessions: &Sessions,
+        session: &str,
+        identity: &Identity,
+        holders: &Holders,
+    ) -> Response {
+        ask_observer(
+            sessions,
+            session,
+            &holders.observer,
+            holders.timeout,
+            1,
+            &json!({"SpeedsList": {"principal": identity.user}}),
+            |frames| {
+                let listed = |one: &Value| {
+                    pick(
+                        one,
+                        &["config", "name", "engine", "instances", "first", "last"],
+                    )
+                };
+                match frames.last().and_then(|frame| rebuilt(frame, listed)) {
+                    Some(all) => axum::Json(json!({"configurations": all})).into_response(),
+                    None => other(),
+                }
+            },
+        )
+        .await
+    }
+
+    /// The frame's `configurations`, each rebuilt by `of`; `None` when there is
+    /// no list of objects.
+    fn rebuilt(frame: &Value, of: impl Fn(&Value) -> Value) -> Option<Vec<Value>> {
+        let all = frame["configurations"].as_array()?;
+        all.iter()
+            .all(Value::is_object)
+            .then(|| all.iter().map(of).collect())
+    }
+
+    /// The object `value` with `keys` alone; `null` stays `null`.
+    fn pick(value: &Value, keys: &[&str]) -> Value {
+        if !value.is_object() {
+            return Value::Null;
+        }
+        let kept: Map<String, Value> = keys
+            .iter()
+            .map(|key| (key.to_string(), value[*key].clone()))
+            .collect();
+        Value::Object(kept)
+    }
+
+    fn each(value: &Value, keys: &[&str]) -> Value {
+        let all = value.as_array().into_iter().flatten();
+        all.map(|one| pick(one, keys)).collect()
+    }
+
+    fn configuration(one: &Value) -> Value {
+        let mut entry = pick(one, &["config", "name", "engine", "instances", "untimed"]);
+        let average = |phase: &str| pick(&one["average"][phase], &["rate", "context"]);
+        entry["average"] = json!({
+            "prefill": average("prefill"),
+            "generation": average("generation"),
+        });
+        for chart in ["prefill", "generation"] {
+            entry[chart] = each(&one[chart], &["t", "rate", "context"]);
+        }
+        entry["marks"] = each(&one["marks"], &["t", "instance", "kind", "version"]);
+        entry
+    }
 }
 
 /// The value of the one `name` pair of the raw query; an error with two.

@@ -243,6 +243,7 @@ fn drive(
         members: &members,
         clock: &clk,
         sampler: &crate::observer::sampler::Sampler::new(std::path::PathBuf::new()),
+        store: std::path::Path::new(""),
     };
     let mut out = Vec::new();
     let r = follow_loop(&mut out, &mut src, engine, "alice", &deps);
@@ -270,6 +271,7 @@ fn lv2c_a_quiet_log_gets_a_heartbeat_frame_every_15s() {
         members: &members,
         clock: &clk,
         sampler: &crate::observer::sampler::Sampler::new(std::path::PathBuf::new()),
+        store: std::path::Path::new(""),
     };
     let mut out = Vec::new();
     follow_loop(&mut out, &mut src, false, "alice", &deps).unwrap();
@@ -704,6 +706,7 @@ fn lv2e_quiet_follow(
                 members: &*members,
                 clock: &clk,
                 sampler: &crate::observer::sampler::Sampler::new(std::path::PathBuf::new()),
+                store: std::path::Path::new(""),
             };
             serve_connection(&mut srv, me(), me(), &deps)
         })
@@ -1169,6 +1172,7 @@ fn written_before_first_poll(answers: Vec<Polled>) -> Vec<Value> {
         members: &members,
         clock: &clk,
         sampler: &crate::observer::sampler::Sampler::new(std::path::PathBuf::new()),
+        store: std::path::Path::new(""),
     };
     let mut w = out;
     follow_loop(&mut w, &mut src, false, "alice", &deps).unwrap();

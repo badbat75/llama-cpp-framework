@@ -54,6 +54,7 @@ fn live(sampler: &Sampler, members: &FakeMembers, req: &Value) -> Duplex {
         members,
         clock: c,
         sampler,
+        store: std::path::Path::new(""),
     };
     let _ = serve_connection(&mut s, BFF, BFF, &deps);
     s

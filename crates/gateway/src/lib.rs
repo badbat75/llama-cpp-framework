@@ -211,6 +211,8 @@ struct Table {
     metrics: metrics::Registry,
     /// When the source's answer was installed: the age of the configuration.
     installed: Option<Instant>,
+    /// What a request's line adds of what serves it, of the installed answer.
+    said: HashMap<(String, String), state::Served>,
     /// The sticky table of the conversations (GW5, read and written by `choose`).
     affinity: Affinity,
     /// What the manager's last `EngineSync` answers said (sync.rs).
@@ -322,7 +324,10 @@ impl Gateway {
             Err(_) => self.shared.source_failed("no reply"),
             Ok(config) => match Answer::from_config(&config) {
                 None => self.shared.source_failed("bad answer"),
-                Some(answer) => self.shared.install_pulled(seq, answer),
+                Some(answer) => {
+                    let said = state::said(&config);
+                    self.shared.install_pulled(seq, answer, said)
+                }
             },
         }
     }
@@ -430,14 +435,19 @@ impl Shared {
     /// An answer stored as no pull's.
     #[cfg(test)]
     fn install(&self, answer: Answer) {
-        self.install_pulled(0, answer);
+        self.install_pulled(0, answer, HashMap::new());
     }
 
     /// Stores `answer` under the health lock, and forgets the health of every row
     /// it no longer has as running at the same address. Logs the auth mode when
     /// it changes, the first answer included. A health row that stopped or moved
     /// is not a backend gone down, and logs nothing.
-    fn install_pulled(&self, seq: u64, answer: Answer) {
+    fn install_pulled(
+        &self,
+        seq: u64,
+        answer: Answer,
+        said: HashMap<(String, String), state::Served>,
+    ) {
         let open = answer.keyless;
         let mut table = self.lock();
         let mode_changed = table
@@ -452,6 +462,7 @@ impl Shared {
             })
         });
         table.answer = Some(Arc::new(answer));
+        table.said = said;
         table.installed = Some(Instant::now());
         table.gate.pulled(seq);
         drop(table);

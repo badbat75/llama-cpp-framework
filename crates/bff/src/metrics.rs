@@ -98,7 +98,7 @@ pub(crate) fn routes(
 /// manager pipe's framing and the failure mapping of the log routes
 /// (`crate::logs`, LV4), whose worker this module's [`converse`] mirrors.
 #[cfg(unix)]
-mod observer_routes {
+pub(crate) mod observer_routes {
     use crate::observer::{ObserverError, MAX_FRAMES};
     use crate::session::{self, Sessions};
     use axum::extract::RawQuery;
@@ -255,7 +255,7 @@ mod observer_routes {
     /// the frames of a whole answer to `answer`, a refusal of the signed-in
     /// user 403 ending the session, any other broken frame 502, a failed
     /// connect or a late `done` frame 503.
-    async fn ask_observer(
+    pub(crate) async fn ask_observer(
         sessions: &Sessions,
         session: &str,
         observer: &Path,

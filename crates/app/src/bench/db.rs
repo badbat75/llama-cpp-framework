@@ -36,6 +36,7 @@
 
 use std::path::{Path, PathBuf};
 
+use pai_core::secrets::is_secret;
 use rusqlite::{params, Connection, OptionalExtension};
 
 pub const SCHEMA: &str = include_str!("../../../../benchmarks/schema.sql");
@@ -109,18 +110,6 @@ pub fn init(conn: &Connection) -> rusqlite::Result<()> {
     // A second writer (the tab while a sweep runs) waits instead of failing.
     conn.busy_timeout(std::time::Duration::from_secs(10))?;
     conn.execute_batch(SCHEMA)
-}
-
-/// Keys never stored: credentials and the endpoints of other services.
-pub fn is_secret(key: &str) -> bool {
-    let k = key.to_ascii_lowercase();
-    let compact: String = k.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
-    compact.contains("apikey")
-        || k.contains("secret")
-        || k.contains("password")
-        || k.contains("auth")
-        || k.ends_with("token")
-        || k.ends_with("url")
 }
 
 // ── Machine, software, model, prompt ─────────────────────────────────────

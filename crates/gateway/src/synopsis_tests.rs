@@ -351,6 +351,7 @@ fn sh2_each_model_of_the_synopsis_says_its_config() {
         options: json!({}),
         keyless: true,
         backends: vec![GatewayBackend {
+            engine_version: None,
             name: "llama.cpp-00000001".into(),
             address: ADDRESS.into(),
             state: "stopped".into(),

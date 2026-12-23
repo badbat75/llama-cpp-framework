@@ -603,6 +603,13 @@ impl Clock for Uptime {
     }
 }
 
+/// The folder of the observer's store: the unit's `StateDirectory=`.
+pub fn state_dir() -> PathBuf {
+    std::env::var_os("STATE_DIRECTORY")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("/var/lib/private-ai-observer"))
+}
+
 /// The one entry point for one connection on a unix socket: the peer's uid
 /// by `SO_PEERCRED` against `bff_uid` (a foreign peer closed unread), a read
 /// timeout of `read_timeout` so a silent peer frees its slot (`Err(Io)` of
@@ -634,6 +641,7 @@ pub fn serve_unix_with_sampler(
         members,
         clock: &Uptime,
         sampler,
+        store: &state_dir(),
     };
     // A peer of another uid is closed unread inside the core.
     serve_connection(stream, peer, bff_uid, &deps)

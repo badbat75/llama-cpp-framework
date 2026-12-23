@@ -98,6 +98,8 @@ pub struct Request<'a> {
     pub prompt_tokens: Option<u64>,
     pub completion_tokens: Option<u64>,
     pub config: Option<&'a str>,
+    pub engine_version: Option<&'a str>,
+    pub settings: Option<&'a str>,
     pub(crate) timings: Option<Timings>,
 }
 
@@ -154,6 +156,12 @@ pub fn request(fields: &Request) -> String {
     }
     if let Some(config) = fields.config {
         out.insert("config".into(), json!(value(config)));
+    }
+    if let Some(version) = fields.engine_version {
+        out.insert("engine_version".into(), json!(value(version)));
+    }
+    if let Some(settings) = fields.settings {
+        out.insert("settings".into(), json!(value(settings)));
     }
     if let Some(timings) = fields.timings {
         // The engines' own names; a time below 0 is no time.

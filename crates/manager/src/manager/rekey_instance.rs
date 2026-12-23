@@ -586,7 +586,12 @@ fn render_and_commit<S: ServiceControl>(
 fn remove_pair<S: ServiceControl>(env: &Env<'_, S>, id: &str) -> io::Result<()> {
     let _guard = lock(env.writing);
     let mut removed = false;
-    for file in [format!("models@{id}.ini"), format!("launch@{id}.ini")] {
+    let files = [
+        format!("models@{id}.ini"),
+        format!("launch@{id}.ini"),
+        format!("serves@{id}.txt"),
+    ];
+    for file in files {
         match fs::remove_file(env.config_dir.join(&file)) {
             Ok(()) => removed = true,
             Err(e) if e.kind() == io::ErrorKind::NotFound => {}

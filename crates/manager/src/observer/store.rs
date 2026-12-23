@@ -8,7 +8,7 @@
 //! aside as `metrics.db.bad` and replaced.
 
 use super::sampler::Sampler;
-use super::speeds::{Batch, Feed, Position, SERIES_MAX};
+use super::speeds::{Batch, Feed, Position, Values, SERIES_MAX};
 use pai_core::node_sample::{Bucket, History, TIERS};
 use pai_core::speeds::{Step, TIERS as SPEED_TIERS};
 use rusqlite::{params, Connection, ErrorCode, OpenFlags, OptionalExtension, Transaction};
@@ -87,7 +87,7 @@ const TABLE_HELD: &str = "CREATE TABLE buckets (\
 
 /// The speeds' tables (SH3; DATA-MODEL.md 3.2), each as SQLite holds its
 /// creating statement, which the check of an existing store compares against.
-const SPEED_TABLES: [(&str, &str); 3] = [
+const SPEED_TABLES: [(&str, &str); 4] = [
     (
         "speed_series",
         "CREATE TABLE speed_series (id INTEGER PRIMARY KEY, config TEXT NOT NULL, \
@@ -107,7 +107,16 @@ const SPEED_TABLES: [(&str, &str); 3] = [
         "CREATE TABLE speed_cursor (id INTEGER PRIMARY KEY CHECK (id = 1), \
          cursor TEXT NOT NULL, at INTEGER NOT NULL)",
     ),
+    (
+        "speed_marks",
+        "CREATE TABLE speed_marks (series INTEGER NOT NULL, at INTEGER NOT NULL, \
+         engine_version TEXT, settings TEXT, PRIMARY KEY (series, at)) WITHOUT ROWID",
+    ),
 ];
+
+/// How long a mark is kept; the newest before it stays, as the value to
+/// compare with.
+const MARKS_KEPT_S: u64 = 366 * 86_400;
 
 /// What a commit writes of the speeds: the batch read since the last one,
 /// if any, and the time the rows expire at.
@@ -209,6 +218,7 @@ fn insert_speeds(tx: &Transaction, speeds: &SpeedsCommit) -> rusqlite::Result<Op
                     s.untimed as i64,
                 ])?;
             }
+            insert_marks(tx, id, &series.values)?;
         }
         tx.execute(
             "INSERT OR REPLACE INTO speed_cursor (id, cursor, at) VALUES (1, ?1, ?2)",
@@ -221,6 +231,11 @@ fn insert_speeds(tx: &Transaction, speeds: &SpeedsCommit) -> rusqlite::Result<Op
             params![tier as i64, oldest_start(t, speeds.now_s) as i64],
         )?;
     }
+    tx.execute(
+        "DELETE FROM speed_marks WHERE at < (SELECT MAX(at) FROM speed_marks AS later \
+         WHERE later.series = speed_marks.series AND later.at < ?1)",
+        [speeds.now_s.saturating_sub(MARKS_KEPT_S) as i64],
+    )?;
     // The series past the bound go, the most silent first, with their rows;
     // then the series with no row left. Each looks rows up by their series.
     let gone: Vec<i64> = tx
@@ -238,7 +253,47 @@ fn insert_speeds(tx: &Transaction, speeds: &SpeedsCommit) -> rusqlite::Result<Op
          (SELECT 1 FROM speeds WHERE series = speed_series.id)",
         [],
     )?;
+    // A later series may take the id of one gone.
+    tx.execute(
+        "DELETE FROM speed_marks WHERE series NOT IN (SELECT id FROM speed_series)",
+        [],
+    )?;
     position(tx)
+}
+
+/// The values of the series `id` that differ from the last stored, one row at
+/// the second of the first answer that says them (SH7).
+fn insert_marks(tx: &Transaction, id: i64, said: &[(u64, Values)]) -> rusqlite::Result<()> {
+    if said.is_empty() {
+        return Ok(());
+    }
+    let mut last = tx
+        .query_row(
+            "SELECT engine_version, settings FROM speed_marks WHERE series = ?1 \
+             ORDER BY at DESC LIMIT 1",
+            [id],
+            |r| {
+                Ok(Values {
+                    engine_version: r.get(0)?,
+                    settings: r.get(1)?,
+                })
+            },
+        )
+        .optional()?;
+    for (at, values) in said {
+        let now = values
+            .clone()
+            .over(last.as_ref().unwrap_or(&Values::default()));
+        if last.as_ref() == Some(&now) {
+            continue;
+        }
+        tx.execute(
+            "INSERT OR REPLACE INTO speed_marks VALUES (?1, ?2, ?3, ?4)",
+            params![id, *at as i64, now.engine_version, now.settings],
+        )?;
+        last = Some(now);
+    }
+    Ok(())
 }
 
 /// One stored row: the series' name, the tier's index and the bucket.

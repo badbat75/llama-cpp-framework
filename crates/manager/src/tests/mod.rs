@@ -195,6 +195,8 @@ mod gw6a_exclusive_group;
 // config carries each Strata instance. One isolated phase per test in `s7a_gateway_strata.rs`.
 mod s7a_gateway_strata;
 mod s7b_journal;
+// SH7: the rows' engine version and settings. One isolated phase per test.
+mod sh7_gateway_marks;
 // S7m2 of the Strata engine (ARCHITECTURE.md "Strata as the second engine", (8)): the draws and
 // the reads over both engines' folders. One isolated phase per test in `s7m2_strata_reads.rs`.
 mod s7m2_strata_reads;
@@ -9878,5 +9880,213 @@ fn sh1_the_strata_row_carries_the_shadows_config() {
     isolated(
         "tests::sh1_the_strata_row_carries_the_shadows_config",
         crate::tests::s7a_gateway_strata::sh1_the_strata_row_carries_the_shadows_config_phase,
+    );
+}
+
+#[test]
+fn sh7_each_row_says_its_version_and_settings() {
+    isolated(
+        "tests::sh7_each_row_says_its_version_and_settings",
+        crate::tests::sh7_gateway_marks::sh7_each_row_says_its_version_and_settings_phase,
+    );
+}
+
+#[test]
+fn sh7_no_version_file_is_no_version_and_the_settings_stay() {
+    isolated(
+        "tests::sh7_no_version_file_is_no_version_and_the_settings_stay",
+        crate::tests::sh7_gateway_marks::sh7_no_version_file_is_no_version_and_the_settings_stay_phase,
+    );
+}
+
+#[test]
+fn sh7_a_changed_key_is_said_after_the_restart_and_not_before() {
+    isolated(
+        "tests::sh7_a_changed_key_is_said_after_the_restart_and_not_before",
+        crate::tests::sh7_gateway_marks::sh7_a_changed_key_is_said_after_the_restart_and_not_before_phase,
+    );
+}
+
+#[test]
+fn sh7_a_key_of_each_of_the_three_files_is_in_the_settings() {
+    isolated(
+        "tests::sh7_a_key_of_each_of_the_three_files_is_in_the_settings",
+        crate::tests::sh7_gateway_marks::sh7_a_key_of_each_of_the_three_files_is_in_the_settings_phase,
+    );
+}
+
+#[test]
+fn sh7_names_and_labels_are_not_in_the_settings() {
+    isolated(
+        "tests::sh7_names_and_labels_are_not_in_the_settings",
+        crate::tests::sh7_gateway_marks::sh7_names_and_labels_are_not_in_the_settings_phase,
+    );
+}
+
+#[test]
+fn sh7_a_secret_is_not_in_the_settings() {
+    isolated(
+        "tests::sh7_a_secret_is_not_in_the_settings",
+        crate::tests::sh7_gateway_marks::sh7_a_secret_is_not_in_the_settings_phase,
+    );
+}
+
+#[test]
+fn sh7_a_swapped_shadow_is_not_named_before_the_restart() {
+    isolated(
+        "tests::sh7_a_swapped_shadow_is_not_named_before_the_restart",
+        crate::tests::sh7_gateway_marks::sh7_a_swapped_shadow_is_not_named_before_the_restart_phase,
+    );
+}
+
+#[test]
+fn sh7_a_strata_row_says_its_version_and_settings() {
+    isolated(
+        "tests::sh7_a_strata_row_says_its_version_and_settings",
+        crate::tests::sh7_gateway_marks::sh7_a_strata_row_says_its_version_and_settings_phase,
+    );
+}
+
+#[test]
+fn sh7_a_swapped_strata_shadow_is_not_named_before_the_restart() {
+    isolated(
+        "tests::sh7_a_swapped_strata_shadow_is_not_named_before_the_restart",
+        crate::tests::sh7_gateway_marks::sh7_a_swapped_strata_shadow_is_not_named_before_the_restart_phase,
+    );
+}
+
+#[test]
+fn sh7_no_secret_name_in_any_file_moves_the_settings() {
+    isolated(
+        "tests::sh7_no_secret_name_in_any_file_moves_the_settings",
+        crate::tests::sh7_gateway_marks::sh7_no_secret_name_in_any_file_moves_the_settings_phase,
+    );
+}
+
+#[test]
+fn sh7_a_key_that_only_looks_like_a_secrets_is_in_the_settings() {
+    isolated(
+        "tests::sh7_a_key_that_only_looks_like_a_secrets_is_in_the_settings",
+        crate::tests::sh7_gateway_marks::sh7_a_key_that_only_looks_like_a_secrets_is_in_the_settings_phase,
+    );
+}
+
+#[test]
+fn sh7_the_render_writes_who_the_pair_is() {
+    isolated(
+        "tests::sh7_the_render_writes_who_the_pair_is",
+        crate::tests::sh7_gateway_marks::sh7_the_render_writes_who_the_pair_is_phase,
+    );
+}
+
+#[test]
+fn sh7_a_package_installed_under_a_running_engine_is_not_its_version() {
+    isolated(
+        "tests::sh7_a_package_installed_under_a_running_engine_is_not_its_version",
+        crate::tests::sh7_gateway_marks::sh7_a_package_installed_under_a_running_engine_is_not_its_version_phase,
+    );
+}
+
+#[test]
+fn sh7_a_shadow_swapped_for_one_with_the_same_keys_is_the_new_one_at_once() {
+    isolated(
+        "tests::sh7_a_shadow_swapped_for_one_with_the_same_keys_is_the_new_one_at_once",
+        crate::tests::sh7_gateway_marks::sh7_a_shadow_swapped_for_one_with_the_same_keys_is_the_new_one_at_once_phase,
+    );
+}
+
+#[test]
+fn sh7_a_renamed_shadow_not_restarted_has_no_config() {
+    isolated(
+        "tests::sh7_a_renamed_shadow_not_restarted_has_no_config",
+        crate::tests::sh7_gateway_marks::sh7_a_renamed_shadow_not_restarted_has_no_config_phase,
+    );
+}
+
+#[test]
+fn sh7_a_change_the_fit_check_refuses_names_the_last_good_pair() {
+    isolated(
+        "tests::sh7_a_change_the_fit_check_refuses_names_the_last_good_pair",
+        crate::tests::sh7_gateway_marks::sh7_a_change_the_fit_check_refuses_names_the_last_good_pair_phase,
+    );
+}
+
+#[test]
+fn sh7_a_running_instance_with_no_applied_says_nothing() {
+    isolated(
+        "tests::sh7_a_running_instance_with_no_applied_says_nothing",
+        crate::tests::sh7_gateway_marks::sh7_a_running_instance_with_no_applied_says_nothing_phase,
+    );
+}
+
+#[test]
+fn sh7_an_instance_launched_before_the_upgrade_is_named_at_once() {
+    isolated(
+        "tests::sh7_an_instance_launched_before_the_upgrade_is_named_at_once",
+        crate::tests::sh7_gateway_marks::sh7_an_instance_launched_before_the_upgrade_is_named_at_once_phase,
+    );
+}
+
+#[test]
+fn sh7_an_instance_already_waiting_at_the_upgrade_says_nothing() {
+    isolated(
+        "tests::sh7_an_instance_already_waiting_at_the_upgrade_says_nothing",
+        crate::tests::sh7_gateway_marks::sh7_an_instance_already_waiting_at_the_upgrade_says_nothing_phase,
+    );
+}
+
+#[test]
+fn sh7_an_oversized_applied_file_is_refused() {
+    isolated(
+        "tests::sh7_an_oversized_applied_file_is_refused",
+        crate::tests::sh7_gateway_marks::sh7_an_oversized_applied_file_is_refused_phase,
+    );
+}
+
+#[test]
+fn sh7_a_hostile_applied_file_names_nothing() {
+    isolated(
+        "tests::sh7_a_hostile_applied_file_names_nothing",
+        crate::tests::sh7_gateway_marks::sh7_a_hostile_applied_file_names_nothing_phase,
+    );
+}
+
+#[test]
+fn sh7_serves_goes_with_its_instance() {
+    isolated(
+        "tests::sh7_serves_goes_with_its_instance",
+        crate::tests::sh7_gateway_marks::sh7_serves_goes_with_its_instance_phase,
+    );
+}
+
+#[test]
+fn sh7_a_star_key_the_section_sets_again_does_not_count() {
+    isolated(
+        "tests::sh7_a_star_key_the_section_sets_again_does_not_count",
+        crate::tests::sh7_gateway_marks::sh7_a_star_key_the_section_sets_again_does_not_count_phase,
+    );
+}
+
+#[test]
+fn sh7_the_port_bind_and_hostname_are_not_in_the_settings() {
+    isolated(
+        "tests::sh7_the_port_bind_and_hostname_are_not_in_the_settings",
+        crate::tests::sh7_gateway_marks::sh7_the_port_bind_and_hostname_are_not_in_the_settings_phase,
+    );
+}
+
+#[test]
+fn sh7_a_waiting_strata_instance_keeps_what_was_launched() {
+    isolated(
+        "tests::sh7_a_waiting_strata_instance_keeps_what_was_launched",
+        crate::tests::sh7_gateway_marks::sh7_a_waiting_strata_instance_keeps_what_was_launched_phase,
+    );
+}
+
+#[test]
+fn sh7_a_strata_instance_launched_before_the_upgrade() {
+    isolated(
+        "tests::sh7_a_strata_instance_launched_before_the_upgrade",
+        crate::tests::sh7_gateway_marks::sh7_a_strata_instance_launched_before_the_upgrade_phase,
     );
 }

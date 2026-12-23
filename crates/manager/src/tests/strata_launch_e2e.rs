@@ -139,7 +139,7 @@ pub(crate) fn s6b_8_the_launch_command_runs_and_the_server_reads_ready() {
     server.join().expect("listener thread");
 }
 
-/// SA1.1: the launch leaves `applied` with three lines: the SHA-256 of `run@default.json`, then
+/// SA1.1: the launch leaves `applied` with, first, the SHA-256 of `run@default.json`, then
 /// the `--host` and the `--port` its argv passes.
 pub(crate) fn sa1_1_the_launch_records_its_digest_and_the_address_it_passes_phase() {
     let dir = tempfile::tempdir().expect("tempdir");
@@ -150,8 +150,12 @@ pub(crate) fn sa1_1_the_launch_records_its_digest_and_the_address_it_passes_phas
     let lines = applied_lines();
     assert_eq!(
         lines.len(),
-        3,
-        "SA1.1: applied holds three lines: {lines:?}"
+        4,
+        "SA1.1: applied holds three lines and the one model's: {lines:?}"
+    );
+    assert!(
+        lines[3].starts_with("model swift-27b ") && lines[3].ends_with(" Swift 27B"),
+        "SH (5): line 4 names the model launched: {lines:?}"
     );
     assert_eq!(
         lines[0].len(),
@@ -192,8 +196,12 @@ pub(crate) fn sa1_2_a_bind_all_record_writes_the_wildcard_phase() {
     let lines = applied_lines();
     assert_eq!(
         lines.len(),
-        3,
-        "SA1.2: applied holds three lines: {lines:?}"
+        4,
+        "SA1.2: applied holds three lines and the one model's: {lines:?}"
+    );
+    assert!(
+        lines[3].starts_with("model swift-27b ") && lines[3].ends_with(" Swift 27B"),
+        "SH (5): line 4 names the model launched: {lines:?}"
     );
     assert_eq!(
         lines[1],

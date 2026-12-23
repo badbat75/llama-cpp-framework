@@ -219,3 +219,5 @@ the isolated e2e phases, `PAI_TEST_ISOLATED_BOUND_MS`) is in `crates/README.md` 
 - A slice that changes when the gateway reads the engines reruns `tests/lt1b_speeds.rs` whole: its read counts pin the rule.
 - A new route the traffic window reads needs a default answer in `fakeBff`, and moves the Tab pins in GatewayTree132 and GatewaySynopsisLive111b too.
 - A new `observer::Deps` field breaks literals in five test files: `tests`, `m2_tests`, `m3_tests`, `lv2f_tests`, `runtime_tests`.
+- In ux/check.js `count: 0` never passes (`nth(-1)`): absence is `absent: true`.
+- A test of a running instance's configuration needs a real launch record (`applied`, and `serves@` through the render pass), not only the files.

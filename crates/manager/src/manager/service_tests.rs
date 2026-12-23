@@ -1252,6 +1252,7 @@ pub(crate) fn manager_e2e() {
             set(&[
                 "instances.ini",
                 "server@default.ini",
+                "serves@default.txt",
                 "models.ini",
                 "models@default.ini",
                 // The pair the apply writes: the launch file beside the render
@@ -3005,7 +3006,8 @@ pub(crate) fn manager_checks_e2e() {
                 "launch@default.ini",
                 "models.ini",
                 "models@default.ini",
-                "server@default.ini"
+                "server@default.ini",
+                "serves@default.txt"
             ],
             "no temp file left"
         );
@@ -3225,7 +3227,9 @@ pub(crate) fn manager_checks_e2e() {
                 "models@default.ini",
                 "models@lan-2.ini",
                 "server@default.ini",
-                "server@lan-2.ini"
+                "server@lan-2.ini",
+                "serves@default.txt",
+                "serves@lan-2.txt",
             ],
             "one pair per instance, beside the pool"
         );
@@ -8609,6 +8613,10 @@ pub(crate) fn manager_instance_crud_e2e() {
                 "launch@lan-3.ini",
                 "launch@newone.ini",
                 "models@lan-3.ini",
+                "serves@default.txt",
+                "serves@lan-2.txt",
+                "serves@lan-3.txt",
+                "serves@newone.txt",
             ]
             .iter()
             .map(|name| name.to_string()),
@@ -11456,7 +11464,8 @@ pub(crate) fn manager_write_file_if_e2e() {
                 "launch@default.ini",
                 "models.ini",
                 "models@default.ini",
-                "server@default.ini"
+                "server@default.ini",
+                "serves@default.txt"
             ],
             "exactly the files written (the record of the instance, the pool, and \
              the server write's render of the instance's presets file and of its \
@@ -11836,7 +11845,8 @@ pub(crate) fn manager_write_file_if_e2e() {
                 "instances.ini",
                 "launch@slow.ini",
                 "models@slow.ini",
-                "server@slow.ini"
+                "server@slow.ini",
+                "serves@slow.txt",
             ],
             "no temp file left; the landed write renders the instance's presets file \
              and its launch"
@@ -15925,7 +15935,15 @@ pub(crate) fn manager_model_profile_delete_e2e() {
             kept,
             "and no render moves: an unlisted profile is in none of them"
         );
-        assert_eq!(listing(), before, "no new file, and no temp file left");
+        // The pass names who each standing pair is; the hand-seeded tree had not.
+        let mut listed = before.clone();
+        listed.extend(["default", "lan-2", "lan-3"].map(|id| format!("serves@{id}.txt")));
+        listed.sort();
+        assert_eq!(
+            listing(),
+            listed,
+            "no other new file, and no temp file left"
+        );
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -17721,8 +17739,39 @@ fn ip2_tree(root: &std::path::Path, sys: &std::path::Path) -> Vec<(String, Strin
     let root = root.to_string_lossy().into_owned();
     ip2_tree_raw(sys)
         .into_iter()
-        .map(|(name, text)| (name, text.replace(root.as_str(), "<root>")))
+        .map(|(name, text)| {
+            let text = ip2_serves_placeheld(sys, &name, text);
+            (name, text.replace(root.as_str(), "<root>"))
+        })
         .collect()
+}
+
+/// `serves@<id>.txt` names its pair by digest, and its models by a hash, both
+/// over texts that hold the tree's own folder, so two trees never agree on the
+/// bytes. The digest is spelled `<pair>` only when it IS the pair beside it, so a
+/// stale file still differs; each settings hash is spelled `<settings>`.
+#[cfg(test)]
+fn ip2_serves_placeheld(sys: &std::path::Path, name: &str, text: String) -> String {
+    let Some(id) = name
+        .strip_prefix("serves@")
+        .and_then(|n| n.strip_suffix(".txt"))
+    else {
+        return text;
+    };
+    let pair = crate::manager::service::pair_digest_in(sys, id);
+    let mut out = String::new();
+    for (at, line) in text.lines().enumerate() {
+        let fields: Vec<&str> = line.splitn(4, ' ').collect();
+        match fields.as_slice() {
+            _ if at == 0 && Some(line) == pair.as_deref() => out.push_str("<pair>"),
+            ["model", config, _, served] => {
+                out.push_str(&format!("model {config} <settings> {served}"))
+            }
+            _ => out.push_str(line),
+        }
+        out.push('\n');
+    }
+    out
 }
 
 /// The names the two tree listings do not agree on: a file one of them has and

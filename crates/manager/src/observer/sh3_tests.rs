@@ -14,13 +14,13 @@ use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
 /// 10:00:00 UTC of a day, and that day's start.
-const T: u64 = 1_800_007_200;
-const DAY: u64 = T - 36_000;
-const NOW: u64 = T + 60;
-const A: &str = "aaaaaaaa";
-const B: &str = "bbbbbbbb";
-const I1: &str = "llama.cpp-11111111";
-const I2: &str = "strata-22222222";
+pub(super) const T: u64 = 1_800_007_200;
+pub(super) const DAY: u64 = T - 36_000;
+pub(super) const NOW: u64 = T + 60;
+pub(super) const A: &str = "aaaaaaaa";
+pub(super) const B: &str = "bbbbbbbb";
+pub(super) const I1: &str = "llama.cpp-11111111";
+pub(super) const I2: &str = "strata-22222222";
 
 const FAKE: &str = r#"dir=$1; shift
 printf '%s\n' "$*" >> "$dir/argv"
@@ -39,7 +39,7 @@ fi
 "#;
 
 /// The gateway's message of one good answer, ended at `T + 12`.
-fn msg() -> Value {
+pub(super) fn msg() -> Value {
     json!({"event": "request", "route": "/v1/chat/completions", "status": 200,
         "outcome": "done", "ms": 13_000, "model": "alpha", "backend": I1, "config": A,
         "prompt_n": 900, "prompt_ms": 3000.0, "cache_n": 100,
@@ -47,7 +47,7 @@ fn msg() -> Value {
 }
 
 /// `msg()` with `fields` over it; a `null` removes the field.
-fn with(fields: Value) -> Value {
+pub(super) fn with(fields: Value) -> Value {
     let mut m = msg();
     let map = m.as_object_mut().unwrap();
     for (k, v) in fields.as_object().unwrap() {
@@ -61,7 +61,7 @@ fn with(fields: Value) -> Value {
 }
 
 /// A good answer reading `tokens` in `secs` seconds and writing nothing.
-fn reading(config: &str, tokens: u64, secs: u64) -> Value {
+pub(super) fn reading(config: &str, tokens: u64, secs: u64) -> Value {
     with(
         json!({"config": config, "ms": secs * 1000, "prompt_n": tokens,
         "prompt_ms": secs * 1000, "cache_n": 0, "predicted_n": null, "predicted_ms": null}),
@@ -75,19 +75,19 @@ fn entry(cursor: &str, at_s: u64, message: &str) -> String {
     .to_string()
 }
 
-fn line(cursor: &str, at_s: u64, message: Value) -> String {
+pub(super) fn line(cursor: &str, at_s: u64, message: Value) -> String {
     entry(cursor, at_s, &message.to_string())
 }
 
-struct Node {
-    tmp: tempfile::TempDir,
-    store: PathBuf,
-    feed: Arc<Feed>,
+pub(super) struct Node {
+    pub(super) tmp: tempfile::TempDir,
+    pub(super) store: PathBuf,
+    pub(super) feed: Arc<Feed>,
     committer: Committer,
-    now: u64,
+    pub(super) now: u64,
 }
 
-fn sampler() -> Sampler {
+pub(super) fn sampler() -> Sampler {
     let reader: Reader = Box::new(|_, _| Sample {
         gpus: Vec::new(),
         ram: Ok(RamUse {
@@ -100,7 +100,7 @@ fn sampler() -> Sampler {
 }
 
 impl Node {
-    fn new() -> Node {
+    pub(super) fn new() -> Node {
         let tmp = tempfile::tempdir().unwrap();
         let store = tmp.path().join("state");
         std::fs::create_dir(&store).unwrap();
@@ -123,17 +123,17 @@ impl Node {
     }
 
     /// The observer stops and starts again over the same store.
-    fn restart(&mut self) {
+    pub(super) fn restart(&mut self) {
         (self.feed, self.committer) = Node::open(&self.store, self.now);
     }
 
-    fn journal(&self, lines: &[String]) {
+    pub(super) fn journal(&self, lines: &[String]) {
         let mut text = lines.join("\n");
         text.push('\n');
         std::fs::write(self.tmp.path().join("entries"), text).unwrap();
     }
 
-    fn reader(&self) -> JournalReader {
+    pub(super) fn reader(&self) -> JournalReader {
         JournalReader {
             program: "/bin/sh".into(),
             prefix: [
@@ -160,7 +160,7 @@ impl Node {
     }
 
     /// One minute: the read, then the commit.
-    fn minute(&mut self) {
+    pub(super) fn minute(&mut self) {
         self.read();
         self.commit();
     }
@@ -174,7 +174,11 @@ impl Node {
             .collect()
     }
 
-    fn query<R>(&self, sql: &str, map: impl Fn(&rusqlite::Row) -> rusqlite::Result<R>) -> Vec<R> {
+    pub(super) fn query<R>(
+        &self,
+        sql: &str,
+        map: impl Fn(&rusqlite::Row) -> rusqlite::Result<R>,
+    ) -> Vec<R> {
         let path = self.store.join(store::FILE);
         let Ok(conn) = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE) else {
             return Vec::new();

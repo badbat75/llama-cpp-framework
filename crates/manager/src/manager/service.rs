@@ -12,6 +12,7 @@
 //! itself, and runs the action without asking polkit, whose subject is the
 //! caller and not the user.
 
+use super::gateway::{engine_version, served_profiles, serves_text, ServedProfiles};
 use crate::server_cfg::ServerConfig;
 use pai_core::checks::FETCH_KEYS;
 use pai_core::engine::Engine;
@@ -1981,7 +1982,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
 
     /// The config folder of `engine`: the folders [`Self::with_engine_dirs`] handed, else the
     /// production ones.
-    fn engine_dir(&self, engine: Engine) -> std::path::PathBuf {
+    pub(super) fn engine_dir(&self, engine: Engine) -> std::path::PathBuf {
         match (&self.engine_dirs, engine) {
             (Some((llama, _)), Engine::LlamaCpp) => llama.clone(),
             (Some((_, strata)), Engine::Strata) => strata.clone(),
@@ -7866,6 +7867,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                     crate::launch::instance_launch_ini_in(&dir, id)
                         .ok_or(ManagerError::InvalidId)?,
                 );
+                pair.push(serves_file(&dir, id));
             }
             for path in pair {
                 match std::fs::remove_file(&path) {
@@ -9070,6 +9072,15 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         // already holds its text is rewritten.
         let migrated = record_is_migrated(&record);
         let mut failures = Vec::new();
+        let served = served_profiles(&on_disk("instance-profiles.ini"), &names);
+        // Who the pair of `id` is, beside it; a write that fails costs the
+        // speed history its names and nothing else.
+        let name_pair = |id: &str| {
+            let profile = record_key(&record, id, "InstanceProfile").unwrap_or_default();
+            if let Err(e) = write_serves(&dir, id, &profile, &served, &*self.group) {
+                eprintln!("{}: {e}", serves_file(&dir, id).display());
+            }
+        };
         let ids: std::collections::BTreeSet<String> = pai_core::ini::parse_sections(&record)
             .into_iter()
             .map(|section| section.id)
@@ -9101,6 +9112,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             // always rendered it (IP2 review D4b).
             let same = pair_stands(&dir, &id, &pair);
             if migrated && same {
+                name_pair(&id);
                 continue;
             }
             // The fit checks of this one instance's pair: a render that does not
@@ -9132,8 +9144,9 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                     ),
                     None => Ok(()),
                 });
-            if let Err(e) = written {
-                failures.push((id, io(e)));
+            match written {
+                Ok(()) => name_pair(&id),
+                Err(e) => failures.push((id, io(e))),
             }
         }
         // The rows the reads answer until the next pass: this pass's keyed
@@ -10823,7 +10836,7 @@ fn node_models_dir() -> Option<pai_core::node_config::NodeModelsDir> {
 /// The file of the server profile the instance `id` names:
 /// `server@<profile>.ini`, `None` when the section names no profile.
 /// Read from the record and the instance profile pool of the config folder `dir`.
-fn profile_file_in(dir: &std::path::Path, id: &str) -> Option<std::path::PathBuf> {
+pub(super) fn profile_file_in(dir: &std::path::Path, id: &str) -> Option<std::path::PathBuf> {
     server_profile_path(dir, &crate::paths::instance_server_profile_in(dir, id)?)
 }
 
@@ -13338,18 +13351,60 @@ pub(super) fn read_applied(engine: pai_core::engine::Engine, id: &str) -> Option
     let path = applied_file_of(engine, id)?;
     #[cfg(unix)]
     {
-        use std::io::Read as _;
-        let mut text = String::new();
-        open_applied(&path, nix::fcntl::OFlag::O_RDONLY)
-            .ok()?
-            .read_to_string(&mut text)
-            .ok()?;
-        Some(text)
+        read_capped(open_applied(&path, nix::fcntl::OFlag::O_RDONLY).ok()?)
     }
     #[cfg(not(unix))]
     {
-        std::fs::read_to_string(path).ok()
+        read_capped(std::fs::File::open(path).ok()?)
     }
+}
+
+/// The largest `applied` that is read, a longer one refused: it belongs to the
+/// instance's account.
+const APPLIED_MAX: u64 = 64 * 1024;
+
+fn read_capped(file: std::fs::File) -> Option<String> {
+    use std::io::Read as _;
+    let mut text = String::new();
+    file.take(APPLIED_MAX + 1).read_to_string(&mut text).ok()?;
+    (text.len() as u64 <= APPLIED_MAX).then_some(text)
+}
+
+/// `serves@<id>.txt` in the engine's config folder `dir`: who the pair of
+/// llama.cpp instance `id` is (DATA-MODEL.md). No part of the pair's digest,
+/// and read by no engine.
+pub(super) fn serves_file(dir: &std::path::Path, id: &str) -> std::path::PathBuf {
+    dir.join(format!("serves@{id}.txt"))
+}
+
+/// Writes [`serves_file`] for the pair of `id` that is on disk, when its text
+/// differs.
+fn write_serves(
+    dir: &std::path::Path,
+    id: &str,
+    profile: &str,
+    served: &ServedProfiles,
+    group: &dyn FileGroup,
+) -> std::io::Result<()> {
+    let Some(digest) = pair_digest_in(dir, id) else {
+        return Ok(());
+    };
+    let read = |path: Option<std::path::PathBuf>| {
+        path.and_then(|path| std::fs::read_to_string(path).ok())
+            .unwrap_or_default()
+    };
+    let text = serves_text(
+        &digest,
+        &read(crate::paths::instance_models_in(dir, id)),
+        &read(crate::launch::instance_launch_ini_in(dir, id)),
+        profile,
+        served,
+    );
+    let file = serves_file(dir, id);
+    if std::fs::read_to_string(&file).is_ok_and(|held| held == text) {
+        return Ok(());
+    }
+    write_served_file(&file, &ConfigFile::Models, &text, group)
 }
 
 /// The digest of the inputs a start of Strata instance `id` would run with now
@@ -13357,7 +13412,10 @@ pub(super) fn read_applied(engine: pai_core::engine::Engine, id: &str) -> Option
 /// own gather reads, the host resolved over `interfaces` as the launch resolves it, with no wait.
 /// `None` when the gather misses (no install folder, a file that does not read, a backend not
 /// installed, a `Bind` resolving to no address): a row the manager cannot judge.
-fn strata_inputs_now(id: &str, interfaces: &[pai_core::bind::Interface]) -> Option<String> {
+pub(super) fn strata_inputs_now(
+    id: &str,
+    interfaces: &[pai_core::bind::Interface],
+) -> Option<String> {
     use pai_core::{bind, strata_cfg};
     let gathered = super::strata_gather(id).ok()?;
     let choice = bind::parse(&gathered.bind_text).ok()?;
@@ -13406,7 +13464,7 @@ pub fn pair_digest(id: &str) -> Option<String> {
 }
 
 /// [`pair_digest`] over the config folder `dir`.
-fn pair_digest_in(dir: &std::path::Path, id: &str) -> Option<String> {
+pub(super) fn pair_digest_in(dir: &std::path::Path, id: &str) -> Option<String> {
     let models = std::fs::read(crate::paths::instance_models_in(dir, id)?).ok()?;
     let launch = std::fs::read(crate::launch::instance_launch_ini_in(dir, id)?).unwrap_or_default();
     Some(digest_of(&models, &launch))
@@ -13429,7 +13487,7 @@ pub fn applied_digest(id: &str) -> Option<String> {
 }
 
 /// [`applied_digest`] of `engine`'s instance `id`.
-fn applied_digest_of(engine: pai_core::engine::Engine, id: &str) -> Option<String> {
+pub(super) fn applied_digest_of(engine: pai_core::engine::Engine, id: &str) -> Option<String> {
     let text = read_applied(engine, id)?;
     let hex = text.lines().next()?.trim().to_ascii_lowercase();
     (!hex.is_empty()).then_some(hex)
@@ -13480,11 +13538,24 @@ fn write_applied_in(dir: &std::path::Path, id: &str) -> std::io::Result<()> {
     let (file, digest) = applied_file(id)
         .zip(pair_digest_in(dir, id))
         .ok_or_else(|| std::io::Error::from(std::io::ErrorKind::NotFound))?;
+    // What names this launch in the speeds' history: the engine's version, and
+    // the models of the pair when `serves@` is of this very pair.
+    let serves = std::fs::read_to_string(serves_file(dir, id)).unwrap_or_default();
+    let models = serves
+        .split_once('\n')
+        .filter(|(first, _)| *first == digest)
+        .map_or("", |(_, lines)| lines);
+    let names = named(Engine::LlamaCpp, models);
     let text = match launched_address(dir, id) {
-        Some((host, port)) => applied_text(&digest, &host, &port),
+        Some((host, port)) => applied_text(&digest, &host, &port) + &names,
         None => {
             eprintln!("{}", super::applied_no_address_note(id));
-            digest
+            // The address lines stay, empty, before the names.
+            if names.is_empty() {
+                digest
+            } else {
+                applied_text(&digest, "", "") + &names
+            }
         }
     };
     if let Some(dir) = file.parent() {
@@ -13497,14 +13568,28 @@ fn write_applied_in(dir: &std::path::Path, id: &str) -> std::io::Result<()> {
 /// state folder: the digest of the launch's inputs (`strata_cfg::inputs_digest`), the host and the
 /// port the launch passes to the engine, as [`write_applied`] writes them for llama.cpp. The caller
 /// logs a failure and starts the engine anyway.
-pub fn write_strata_applied(id: &str, digest: &str, host: &str, port: u16) -> std::io::Result<()> {
+pub fn write_strata_applied(
+    id: &str,
+    digest: &str,
+    host: &str,
+    port: u16,
+    model_line: &str,
+) -> std::io::Result<()> {
     let file = applied_file_of(pai_core::engine::Engine::Strata, id)
         .ok_or_else(|| std::io::Error::from(std::io::ErrorKind::NotFound))?;
-    let text = applied_text(digest, host, &port.to_string());
+
+    let text = applied_text(digest, host, &port.to_string()) + &named(Engine::Strata, model_line);
     if let Some(dir) = file.parent() {
         std::fs::create_dir_all(dir)?;
     }
     std::fs::write(&file, text)
+}
+
+/// The lines `applied` holds after the address: the installed version of
+/// `engine` and the `model` lines.
+fn named(engine: Engine, models: &str) -> String {
+    let version = engine_version(engine).map_or_else(String::new, |v| format!("version {v}\n"));
+    version + models
 }
 
 /// The lowercase hex of the digest bytes, the shape every digest file carries.

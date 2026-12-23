@@ -776,6 +776,7 @@ fn router_with_policy(
             timeout,
             sessions.clone(),
             gateway,
+            observer.clone(),
             stream_slots.clone(),
         ))
         .merge(log_routes(

@@ -4848,7 +4848,7 @@ unknown bff account is refused everything, as today.
 
 **Can wait**: the director's gateways on other machines, the engine's own queue (`/slots`).
 
-### The history of the engines' speeds, and the live charts (SH, `PLAN.md` step 53, user 2026-12-23): designed 2026-12-23; SH1 and SH2 (7020b09d), SH3 (6feac0af) and SH5 (9e3acd44) built, the rest not
+### The history of the engines' speeds, and the live charts (SH, `PLAN.md` step 53, user 2026-12-23): designed 2026-12-23; SH1 and SH2 (7020b09d), SH3 (6feac0af), SH5 (9e3acd44), SH4 and SH7 (2026-12-23) built, the rest not
 
 The user: keep over time the tokens per second of prefill and of generation, for each configuration, engine and instance; in the gateway's view one chart of each
 per configuration, the last 5 minutes with a point every 5 s; a click opens the history. This is the data; the designer draws it.
@@ -4945,9 +4945,35 @@ What is lost is real (529 of 1 777 above) but is mostly our own benchmarks, whic
 - **An instance that serves several configurations at once**: each has its own chart, a request counting only for its own. They slow each other down, and both charts show it: that is what happened, not an error.
 - **The same model in two instance profiles is two configurations**, on purpose: placement is what one wants to compare. Never summed over an engine: a mean of different models says nothing.
 - **Deleted**: its history stays until it expires, listed as no longer there. A new Shadow with the same name is a new id, a new history.
-- **A change of settings or of engine version** is marked, not split (SH7). The manager adds to the row `engineVersion` and, per model, `settings`: 8 hex digits of a SHA-256 over the Shadow's, the model profile's and the server profile's keys, names, labels and tags left out; both absent while the instance waits for a restart, since
-  the running engine is not what the files say. The line carries them and the observer stores a mark when one differs from the last. The page draws a thin line there. Without it a jump in the chart cannot be told from luck, and it cannot be added to the past.
+- **A change of settings or of engine version** is marked, not split (SH7). The manager adds to the row `engineVersion` and, per model, `settings`: 8 hex digits of a SHA-256 over the keys that model launches with, as "What names the running engine" below says. The line carries them and the observer stores a mark when one differs from the last. The page draws a thin line there. Without it a jump in the chart cannot be told from luck, and it cannot be added to the past.
 - A gateway with no `config` (an older manager) writes no history.
+
+**What names the running engine** (decided 2026-12-23, in the review of SH7). The rule: **a running instance is named by what was launched, never by the files as they are now; when that is not known, the field is absent.** The files differ from it in
+three ways (read in the code): a setting changed (`pair_moved` compares the digest of the whole pair, so one key of one model, or the port, moves every model of the instance); the served Shadow swapped; and a change the fit check refused,
+where the sources hold the new text while the pair on disk is still the last good one, so `pair_moved` is false, and a restart launches the old pair again. The first draft dropped `config` in the first two, which loses days of history, and named
+the refused configuration in the third.
+
+| Option | For | Against |
+|---|---|---|
+| A. Derive from the sources, absent while `pair_moved` | nothing stored | loses the first two cases, wrong in the third, and a restart does not cure it |
+| B. The launch reads the sources and records the ids | one writer | still wrong in the third case: the sources are not what it launches |
+| **C. The manager writes who a pair is beside the pair; the launch copies it into `applied`** (chosen) | right in all three; an instance launched before the upgrade is named at once when its pair still stands | one small file for each llama.cpp instance |
+
+- **`serves@<id>.txt`** (llama.cpp), written by the render pass beside the pair, 0644 `root`, only for a pair that stands or was just written, never for a refused one: line 1 the pair's digest (`pair_digest_in`), then one line per model,
+  `model <config> <settings> <served name>` (the name last, since it may hold spaces). Rewritten when its text differs, also where the pass skips an unchanged pair: two Shadows with the same keys give the same pair and another id. It is not in the
+  pair's digest, so the upgrade makes no instance read "restart pending", and no engine reads it, so the invariant "an engine never sees a profile id" holds. Removed with the instance.
+- **`applied`** keeps its first three lines and gains `version <v>`, the engine's installed version, and the `model` lines. llama.cpp's launch copies those of `serves@` when its line 1 is the digest it records; Strata's launch, which has no pair and no
+  fit check, writes them from what it gathered. A record with no address keeps lines 2 and 3 empty, which `launched_address` must go on reading as none. Fail-soft as today; `restamp_applied` already keeps the rest.
+- **The row of a running instance.** `config` and `settings`: from `serves@` when its line 1 equals `applied`'s; else from the `model` line of `applied` with that served name; else absent. For Strata: from its files when `applied`'s digest is the inputs'
+  digest now, else from the one `model` line of `applied`, whatever the name. `engineVersion`: the `version` of `applied`, else absent; never the installed one, which a package can change under a running engine. **A stopped instance**: `serves@` (Strata: its files)
+  and the installed version, what its next start would launch. `pair_moved` no longer decides any of the three.
+- **A renamed Shadow, not yet restarted**: the row lists the new name, which the running engine does not serve, so it has no `config`; no good answer comes under it, and nothing is lost.
+- **Launched before the upgrade**: the pass at the manager's start writes `serves@`, so an instance whose pair still stands is named at once, without a restart. One already waiting for a restart, or with a refused change, has no `config` until its next
+  start or until the refused change is gone. No instance launched before has `engineVersion` until its next start; a value first known is no mark. This is the only history lost, once.
+- **`settings` is made from the pair, not from the sources**: the keys of the render's `[*]`, those of the model's section over them, and the launch file's `[Server]` apart. So **`[*]` is in**: it changes what each model launches with, and a key of it that the
+  section sets again makes no mark, since nothing changes. Left out: names, labels, tags and secrets, as coded, and `Bind`, `Hostname` and `Port`, which move no speed. Strata has no `[*]`: the model profile's keys, the Shadow's over them, the server profile's apart.
+- **Trust.** `applied` belongs to the instance's account: it is read as today (no link followed), at most 64 KiB, and each value is taken only in its own form (8 hex digits twice, a version), else absent. An engine that lies there can only spoil the speed history, which its
+  own timings already let it do.
 
 **(6) Bounds**
 
@@ -5015,14 +5041,17 @@ and 1 day steps are worth it. The oldest lines go when journald needs their room
 - **SH2, the line** (`pai-gateway` `state.rs`, `line.rs`, `log.rs`, `lib.rs` for the routes' `config`; `pai-bff` `gateway_routes.rs`). Done when, with a fake engine: an answer's five timings and `config` are in its line, streamed or not; `usage` alone gives `config` and no timing; `5.0`, `-3` and a negative `_ms` are absent; a Shadow renamed while its answer runs keeps its id; the line holds no new text; `/metrics` unchanged.
 - **SH3, the observer keeps them** (built, 6feac0af) (`pai-core` new `speeds.rs` for the steps and the spread; `pai-manager` `observer/speeds.rs` new, `store.rs`, `manager.rs`). Done when: an answer ended at 10:00:12 with 900 tokens read in 3 s and 101 written in 10 s gives, in the 5 s steps, 300 tokens at 09:59:55 and 600 at 10:00:00 read, and 30, 50 and 20 written at 10:00:00, :05 and :10, so 300 t/s and 10 t/s;
   100 tokens in 1 s and 100 in 4 s in one step are 40 t/s, not 62.5; a stop between the read and the commit, and one after it, end in the same sums; a cursor the journal has dropped counts no line twice; a store of today opens with its `buckets` kept; a lost store is rebuilt from the given lines; the 129th series removes the most silent; expired rows go; a blocked `journalctl` leaves the 1 s samples on time.
-- **SH4, the history's route** (`pai-manager` `observer/mod.rs`; `pai-bff` new `gateway_speeds.rs`). Done when: the table of (7) row by row; two instances of one configuration answer one series of their sums, and `instance=` one; a step without work is `null`, and each array has the places of (7), all `null` in a range with no work; 100 tokens in 1 s in one step and 100 in 4 s in another average 40 t/s; `context` is weighted by time; `poll=1` leaves the idle limit where it was; the Windows build answers 503.
+- **SH4, the history's route** (built, 2026-12-23) (`pai-manager` `observer/mod.rs`; `pai-bff` new `gateway_speeds.rs`). Done when: the table of (7) row by row; two instances of one configuration answer one series of their sums, and `instance=` one; a step without work is `null`, and each array has the places of (7), all `null` in a range with no work; 100 tokens in 1 s in one step and 100 in 4 s in another average 40 t/s; `context` is weighted by time; `poll=1` leaves the idle limit where it was; the Windows build answers 503.
 - **SH5, the live points** (built, 9e3acd44) (`pai-gateway` `speed.rs`, `traffic.rs`, `line.rs`, `admin.rs`; `pai-bff` `gateway_speeds.rs`). Can go before SH3 and SH4. Done when, on a paused clock: with nobody watching, a request under way is read each 2 s and an idle or sleeping model never; two requests at 40 t/s give 40; one that reads beside one that writes gives both charts their own; an answer of 1 s fills its step at its end and does not touch a step with a live reading;
   silence is `null`; 60 points, the last still filling; after a restart they are empty; one configuration on two instances is one series. The live figures of (2b) and (2c) unchanged.
 - **SH6, the proof on this node** (sys-admin, after SH5's deploy; generations need the user's go-ahead). As GM4: one prompt, fixed seed, 1 000 tokens, through the gateway with its reading on and straight to the port with none, A B B A, three times, on each engine. Done when the medians are within A's own spread and 1 %; else a reading each 5 s while nobody watches.
-- **SH7, the marks** (accepted by the user, right after SH4) (`pai-manager` `manager/gateway.rs`, `observer/speeds.rs`; `pai-gateway` `line.rs`; `pai-bff`). Done when: a changed placement key marks after the restart and not before; a renamed Shadow or a new tag does not; a new engine version does, with its words; both at once give two; an unchanged restart and a series' first answer do not; a mark whose earlier value is older than the range is still told rightly.
+- **SH7, the marks** (built, 2026-12-23) (`pai-manager` `manager/gateway.rs`, `observer/speeds.rs`; `pai-gateway` `line.rs`; `pai-bff`). Done when: a changed placement key marks after the restart and not before; a renamed Shadow or a new tag does not; a new engine version does, with its words; both at once give two; an unchanged restart and a series' first answer do not; a mark whose earlier value is older than the range is still told rightly.
   With it, the review's finding on SH1 (2026-12-23): `config` is read from the files as they are now, so between a swap of the served Shadow under
-  the same name and the instance's restart a line would name the new configuration while the old one runs. SH7 knows what is running: `config` is
-  then the launched one, or absent until the restart. Done when a swapped, not yet restarted instance never names the new id.
+  the same name and the instance's restart a line would name the new configuration while the old one runs. The rule is (5), "What names the running
+  engine". Done when, for a running instance: a changed key keeps `config`, `settings` and `engineVersion` as launched until the restart; a swapped Shadow
+  names the old id until the restart, then the new; a change the fit check refuses keeps all three, also after a restart; a Shadow replaced by one with the same keys
+  is the new id at once; an `applied` of three lines whose pair stands gives `config` and `settings` and no version, and one whose pair moved gives none; a `[*]` key marks, one
+  the section sets again does not, nor does the port; no instance reads "restart pending" because of the upgrade; the first, second and last for Strata too.
 - **SH8, the page** (`fe`), after the designer's brief: the live charts after SH5, the window after SH4. **SH9, the past** (`tools/`), if the user wants it, after SH3.
 - Docs with SH4 and SH5: `crates/README.md` "The observer" and "The gateway", `crates/bff/README.md`, `fe/briefs/api-contract.md`, the routes of `docs/architecture/system.html`.
 

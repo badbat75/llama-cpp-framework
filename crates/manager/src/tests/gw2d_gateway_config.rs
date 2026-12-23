@@ -35,6 +35,15 @@ const STOPPED: &str = "5e6f7a8b";
 /// The port `gateway.ini` names by default (the package's `DEFAULT_LISTEN`).
 const GATEWAY_DEFAULT_PORT: u16 = 23600;
 
+/// The models without their settings' hash, which `sh7_gateway_marks.rs` pins.
+fn unset(models: &[GatewayModel]) -> Vec<GatewayModel> {
+    let cleared = |model: &GatewayModel| GatewayModel {
+        settings: None,
+        ..model.clone()
+    };
+    models.iter().map(cleared).collect()
+}
+
 fn gateway() -> Caller {
     Caller(GATEWAY.into())
 }
@@ -102,6 +111,15 @@ fn seed_instances() {
          [{STOPPED}]\nInstanceProfile = {PROFILE}\nPort = 8581\n"
     ));
     seed_renders();
+}
+
+/// `RUNNING` launched from the files as they stand: the render pass writes each
+/// pair and its `serves@`, the launch its `applied`. A running instance is named
+/// by what was launched, so a fixture that skips this has no `config`.
+fn launch(m: &Mgr) {
+    let failures = m.render_failures();
+    assert!(failures.is_empty(), "the render pass: {failures:?}");
+    crate::manager::service::write_applied(RUNNING).expect("the launch's record");
 }
 
 /// The pool and the instance profile over it, `pool` as `models.ini` holds it.
@@ -172,6 +190,7 @@ fn backend<'a>(cfg: &'a pai_core::client::GatewayConfig, id: &str) -> Option<&'a
 
 fn qwen() -> GatewayModel {
     GatewayModel {
+        settings: None,
         config: Some(MODEL.into()),
         name: "qwen".into(),
         profile: MODEL.into(),
@@ -188,6 +207,7 @@ pub(crate) fn gw2d_the_config_answers_each_instance_with_its_row_phase() {
     let _root = fresh_root();
     seed_instances();
     let m = mgr(FakeAuthority::new(true).gateway(&gateway()));
+    launch(&m);
     let cfg = m
         .gateway_config(&requester(GATEWAY))
         .expect("the gateway asks, and is answered");
@@ -222,7 +242,7 @@ pub(crate) fn gw2d_the_config_answers_each_instance_with_its_row_phase() {
         "GW2b2: a stopped unit is a row, not a hole"
     );
     assert_eq!(
-        stopped.models,
+        unset(&stopped.models),
         vec![qwen()],
         "GW2b2: a stopped instance is a row with the names of its render"
     );
@@ -336,19 +356,20 @@ pub(crate) fn gw2d_an_unreadable_key_record_is_an_error_phase() {
 pub(crate) fn gw2d_a_missing_render_is_a_row_with_no_models_phase() {
     let _root = fresh_root();
     seed_instances();
+    let m = mgr(FakeAuthority::new(true).gateway(&gateway()));
+    launch(&m);
     std::fs::remove_file(crate::paths::engine_config_dir().join(format!("models@{STOPPED}.ini")))
         .expect("drop the stopped instance's render");
-    let m = mgr(FakeAuthority::new(true).gateway(&gateway()));
     let cfg = m
         .gateway_config(&requester(GATEWAY))
         .expect("GW2b2: one missing render does not fail the call");
     assert_eq!(
-        backend(&cfg, STOPPED).map(|row| row.models.clone()),
+        backend(&cfg, STOPPED).map(|row| unset(&row.models)),
         Some(Vec::new()),
         "GW2b2: the stopped row stays, with no models"
     );
     assert_eq!(
-        backend(&cfg, RUNNING).map(|row| row.models.clone()),
+        backend(&cfg, RUNNING).map(|row| unset(&row.models)),
         Some(vec![qwen()]),
         "GW2b2: the other row is answered whole"
     );
@@ -692,12 +713,13 @@ pub(crate) fn gw2d_a_named_profile_is_answered_by_its_served_name_and_pool_id_ph
     let _root = fresh_root();
     seed_instances();
     let m = mgr(FakeAuthority::new(true).gateway(&gateway()));
+    launch(&m);
     let cfg = m
         .gateway_config(&requester(GATEWAY))
         .expect("the gateway is answered");
     let running = backend(&cfg, RUNNING).expect("the running row");
     assert_eq!(
-        running.models,
+        unset(&running.models),
         vec![qwen()],
         "GW2b2: the served name `qwen`, the pool id `20000001`"
     );
@@ -707,17 +729,18 @@ pub(crate) fn gw2d_a_named_profile_is_answered_by_its_served_name_and_pool_id_ph
 pub(crate) fn gw2d_a_section_the_pool_no_longer_holds_is_no_model_phase() {
     let _root = fresh_root();
     seed_instances();
+    let m = mgr(FakeAuthority::new(true).gateway(&gateway()));
+    launch(&m);
     let render = read_engine(&format!("models@{RUNNING}.ini"));
     write(
         &format!("models@{RUNNING}.ini"),
         &format!("{render}[ffffffff]\nmodel = /models/gone.gguf\n"),
     );
-    let m = mgr(FakeAuthority::new(true).gateway(&gateway()));
     let cfg = m
         .gateway_config(&requester(GATEWAY))
         .expect("the gateway is answered");
     assert_eq!(
-        backend(&cfg, RUNNING).map(|row| row.models.clone()),
+        backend(&cfg, RUNNING).map(|row| unset(&row.models)),
         Some(vec![qwen()]),
         "GW2b2: a section the pool does not hold is no model"
     );
@@ -738,11 +761,12 @@ pub(crate) fn gw2d_the_star_section_is_never_a_model_phase() {
     ));
     seed_renders();
     let m = mgr(FakeAuthority::new(true).gateway(&gateway()));
+    launch(&m);
     let cfg = m
         .gateway_config(&requester(GATEWAY))
         .expect("the gateway is answered");
     assert_eq!(
-        backend(&cfg, RUNNING).map(|row| row.models.clone()),
+        backend(&cfg, RUNNING).map(|row| unset(&row.models)),
         Some(vec![qwen()]),
         "GW2b2: `[*]` is no model; only the profile is"
     );
@@ -761,12 +785,14 @@ pub(crate) fn gw2d_an_unnamed_profile_is_answered_by_its_id_phase() {
     ));
     seed_renders();
     let m = mgr(FakeAuthority::new(true).gateway(&gateway()));
+    launch(&m);
     let cfg = m
         .gateway_config(&requester(GATEWAY))
         .expect("the gateway is answered");
     assert_eq!(
-        backend(&cfg, RUNNING).map(|row| row.models.clone()),
+        backend(&cfg, RUNNING).map(|row| unset(&row.models)),
         Some(vec![GatewayModel {
+            settings: None,
             config: Some(MODEL.into()),
             name: MODEL.into(),
             profile: MODEL.into(),
@@ -1539,13 +1565,15 @@ pub(crate) fn sh2g_a_shadow_is_answered_by_its_served_name_phase() {
     );
     seed_renders();
     let m = mgr(FakeAuthority::new(true).gateway(&gateway()));
+    launch(&m);
     let cfg = m
         .gateway_config(&requester(GATEWAY))
         .expect("the gateway is answered");
     let running = backend(&cfg, RUNNING).expect("the running row");
     assert_eq!(
-        running.models,
+        unset(&running.models),
         vec![GatewayModel {
+            settings: None,
             config: Some("d4e5f6a7".into()),
             name: "qwen-v2".into(),
             profile: MODEL.into(),
@@ -1572,13 +1600,15 @@ pub(crate) fn s35f_a_switched_off_shadow_is_not_a_gateway_model_phase() {
     );
     seed_renders();
     let m = mgr(FakeAuthority::new(true).gateway(&gateway()));
+    launch(&m);
     let cfg = m
         .gateway_config(&requester(GATEWAY))
         .expect("the gateway is answered");
     let running = backend(&cfg, RUNNING).expect("the running row");
     assert_eq!(
-        running.models,
+        unset(&running.models),
         vec![GatewayModel {
+            settings: None,
             config: Some("c3d4e5f6".into()),
             name: "qwen-on".into(),
             profile: MODEL.into(),
@@ -1628,12 +1658,14 @@ pub(crate) fn gw2d_same_served_name_of_two_profiles_answers_each_own_original_ph
         &pai_core::assign::render_profile(&pool, &profiles, SECOND),
     );
     let m = mgr(FakeAuthority::new(true).gateway(&gateway()));
+    launch(&m);
     let cfg = m
         .gateway_config(&requester(GATEWAY))
         .expect("the gateway is answered");
     assert_eq!(
-        backend(&cfg, RUNNING).map(|row| row.models.clone()),
+        backend(&cfg, RUNNING).map(|row| unset(&row.models)),
         Some(vec![GatewayModel {
+            settings: None,
             config: Some("30000001".into()),
             name: "Qwen4".into(),
             profile: MODEL.into(),
@@ -1643,8 +1675,9 @@ pub(crate) fn gw2d_same_served_name_of_two_profiles_answers_each_own_original_ph
         "GW2b2: the instance of the first profile serves `Qwen4` as the first profile's Shadow"
     );
     assert_eq!(
-        backend(&cfg, STOPPED).map(|row| row.models.clone()),
+        backend(&cfg, STOPPED).map(|row| unset(&row.models)),
         Some(vec![GatewayModel {
+            settings: None,
             config: Some("30000002".into()),
             name: "Qwen4".into(),
             profile: ORIGINAL_B.into(),
@@ -1840,6 +1873,7 @@ pub(crate) fn sh1_two_instances_of_one_profile_answer_one_config_phase() {
     seed_instances();
     seed_shadows(&shadow_entry("d4e5f6a7", ""));
     let m = mgr(FakeAuthority::new(true).gateway(&gateway()));
+    launch(&m);
     assert_eq!(configs(&m, RUNNING), one("qwen", "d4e5f6a7"));
     assert_eq!(configs(&m, STOPPED), one("qwen", "d4e5f6a7"));
 }
@@ -1869,18 +1903,21 @@ pub(crate) fn sh1_one_model_in_two_profiles_answers_two_configs_phase() {
         );
     }
     let m = mgr(FakeAuthority::new(true).gateway(&gateway()));
+    launch(&m);
     assert_eq!(configs(&m, RUNNING), one("qwen", "30000001"));
     assert_eq!(configs(&m, STOPPED), one("qwen", "30000002"));
 }
 
-/// A renamed Shadow keeps its configuration id.
+/// A renamed Shadow, restarted, keeps its configuration id.
 pub(crate) fn sh1_a_renamed_shadow_keeps_its_config_phase() {
     let _root = fresh_root();
     seed_instances();
     let m = mgr(FakeAuthority::new(true).gateway(&gateway()));
     seed_shadows(&shadow_entry("d4e5f6a7", "display-name = before"));
+    launch(&m);
     assert_eq!(configs(&m, RUNNING), one("before", "d4e5f6a7"));
     seed_shadows(&shadow_entry("d4e5f6a7", "display-name = after"));
+    launch(&m);
     assert_eq!(configs(&m, RUNNING), one("after", "d4e5f6a7"));
 }
 
@@ -1895,5 +1932,6 @@ pub(crate) fn sh1_a_switched_off_shadow_of_the_same_name_lends_no_config_phase()
         shadow_entry("bbbbbbbb", "display-name = twin")
     ));
     let m = mgr(FakeAuthority::new(true).gateway(&gateway()));
+    launch(&m);
     assert_eq!(configs(&m, RUNNING), one("twin", "bbbbbbbb"));
 }

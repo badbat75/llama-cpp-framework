@@ -4,7 +4,7 @@
 //! the transaction of its minute (`store.rs`). No request's text is kept.
 
 use super::runtime::BoundedLines;
-use super::store;
+use super::store::{self, Outcome};
 use pai_core::speeds::{spread, Answer, Sums, TIERS};
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap};
@@ -50,6 +50,29 @@ pub(super) struct Series {
     pub last_s: u64,
     /// By (tier, start of the step).
     pub sums: BTreeMap<(usize, u64), Sums>,
+    /// The second of each answer whose values differ from the ones before it
+    /// in this batch, with them, oldest first (SH7).
+    pub values: Vec<(u64, Values)>,
+}
+
+/// The engine version and the settings hash an answer's line says.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub(super) struct Values {
+    pub engine_version: Option<String>,
+    pub settings: Option<String>,
+}
+
+impl Values {
+    /// These, with `before`'s where an answer says none: a line with no value
+    /// is no change.
+    pub(super) fn over(self, before: &Values) -> Values {
+        Values {
+            engine_version: self
+                .engine_version
+                .or_else(|| before.engine_version.clone()),
+            settings: self.settings.or_else(|| before.settings.clone()),
+        }
+    }
 }
 
 /// What one read found: the series by (configuration, instance), read after
@@ -65,6 +88,8 @@ struct State {
     /// The position the store holds, as last seen.
     saved: Option<Position>,
     batch: Option<Batch>,
+    /// One line for a streak of failed reads.
+    streak: store::StreakLog,
 }
 
 /// The handoff between the reading thread and the committer.
@@ -76,6 +101,7 @@ impl Feed {
         Feed(Mutex::new(State {
             saved: store::speed_position(dir),
             batch: None,
+            streak: store::StreakLog::new(),
         }))
     }
 
@@ -133,25 +159,39 @@ pub fn read(reader: &JournalReader, feed: &Feed, now_s: u64) {
     };
     let mut read = run(reader, &start, from.clone(), now_s);
     // A cursor journalctl refuses: the saved time stands in for it.
-    if let (Err(Refused), Some(p)) = (&read, &from) {
+    if let (Err(_), Some(p)) = (&read, &from) {
         read = run(reader, &since(p), from.clone(), now_s);
     }
-    if let Ok(Some(batch)) = read {
-        feed.state().batch = Some(batch);
+    let mut state = feed.state();
+    match read {
+        Ok(batch) => {
+            state.streak.note(&Outcome::Committed, "");
+            if batch.is_some() {
+                state.batch = batch;
+            }
+        }
+        // The streak says whether this is its first; the line is the read's
+        // own, with the reason and nothing the journal holds.
+        Err(reason) => {
+            if state.streak.note(&Outcome::Failed, &reason).is_some() {
+                eprintln!(
+                    "{}",
+                    crate::strings::fill("observer-journal-failed", &[&reason])
+                );
+            }
+        }
     }
 }
 
-/// journalctl ended with a failure of its own.
-struct Refused;
-
-/// One child: its batch, None when it gave no new line or could not run. A
-/// child killed at the time or entry bound keeps what it wrote.
+/// One child: its batch, None when it gave no new line; why, when it could not
+/// start or ended with a failure of its own. A child killed at the time or
+/// entry bound keeps what it wrote.
 fn run(
     reader: &JournalReader,
     start: &str,
     from: Option<Position>,
     now_s: u64,
-) -> Result<Option<Batch>, Refused> {
+) -> Result<Option<Batch>, String> {
     let child = Command::new(&reader.program)
         .args(&reader.prefix)
         .args([
@@ -168,9 +208,7 @@ fn run(
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn();
-    let Ok(mut child) = child else {
-        return Ok(None);
-    };
+    let mut child = child.map_err(|e| e.to_string())?;
     let stdout = child.stdout.take().expect("the child's stdout is piped");
     let (max_entries, line_max) = (reader.max_entries, reader.line_max);
     let (tx, rx) = mpsc::channel();
@@ -197,8 +235,8 @@ fn run(
         let _ = child.kill();
         let _ = child.wait();
     }
-    if status.is_some_and(|s| !s.success()) {
-        return Err(Refused);
+    if let Some(failed) = status.filter(|s| !s.success()) {
+        return Err(failed.to_string());
     }
     let folded = folded.or_else(|| rx.recv_timeout(PICKUP).ok());
     Ok(folded.and_then(|(batch, _)| batch))
@@ -307,6 +345,27 @@ fn add(all: &mut HashMap<(String, String), Series>, message: &str, end_us: u64, 
     });
     series.engine = engine;
     series.name = name.to_string();
+    let said = Values {
+        engine_version: m["engine_version"]
+            .as_str()
+            .filter(|v| {
+                !v.is_empty()
+                    && v.chars().count() <= NAME_MAX_CHARS
+                    && !v.chars().any(char::is_control)
+            })
+            .map(str::to_string),
+        settings: m["settings"]
+            .as_str()
+            .filter(|s| pai_core::ids::is_generated_id(s))
+            .map(str::to_string),
+    };
+    if said != Values::default() {
+        let before = series.values.last().map(|(_, v)| v.clone());
+        let now = said.over(before.as_ref().unwrap_or(&Values::default()));
+        if before.as_ref() != Some(&now) {
+            series.values.push((end_s, now));
+        }
+    }
     series.first_s = series.first_s.min(end_s);
     series.last_s = series.last_s.max(end_s);
     for (tier, t) in TIERS.iter().enumerate() {

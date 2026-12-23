@@ -172,6 +172,7 @@ fn run(req: &Value, journal: &FakeJournal, members: &FakeMembers, clock: &FakeCl
         members,
         clock,
         sampler: &super::sampler::Sampler::new(std::path::PathBuf::new()),
+        store: std::path::Path::new(""),
     };
     let _ = serve_connection(&mut s, BFF, BFF, &deps);
     s
@@ -327,6 +328,7 @@ fn lv2_a_peer_of_another_uid_is_closed_unread() {
         members: &m,
         clock: c,
         sampler: &super::sampler::Sampler::new(std::path::PathBuf::new()),
+        store: std::path::Path::new(""),
     };
     let _ = serve_connection(&mut st, BFF + 1, BFF, &deps);
     assert_eq!(st.reads, 0, "a byte was read from a foreign peer");
