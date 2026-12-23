@@ -633,6 +633,10 @@ without a request that uses it (`IDLE` in `crates/bff/src/session.rs`), the only
 - Designed 2026-12-23: ARCHITECTURE.md "The history of the engines' speeds, and the live charts", slices SH1 to SH9. SH1 and SH2 (the
   gateway writes each answer's timings with its configuration) go first: the record starts at their install. SH6 (its cost on the GPUs)
   needs the user's go-ahead; SH9 (the past from the journals) is his choice, asked 2026-12-23.
+- Settled (user, 2026-12-23): the speeds reach the observer through the gateway's journal lines, read once a minute, and the live 5 minutes
+  stay in the gateway's memory alone, empty after its restart; no direct channel between the two services.
+- Built and reviewed: SH1, SH2, SH3 and SH5 (installed 2026-12-23, 20:41: the observer writes its first series). Under way: SH4 with SH7,
+  SH8a (the live charts). Next: SH8b (the history window), installed together with SH8a, since the charts link to it.
 - The designer's brief for where it is shown (the charts most likely in the live traffic window, since
   Settings > Gateway keeps only its link) is brief 136; its page, SH8, after the traffic window (step 49).
 - Done when: after a gateway restart, the web UI still shows the prefill and generation speed of the last days for a chosen
