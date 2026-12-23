@@ -4892,8 +4892,9 @@ What is lost is real (529 of 1 777 above) but is mostly our own benchmarks, whic
 - **`config`** comes from the manager: `GatewayModel` gains `config`, additive and optional as `use` was, no PROTOCOL bump. The gateway fixes it when it picks the backend, so a rename or a removal during the
   answer does not move it. A retry leaves the last backend's.
 - **The read.** Once a minute, on a thread of its own (never the 1 s sampling thread): `journalctl -u private-ai-gateway.service --after-cursor=<c> -o json --output-fields=MESSAGE --no-pager -q`, line by line, 64 KiB a line,
-  at most 50 000 entries or 5 s, then the child is killed and the rest waits for the next minute. A cursor the journal no longer holds: `--since` the time of the last line counted, saved beside it, and only later lines are taken, so nothing
-  counts twice. No cursor at all (first start, a store set aside, its sums gone with it): `--since=-30d`. Only lines that carry `config` count,
+  at most 50 000 entries or 5 s, then the child is killed and the rest waits for the next minute. A cursor the journal no longer holds is no error (measured, systemd 259: exit 0, from the nearest entry by time, that one included; all of
+  them when it is older than the journal), so the time of the last line counted is saved beside it and only later lines are taken, always: nothing
+  counts twice. A malformed one exits 1: then `--since` that time. No cursor at all (first start, a store set aside, its sums gone with it): `--since=-30d`. Only lines that carry `config` count,
   so an older line is never a false "answer without timings". So the history **begins when the gateway's slice is installed**, even before the observer's, and a lost store rebuilds itself from what the journal still holds.
 - **The commit** is the one of `buckets`: the thread hands a batch (sums and new cursor) to the committer, which writes both in its transaction, and reads on only from a cursor that was saved. One writer, one connection, one recovery. A failed commit is
   read again a minute later. The history is up to about 2 minutes behind.
