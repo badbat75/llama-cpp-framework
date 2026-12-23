@@ -100,10 +100,10 @@ No run in bench.db is on v0.9.0 or later. What was checked among the out-of-tree
   muted line). Dropped: the Found list behind a disclosure for a build outside the catalog (a preference that reopens
   CL116.9).
 
-### 42. The order of work (user, 2026-12-22, after release 2.99.7; extended 2026-12-23)
+### 42. The order of work (user, 2026-12-23)
 
-Steps 35, 13f and 1, then 38, 10 and 2 (user, 2026-12-23: 38 and 39 are no longer on hold), in this
-order, the coordinator taking the decisions and listing them for the user. Every other step waits for the user. Remove this section when the list is done.
+After the release 2.99.8 (step 47) and the user's restart of the node: close 13f, 35, 10 and 49, in this order. Every other step waits
+for the user. Remove this section when the list is done.
 
 ### 13f. A Settings menu for PAI's own components (user, 2026-12-04)
 
@@ -577,8 +577,8 @@ The user's go-ahead of 2026-12-23 covers preparing it and publishing it on GitHu
 ### 49. Who answers each path of the gateway, live (user, 2026-12-23)
 
 Covers: R11, Settings > Gateway. The user's words: under /v1, see in real time for each path (/chat/completions, /completions,
-/responses, /embeddings, /rerank, /models) who answers beneath: engine, system service, model. The first work after the release 2.99.8
-and the user's restart of the node.
+/responses, /embeddings, /rerank, /models) who answers beneath: engine, system service, model. After the release 2.99.8 and the user's
+restart of the node, in step 42's order.
 
 - Today (brief 111, 111b): the page polls `GET /api/gateway/routes` every 5 s, but lists the endpoints of `/v1` together over one list of
   models, so it does not say which model answers which endpoint; the service's name is not shown.
