@@ -50,7 +50,7 @@ def main():
     say(f"[ci-fake] arguments it does not know: {extra}")
     if not re.fullmatch("[0-9a-f]{64}", os.environ.get("STRATA_OWNER_ATTEST_KEY", "")):
         sys.exit("[ci-fake] --owner-fd without a STRATA_OWNER_ATTEST_KEY of 64 hex digits")
-    for name, wanted in (("STRATA_NO_ACQUIRE", "1"), ("PYTHONUTF8", "1"), ("STRATA_R9700_Q4_EXACT", "1")):
+    for name, wanted in (("STRATA_NO_ACQUIRE", "1"), ("PYTHONUTF8", "1")):
         if os.environ.get(name) != wanted:
             sys.exit(f"[ci-fake] {name} is {os.environ.get(name)!r}, expected {wanted!r}")
     config = json.loads(Path(args.config).read_text(encoding="utf-8"))

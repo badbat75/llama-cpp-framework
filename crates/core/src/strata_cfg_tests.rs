@@ -4081,7 +4081,7 @@ fn s10b_17_the_linux_layout_is_the_render_as_before() {
     assert_eq!(json_of(&linux)["lib_dirs"], serde_json::json!([]));
 }
 
-fn launch(backend: &str, shutdown: Option<i32>, q4_chosen: bool) -> WindowsLaunch {
+fn launch(backend: &str, shutdown: Option<i32>) -> WindowsLaunch {
     let server = StrataServer {
         backend: backend.to_string(),
         shutdown_timeout: shutdown,
@@ -4094,7 +4094,6 @@ fn launch(backend: &str, shutdown: Option<i32>, q4_chosen: bool) -> WindowsLaunc
         8581,
         &server,
         Path::new("state/swift"),
-        q4_chosen,
     )
 }
 
@@ -4106,7 +4105,7 @@ fn env_of(launch: &WindowsLaunch) -> BTreeMap<&str, &str> {
 
 #[test]
 fn s10b_20_the_launch_runs_the_private_python_in_the_terminal_folder() {
-    let got = launch("hip", Some(120), false);
+    let got = launch("hip", Some(120));
     let current = Path::new("install").join("hip/terminal/current");
     assert_eq!(got.program, current.join("python/python.exe"));
     assert_eq!(got.cwd, current);
@@ -4133,14 +4132,14 @@ fn s10b_20_the_launch_runs_the_private_python_in_the_terminal_folder() {
             "0",
         ]
     );
-    let unset = launch("hip", None, false);
+    let unset = launch("hip", None);
     let at = unset.args.iter().position(|a| a == "--shutdown-timeout");
     assert_eq!(at.map(|i| unset.args[i + 1].as_str()), Some("30"));
 }
 
 #[test]
 fn s10b_21_the_launch_environment_is_private_and_never_downloads() {
-    let got = launch("hip", None, false);
+    let got = launch("hip", None);
     let home = Path::new("state/swift")
         .join("home")
         .to_string_lossy()
@@ -4153,26 +4152,11 @@ fn s10b_21_the_launch_environment_is_private_and_never_downloads() {
             ("STRATA_NO_ACQUIRE", "1"),
             ("LOCALAPPDATA", home.as_str()),
             ("APPDATA", home.as_str()),
-            ("STRATA_R9700_Q4_EXACT", "1"),
         ])
     );
     let mut removed = got.env_remove.clone();
     removed.sort_unstable();
     assert_eq!(removed, ["PYTHONHOME", "PYTHONPATH"]);
-}
-
-#[test]
-fn s10b_22_the_r9700_default_is_hip_s_and_yields_to_a_choice() {
-    for (backend, chosen) in [("cuda", false), ("hip", true)] {
-        let got = launch(backend, None, chosen);
-        let env = env_of(&got);
-        // The control: the launch is built.
-        assert_eq!(env.get("STRATA_NO_ACQUIRE"), Some(&"1"), "{backend}");
-        assert!(
-            !env.contains_key("STRATA_R9700_Q4_EXACT"),
-            "{backend} {chosen}"
-        );
-    }
 }
 
 // PLAN.md 13c: the RAM floor of the conversation cache, `--conversation-cache-min-free-mib`

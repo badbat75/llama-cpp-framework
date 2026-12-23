@@ -470,12 +470,12 @@ Waiting for a start, a measurement or upstream:
 - Strata 0.2.37 and 0.2.38 hang on every prompt of about 33k tokens on the two R9700 (2026-12-22): their R9700 path became
   "fast" by default. `STRATA_R9700_Q4_EXACT=1` or `STRATA_R9700_Q4=0` cures it (0.2.38: 4 of 4 fresh long prompts each, no
   page fault; exact is the faster reader); more free VRAM, `GPU_MAX_HW_QUEUES=2`, `STRATA_PF_FUSED=0` and
-  `STRATA_KQP_R9700=0` do not. The manager sets the exact mode at the launch. Strata 0.2.40, installed
-  2026-12-23, passes in both modes (exact 4 of 4 long prompts, fast 8 of 8, two mixed rounds each, no page fault;
-  `~/.cache/private-ai/strata-0.2.40-r9700-20261223`, reported on
-  https://github.com/Niko1221/Strata/issues/7242). The exact mode stays: it read no slower on 0.2.38, and #10695 reports another,
-  intermittent fault of the fast one on two cards. Drop it only after a quiet comparison of the two and a longer run. Seen, not
-  explained, in both modes: about 3.5 s before the first token on some requests that switch between a long conversation and another.
+  `STRATA_KQP_R9700=0` do not. Strata 0.2.40, installed 2026-12-23, passes in both
+  modes (exact 4 of 4 long prompts, fast 8 of 8, two mixed rounds each, no page fault;
+  `~/.cache/private-ai/strata-0.2.40-r9700-20261223`, reported on https://github.com/Niko1221/Strata/issues/7242), so the manager
+  no longer sets the exact mode (user, 2026-12-23: "rimuovi la modalità exact per ora"). #10695 reports another, intermittent
+  fault of the fast mode on two cards: if a hang comes back, set `STRATA_R9700_Q4_EXACT=1` in a unit drop-in. Seen, not explained,
+  in both modes: about 3.5 s before the first token on some requests that switch between a long conversation and another.
 - Conversation-snapshot illegal memory access recurs (2026-12-20): twice on `strata@0f902a3d` (13:51:51 and 14:05:16), Strata v0.2.33 engine 0.1.83-hip, kernel 7.0.0-48, `restoring parked conversation: conversation snapshot copy: an illegal memory access was encountered`, with the amdgpu SDMA0 page fault signature of 2026-11-23 and no hugetlb tunable set, with no stop around it (docs/strata.md updated). While the engine was gone the unit stayed active: after 14:05:16 the engine exited (exit code 1) and the gateway logged no backend down event, listed only the embedding model and answered 503 `model_unavailable` until a direct request at 14:30:05 made the Strata server restart the engine (gateway up 14:30:56); a restart at 14:30:43 cleared it. Find why the gateway's probe kept the backend up with no model listed, and why the engine was restarted only on a request. Open: chase the upstream issues or test a workaround; neither done.
 - hy4 and inkling2 have never been started: which tokenizer serve reads, whether hy4 needs `--engram`, whether the HIP launcher takes
   `auto` for inkling2's `kv` (its page offers it; the launcher's text names fp16 and fp8), and `kv`'s default, read from a usage text.
@@ -569,6 +569,8 @@ is on by default, and scrolls while the window is open, also when it is not in t
 - Brief: `fe/briefs/129-log-window.md`.
 - Done when: no Logs entry in the menu, every log opens in its own window from its instance or its Settings page, fills it at any
   size, and follows from the start, in the background too.
+- Scrolling up turns the tail off (user, 2026-12-23: "se scrolli si disabilita il tail"); coming back to the end turns it on again,
+  and turning Follow on goes to the end at once (user, 2026-12-23).
 
 ### 46. The node page's live metrics (user, 2026-12-23)
 

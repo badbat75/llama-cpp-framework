@@ -29,7 +29,8 @@ on the second and third of them (2026-11-10), and a median of 93 tok/s over a da
 stop on prompts of about 33,000 tokens on Swift-Qwen4-35B-A3B-Q8_K_XL, with GPU page faults (seen by hand,
 2026-12-22). 0.2.40 passes them in both modes (layer split, 2026-12-23, by hand): 4 of 4 long prompts in exact mode,
 8 of 8 in fast mode (`STRATA_R9700_Q4=1`), then two mixed rounds in each, with no GPU page fault. The machine was busy,
-so that test gives no speed. The framework's manager starts a `hip` Strata in exact mode. A 0.2.37 or 0.2.38 started by
+so that test gives no speed. The framework's manager sets no mode, so a `hip` Strata runs fast; if it hangs, set
+`STRATA_R9700_Q4_EXACT=1` in a drop-in of the instance's unit, which the engine inherits. A 0.2.37 or 0.2.38 started by
 hand needs `STRATA_R9700_Q4_EXACT=1` in its environment (in `strata.conf`, `ENV_STRATA_R9700_Q4_EXACT=1`). Upstream:
 [issue #7242](https://github.com/Niko1221/Strata/issues/7242#issuecomment-7970888993).
 

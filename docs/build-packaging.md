@@ -703,16 +703,13 @@ created instance `609b1812` (`:23623`) from the local Ultra and Vision packs and
 name none. The instance profile has `max-context = 131072`, `gpu = 0,1` and `vision = gpu`. The live server profile has `Parallel = 4`,
 `AnswerRoom = on` and `ReasoningCloseRetry = on`.
 
-The manager's Strata launch (`strata_instance_launch`, `crates/manager/src/manager.rs`) sets two variables:
+The manager's Strata launch (`strata_instance_launch`, `crates/manager/src/manager.rs`) sets `ROCM_KPACK_PATH` to
+`install.join(&server.backend)`, the backend's install root. NemoChonk started through this launch; its engine log has no
+kpack line, so the loader's finer search semantics remain unverified.
 
-- `ROCM_KPACK_PATH`, `install.join(&server.backend)`, the backend's install root. NemoChonk started through this launch;
-  its engine log has no kpack line, so the loader's finer search semantics remain unverified.
-- On `hip`, `STRATA_R9700_Q4_EXACT=1`, unless the manager's own environment already holds `STRATA_R9700_Q4` or
-  `STRATA_R9700_Q4_EXACT`, so a unit drop-in wins. From 0.2.37 Strata's R9700 path is "fast" by default, and on this
-  machine's two R9700 (kernel 7.0.0-48) 0.2.37 and 0.2.38 then stopped on prompts of about 33,000 tokens with GPU page
-  faults (2026-12-22, Swift-Qwen4-35B-A3B-Q8_K_XL). 0.2.40 passed such prompts in both modes
-  ([strata.md](strata.md)); the manager still sets the variable. Upstream:
-  [issue #7242](https://github.com/Niko1221/Strata/issues/7242#issuecomment-7970888993).
+It sets no R9700 mode: a `hip` Strata runs in Strata's default, "fast" from 0.2.37. If long prompts hang, set
+`STRATA_R9700_Q4_EXACT=1` in a drop-in of the instance's unit (`systemctl edit`), which the engine inherits; the test
+behind the default is in [strata.md](strata.md).
 
 With Swift stopped, the engine was ready in 15.2 s and printed `PLAN: context 0.78 + trunk 4.33 + state 1.29 (kv_max 1.25) + scratch 0.57 + experts 19.32 (pool 6206) = 28.56 GiB of budget 28.93 GiB`.
 The printed total is quoted verbatim; the displayed components add to 26.29 GiB, not 28.56 GiB, so no recomputed sum is claimed. The vision

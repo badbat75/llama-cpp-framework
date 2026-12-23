@@ -9236,7 +9236,7 @@ found install, the service `strata_<id>`, a launch and a stop of their own, thre
    The server refuses `--owner-fd` without the environment variable `STRATA_OWNER_ATTEST_KEY` (64 hex digits, random at each launch; found by `installer/ci/strata_contract.py`): the launch adds it when it starts the server (S10d), never a rendered file.
 
    Environment: what `strata.cmd` sets for its private Python (`PYTHONUTF8=1`, `PYTHONNOUSERSITE=1`, no `PYTHONHOME` or `PYTHONPATH`), `STRATA_NO_ACQUIRE=1`
-   (a start never downloads), and `LOCALAPPDATA` and `APPDATA` set to `state\<id>\home`, the counterpart of the Linux unit's `XDG_STATE_HOME`. `STRATA_R9700_Q4_EXACT` as on Linux;
+   (a start never downloads), and `LOCALAPPDATA` and `APPDATA` set to `state\<id>\home`, the counterpart of the Linux unit's `XDG_STATE_HOME`.
    `ROCM_KPACK_PATH` is not set (upstream's package finds its own `rocm\.kpack`; unverified without a card).
    The launch is built inside the service's main, after it has registered: a bind's 30 s wait ahead of the dispatcher would pass the SCM's start limit.
 5. **The render** is `render_run`'s, with three differences on Windows: program names end in `.exe`; `cwd` is resolved without the `\\?\` prefix; `lib_dirs`

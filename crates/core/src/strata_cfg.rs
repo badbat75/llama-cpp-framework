@@ -744,8 +744,7 @@ pub struct WindowsLaunch {
 }
 
 /// The Windows launch of one instance (`ARCHITECTURE.md`, "Strata on Windows", decision 4). `state`
-/// is the instance's own state folder; `q4_chosen` says the service's environment already names
-/// one of Strata's R9700 variables.
+/// is the instance's own state folder.
 pub fn windows_launch(
     install: &Path,
     run: &Path,
@@ -753,7 +752,6 @@ pub fn windows_launch(
     port: u16,
     server: &StrataServer,
     state: &Path,
-    q4_chosen: bool,
 ) -> WindowsLaunch {
     let cwd = install
         .join(&server.backend)
@@ -767,17 +765,13 @@ pub fn windows_launch(
     args.extend(serve_args(run, host, port, server).into_iter().skip(3));
     args.extend(["--owner-fd", "0"].map(str::to_string));
     let home = state.join("home").to_string_lossy().into_owned();
-    let mut env = vec![
+    let env = vec![
         ("PYTHONUTF8", "1".to_string()),
         ("PYTHONNOUSERSITE", "1".to_string()),
         ("STRATA_NO_ACQUIRE", "1".to_string()),
         ("LOCALAPPDATA", home.clone()),
         ("APPDATA", home),
     ];
-    // As on Linux: Strata's "fast" R9700 path hangs on long prompts.
-    if server.backend == "hip" && !q4_chosen {
-        env.push(("STRATA_R9700_Q4_EXACT", "1".to_string()));
-    }
     WindowsLaunch {
         program: cwd.join("python").join("python.exe"),
         args,

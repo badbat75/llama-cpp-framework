@@ -205,3 +205,4 @@ Rules are in `AGENTS.md` and the role in `.opencode/agents/designer.md`. Format 
 - A brief for a page that follows live data says what happens while hidden, at the session's 30 min idle end and at the browser's 6 connections per address.
 - When a fixed-scale chart is added beside a meter of the same figure, brief the chart in the meter's place, not both.
 - A plain `<p>` in `.field-control` sits beside the control at 1280 px: a line meant to stand under it needs `field-hint`; the UX check does not see the difference.
+- Test a stick-to-end box with steps smaller than its slack (10 px wheel, ArrowUp) in all 3 browsers: one big wheel step hides a snap-back.

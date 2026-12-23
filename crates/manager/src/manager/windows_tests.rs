@@ -3636,7 +3636,6 @@ fn s10d_launch() -> pai_core::strata_cfg::WindowsLaunch {
         8581,
         &s10d_server(),
         Path::new("state-a"),
-        false,
     )
 }
 

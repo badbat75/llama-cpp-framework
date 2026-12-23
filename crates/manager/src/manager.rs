@@ -1049,17 +1049,6 @@ pub fn strata_instance_launch(
     // beside themselves; the loader reads ROCM_KPACK_PATH (ARCHITECTURE.md, "The shape
     // engines", kpack before the first start, option (c)).
     cmd.env("ROCM_KPACK_PATH", install.join(&server.backend));
-    // From 0.2.37 Strata's R9700 path is "fast" by default and hangs on long prompts on this
-    // card; "exact" is the earlier default, and another card runs its stock path and logs one
-    // refusal line on stderr. Drop it when upstream fixes the hang:
-    // https://github.com/Niko1221/Strata/issues/7242#issuecomment-7970888993
-    // A unit drop-in setting either variable wins.
-    let chosen = ["STRATA_R9700_Q4", "STRATA_R9700_Q4_EXACT"]
-        .iter()
-        .any(|var| std::env::var_os(var).is_some());
-    if server.backend == "hip" && !chosen {
-        cmd.env("STRATA_R9700_Q4_EXACT", "1");
-    }
     Ok((exe, cmd))
 }
 
@@ -1095,9 +1084,6 @@ fn strata_windows_launch(
     // The server's `LOCALAPPDATA` and `APPDATA`.
     std::fs::create_dir_all(ready.state.join("home"))
         .map_err(|e| crate::strings::fill("manager-launch-failed", &[&ready.exe.display(), &e]))?;
-    let chosen = ["STRATA_R9700_Q4", "STRATA_R9700_Q4_EXACT"]
-        .iter()
-        .any(|var| std::env::var_os(var).is_some());
     let launch = pai_core::strata_cfg::windows_launch(
         &ready.install,
         &ready.run,
@@ -1105,7 +1091,6 @@ fn strata_windows_launch(
         ready.port,
         &ready.server,
         &ready.state,
-        chosen,
     );
     Ok((launch, ready.server.shutdown_timeout))
 }
