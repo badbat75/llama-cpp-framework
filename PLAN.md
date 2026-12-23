@@ -598,8 +598,9 @@ configurabili nei settaggi del gateway". Today they are constants (`crates/manag
 Covers: R11. The user's words: "il timeout della sessione autenticata anche deve essere configurabile". Today a session ends after 30 minutes
 without a request that uses it (`IDLE` in `crates/bff/src/session.rs`), the only limit it has; a followed log keeps it alive (user, step 45).
 
-- The default stays 30 minutes. The architect designs it first: the key in `bff.ini`, its range, whether a change needs a restart of the
-  web service (which signs everybody out), and how open sessions take it.
+- Designed 2026-12-23 (ARCHITECTURE.md "The session's idle limit as a setting (ST)"): `bff.ini` `[Bff] SessionIdle`, minutes, 30 by
+  default, 15 to 1440 (no "never"), read live, nobody signed out by a change but the sessions already idle past it. Settings > System and
+  `pai node set session-idle`. Slices: ST1 the bff obeys the key; ST2 the manager, the route and `pai` (after SW1); ST3 the page, brief first.
 - Done when: the timeout is read and changed in the Settings menu and from `pai`, a wrong value is refused with a clear text, and a
   shortened one is seen to end an idle session on this node.
 

@@ -270,7 +270,7 @@ action does not change the answer; a principal's `ReadFileAs` of an instance fil
 asked for a principal: its subjects are a process, a session or a bus name
 ([polkit Authority interface](https://www.freedesktop.org/software/polkit/docs/latest/eggdbus-interface-org.freedesktop.PolicyKit1.Authority.html),
 "Subject"), and the only one at hand is the bff's, so asking would authorize the bff, not the user. The password
-polkit's `auth_self_keep` would ask was checked by the manager at sign-in; the session (30 minutes idle; with step 45 no end while a log window follows, "Log windows") stands in for
+polkit's `auth_self_keep` would ask was checked by the manager at sign-in; the session (30 minutes idle, designed to be a setting: "The session's idle limit as a setting"; with step 45 no end while a log window follows, "Log windows") stands in for
 polkit's keep. (The group `pai-automation` and the right `tune` came later: "Unattended clients".)
 
 **A principal call does not need the bff's own rights**, and the bff keeps none: the right is the pair (the bff's
@@ -5025,7 +5025,7 @@ Built: P1 `node_config::engine_ports`, P2 the manager's proposal and refusals, P
 ## Settings for PAI's own components (`PLAN.md` step 13f, user 2026-12-04): built (NS1 42d9be94 to NS7c 9982f41f, 2026-12-04 to 2026-12-10); NS6 amended 2026-12-10; the Windows save of `node.models-dir` built, green in CI (NS6w below)
 
 The web UI's Settings menu sets the framework's own files, not the engines': Network (the web UI's address in `bff.ini` `[Bff]`, the
-gateway's in `gateway.ini` `[Gateway]`, the engines' range `manager.ini` `[Node] EnginePorts`), System (`manager.ini` `[Node] ModelsDir`)
+gateway's in `gateway.ini` `[Gateway]`, the engines' range `manager.ini` `[Node] EnginePorts`), System (`manager.ini` `[Node] ModelsDir`; designed: the session's idle limit, `bff.ini` `[Bff] SessionIdle`)
 and Gateway (on or off, and its API keys). A move of the web UI asks for confirmation, restarts the web service and shows a link to the
 new address (user, 2026-12-04).
 
@@ -5466,6 +5466,66 @@ director's node settings (step 14: the director forwards these verbs unchanged t
    UI to the LAN is a legitimate security act, and the way back is the one decision 1 accepted. Rejected (b): the bff refusing a loopback
    target when the request's peer is not loopback, which makes this remote lock-out impossible but means closing the LAN needs a shell on
    the machine. A LAN IP the browser cannot route to stays possible under both.
+
+### The session's idle limit as a setting (ST, `PLAN.md` step 52, user 2026-12-23): designed 2026-12-23, not built
+
+**User, 2026-12-23**: "the timeout of the authenticated session must be configurable too". Today: `IDLE`, 30 minutes, in `crates/bff/src/session.rs`, the only limit a session has.
+
+| Key | Setting | Unit | Default | Range | `pai` | Page |
+| --- | --- | --- | --- | --- | --- | --- |
+| `bff.ini` `[Bff] SessionIdle` | `web.session-idle` | whole minutes | 30 | 15 to 1440 (a day) | `pai node set session-idle <minutes>`, an empty value for the default; `pai node show` | Settings > System, a section with its own Save |
+
+**Why the range ends where it does**
+- **From 15.** A followed log window renews the session on the first bytes after 5 minutes ("Log windows"), so 5 min 15 s apart; a renewal that fails is tried 5 minutes later. 15 lets one fail; at 10 one lost read signs
+  the window out, against the user's ruling. A Hugging Face code also lives up to 15 minutes (`FLOW_CAP`) and ends with its session. OWASP's common range for low risk applications is 15 to 30 minutes, for high value ones 2 to 5, "examples, not limits"
+  ([Session Management Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html)): whoever wants less has Sign out.
+- **To 1440, and no "never"** (a preference). At a day, anyone who uses the web UI daily is never asked again, which is what "never" would be wanted for; what "never" adds is that a forgotten session stays good until the web service restarts.
+  NIST asks for at most 1 hour of inactivity at its middle level, none at the lowest ([SP 800-63B-4](https://pages.nist.gov/800-63-4/sp800-63b.html), AAL2 and AAL1): the page says that more than 60 is for a trusted network.
+
+**What a long one gives an attacker.** An unattended browser is an administrator's for that long. Over plain HTTP the cookie can be read on the network: a copy taken today stays good while the session lives, so a longer limit gives more time to use an old copy.
+It does not change the thief who uses the cookie at once: each request renews the session, at 30 minutes as at a day, until a sign-out or a restart of the web service. Whoever reads the network at the sign-in has the password itself. TLS answers both, not this figure.
+
+**No absolute lifetime.** OWASP and NIST both advise one, and it is the only limit on that thief; but the user ruled that a followed log must not expire and asked for no such limit ("Log windows"). It is not needed to make the idle one configurable. Not designed.
+
+**How the service learns it: a change counts at once, nobody is signed out by a restart**
+
+| Option | For | Against |
+| --- | --- | --- |
+| **A. The bff reads the key from `bff.ini` at each judgement of a session (chosen)** | No restart, no message; the page, `pai` and a hand edit alike; `[Hf] ClientId` is already read at each use | One read of a small local file per request, and per frame of a stream |
+| B. The manager restarts the web service, as for `web.listen` | Nothing new in the bff | Signs everybody out (sessions are in memory) and cuts every stream, to change a figure |
+| C. The bff keeps what its own `PUT` wrote | No read | Blind to `pai` and to a hand edit |
+
+- `Sessions` takes a source of the figure, beside its clock (a fixed 30 minutes in the tests' builders), read **before** the store's lock is taken. The four places that compare with `IDLE` (`current`, `peeked`, `alive`, the sweep at a sign-in) go through one function.
+- **Open sessions**: the store keeps when each was last used, and judges it by the figure of the moment. A shortened limit ends the sessions idle for longer at their next request, poll or frame (a stream's at most 15 s later); the one who saves has just used his. A longer one gives open sessions the longer time.
+- **A longer limit must not bring a dead session back**: an expired one stays in the map until something asks for it. So the store keeps the figure last used, and when the one read differs it first drops every session past the **old** one, under the same lock.
+  A session that passes the old limit before anything is asked after the change is dropped too: it errs towards the sign-in.
+- **No line**: 30. **A line out of range or no number** (a hand edit): 30, a note in the journal once per change, and the service starts; the settings' read shows the line, 30 and the reason. **A file missing or unreadable while it runs**: the figure it had, so a write in progress ends no session.
+
+**Who may change it.** `configure`, a member of `pai`, through the manager's `SetNodeSetting(As)` as every row beside it; the figure is the node's, for every user. The bff writes nothing. A compromised bff gains nothing: it holds the sessions and can already ignore any limit.
+The manager judges, compares `expected` with the file's line, writes the one line with `write_web_ini` (mode and Windows DACL kept), records the action, restarts nothing. One refusal, `session-idle-invalid` (what was given, 15, 1440).
+The web UI's address keeps its own revision (`Bind`, `Port` and `Listen` only), so neither Save makes the other stale.
+
+**What the page says before the end: nothing, today and after.** It has no timer and holds no figure: the next read that answers 401 shows the sign-in, a form with changes keeps them behind its sign-in dialog. A countdown would need the bff to tell the time left; not asked for, it can come later.
+
+**Other places that say 30 minutes** follow by themselves, and their "30 minutes" now reads "the idle limit, 30 minutes by default":
+- the traffic stream, the log stream and the Hugging Face flow (`alive`), the metric windows and every polled read (`peek`);
+- the 5 minute renewal of the log window stays a constant: the floor is chosen for it;
+- the manager keeps no session and no clock: each call names the user and is checked then. The cookie has no `Max-Age`, so it needs no change;
+- in the documents: `crates/bff/README.md` ("A session ends after 30 minutes"), `fe/briefs/api-contract.md`. The other 30 minutes in the code (a Strata prepare's silence, an llama.cpp upgrade's hold) are other rules.
+
+**Windows**: the same code and file. **macOS**: no web service. **Skew**: `pai` or a bff newer than the manager gets no such row: `node_settings_of` reads it as optional (it asks for all four today and would fail the whole read), the page hides the section, a save is `node-setting-unknown`. An older reader ignores the row, an older bff the line.
+
+**Slices**
+1. **ST1, the web service obeys the key.** `crates/core/src/bff_cfg.rs` (`SESSION_IDLE` default and bounds, `session_idle(text)`), `crates/bff/src/session.rs` (the source, the one judgement, the drop by the old figure), `crates/bff/src/lib.rs` (the source over `bff.ini`), `crates/bff/README.md`.
+   Tests: core, one table (none, 15, 1440, 14, 1441, `0`, `never`, blank, a byte order mark). Bff, on the fake clock with a figure the test moves: shortened ends an open idle session through `current`, `peeked` and `alive`; lengthened keeps a live one, and does not revive one already past the old limit; an unreadable file keeps the figure. Today's tests pass unchanged.
+   Done when: with a hand-written `SessionIdle = 15` on a test root, a session ends at 15 minutes with no restart.
+2. **ST2, the setting and the command line** (after step 51's SW1, which edits the same files). `crates/core/src/node_settings.rs` (`WebSessionIdle`), `client.rs` (the fifth row, optional when read), `checks.rs` and `cli.toml` (the refusal), `crates/manager/src/manager/service.rs` (the row, `set_session_idle`), `crates/bff/src/node.rs` (`default`, the refusal's `field`), `crates/cli/src/cli.rs`, `fe/briefs/api-contract.md`.
+   Tests: the row with no line, a good one and a refused one; a save changes that line alone and restarts nothing; out of range writes nothing; a stale `expected` is `Changed`; not a `pai` member is refused; an address save made after it is not stale; a reply without the row still reads.
+   Done when: on this node `pai node set session-idle 15` and `PUT /api/settings/web.session-idle` are read back by both, `private-ai-bff` keeps its process id, and a browser already signed in and left idle is asked to sign in after 15 minutes.
+3. **ST3, the page** (the designer's brief first). `fe/src/SettingsSystem.tsx`, `SaveSection.tsx` and `Settings.tsx` (the refusal), `en_US.json`: minutes, the default and the range, that it counts at once and for everybody signed in, that a followed log window keeps a session alive, the note above 60.
+   Tests: the row read, saved, refused, defaulted; no row, no section; the models folder's section unchanged. Done when: `PLAN.md` step 52's.
+
+ST1 touches none of SW1's files and can go now.
 
 ### Gateway keys from Settings > Gateway (brief 58 section 7 item 3, user 2026-12-10): built (GK1 c79281ad, GK2a ea57f78a, GK2b and GK3 1f5bc90d, GK2c bc1669d6, GK2d 02b6daf2)
 

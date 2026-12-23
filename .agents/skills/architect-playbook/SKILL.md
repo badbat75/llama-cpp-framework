@@ -116,3 +116,4 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
 - Per-request counts belong in the gateway's `RequestLine`; a long-lived admin-socket read needs its own places.
 - A new value rule on an existing Strata key is checked at the save only on the keys that change. A limit on an engine's stop exceeds both units' worst case. New instance fields go in `InstanceStates` (serde tuples stop at 16).
 - A figure two processes share is read by one and told to the other in the call they already make, so a change needs no restart.
+- When a time limit becomes a setting, check that raising it cannot revive entries already expired but not yet swept.
