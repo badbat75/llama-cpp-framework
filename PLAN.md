@@ -587,6 +587,7 @@ restart of the node, in step 42's order.
 - Designed (ARCHITECTURE.md "The live traffic of each path (LT)", slices LT1 to LT4); LT1, the gateway's counting and stream, built 2026-12-23.
 - The look chosen by the user on the animated sketch (2026-12-23): the tree by path with wave lines, in place of the "Models offered"
   list (brief 132).
+- Added by the user (2026-12-23): in the box also the tokens per second and the concurrent sessions of each engine.
 - Done when: each path of `/v1` shows its engines, services and models with their state, and a request is seen going in and
   its answer coming out as it happens, in the drawing and in words.
 
