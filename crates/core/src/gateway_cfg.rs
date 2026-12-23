@@ -181,6 +181,25 @@ pub const SWITCH_KEYS: [SwitchKey; 9] = [
     switch_key("SwitchRetryAfter", "switchRetryAfter", 30, 1, 3600),
 ];
 
+/// The switching figure whose member is `member`. In a const context a name the
+/// table does not have stops the build.
+pub const fn switch_key_of(member: &str) -> SwitchKey {
+    let wanted = member.as_bytes();
+    let mut at = 0;
+    while at < SWITCH_KEYS.len() {
+        let name = SWITCH_KEYS[at].member.as_bytes();
+        let mut same = 0;
+        while same < name.len() && same < wanted.len() && name[same] == wanted[same] {
+            same += 1;
+        }
+        if same == name.len() && same == wanted.len() {
+            return SWITCH_KEYS[at];
+        }
+        at += 1;
+    }
+    panic!("no switching figure has this member")
+}
+
 /// Whether going from the file's text `old` to `new` needs the gateway's
 /// restart: whether any line but the switching figures' differs.
 pub fn needs_restart(old: &str, new: &str) -> bool {

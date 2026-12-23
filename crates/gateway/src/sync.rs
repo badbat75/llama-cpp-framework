@@ -8,7 +8,7 @@ use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use pai_core::client::ClientError;
-use pai_core::gateway_cfg::{SwitchKey, SWITCH_KEYS};
+use pai_core::gateway_cfg::{switch_key_of, SwitchKey, SWITCH_KEYS};
 use serde_json::{json, Value};
 
 use crate::{hold, log, Limits, Shared};
@@ -18,10 +18,7 @@ const CLOSED_PACE: Duration = Duration::from_secs(1);
 
 /// The highest `SwitchIdle`.
 fn idle_most() -> u64 {
-    SWITCH_KEYS
-        .iter()
-        .find(|key| key.member == "switchIdle")
-        .map_or(u64::MAX, |key| u64::from(key.highest))
+    u64::from(const { switch_key_of("switchIdle") }.highest)
 }
 
 /// What rules a held request now.

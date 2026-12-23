@@ -49,7 +49,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use pai_core::client::{ClientError, GatewayConfig};
-use pai_core::gateway_cfg::SWITCH_KEYS;
+use pai_core::gateway_cfg::switch_key_of;
 
 use affinity::Affinity;
 use balance::Load;
@@ -61,7 +61,7 @@ use state::{Answer, Backend, BackendState};
 const DEFAULT_PROBE_BOUND: Duration = Duration::from_secs(2);
 
 /// The most `SwitchHeld` allows: what the connections cap reserves, fixed at the start.
-const MOST_HELD: usize = SWITCH_KEYS[7].highest as usize;
+const MOST_HELD: usize = switch_key_of("switchHeld").highest as usize;
 
 /// The bounds of the relay and of the listener (ARCHITECTURE.md, "The relay" and
 /// "The listener"). `Limits::DESIGN` holds the design's figures; a test injects

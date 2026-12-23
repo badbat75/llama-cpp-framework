@@ -113,7 +113,6 @@ Open work, by area (each small; take them as one slice per area, a designer brie
 - **sccache and nvcc** (seen 2026-12-23): rebuilding llama.cpp v1.2.0, already built on 2026-12-20, hit the cache for HIP and most C++, but
   at least 144 of the 172 CUDA files were compiled again (up to 42 s each, `.ninja_log`). To find: what changes in nvcc's key (build
   twice in a row and compare sccache's debug log).
-- `crates/gateway/src/lib.rs` takes the most requests held by position (`SWITCH_KEYS[7]`): look it up by name, as `sync.rs` does.
 
 Done when each category's keys are read and saved from its page, each save checked as `pai` checks it, and the web UI's own move ends on the new address.
 
