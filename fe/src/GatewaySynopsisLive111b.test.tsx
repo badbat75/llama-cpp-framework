@@ -228,12 +228,15 @@ const ACTIVE = unit(true, 'active')
 
 // ── GS111.12: the live line ─────────────────────────────────────────────
 
-test('111b GS111.12: right after the intro, div.gateway-routes-live holds the Updated paragraph with a time (local time with seconds, dateTime the UTC moment of the answer) and the Switch', async () => {
+test('111b GS111.12 (as GW10.26 amends it): after the intro and the on-request hint, div.gateway-routes-live holds the Updated paragraph with a time (local time with seconds, dateTime the UTC moment of the answer) and the Switch', async () => {
   const arrival = new Date()
   const { main } = await open({ gatewayRoutes: routesSeq(TWO) })
   const live = liveOf()
   expect(live, 'div.gateway-routes-live').not.toBeNull()
-  expect(sectionOf().querySelector('p.intro')!.nextElementSibling).toBe(live)
+  // Brief 127 GW10.26 puts its hint between the intro and the live line.
+  const hint = sectionOf().querySelector('p.intro')!.nextElementSibling!
+  expect(hint.id).toBe('gateway-routes-on-request-hint')
+  expect(hint.nextElementSibling).toBe(live)
   const time = live!.querySelector('p time')!
   expect(time, 'a time in the paragraph').not.toBeNull()
   expect(time.getAttribute('datetime')).toBe(new Date().toISOString())

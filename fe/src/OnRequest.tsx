@@ -137,7 +137,8 @@ export function OnRequest({
   const set = rows.filter((row) => row.id === id || tickedIds.includes(row.id))
   const unmarked = set.filter((row) => row.startOnRequest === false)
   const offerShown = ticked.length > 0 && unmarked.length > 0
-  if (offered && !offerShown) setOffered(false)
+  // Not during a save: a poll sent before it can answer the old rows.
+  if (offered && !offerShown && !busy) setOffered(false)
   const offer = offered && offerShown
   const dirty = !sameSet(tickedIds, saved) || offer
   useWarnOnLeave(dirty)

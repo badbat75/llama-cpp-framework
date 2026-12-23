@@ -42,6 +42,7 @@ import {
 import GatewayKeys from './GatewayKeys.tsx'
 import GatewayRoutes from './GatewayRoutes.tsx'
 import { Icon } from './Icon.tsx'
+import type { InstancesStore } from './Instances.tsx'
 import { loopback, settingIn, SettingsPage, type Setting } from './Settings.tsx'
 import { StateShape, stateLabel } from './StateBadge.tsx'
 import { StaleLine, useStaleState } from './StaleState.tsx'
@@ -296,11 +297,13 @@ function clientUrlOf(urls: string[], page: string): string | null {
  * the exposure lines. The unit moves with the page's own writes and their
  * read-backs; the address and the source stay the arrival read's. */
 function GatewayBody({
+  store,
   gateway,
   onSignedOut,
   onRenewed,
   onDirty,
 }: {
+  store: InstancesStore
   gateway: Gateway
   onSignedOut: (reason: SignedOut) => void
   /** The Address and limits section's sign-in dialog: the app's answer, false
@@ -1156,6 +1159,7 @@ function GatewayBody({
         )}
       </dl>
       <GatewayRoutes
+        store={store}
         state={unit.state}
         hold={hold}
         onSignedOut={onSignedOut}
@@ -1209,10 +1213,13 @@ function GatewayBody({
 }
 
 export default function SettingsGateway({
+  store,
   onSignedOut,
   onRenewed,
   onDirty,
 }: {
+  /** The app's instance list, for Models offered (brief 127). */
+  store: InstancesStore
   /** Raised when the read answers 401, the session being gone, or 403, the
    * manager refusing its user. */
   onSignedOut: (reason: SignedOut) => void
@@ -1231,6 +1238,7 @@ export default function SettingsGateway({
     >
       {(gateway) => (
         <GatewayBody
+          store={store}
           gateway={gateway}
           onSignedOut={onSignedOut}
           onRenewed={onRenewed}

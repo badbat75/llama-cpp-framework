@@ -1244,6 +1244,7 @@ function Page({
     // sign-in dialog renews the session (brief 68 GQ.1, GQ.5).
     return (
       <SettingsGateway
+        store={store}
         onSignedOut={onSignedOut}
         onRenewed={onRenewed}
         onDirty={onDirty}

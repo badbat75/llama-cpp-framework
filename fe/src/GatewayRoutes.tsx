@@ -1,8 +1,9 @@
 // The Models offered section of Settings > Gateway (fe/briefs/111-gateway-synopsis.md,
 // slice GS111a): the paths the gateway offers, the models on each and the
 // instances that serve them, one read of GET /api/gateway/routes made when the
-// unit shown is active. The page derives nothing: the gateway's verdicts
-// (`available`, `routed`) are shown as the answer gives them. Slice GS111b
+// unit shown is active. The gateway's verdicts (`available`, `routed`,
+// `startable`, `switching`) give each model its word and each instance its
+// reason (brief 127, GW10.19 to GW10.22). Slice GS111b
 // (fe/briefs/111b-gateway-synopsis-live.md) makes it live: a poll every 5 s
 // with the Live updates Switch, the stale line, and a change of a model's
 // availability said once.
@@ -14,7 +15,14 @@ import {
   sessionEnded,
   sessionRevoked,
 } from './api.ts'
-import { instanceName } from './Instances.tsx'
+import {
+  instanceName,
+  switchingIn,
+  switchingText,
+  type Instance,
+  type InstancesStore,
+  type Switching,
+} from './Instances.tsx'
 import { Lines, Loading } from './Skeleton.tsx'
 import { StateShape, stateLabel } from './StateBadge.tsx'
 import { StaleLine, useStaleState } from './StaleState.tsx'
@@ -30,6 +38,9 @@ type RouteInstance = {
   health: string
   listed: boolean
   routed: boolean
+  /** Null when the answer has none (an earlier gateway, GW10.22). */
+  startable: boolean | null
+  switching: Switching | null
 }
 type RouteModel = {
   name: string
@@ -70,6 +81,8 @@ function instanceIn(v: unknown): RouteInstance | null {
     health: v.health,
     listed: v.listed,
     routed: v.routed,
+    startable: typeof v.startable === 'boolean' ? v.startable : null,
+    switching: switchingIn(v.switching),
   }
 }
 
@@ -125,14 +138,79 @@ function reasonOf(i: RouteInstance): string | null {
   return null
 }
 
+/** An answer whose instances all lack `startable` is read by `available` and
+ * `routed` alone (GW10.22). */
+const isOld = (paths: RoutePath[]) =>
+  paths.every((p) =>
+    p.models.every((m) => m.instances.every((i) => i.startable === null)),
+  )
+
+type Word = 'available' | 'on-request' | 'unavailable'
+
+/** A model's word, the first that holds (GW10.19). */
+function wordOf(model: RouteModel, old: boolean): Word {
+  if (!model.available) return 'unavailable'
+  if (old || model.instances.some((i) => i.routed)) return 'available'
+  return model.instances.some((i) => i.startable || i.switching !== null)
+    ? 'on-request'
+    : 'unavailable'
+}
+
+/** A stopped instance of a model listed with none routed: whether a request is
+ * blocked from starting it is the instance rows' to say. */
+const mayBeBlocked = (i: RouteInstance, model: RouteModel) =>
+  model.available &&
+  !model.instances.some((one) => one.routed) &&
+  (i.state === 'inactive' || i.state === 'failed')
+
+/** For an instance marked and in a group, the first unmarked member up, which
+ * keeps a request from starting it (GW10.20); else undefined. */
+function blockerOf(id: string, rows: Instance[]): Instance | undefined {
+  const self = rows.find((row) => row.id === id)
+  if (self?.startOnRequest !== true || self.group === null) return undefined
+  return rows.find(
+    (row) =>
+      row.id !== id &&
+      row.group === self.group &&
+      row.startOnRequest === false &&
+      (row.state === 'active' || row.state === 'activating'),
+  )
+}
+
+/** The one reason of an instance line (GW10.20). */
+function lineReason(
+  i: RouteInstance,
+  model: RouteModel,
+  old: boolean,
+  rows: Instance[] | null,
+): string | null {
+  // Before the first good read of the list there are no names to say.
+  const switching =
+    rows === null ? null : switchingText(i.id, i.switching, rows)
+  if (switching !== null) return switching
+  if (i.startable) return t('gateway-routes-startable')
+  const blocker =
+    !old && rows !== null && mayBeBlocked(i, model)
+      ? blockerOf(i.id, rows)
+      : undefined
+  if (blocker !== undefined)
+    return t('gateway-routes-blocked', instanceName(blocker))
+  return reasonOf(i)
+}
+
 const byName = (a: RouteModel, b: RouteModel) =>
   a.name.localeCompare(b.name, undefined, {
     sensitivity: 'base',
     numeric: true,
   })
 
-function InstanceLine({ item }: { item: RouteInstance }) {
-  const reason = reasonOf(item)
+function InstanceLine({
+  item,
+  reason,
+}: {
+  item: RouteInstance
+  reason: string | null
+}) {
   return (
     <li>
       <a href={`#/instances/${encodeURIComponent(item.id)}`}>
@@ -156,16 +234,21 @@ function InstanceLine({ item }: { item: RouteInstance }) {
   )
 }
 
-function ModelItem({ model }: { model: RouteModel }) {
+type LineFacts = { old: boolean; rows: Instance[] | null }
+
+function ModelItem({ model, old, rows }: { model: RouteModel } & LineFacts) {
+  const word = wordOf(model, old)
   return (
     <li>
       <div className="gateway-routes-head">
         <span className="mono">{model.name}</span>
-        <span className="gateway-routes-available">
-          <StateShape state={model.available ? 'active' : 'inactive'} />
-          {model.available
+        <span className="gateway-routes-available" data-word={word}>
+          <StateShape state={word === 'available' ? 'active' : 'inactive'} />
+          {word === 'available'
             ? t('gateway-routes-available')
-            : t('gateway-routes-unavailable')}
+            : word === 'on-request'
+              ? t('gateway-routes-on-request')
+              : t('gateway-routes-unavailable')}
         </span>
       </div>
       <ul
@@ -174,14 +257,18 @@ function ModelItem({ model }: { model: RouteModel }) {
         aria-label={t('gateway-routes-served-by')}
       >
         {model.instances.map((i) => (
-          <InstanceLine key={i.id} item={i} />
+          <InstanceLine
+            key={i.id}
+            item={i}
+            reason={lineReason(i, model, old, rows)}
+          />
         ))}
       </ul>
     </li>
   )
 }
 
-function PathBlock({ item }: { item: RoutePath }) {
+function PathBlock({ item, old, rows }: { item: RoutePath } & LineFacts) {
   return (
     <>
       <h3 className="gateway-routes-path">
@@ -201,7 +288,7 @@ function PathBlock({ item }: { item: RoutePath }) {
       {item.models.length > 0 && (
         <ul className="gateway-routes" role="list">
           {[...item.models].sort(byName).map((m) => (
-            <ModelItem key={m.name} model={m} />
+            <ModelItem key={m.name} model={m} old={old} rows={rows} />
           ))}
         </ul>
       )}
@@ -209,12 +296,17 @@ function PathBlock({ item }: { item: RoutePath }) {
   )
 }
 
-/** Each model's availability by name, one answer's paths together. */
+/** Each model's availability by name, one answer's paths together: Available
+ * and On request both count (GW10.21). */
 function availability(paths: RoutePath[]): Map<string, boolean> {
+  const old = isOld(paths)
   const out = new Map<string, boolean>()
   for (const p of paths)
     for (const m of p.models)
-      out.set(m.name, (out.get(m.name) ?? false) || m.available)
+      out.set(
+        m.name,
+        (out.get(m.name) ?? false) || wordOf(m, old) !== 'unavailable',
+      )
   return out
 }
 
@@ -251,11 +343,14 @@ function Heading() {
 }
 
 export default function GatewayRoutes({
+  store,
   state,
   hold,
   onSignedOut,
   onNotInstalled,
 }: {
+  /** The app's instance list: the names a switch line says (GW10.17). */
+  store: InstancesStore
   /** The state of the unit shown: the route is read only while it is active. */
   state: string
   /** The page's own action runs (the Switch write, the section's save, a
@@ -270,6 +365,7 @@ export default function GatewayRoutes({
   if (state === 'active')
     return (
       <LiveRoutes
+        store={store}
         hold={hold}
         onSignedOut={onSignedOut}
         onNotInstalled={onNotInstalled}
@@ -289,10 +385,12 @@ export default function GatewayRoutes({
 }
 
 function LiveRoutes({
+  store,
   hold,
   onSignedOut,
   onNotInstalled,
 }: {
+  store: InstancesStore
   hold: boolean
   onSignedOut: (reason: SignedOut) => void
   onNotInstalled: () => void
@@ -302,6 +400,14 @@ function LiveRoutes({
   const [liveOn, setLiveOn] = useState(true)
   const [said, setSaid] = useState('')
   const { stale, good, failed, forget } = useStaleState()
+  const [rows, setRows] = useState<Instance[] | null>(null)
+  useEffect(
+    () =>
+      store.watch((a) => {
+        if (Array.isArray(a)) setRows(a)
+      }),
+    [store],
+  )
   // The callbacks change with every render of the page; the poll runs from
   // the Switch, the hold and the section's arrival, not from them.
   const callbacks = useRef({ onSignedOut, onNotInstalled })
@@ -439,6 +545,16 @@ function LiveRoutes({
       good()
       setUpdated(new Date())
       setRead({ kind: 'paths', paths })
+      // The list is read only while a line needs it: the names of a switch,
+      // and whether a stopped instance is blocked.
+      const needsRows = paths.some((p) =>
+        p.models.some((m) =>
+          m.instances.some(
+            (i) => i.switching !== null || (!i.startable && mayBeBlocked(i, m)),
+          ),
+        ),
+      )
+      if (needsRows) void store.read()
     } else {
       if (hasGood.current) failed()
       setRead((prev) =>
@@ -456,7 +572,7 @@ function LiveRoutes({
       )
     }
     next()
-  }, [clearTimer, say, good, failed])
+  }, [clearTimer, say, good, failed, store])
 
   useEffect(() => {
     again.current = () => void readNow()
@@ -523,13 +639,19 @@ function LiveRoutes({
   } else if (read.paths.length === 0) {
     body = <Empty whole />
   } else {
+    const old = isOld(read.paths)
     body = read.paths.map((p) => (
       <div key={p.path}>
-        <PathBlock item={p} />
+        <PathBlock item={p} old={old} rows={rows} />
         {p.models.length === 0 && <Empty />}
       </div>
     ))
   }
+
+  // GW10.26: the way to Start on request, once an instance is listed.
+  const listed =
+    read.kind === 'paths' &&
+    read.paths.some((p) => p.models.some((m) => m.instances.length > 0))
 
   const [before, after] = t('node-usage-updated').split('{0}')
   return (
@@ -542,6 +664,11 @@ function LiveRoutes({
         {t('gateway-routes-title')}
       </h2>
       <p className="intro">{t('gateway-routes-intro')}</p>
+      {listed && (
+        <p className="muted" id="gateway-routes-on-request-hint">
+          {t('gateway-routes-on-request-hint')}
+        </p>
+      )}
       <div className="gateway-routes-live">
         {updated !== null && (
           <p>

@@ -117,6 +117,50 @@ export type Instance = {
   group: string | null
   /** Whether requests start and stop it (brief 127), null when not read. */
   startOnRequest: boolean | null
+  /** The switch it takes part in (brief 127), null when there is none. */
+  switching: Switching | null
+}
+
+/** A switch a request asked for: `target` starts once `stopping` have
+ * stopped (brief 127, section 3). */
+export type Switching = { phase: string; target: string; stopping: string[] }
+
+/** `switching` as an answer gives it, null for any other shape (GW10.22). */
+export function switchingIn(value: unknown): Switching | null {
+  if (!isRecord(value)) return null
+  const { phase, target, stopping } = value
+  return typeof phase === 'string' &&
+    typeof target === 'string' &&
+    Array.isArray(stopping) &&
+    stopping.every((one) => typeof one === 'string')
+    ? { phase, target, stopping: stopping as string[] }
+    : null
+}
+
+/** The line instance `id` shows during a switch (GW10.17), null for none; the
+ * names are those of `rows`, in their order. */
+export function switchingText(
+  id: string,
+  switching: Switching | null,
+  rows: Instance[],
+): string | null {
+  if (switching === null) return null
+  const { phase, target, stopping } = switching
+  const nameOf = (other: string) => {
+    const row = rows.find((one) => one.id === other)
+    return row === undefined ? t('name-unread') : instanceName(row)
+  }
+  if (id === target) {
+    if (phase === 'starting') return t('switching-starting')
+    if (phase !== 'waiting' && phase !== 'stopping') return null
+    const rank = (one: string) => rows.findIndex((row) => row.id === one)
+    const names = [...stopping].sort((a, b) => rank(a) - rank(b)).map(nameOf)
+    return t('switching-waits', names.join(', '))
+  }
+  // Only the target's row and the rows of `stopping` carry the object.
+  if (phase === 'waiting') return t('switching-when-idle', nameOf(target))
+  if (phase === 'stopping') return t('switching-stops', nameOf(target))
+  return null
 }
 
 /**
@@ -288,6 +332,7 @@ function instanceOf(item: Item): Instance {
     failure: item.state === 'failed' ? failureIn(item.failure) : null,
     group: groupIn(item),
     startOnRequest: startOnRequestIn(item),
+    switching: switchingIn(item.switching),
   }
 }
 
@@ -550,6 +595,30 @@ export default function Instances({
     [store],
   )
 
+  // While a switch is listed the list is read again (GW10.16), until the first
+  // good read with none; not while the page is hidden.
+  const switching =
+    Array.isArray(answer) && answer.some((i) => i.switching !== null)
+  useEffect(() => {
+    if (!switching) return
+    let live = true
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const next = () => {
+      clearTimeout(timer)
+      if (live) timer = setTimeout(read, ACTION_MS)
+    }
+    const read = () => {
+      if (document.visibilityState !== 'hidden') void store.read().then(next)
+    }
+    document.addEventListener('visibilitychange', next)
+    next()
+    return () => {
+      live = false
+      clearTimeout(timer)
+      document.removeEventListener('visibilitychange', next)
+    }
+  }, [store, switching])
+
   /** Read again, after a failed read (23 A9.2): the answer on screen, then the
    * focus on the h1. */
   const readAgain = async () => {
@@ -636,7 +705,13 @@ function Body({
       ) : (
         <ul className="tiles" role="list">
           {answer.map((i) => (
-            <Tile key={i.id} instance={i} engines={engines} store={store} />
+            <Tile
+              key={i.id}
+              instance={i}
+              rows={answer}
+              engines={engines}
+              store={store}
+            />
           ))}
         </ul>
       )}
@@ -715,10 +790,13 @@ function WriteAnswer({
  */
 function Tile({
   instance,
+  rows,
   engines,
   store,
 }: {
   instance: Instance
+  /** The list, for the names of the turns and of a switch (brief 127). */
+  rows: Instance[]
   /** The engine line is there: the engines tell the instances apart. */
   engines: boolean
   /** The app's list: the tile follows its own run on fresh reads of it
@@ -727,6 +805,12 @@ function Tile({
 }) {
   const { id, engine, state, port, tags, boot, unfit } = instance
   const name = instanceName(instance)
+  const switchLine = switchingText(id, instance.switching, rows)
+  const turns =
+    instance.group === null
+      ? []
+      : rows.filter((row) => row.id !== id && row.group === instance.group)
+  const marked = instance.startOnRequest === true
   // This tile's write (23 A1.2): one at a time, its answer under the verbs.
   const [busy, setBusy] = useState<Action | null>(null)
   const [status, setStatus] = useState<WriteLine | null>(null)
@@ -916,6 +1000,7 @@ function Tile({
           <FailureText failure={instance.failure} plain />
         </p>
       )}
+      {switchLine !== null && <p className="switching">{switchLine}</p>}
       {engines && (
         <p className="tile-engine">
           {engine === STRATA && <Icon name="mountain" />}
@@ -928,7 +1013,11 @@ function Tile({
           {t('unfit-tile')}
         </p>
       )}
-      {(port > 0 || tags.length > 0 || boot !== null) && (
+      {(port > 0 ||
+        tags.length > 0 ||
+        boot !== null ||
+        marked ||
+        turns.length > 0) && (
         <dl className="tile-facts">
           {port > 0 && (
             <div>
@@ -971,6 +1060,18 @@ function Tile({
             <div>
               <dt>{t('boot-label')}</dt>
               <dd>{boot ? t('instances-boot-on') : t('instances-boot-off')}</dd>
+            </div>
+          )}
+          {marked && (
+            <div>
+              <dt>{t('on-request-start-label')}</dt>
+              <dd>{t('instances-boot-on')}</dd>
+            </div>
+          )}
+          {turns.length > 0 && (
+            <div>
+              <dt>{t('on-request-turns-label')}</dt>
+              <dd>{turns.map(instanceName).join(', ')}</dd>
             </div>
           )}
         </dl>

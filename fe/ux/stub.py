@@ -142,7 +142,9 @@ STATE = {
     # unmarked one running), `unmarked` (the three in one group, none marked, so
     # the page's offer is shown with two ticked), `unread` (the marks could not
     # be read) or `boot`
-    # (as `set`, and PUT .../turns answers 409 exclusive-group-boot).
+    # (as `set`, and PUT .../turns answers 409 exclusive-group-boot), or `wait`,
+    # `stop`, `start` (as `set`, with a switch to 0f902a3d in that phase, the
+    # page's row being the one stopped).
     # `unfitname=long` gives one of the others a 64-character label.
     "turns": "none",
     # Brief 98 (the Strata states of check.js): `engines` is one (llama.cpp alone,
@@ -590,6 +592,25 @@ def gw_routes(mode):
     elif mode == "long":
         models = [{"name": "Swift-Qwen4-35B-A3B-Q8_K_XL-" + "x" * 36, "available": True, "instances": [
             gw_inst("0f902a3d", "strata", 23622, label="L" * 48)]}]
+    elif mode == "onrequest":
+        models[0]["instances"][0].update(startable=False, switching=None)
+        models[1]["instances"] = [dict(gw_inst("0f902a3d", "strata", 8580, label="NemoChonk Strata", state="inactive",
+                                               health="unknown", routed=False), startable=True, switching=None)]
+    elif mode == "blocked":
+        models[0]["instances"][0].update(startable=False, switching=None)
+        models[1]["instances"] = [dict(gw_inst("0f902a3d", "strata", 8580, label="NemoChonk Strata", state="inactive",
+                                               health="unknown", routed=False), startable=False, switching=None)]
+    elif mode in SWITCH_PHASES:
+        # The target is stopped; `default` keeps answering until it stops.
+        phase = SWITCH_PHASES[mode]
+        stopping = [] if phase == "starting" else ["default"]
+        switch = switching(phase, stopping)
+        models[0]["instances"] = [dict(gw_inst("default", "llama.cpp", 9931, routed=phase == "waiting",
+                                               state={"waiting": "active", "stopping": "deactivating", "starting": "inactive"}[phase]),
+                                       startable=phase == "starting", switching=switch if stopping else None)]
+        models[1]["instances"] = [dict(gw_inst("0f902a3d", "strata", 8580, label="NemoChonk Strata",
+                                               state="activating" if phase == "starting" else "inactive",
+                                               health="unknown", routed=False), startable=False, switching=switch)]
     return {"paths": [{"path": "/v1", "endpoints": GW_ENDPOINTS, "models": models}]}
 
 
@@ -770,18 +791,37 @@ def turns_fields(rows):
 
 
 def turns_rows(first):
-    """The list of `turns=set`, `blocked` and `boot`: `first` is the page's row."""
+    """The list of `turns=set` and the modes built on it: `first` is the page's row."""
     def other(pid, engine, label, port, state, group, marked):
         return {"id": pid, "engine": engine, "state": state, "port": port, "tags": [], "instanceTags": [], "boot": False, "serverProfile": None, "label": label, "removable": False, "group": group, "startOnRequest": marked, "switching": None}
 
     blocked = "active" if STATE["turns"] == "blocked" else "inactive"
     marked = STATE["turns"] != "unmarked"
-    return [
+    rows = [
         {**first, "group": "turns-0f902a3d", "startOnRequest": marked, "switching": None},
         other("0f902a3d", "strata", LONG_LABEL if STATE["unfitname"] == "long" else "NemoChonk Strata", 8580, "inactive", "turns-0f902a3d", marked),
         other("5b1e09aa", "strata", "Swift Strata", 8581, blocked, "turns-0f902a3d", False),
         other("39740683", "llama.cpp", "Embedder", 23621, "active", None, False),
     ]
+    phase = SWITCH_PHASES.get(STATE["turns"])
+    if phase is not None:
+        stopping = [] if phase == "starting" else [first["id"]]
+        for row in rows:
+            if row["id"] == "0f902a3d" or row["id"] in stopping:
+                row["switching"] = switching(phase, stopping)
+            if phase == "starting" and row["id"] == "0f902a3d":
+                row["state"] = "activating"
+            if phase == "stopping" and row["id"] in stopping:
+                row["state"] = "deactivating"
+    return rows
+
+
+SWITCH_PHASES = {"wait": "waiting", "stop": "stopping", "start": "starting"}
+
+
+def switching(phase, stopping):
+    """A switch to 0f902a3d (brief 127, section 3)."""
+    return {"phase": phase, "target": "0f902a3d", "stopping": stopping}
 
 
 # How long a held read stays open, for the loading states of brief 17 U17a:
@@ -2425,7 +2465,7 @@ class Handler(SimpleHTTPRequestHandler):
             # profile and its address, which the page's two new sections read.
             # Brief 67 SF.12: `failure=` gives the row its reason (BLs4's pair).
             row = {"id": "default", "engine": STATE["instengine"], "state": STATE["inst"], "port": 9931, "hostname": ADDR_HOSTS[STATE["addr"]], "instanceProfile": STATE["iprofile"], "tags": tags, "instanceTags": profile, "boot": True, "serverProfile": "qwen-27b", "label": LONG_LABEL if STATE["unfitname"] == "long" else None, "removable": STATE["removable"] == "1", **unfit_fields(), **failure_fields()}
-            if STATE["turns"] in ("set", "blocked", "boot", "unmarked"):
+            if STATE["turns"] in ("set", "blocked", "boot", "unmarked", *SWITCH_PHASES):
                 return self.json(200, turns_rows(row))
             return self.json(200, turns_fields([row]))
         # The boot row of the tiles and the instance page's boot field

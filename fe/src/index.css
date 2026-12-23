@@ -1612,6 +1612,12 @@ table.used-by {
   gap: var(--space-2);
 }
 
+/* A paragraph of the tile with no rule of its own, the switch line (brief 127,
+   GW10.17): the flex gap alone spaces it. */
+:where(.tile) > p {
+  margin: 0;
+}
+
 /* The tile's flex gap alone spaces its notices, so they carry no margin (44 44.6). */
 .tile > .notice {
   margin: 0;
@@ -6037,6 +6043,12 @@ ul.gateway-routes > li + li {
 .gateway-routes-head .mono {
   overflow-wrap: anywhere;
   min-width: 0;
+}
+
+/* On request is a hollow circle too (GW10.19): the word carries the
+   difference, the colour sets it beside Available. */
+[data-word='on-request'] > .shape {
+  --muted: var(--success);
 }
 
 .gateway-routes-path {

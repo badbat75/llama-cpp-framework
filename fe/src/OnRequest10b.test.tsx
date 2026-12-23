@@ -636,6 +636,24 @@ test('GW10.25: after a failed mark the box stays ticked and a second Save turns 
   expect(alerts(main)).toEqual([])
 })
 
+test('GW10.25: a poll that answers the old rows between the writes does not untick the offer', async () => {
+  const first = deferred()
+  const { bff, main } = await open(ALL, {
+    startOnRequest: () => first.promise,
+  })
+  await press(box(main, 'Bravo'))
+  await press(offer(main, 'Alpha, Bravo'))
+  await press(save(main))
+  expect(puts(bff)).toEqual([TURNS, START])
+  // Sent before the save: the set is not in it yet.
+  await poll()
+  bff.setInstances([{ ...A, group: 'g1' }, { ...B, group: 'g1' }, C, D])
+  first.resolve(reply(503, { key: 'client-unavailable' }))
+  await flush()
+  expect(offer(main, 'Alpha, Bravo').checked).toBe(true)
+  expect(save(main).getAttribute('aria-disabled')).not.toBe('true')
+})
+
 test('GW10.25: a 401 on a mark is the session alert with Sign in', async () => {
   const { main } = await open(ALL, {
     startOnRequest: () => reply(401, { key: 'session-required' }),

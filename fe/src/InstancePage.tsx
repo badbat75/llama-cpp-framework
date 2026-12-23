@@ -37,6 +37,7 @@ import {
   findInstance,
   instanceName,
   RunButtons,
+  switchingText,
   writeLabel,
   writeTags,
   type Answer,
@@ -592,6 +593,9 @@ export default function InstancePage({
     return found === undefined ? t('name-unread') : instanceName(found)
   }
 
+  const switchLine =
+    instance === undefined ? null : switchingText(id, instance.switching, rows)
+
   return (
     <>
       {/* The way back to the Overview, before the title row (23 A7.1): the
@@ -657,6 +661,9 @@ export default function InstancePage({
                   <FailureText failure={instance.failure} />
                 </p>
               )}
+              {/* A switch a request asked for (GW10.17): shown, not announced,
+                  as nobody on the page asked for it. */}
+              {switchLine !== null && <p className="switching">{switchLine}</p>}
               {/* The stale-state region (brief 63 SL2): always in the page,
                   empty while the state is fresh (4.1.3), right after the
                   state it qualifies (decision 4). */}

@@ -153,7 +153,9 @@ is the first line's. The offer names three instances in the user's own case, so 
 **GW10.16 The tile.** After Start at boot in `dl.tile-facts`: `on-request-start-label` with
 `instances-boot-on`, **only when marked**; then `on-request-turns-label` with the alternatives' names joined, **only when
 there are some**. A stopped instance that a request would start is therefore `Stopped` and
-`Start on request On`. A node that uses neither looks as today.
+`Start on request On`. A node that uses neither looks as today. While any listed instance has `switching` not null, the Overview reads the
+list again at the action interval until the first good read with none (not while the page is hidden or
+left); otherwise it does not poll.
 
 **GW10.17 The switch line.** With `switching` not null, one paragraph `.switching`, body colour, no icon,
 right under the state row on the instance page (after the failure's reason) and right under the head row on
@@ -167,7 +169,10 @@ the tile:
 | in `stopping` | `stopping` | `switching-stops`, `{0}` the target |
 | in `stopping` | `starting`, or any unknown phase | no line |
 
-An id with no row in the list is `name-unread`. The badge, its word and the run buttons are unchanged: Start, Stop and Restart act as the
+On a failed tile the line comes after the failure's reason, as on the instance page.
+
+The line never repeats the badge beside it (`Starting`, `Stopping`), and the 2 minutes are said because an idle
+instance that does not stop looks stuck. An id with no row in the list is `name-unread`. The badge, its word and the run buttons are unchanged: Start, Stop and Restart act as the
 state says (a person's action wins, in the manager).
 
 **GW10.18 Not announced.** Nobody on the page asked for the switch: the line is shown, not a live region,
@@ -186,8 +191,13 @@ The word carries the difference, not the shape (1.4.1).
 
 **GW10.20 An instance line.** After the badge, one reason at most, in `span.gateway-routes-reason`: the
 line of GW10.17 when there is one; else for `startable`, `gateway-routes-startable`; else, for a model with
-`available` true and none `routed`, an instance `inactive` or `failed`, `gateway-routes-blocked` (the gateway
-lists a stopped instance only when it is marked, so not startable means blocked); else today's reasons.
+`available` true and none `routed`, an instance `inactive` or `failed`, `gateway-routes-blocked` (with the
+condition below); else today's reasons. Blocked is shown only when the instance rows of
+`GET /api/instances` say that the instance has `startOnRequest` and a `group`, and that another member of that
+group is running or starting with `startOnRequest` false; rows not read or unreadable: no such line
+(coordinator, 2026-12-23: two instances can serve one name). Its `{0}` names that running unmarked member,
+the first in the list's order when there are several. The rows are the last good ones: a failed read keeps
+them. Before the first good read an instance with `switching` shows no line, never `name-unread`.
 
 **GW10.21 What is said.** The status region of GS111.19 follows the word: Available and On request both
 count as available, so a switch says nothing (one every few minutes would talk over the page); a model that
@@ -204,7 +214,8 @@ with no model offered, or with the gateway off or starting. No link of its own (
 links), not a live region.
 
 **GW10.23 UX check states**, 1280 and 320 px, light and dark, axe, no sideways scroll. Stub `turns=`:
-`none` (no group, no mark, `switching` null; the default), `set` (two Strata and one llama.cpp instance in one group, two marked,
+(during `stop` the stopped row is `deactivating`, during `start` the target is `activating`, in the list and in the
+gateway's answer) `none` (no group, no mark, `switching` null; the default), `set` (two Strata and one llama.cpp instance in one group, two marked,
 the embedder outside), `blocked` (the same, the unmarked one running), `wait`, `start`, `unread`, `boot` (the PUT answers 409). States:
 `instance-on-request` (none), `-set`, `-offer` (ticked), `-boot` (the alert), `-unread`, `-long` (64-character label);
 `instances-turns` and `instances-turns-wait` (tiles); `settings-gateway-routes-on-request`,
@@ -249,14 +260,14 @@ row keep their run buttons whole.
 | `on-request-effect-wait` | `The running instance first finishes what it is answering, and runs for at least 2 minutes. A request for another waits up to 15 minutes, then the client is told to try again later; steady use can cause that.` |
 | `on-request-effect-rest` | `These still take turns with each other: {0}.` |
 | `on-request-effect-moves` | `{0} no longer takes turns with {1}.` |
-| `switching-waits` | `A client asked for it: it starts once {0} has nothing left to answer and has stopped.` |
-| `switching-starting` | `Starting because a client asked for it.` |
-| `switching-when-idle` | `A client asked for {0}: this instance keeps answering, and stops once it has nothing to answer.` |
-| `switching-stops` | `Stopping so that {0} can start.` |
+| `switching-waits` | `A client asked for it: it starts when {0} has stopped.` |
+| `switching-starting` | `A client asked for it.` |
+| `switching-when-idle` | `A client asked for {0}: this instance stops when it has finished answering, after running for at least 2 minutes.` |
+| `switching-stops` | `Making room for {0}, which a client asked for.` |
 | `gateway-routes-on-request` | `On request` |
 | `gateway-routes-startable` | `A request starts it.` |
 | `gateway-routes-on-request-hint` | `To let requests start a stopped instance, open its page and see On request.` |
-| `gateway-routes-blocked` | `Cannot start on request: an instance it takes turns with is running, and requests cannot stop that one.` |
+| `gateway-routes-blocked` | `Cannot start on request: {0} is running, and requests cannot stop it.` |
 | `api-exclusive-group-boot` (changed) | `Not changed: {0} takes turns with this instance and already starts with the system. Turn that off first.` |
 
 "2 minutes" is the manager's `STAY` (`switcher.rs`), "15 minutes" the gateway's bound on a held request

@@ -1054,6 +1054,18 @@ export const EN: Record<string, string> = {
     'The running instance first finishes what it is answering, and runs for at least 2 minutes. A request for another waits up to 15 minutes, then the client is told to try again later; steady use can cause that.',
   'on-request-effect-rest': 'These still take turns with each other: {0}.',
   'on-request-effect-moves': '{0} no longer takes turns with {1}.',
+  // Brief 127, GW10c (GW10.17, GW10.19, GW10.20, GW10.26).
+  'switching-waits': 'A client asked for it: it starts when {0} has stopped.',
+  'switching-starting': 'A client asked for it.',
+  'switching-when-idle':
+    'A client asked for {0}: this instance stops when it has finished answering, after running for at least 2 minutes.',
+  'switching-stops': 'Making room for {0}, which a client asked for.',
+  'gateway-routes-on-request': 'On request',
+  'gateway-routes-startable': 'A request starts it.',
+  'gateway-routes-on-request-hint':
+    'To let requests start a stopped instance, open its page and see On request.',
+  'gateway-routes-blocked':
+    'Cannot start on request: {0} is running, and requests cannot stop it.',
   // Slice H6b (08-hearth-h6-overview.md, H6b.5): the two words of the boot row
   // of a tile. New keys; the label of the pair is `boot-label`, reused.
   'instances-boot-on': 'On',

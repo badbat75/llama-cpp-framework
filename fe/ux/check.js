@@ -1331,6 +1331,30 @@ const STATES = [
     hash: '#/instances/default',
     expect: [{ selector: 'main section#on-request h2', text: S['on-request-title'] }, { selector: 'main [id="on-request-effects"] li', text: S['on-request-effect-unmarked'].split('{0}')[0] }],
   },
+  // Brief 127 (GW10.23, slice GW10c): the switch line on the page and the
+  // tiles; `default` is the instance a switch stops, 0f902a3d its target.
+  ...[
+    ['instance-switching-wait', 'wait', '', '#/instances/default', S['switching-when-idle']],
+    ['instance-switching-stop', 'stop', '', '#/instances/default', S['switching-stops']],
+    ['instance-switching-wait-target', 'wait', '', '#/instances/0f902a3d', S['switching-waits']],
+    ['instance-switching-start', 'start', '', '#/instances/0f902a3d', S['switching-starting']],
+    ['instance-switching-long', 'wait', '&unfitname=long', '#/instances/default', S['switching-when-idle']],
+    ['instances-turns', 'set', '', '#/', null],
+    ['instances-turns-long', 'set', '&unfitname=long', '#/', null],
+    ['instances-turns-wait', 'wait', '', '#/', S['switching-when-idle']],
+    ['instances-turns-stop', 'stop', '', '#/', S['switching-stops']],
+    ['instances-turns-start', 'start', '', '#/', S['switching-starting']],
+    ['instances-turns-wait-long', 'wait', '&unfitname=long', '#/', S['switching-when-idle']],
+  ].map(([name, turns, extra, hash, line]) => ({
+    name,
+    set: `session=admin&engines=two&turns=${turns}${extra}`,
+    hash,
+    expect: [
+      line === null
+        ? { selector: 'li.tile', text: S['on-request-turns-label'] }
+        : { selector: 'main p.switching', text: line.split('{0}')[0] },
+    ],
+  })),
   {
     // Brief 90, slice 90a (90.1, 90.2 a, 90.3, 90.7, 90.8): the instance page's
     // Instance profile section at rest. The select labelled "Profile in use"
@@ -6184,6 +6208,26 @@ const STATES = [
       { selector: '#gateway-routes .gateway-routes-available', text: S['gateway-routes-unavailable'], count: 2 },
     ],
   },
+  // Brief 127 (GW10.23, slice GW10c): a startable model, a blocked one and a
+  // switch in each phase, the names from the instance list (`turns=`).
+  ...[
+    ['settings-gateway-routes-on-request', 'set', 'onrequest', '', S['gateway-routes-startable']],
+    ['settings-gateway-routes-blocked', 'blocked', 'blocked', '', S['gateway-routes-blocked']],
+    ['settings-gateway-routes-wait', 'wait', 'wait', '', S['switching-waits']],
+    ['settings-gateway-routes-stop', 'stop', 'stop', '', S['switching-stops']],
+    ['settings-gateway-routes-start', 'start', 'start', '', S['switching-starting']],
+    ['settings-gateway-routes-wait-long', 'wait', 'wait', '&unfitname=long', S['switching-when-idle']],
+  ].map(([name, turns, routes, extra, reason]) => ({
+    name,
+    set: `session=admin&settings=gwactive&gwkeys=empty&turns=${turns}&gwroutes=${routes}${extra}`,
+    hash: '#/settings/gateway',
+    probe: 'gateway-routes',
+    opens: [{ wait: '#gateway-routes ul.gateway-routes > li' }],
+    expect: [
+      { selector: '#gateway-routes-on-request-hint', text: S['gateway-routes-on-request-hint'] },
+      { selector: '#gateway-routes .gateway-routes-reason', text: reason.split('{0}')[0] },
+    ],
+  })),
   {
     name: 'settings-gateway-routes-empty',
     // 111 GS111.9: a path with no model: the sentence and the link to the instance profiles.
