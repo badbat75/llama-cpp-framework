@@ -11,9 +11,9 @@ updated: 2026-12-23
 # Strata: configuration reference (draft)
 
 Reference for [Strata](https://github.com/Niko1221/Strata), an inference engine of its own (not llama.cpp) that serves
-Qwen models on two AMD Radeon AI PRO R9700s, on Linux and, for part of the work, on Windows. Its settings are
+Qwen models, Inkling-2-Mini and NemoChonk-Nano on AMD Radeon AI PRO R9700s, on Linux and, for part of the work, on Windows. Its settings are
 `strata.conf` keys, `ENV_*` lines (environment variables the engine reads at start) and run-config JSON, not
-llama.cpp's `models.ini` profile keys. Measured with Strata 0.2.7 to 0.2.31. Each row gives its date, or says "undated in the source"; the method of
+llama.cpp's `models.ini` profile keys. Measured with Strata 0.2.7 to 0.2.38. Each row gives its date, or says "undated in the source"; the method of
 a measurement is in the section that states it (the 2026-10-29 rows use an older method, [section 4](#4-profiling)).
 No Strata run is in `benchmarks/bench.db`: no value on this page is in bench.db. Model facts
 are in [Qwen3.8-Flash-Next](qwen3.8_flash_next.md#8-on-strata), card and host facts in
@@ -37,7 +37,7 @@ prompts of about 33,000 tokens on Swift-Qwen4-35B-A3B-Q8_K_XL stopped the engine
   NVIDIA. Its CMake refuses both in one build, and it has no Vulkan engine. On Linux, `xtask build strata --backend hip|cuda`
   and `xtask package strata --backend hip|cuda` do it ([build-compiling.md](build-compiling.md#strata-engine-build),
   [build-packaging.md](build-packaging.md#the-strata-packages-linux)); the hip build has run, the cuda one has not.
-- **Versions.** The Linux machine has 0.2.38+pai1 (engine 0.1.90) installed (`dpkg -l`, 2026-12-23). The measurements
+- **Versions.** The Linux machine has 0.2.38+pai3 (engine 0.1.90) installed (`dpkg -l`, 2026-12-23). The measurements
   here were made on earlier releases, from 0.2.7 (2026-10-29); each row names its release or gives its date.
 - **Server.** OpenAI-compatible, on the `PORT` and `HOST` of the conf: `/v1/chat/completions`, `/v1/models`,
   `/v1/messages` (Anthropic), `/health`, `/props`, `/slots`, `/models`, `/metrics` (2026-10-29, 0.2.7). `MODEL_NAME` is
@@ -74,7 +74,7 @@ prompts of about 33,000 tokens on Swift-Qwen4-35B-A3B-Q8_K_XL stopped the engine
   14:30:43 was ready at 14:30:54 (context 262144), with no further page fault in the kernel log (service journal and
   kernel log, read 2026-12-20; not in bench.db).
 - **Other engines (shapes).** Hy4-Flash (`strata-hy4`), Inkling-2-Mini (`strata-inkling`) and Qwen4-35B-A3B
-  (`strata-q4-lite`, the `q4_lite` shape) are separate engines, found by the Terminal in the service user's component
+  (`strata-q4-lite`, the `q4_lite` shape) and NemoChonk-Nano (`strata-nemochonk`) are separate engines, found by the Terminal in the service user's component
   folder. The `q4_lite` shape runs from `strata.conf` with the `ENGINE` and `ARCH` keys (2026-12-09) or from a `PROFILE`
   run config. Inkling was started with `strata launch` (0.2.23, 2026-11-30); no conf key for its shape was recorded.
 - **Inkling fast mode.** The engine source (0.2.23) turns fast mode on by default on a verified R9700 (gfx1201, at least
@@ -179,6 +179,30 @@ Preliminary verdict (2026-11-30, two windows and one smoke run; not a recommenda
 drafting on, or two light sessions); the drafter serves one request at a time, so parallel streams lose it; concurrent decode
 at long context was not measured to a finish. Flash-Next stays the model for several sessions at once.
 
+### NemoChonk-Nano-95B-A7B, one R9700 (2026-12-23, Strata 0.2.38+pai3, engine 0.1.90)
+
+A first look, not a benchmark and not a comparison of engines: two runs on card 0 while other jobs were compiling
+(load average 22 to 30 in the first, 16 to 22 in the second). Figures were read by hand from the engine log and the
+node, not recorded in bench.db. The file is the Ultra pack; the settings are the `hip` package's `nemochonk` shape.
+
+| key | value | evidence |
+| --- | --- | --- |
+| `gpu` | `0` | one engine takes one card |
+| `ram-gib` | `0` | 0.00 GiB of pinned or pageable expert RAM; available host RAM never below 32.3 GiB |
+| `max-context` | `131072` | 7,496 hot experts (52% of them) in 23.59 GiB of VRAM; 32,319 to 32,456 of 32,624 MiB used |
+| `conversation-cache-slots`, `conversation-cache-mib` | `7`, `16384` | one 8,473-token conversation parked in 218 MiB |
+
+Keep `ram-gib` at 0: a value above 0 is not a limit. The engine pins that much, then fills the free RAM with more
+experts down to about 4 GiB (read in Strata's source, not measured).
+
+The server answered about 22 s after the start (engine load 14.8 s), with no amdgpu fault in the kernel log.
+
+| run 1 and run 2 | first token | prompt read | decode |
+| --- | --- | --- | --- |
+| 35-token prompt | 1.13 s, 0.74 s | n/a | 43, 42 tok/s |
+| about 8,060-token prompt | 7.1 s, 10.4 s | 1,198, 824 tok/s | 56, 44 tok/s |
+| follow-up of the long one (8,365 of 8,380 and 8,353 of 8,368 tokens reused) | 0.12 s, 0.15 s | n/a | n/a |
+
 ## 3. Choices that look better than they measure
 
 | option | result |
@@ -265,3 +289,8 @@ runs; record the Strata and engine versions and the conf without its keys. Resul
 | HSA pair and XFER, quiet-box A/B | production traffic only | speed with and without the pair | TBD |
 | illegal memory access at a conversation snapshot (Qwen4, 2026-10-30 and 2026-12-20) | once on 2026-10-30 and twice on 2026-12-20, also with no stop around it; GPU page fault in the kernel log | cause, an upstream fix or a workaround | TBD |
 | `rocprofv3` on the engine | not run | does the profiler trace the engine as a child of the server | TBD: the first run |
+| NemoChonk, speed on a quiet box | first look under load, 2026-12-23 | prompt read and decode with nothing else running, beside llama.cpp's | TBD: needs a quiet box |
+| NemoChonk on two cards | one card | can it use both? one engine takes one card | TBD |
+| NemoChonk, switching between long conversations | one 8,473-token conversation parked | what a switch costs between two long ones | TBD |
+| NemoChonk images | not tried | does the vision pack fit and answer on one card? | TBD |
+| NemoChonk above 131,072 context | 131,072 | what a longer context costs in expert slots and speed | TBD |

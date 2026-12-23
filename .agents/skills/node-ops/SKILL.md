@@ -145,6 +145,7 @@ takes only the keys that say where the model's memory sits").
 Report what you measured, what you only estimated, and what is still unverified, each labelled. Name the
 source (the exact command or journal line). If a change cannot be made safely, or the brief's assumption
 does not hold, stop and report rather than widening the scope or guessing a value.
+- Make a Strata instance: `pai instance-profile create`, `add` and `placement`, then D-Bus `CreateInstance ssssq strata <instance-profile> <label> "" <port>`; its cache, expert-RAM and VRAM plan lines are in `state/<id>/strata.log` of the service user's tree.
 
 ## Pitfalls
 

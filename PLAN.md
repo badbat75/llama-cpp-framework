@@ -475,10 +475,9 @@ Waiting for a start, a measurement or upstream:
   `conversation cache: parked/restored` (strata.log, 2026-12-23, 0.2.38+pai3): with two conversations of ~10,000 tokens each switch
   waits 1.0 to 1.5 s for one conversation's snapshot and 27 to 92 ms for the other's at a similar size; a first park of 1.04 GB took
   3.3 s. Why one buffer is slow is not known; next measurement: the same six switches with both variables at 0.
-- NM6d, NemoChonk on Strata (user, 2026-12-21: the RAM is for parked conversations, not for experts): the start on the node, with the
-  user's go-ahead, must show the conversation cache at 7 slots and 16384 MiB, no pinned expert RAM or the cap the user chooses, and an
-  answer. Read in the source: 0 pins nothing, and a number above 0 is no cap (the engine also fills the free RAM down to about 4 GiB),
-  so 0 stays; to measure, how much slower it is.
+- NemoChonk on Strata started on this node on 2026-12-23 (NM6d closed: 7 slots and 16384 MiB of conversation cache, no pinned expert RAM,
+  right answers; `docs/strata.md`): the instance `NemoChonk-Strata` (3ea4d340, port 23623) is kept, stopped and not at boot. To measure
+  on a quiet box: its speed beside llama.cpp's, and the switch between two long conversations.
 - Strata 0.2.37 and 0.2.38 hang on every prompt of about 33k tokens on the two R9700 (2026-12-22): their R9700 path became
   "fast" by default. `STRATA_R9700_Q4_EXACT=1` or `STRATA_R9700_Q4=0` cures it (0.2.38: 4 of 4 fresh long prompts each, no
   page fault; exact is the faster reader); more free VRAM, `GPU_MAX_HW_QUEUES=2`, `STRATA_PF_FUSED=0` and
