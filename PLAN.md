@@ -579,7 +579,7 @@ restart of the node, in step 42's order.
   by his ruling on the followed log.
 - Added by the user (2026-12-23): "nel live traffic aggiungi la possibilità di collassare ed espandere l'albero totale o i singoli
   rami": in the window, each branch of the tree folds and unfolds, and one control does it for the whole tree (LT8, brief 135, after LT5
-  and LT6b).
+  and LT6b); what is folded is remembered (user, same day: "e ricorda lo stato dei rami collassati").
 - In that window, the figures an engine exposes itself and nothing more (user, 2026-12-23: "tieni solo le metriche esposte direttamente dal
   motore, se non le espone e ricavarle e' troppo lavoro, lascia perdere"): the tokens written so far (both engines) and the prompt read out
   of its total where the engine gives the total (Strata's `/metrics`; llama.cpp's `/slots` does not, so there the tokens read alone).
