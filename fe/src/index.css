@@ -5869,7 +5869,8 @@ main:has(> .logs-bar) > button {
   display: block;
   width: 100%;
   height: 3rem;
-  border: 1px solid var(--line);
+  margin-top: auto;
+  border: 1px solid var(--control);
 }
 
 .metric:hover .metric-plot {

@@ -966,6 +966,14 @@ test.each([
       metricRules.length > 0 &&
       metricRules.every((r) => declOf(r.body, 'transition') === undefined),
   ],
+  [
+    '.29: the frame is 1px of --control',
+    () => has(/^\.metric-plot$/, 'border', /^1px solid var\(--control\)$/),
+  ],
+  [
+    '.30: the drawing sits at the bottom of its tile',
+    () => has(/^\.metric-plot$/, 'margin-top', /^auto$/),
+  ],
 ])('NC130%s', (_name, holds) => {
   expect(holds()).toBe(true)
 })

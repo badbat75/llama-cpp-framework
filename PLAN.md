@@ -123,6 +123,9 @@ Open work, by area (each small; take them as one slice per area, a designer brie
 - **BL leftovers**: BL3d and BLs6 are Windows only, type-checked, a Stop during the up-to-30 s wait is refused (worth a line in the docs), checked only on a real machine (`installer/TEST-PLAN.md`).
 - **Devices (DV)**: DV1 seen live 2026-12-23 for a model's own pin (no server profile sets `Devices` here, so its bound was not); the write-time startup count in `pai server set` counts the pool on every backend, macOS-specific only in consequence.
 - **Failed starts (BLs)**: BLs1 seen live 2026-12-23 (a held port reads `failed` after 2.1 s, with the reason). `pai` now says starting, and `pai instance list` shows each instance's state.
+- **sccache and nvcc** (seen 2026-12-23): rebuilding llama.cpp v1.2.0, already built on 2026-12-20, hit the cache for HIP and most C++, but
+  at least 144 of the 172 CUDA files were compiled again (up to 42 s each, `.ninja_log`). To find: what changes in nvcc's key (build
+  twice in a row and compare sccache's debug log).
 - **Metric window** (built 2026-12-23; the designer's advice): at 320 px the axis labels above and below the plot, and the strip's
   warning icon on one line with its text (`.logs-strip`, shared with the log window); at 1 h and 4 h the axis with times only; one order
   for the Live updates switch and its label, on the page and in the window.
@@ -462,6 +465,11 @@ Waiting for a start, a measurement or upstream:
   asked for all three on 2026-12-22 and again on 2026-12-23; before, CUDA waited for the first `strata-cuda` build and Vulkan stayed):
   `private-ai-cuda-<dist>` and `private-ai-vulkan-<dist>`, under `/usr/lib/private-ai/<sdk>/<dist>/`, the engines' packages holding
   links (ARCHITECTURE.md "One copy of the GPU runtimes for every engine", GS1 to GS5 built; the architect extends it first).
+  Links stay the one mechanism for both engines, no search path for llama.cpp alone (user, 2026-12-23): Strata accepts only `$ORIGIN`.
+  Each package of links has the shared one as a hard dependency (`Depends`, `Requires`), as ROCm's has (user, 2026-12-23).
+- **At the next llama.cpp or Strata release, first the newest SDKs** (user, 2026-12-23; not in 2.99.8): seen that day CUDA 13.5.1 (here
+  13.5.0), NCCL 2.32.7 (2.32.6), Vulkan SDK 1.4.370.0 (1.4.363.1); ROCm 10.2.0 is the newest. Look again then: `xtask prereq`, `xtask
+  configure`, rebuild, and a run on the GPUs before the packages go out.
 - To check (seen 2026-12-23): Strata's process has neither `HSA_USERPTR_FOR_PAGED_MEM` nor `HSA_SVM_FOR_PAGED_MEM`, which GT1 sets to 0
   for llama.cpp on HIP; whether Strata needs them is not measured. The delay at a conversation switch is Strata's own
   `conversation cache: parked/restored` (strata.log, 2026-12-23, 0.2.38+pai3): with two conversations of ~10,000 tokens each switch
@@ -557,28 +565,9 @@ how the first administrator is created (the group `pai`) and how the node is rea
 installed.
 
 
-### 46. The node page's live metrics (user, 2026-12-23)
-
-Covers: the web UI's node page (step 13d). The user's words: on the node's page also the GPU's use, not only the VRAM used, and the
-temperatures of CPU, GPU, RAM and VRAM, if reading them does not hold up the computing; no history charts there; inside the sections
-(System: CPU, RAM; GPUs: GPU, RAM) charts that update every 5 seconds and keep the last 5 minutes; a click on one opens a new window
-for that metric with the history of its use.
-
-- Measured 2026-12-23 on this node, idle: amdgpu's files answer in 6 us, about 1.2 ms for the first read of a card, then cached;
-  its edge, junction and memory temperatures and `k10temp` are there. The RAM modules' temperature cannot be read on this node: `spd5118`, loaded with the user's
-  go-ahead on 2026-12-23, found no module, since the board's SMBus controller (00:14.0) is bound to no driver; the driver was unloaded.
-  The page shows a RAM temperature only where the kernel gives one.
-- Designed: ARCHITECTURE.md "GPU use, temperatures and the 5-minute charts", slices GM1 to GM4; the page's brief:
-  `fe/briefs/130-node-live-charts.md`. GM1 to GM4 done (GM4,
-  2026-12-23: 72.41 t/s without the sampling, 72.40 with it), the brief's slices A and B too. Left before the release: NC130.29 and
-  .30 (a chart's frame that shows it can be clicked, a row's two charts aligned).
-- Uses the log windows' `WindowLink` (brief 129).
-- Done when: the page shows the four live charts and the temperatures the machine can read, no history; a click opens the metric's
-  window with its history; the speed of a generation is the same with and without the sampling.
-
 ### 47. Release 2.99.8 (user, 2026-12-23)
 
-The user's go-ahead of 2026-12-23 covers preparing it and publishing it on GitHub, tag included, once step 46 is closed.
+The user's go-ahead of 2026-12-23 covers preparing it and publishing it on GitHub, tag included; steps 46 and 48, which it waited for, are closed.
 
 - With the `release` skill; `xtask test` first, once, on a clean main. Only engine versions that work on this node go in it.
 - Done when: the release 2.99.8 is on GitHub with its packages, and this node runs it.

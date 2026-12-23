@@ -226,7 +226,7 @@ share their two columns' left and right edges.
   window that leaves the administration open. The other choice: an open, live metric window renews it too.
 - Preferences, not facts: 120 °C as the top, 1 h at arrival, the average line alone on the page.
 
-## 10. After the review (2026-12-23): proposed, not built
+## 10. After the review (2026-12-23): built
 
 - **NC130.29 The frame.** `.metric-plot`'s border is `--control` in place of `--line`, `--accent` on hover as now: `--line` is about 1.2:1 on
   the page's background, so the tile does not read as one thing to click and an empty chart almost vanishes. Amends NC130.17.

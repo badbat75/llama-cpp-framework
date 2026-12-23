@@ -202,3 +202,4 @@ Grep the old word, path, count and signature in every `.md` (counts in words too
 - Never search from `/`: it hangs on the busy data disk; cite the upstream repository at its commit.
 - A bff route added or retired also lives in the route table of `docs/architecture/system.html` and in the top table of `fe/briefs/api-contract.md`; no check reads either.
 - Package sizes, Depends and link counts come from `dpkg-deb -f` and `-c` on the files in dist/, not from a design record.
+- For release notes, diff `dpkg-deb -c` and `-f` of the previous and the new engine `.deb` to see what a `+pai<N>` really changes.

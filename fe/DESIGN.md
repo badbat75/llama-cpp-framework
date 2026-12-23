@@ -984,7 +984,7 @@ Each is one React component, reused by every page.
   tooltip, no animation **(preference)**.
 - **Metric tile** (`.metric`, the node page, brief 130): one live figure and its last 5 minutes, three lines
   `--space-1` apart: the label, a Window link to the metric's window; the figure as text with the
-  temperature beside it; the drawing, `aria-hidden`, 3rem high in a 1 px `--line` frame, the average line
+  temperature beside it; the drawing, `aria-hidden`, 3rem high in a 1 px `--control` frame, the average line
   filled to zero with `--accent-soft`, no axis text (one line above the tiles gives the period and
   the scale). It has no meter: the chart's right edge is the level. The link covers the tile (its `::after`),
   so the chart is clickable, one Tab stop, the focus ring around the tile, and its name never holds a figure. A
