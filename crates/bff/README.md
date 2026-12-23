@@ -1039,8 +1039,8 @@ One row per profile, never llama-server's global `[*]`:
 - On a migrated node a profile with a form on both engines is one row (`model_document::join_rows`), and
   a record section with no form is a row with `engines` `[]`. On a node not migrated every row has one
   engine.
-- `model` is the llama.cpp form's `model` key as the file holds it, else the Strata form's `native`, with
-  no path resolution and no existence check, else `""`: every row carries a string.
+- `model` is the llama.cpp form's `model` key as the file holds it, else the Strata form's `native`, else
+  its `pack`, with no path resolution and no existence check, else `""`: every row carries a string.
 - **`usedBy`** (IP4e, answered by IP8 c828957d) is the ids of the instance profiles whose entry
   sections list this model, in the pool's own order: no verb answers it, the bff reads the instance
   profile pool on the same connect and looks at each profile's entries ([below](#the-instance-profile-pool)).

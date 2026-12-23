@@ -282,7 +282,12 @@ fn strata_rows(
         .map(|section| {
             Ok(json!({
                 "id": section.id,
-                "model": section.keys.get("native").cloned().unwrap_or_default(),
+                "model": section
+                    .keys
+                    .get("native")
+                    .or_else(|| section.keys.get("pack"))
+                    .cloned()
+                    .unwrap_or_default(),
                 "usedBy": client.used_by(&section.id)?,
                 "tags": tags_in(record, &section.id),
                 "engines": [{ "id": strata_profiles::ENGINE_STRATA, "available": strata_on }],

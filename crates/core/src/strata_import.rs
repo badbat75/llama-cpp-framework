@@ -465,6 +465,9 @@ pub fn import(conf: &str, run_config: &str) -> Result<Imported, Refusal> {
                         }
                         shadow.insert("ple-io".to_string(), value.clone());
                     }
+                    "kv" if nemochonk => {
+                        return Err(refusal("strata-import-flag", &[&"--kv"]));
+                    }
                     _ => {
                         let key = if nemochonk {
                             match name {
@@ -539,6 +542,10 @@ pub fn import(conf: &str, run_config: &str) -> Result<Imported, Refusal> {
             return Err(refusal("strata-import-key", &[&"nemochonk_vision_device"]));
         }
         shadow.insert("vision".to_string(), device);
+    }
+
+    if nemochonk && shadow.get("layer-split").is_some_and(|v| v != "auto") {
+        return Err(refusal("strata-import-key", &[&"layer_split"]));
     }
 
     if let Some(vision) = vision {

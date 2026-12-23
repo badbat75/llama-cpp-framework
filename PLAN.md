@@ -454,9 +454,8 @@ Windows CI 51170694143 green on 32e5b8b7, macOS CI 51192866430 green on 6d61e602
 ones; built, packaged and in use on this node (the design and its slices: ARCHITECTURE.md "Strata as the second engine"; the
 record: `git log`). Its open items were rechecked against the code on 2026-12-23; what was done or overtaken is out. Left, ours:
 
-- NM4, the NemoChonk web UI (user, 2026-12-20; brief `fe/briefs/126-nemochonk-web-ui.md`): **NM4a** core and bff (`kv` and a
-  `layer-split` other than `auto` refused, they have no use there; the list's `model` falls back to `pack`; the whole-number rule of
-  `max-context` and the two cache keys, ARCHITECTURE.md "The shape engines"), **NM4b** the model profile page, **NM4c** the
+- NM4, the NemoChonk web UI (user, 2026-12-20; brief `fe/briefs/126-nemochonk-web-ui.md`): NM4a, core and bff, built 2026-12-23;
+  **NM4b** the model profile page, **NM4c** the
   configuration page. Not now: DMTP5, `nemochonk_vision_ram_gib`, `--vision-mode auto`, the scan and the fit estimate.
 - Adding a configuration with no prefill to a Strata model profile with `spec` is allowed (decided 2026-12-23: else none could be added
   and then completed); it fails at the start until prefill is set or it is switched off and on.

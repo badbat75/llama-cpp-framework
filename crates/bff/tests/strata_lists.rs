@@ -141,6 +141,15 @@ struct App {
 /// An app on a node that installed llama.cpp with `llama_files` in llama.cpp's
 /// folder and Strata with `strata_files` in Strata's own folder.
 fn app(llama_files: &[(&str, &str)], strata_files: &[(&str, &str)]) -> App {
+    app_serving(llama_files, strata_files, STRATA_MODELS)
+}
+
+/// [`app`] with `strata_models` as Strata's model pool.
+fn app_serving(
+    llama_files: &[(&str, &str)],
+    strata_files: &[(&str, &str)],
+    strata_models: &str,
+) -> App {
     let turn = ROOT_TURN.lock().unwrap_or_else(|e| e.into_inner());
     let root = tempfile::tempdir().expect("tempdir");
     pai_core::paths::redirect_for_tests(root.path());
@@ -153,7 +162,7 @@ fn app(llama_files: &[(&str, &str)], strata_files: &[(&str, &str)]) -> App {
     }
     let mut files = BTreeMap::new();
     files.insert("models.ini".to_string(), LLAMA_MODELS.to_string());
-    files.insert("strata/models.ini".to_string(), STRATA_MODELS.to_string());
+    files.insert("strata/models.ini".to_string(), strata_models.to_string());
     files.insert(
         "strata/server@beta.ini".to_string(),
         "[Server]\nParallel = 2\n".to_string(),
@@ -417,4 +426,24 @@ async fn d4_the_documents_are_available_when_strata_is_installed() {
         .await;
     assert_eq!(status, StatusCode::OK, "{doc}");
     assert_eq!(doc["forms"]["strata"]["available"], json!(true), "{doc}");
+}
+
+/// NM126.3: a Strata row's `model` is `native`, else `pack`, else empty.
+#[tokio::test]
+async fn nm126_3_a_strata_row_names_native_else_pack() {
+    let app = app_serving(
+        &[],
+        &[],
+        "[both]\nnative = /models/n.gguf\npack = /models/p\n\n\
+         [packed]\npack = /models/x.strata\n\n[bare]\nshape = hy4\n",
+    );
+    let (status, body) = app.call(Method::GET, "/api/profiles/model", None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    for (id, model) in [
+        ("both", "/models/n.gguf"),
+        ("packed", "/models/x.strata"),
+        ("bare", ""),
+    ] {
+        assert_eq!(row(&body, id)["model"], json!(model), "{id}: {body}");
+    }
 }

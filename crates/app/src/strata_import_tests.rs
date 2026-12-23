@@ -940,3 +940,45 @@ fn s8c_23_an_unset_backend_passes_the_judge_and_makes_the_objects() {
         ]
     );
 }
+
+/// The run config with `flag value` after its args.
+fn with_flag(flag: &str, value: &str) -> Value {
+    let mut run = run_config();
+    let args = run["args"].as_array_mut().expect("args");
+    args.push(json!(flag));
+    args.push(json!(value));
+    run
+}
+
+/// NM4a: a whole-number key that is none is refused by the import before anything is made.
+#[test]
+fn nm4a_a_value_that_is_no_whole_number_is_refused_before_any_write() {
+    for (key, value, low) in [
+        ("max-context", "16 GiB", "1"),
+        ("max-context", "auto", "1"),
+        ("max-context", "0", "1"),
+        ("conversation-cache-mib", "-1", "0"),
+        ("conversation-cache-slots", "auto", "0"),
+    ] {
+        let c = case(&with_flag(&format!("--{key}"), value));
+        assert!(s8b_accepts(&c), "{key} = {value}: the map alone accepts it");
+        let rec = shared();
+        let out = run(&rec, &c.conf);
+        let expected = pai_core::checks::Refusal {
+            key: "not-whole-number-in-range",
+            values: [key, value, low, "2147483647"].map(String::from).to_vec(),
+        };
+        assert_eq!(out, Err(vec![expected.text()]), "{key} = {value}");
+        assert_eq!(writes(&rec), Vec::<String>::new(), "{key} = {value}");
+    }
+}
+
+/// Guard: 0 is accepted for the two cache keys.
+#[test]
+fn nm4a_a_zero_cache_is_imported() {
+    for flag in ["--conversation-cache-mib", "--conversation-cache-slots"] {
+        let c = case(&with_flag(flag, "0"));
+        let out = run(&shared(), &c.conf);
+        assert!(out.is_ok(), "{flag} 0: {}", text(&out));
+    }
+}

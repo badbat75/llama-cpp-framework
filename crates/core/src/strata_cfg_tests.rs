@@ -3265,7 +3265,7 @@ fn nm1_shape_nemochonk_is_accepted() {
     check_model_value("shape", "nemochonk").expect("nemochonk is a shape");
 }
 
-/// NM1: a nemochonk profile saves with exactly its own keys (pack, max-context, kv).
+/// NM1: a nemochonk profile saves with exactly its own keys (pack, max-context).
 #[test]
 fn nm1_save_takes_the_shapes_own_keys() {
     let profile = map(&[
@@ -3273,7 +3273,6 @@ fn nm1_save_takes_the_shapes_own_keys() {
         ("pack", "/m/n.strata"),
         ("tokenizer", "/m/t"),
         ("max-context", "4096"),
-        ("kv", "bf16"),
     ]);
     check_model_profile(&profile).expect("nemochonk's keys");
 }
@@ -3308,15 +3307,6 @@ fn nm1_a_key_outside_the_shape_is_refused_at_the_render() {
     assert_eq!(refusal.values, strs(&["native", "nemochonk"]));
 }
 
-/// NM1: nemochonk's kv values are bf16, q8_0 and q4_0; fp8 is refused.
-#[test]
-fn nm1_kv_values() {
-    for kv in ["bf16", "q8_0", "q4_0"] {
-        kv_check("nemochonk", kv).unwrap_or_else(|r| panic!("{kv}: {r:?}"));
-    }
-    assert_kv_refused("nemochonk", "fp8");
-}
-
 /// NM1: the render finds the nemochonk engine in a fake install's package folder.
 #[test]
 fn nm1_engine_folder_finds_the_shapes_package() {
@@ -3336,7 +3326,7 @@ fn nm1_engine_folder_finds_the_shapes_package() {
     );
 }
 
-/// NM2: the nemochonk golden (vision off): args are --model <pack>, --ctx <max-context>, --kv <kv>
+/// NM2: the nemochonk golden (vision off): args are --model <pack>, --ctx <max-context>
 /// in that order, the tokenizer is the profile's, arch defaults to nemochonk, no native is needed,
 /// and no vision key is written.
 #[test]
@@ -3345,7 +3335,7 @@ fn nm2_vision_off_renders_the_golden() {
         "nemochonk",
         "strata-nemochonk",
         &[("pack", "/m/n.strata"), ("tokenizer", "/m/tok")],
-        &[("max-context", "65536"), ("kv", "q8_0"), ("vision", "off")],
+        &[("max-context", "65536"), ("vision", "off")],
     );
     let json = json_of(&out.expect("the render"));
     let args: Vec<String> = json["args"]
@@ -3354,10 +3344,7 @@ fn nm2_vision_off_renders_the_golden() {
         .iter()
         .map(|a| a.as_str().expect("string arg").to_string())
         .collect();
-    assert_eq!(
-        args,
-        strs(&["--model", "/m/n.strata", "--ctx", "65536", "--kv", "q8_0"])
-    );
+    assert_eq!(args, strs(&["--model", "/m/n.strata", "--ctx", "65536"]));
     assert_eq!(json["tokenizer"], "/m/tok");
     assert_eq!(json["arch"], "nemochonk");
     assert!(json.get("vision").is_none(), "{json}");
@@ -3365,9 +3352,9 @@ fn nm2_vision_off_renders_the_golden() {
     assert!(json.get("nemochonk_vision_device").is_none(), "{json}");
 }
 
-/// NM2: --ctx and --kv are written only when set; a bare nemochonk render is --model alone.
+/// NM2: --ctx is written only when set; a bare nemochonk render is --model alone.
 #[test]
-fn nm2_ctx_and_kv_are_written_only_when_set() {
+fn nm2_ctx_is_written_only_when_set() {
     let args = sh2_args(sh2_render(
         "nemochonk",
         "strata-nemochonk",
@@ -3535,16 +3522,15 @@ fn nm6a_ram_gib_is_never_a_model_profile_key() {
     assert_eq!(refusal.values, strs(&["ram-gib"]));
 }
 
-/// NM6b: both conversation cache flags follow --kv, mib before slots.
+/// NM6b: both conversation cache flags follow --ctx, mib before slots.
 #[test]
-fn nm6b_cache_flags_render_after_kv_in_order() {
+fn nm6b_cache_flags_render_after_ctx_in_order() {
     let args = sh2_args(sh2_render(
         "nemochonk",
         "strata-nemochonk",
         &[("pack", "/m/n.strata"), ("tokenizer", "/m/tok")],
         &[
             ("max-context", "65536"),
-            ("kv", "q8_0"),
             ("conversation-cache-mib", "16384"),
             ("conversation-cache-slots", "7"),
         ],
@@ -3556,8 +3542,6 @@ fn nm6b_cache_flags_render_after_kv_in_order() {
             "/m/n.strata",
             "--ctx",
             "65536",
-            "--kv",
-            "q8_0",
             "--conversation-cache-mib",
             "16384",
             "--conversation-cache-slots",
@@ -4109,5 +4093,103 @@ fn cf3_the_conversation_cache_floor_renders_as_its_flag() {
         args.windows(2)
             .any(|pair| pair == ["--conversation-cache-min-free-mib", "4096"]),
         "CF3: {args:?}"
+    );
+}
+
+// NM4a (brief 126, section 3; ARCHITECTURE.md, "The shape engines").
+
+/// NM126.1: at the render, `kv` whatever its value and a `layer-split` other than exactly `auto`
+/// are refused on nemochonk; `auto` renders, and another shape keeps both.
+#[test]
+fn nm126_1_kv_and_a_layer_split_are_refused_on_nemochonk() {
+    let render = |shadow: &[(&str, &str)]| {
+        sh2_render(
+            "nemochonk",
+            "strata-nemochonk",
+            &[("pack", "/m/n.strata"), ("tokenizer", "/m/tok")],
+            shadow,
+        )
+    };
+    for (key, value) in [
+        ("kv", "bf16"),
+        ("kv", "q8_0"),
+        ("kv", "q4_0"),
+        ("layer-split", "22"),
+        ("layer-split", "AUTO"),
+        ("layer-split", ""),
+    ] {
+        let refusal = match render(&[(key, value)]) {
+            Err(refusal) => refusal,
+            Ok(run) => panic!("NM126.1: {key} = {value:?} renders: {run}"),
+        };
+        assert_eq!(refusal.key, "strata-shape-key", "{key} = {value:?}");
+        assert_eq!(refusal.values, strs(&[key, "nemochonk"]), "{value:?}");
+    }
+    render(&[("layer-split", "auto")]).expect("NM126.1: auto is accepted");
+    sh2_render(
+        "default",
+        "strata",
+        &[("pack", "/m/pack"), ("native", "/m/n.gguf")],
+        &[("layer-split", "22"), ("kv", "int8")],
+    )
+    .expect("NM126.1: the default shape keeps both");
+}
+
+const WHOLE_KEYS: [(&str, &str); 3] = [
+    ("max-context", "1"),
+    ("conversation-cache-mib", "0"),
+    ("conversation-cache-slots", "0"),
+];
+
+/// Whole-number rule: a new or changed value that is no whole number in the key's range is refused
+/// with the key, the value and the range.
+#[test]
+fn nm4a_a_changed_value_that_is_no_whole_number_in_range_is_refused() {
+    for (key, low) in WHOLE_KEYS {
+        let mut bad = vec!["16 GiB", "auto", "-1", "1.5", "2147483648", "131072 tokens"];
+        if low == "1" {
+            bad.push("0");
+        }
+        for value in bad {
+            for held in [map(&[]), map(&[(key, "4096")]), map(&[(key, "x")])] {
+                let refusal = match check_changed_whole_numbers(&map(&[(key, value)]), &held) {
+                    Err(refusal) => refusal,
+                    Ok(()) => panic!("{key} = {value:?} over {held:?} is accepted"),
+                };
+                assert_eq!(refusal.key, "not-whole-number-in-range", "{key} {value:?}");
+                assert_eq!(refusal.values, strs(&[key, value, low, "2147483647"]));
+            }
+        }
+    }
+}
+
+/// Whole-number rule: the bounds are accepted, an unchanged held value is not judged, and a
+/// cleared key is not judged.
+#[test]
+fn nm4a_bounds_unchanged_and_cleared_values_are_accepted() {
+    for (key, low) in WHOLE_KEYS {
+        for value in [low, "2147483647"] {
+            check_changed_whole_numbers(&map(&[(key, value)]), &map(&[]))
+                .unwrap_or_else(|r| panic!("{key} = {value}: {r:?}"));
+        }
+        let held = map(&[(key, "131072 tokens")]);
+        check_changed_whole_numbers(&held, &held).unwrap_or_else(|r| panic!("{key}: {r:?}"));
+        check_changed_whole_numbers(&map(&[]), &held).unwrap_or_else(|r| panic!("{key}: {r:?}"));
+    }
+}
+
+/// Guard: a held `131072 tokens` still passes the entry's value checks and renders as it is.
+#[test]
+fn nm4a_a_held_worded_context_still_renders() {
+    entry_values(&entry(&[("max-context", "131072 tokens")])).expect("not judged here");
+    let args = sh2_args(sh2_render(
+        "nemochonk",
+        "strata-nemochonk",
+        &[("pack", "/m/n.strata"), ("tokenizer", "/m/tok")],
+        &[("max-context", "131072 tokens")],
+    ));
+    assert_eq!(
+        args,
+        strs(&["--model", "/m/n.strata", "--ctx", "131072 tokens"])
     );
 }

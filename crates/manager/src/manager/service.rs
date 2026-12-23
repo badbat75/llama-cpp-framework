@@ -5982,8 +5982,14 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                 if original == profile
                     && pai_core::strata_cfg::check_serveable(&model, &shadow).is_err()
                 {
-                    let name = entry.name.as_ref().unwrap_or(&entry.model);
-                    return Err(one_value_refusal("strata-spec-needs-prefill-in", name));
+                    let name = match &entry.name {
+                        Some(name) => name.clone(),
+                        None => model_label(
+                            &read_models_pool_of(&self.dirs(), Engine::Strata)?,
+                            original,
+                        ),
+                    };
+                    return Err(one_value_refusal("strata-spec-needs-prefill-in", &name));
                 }
             }
         }
@@ -6104,6 +6110,12 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                 .collect();
             check_shadow_values(engine, &values).map_err(ManagerError::Invalid)?;
             if engine == Engine::Strata {
+                let held = pai_core::ini::section_keys(&text, &format!("{profile}/{model}"));
+                pai_core::strata_cfg::check_changed_whole_numbers(
+                    &values.iter().cloned().collect(),
+                    &held.into_iter().collect(),
+                )
+                .map_err(ManagerError::Invalid)?;
                 self.check_strata_serveable(&text, profile, model, &values)?;
             }
             // DV1b: a NEW `device` outside the instance profile's server

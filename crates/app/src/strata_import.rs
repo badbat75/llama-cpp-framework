@@ -126,7 +126,8 @@ fn judge(imported: &Imported) -> Result<(), Refusal> {
         strata_cfg::check_model_value(key, value)?;
     }
     strata_cfg::check_model_profile(&imported.model)?;
-    strata_cfg::entry_values(&imported.shadow)
+    strata_cfg::entry_values(&imported.shadow)?;
+    strata_cfg::check_changed_whole_numbers(&imported.shadow, &Default::default())
 }
 
 /// The objects of the import, made in decision 7's order. Each is pushed on `undo` as soon as it exists,

@@ -9485,3 +9485,19 @@ fn sp6_switching_off_with_spec_and_no_prefill_lands() {
         crate::tests::s7m6_strata_shadow_verbs::sp6_switching_off_with_spec_and_no_prefill_lands_phase,
     );
 }
+
+#[test]
+fn nm4a_entry_save_judges_a_changed_whole_number() {
+    isolated(
+        "tests::nm4a_entry_save_judges_a_changed_whole_number",
+        crate::tests::s7m6_strata_shadow_verbs::nm4a_entry_save_judges_a_changed_whole_number_phase,
+    );
+}
+
+#[test]
+fn sp7_a_nameless_configuration_is_named_by_its_model_profile() {
+    isolated(
+        "tests::sp7_a_nameless_configuration_is_named_by_its_model_profile",
+        crate::tests::s7m6_strata_shadow_verbs::sp7_a_nameless_configuration_is_named_by_its_model_profile_phase,
+    );
+}

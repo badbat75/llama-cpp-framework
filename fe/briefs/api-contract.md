@@ -514,9 +514,9 @@ user: `[{"id", "name", "model", "usedBy", "tags", "engines"}]`, one row per prof
   under the manager), then Strata's rows that joined none, then the record's sections with no form. The fe
   does not sort.
 - `model` (slice 2b, for the list's filter) is the llama.cpp form's `model` key, else the Strata form's
-  `native`, as the INI reader gives it (trimmed, cut at the first `;` or `#`), a string the bff does not
+  `native`, else its `pack`, as the INI reader gives it (trimmed, cut at the first `;` or `#`), a string the bff does not
   otherwise change (no path resolution, no check that the file exists, the server machine's separators kept);
-  `""` when neither has one. The fe treats a row without a string `model` as a malformed reply.
+  `""` when none of them is there. The fe treats a row without a string `model` as a malformed reply.
 - **`assignments` is gone**: IP4f (3a378163) retired the record `assignments.ini` with the association
   routes, so no row carries it (its place is `usedBy`).
 - **`usedBy`** (IP4e, served since IP8, c828957d) is the instance profiles that list this model, in pool
@@ -1196,7 +1196,7 @@ Each row gains `"engines": [{"id": "llama.cpp" | "strata", "available": bool}]`,
 first; `[]` for a profile whose record has no form. One row per profile (on a migrated node a profile on both engines
 is ONE row; on a node not migrated every row has one entry). `available` is `true` for llama.cpp, and for Strata
 whether it is installed.
-`model` is the llama.cpp form's `model`, else the Strata form's `native`, else `""`. `usedBy` and `tags` as today.
+`model` is the llama.cpp form's `model`, else the Strata form's `native`, else its `pack`, else `""`. `usedBy` and `tags` as today.
 
 ### `GET /api/profiles/model/{id}/document`
 

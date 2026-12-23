@@ -848,8 +848,8 @@ fn sh2d_4_q4_lite_and_the_general_engine_are_unchanged() {
 /// shape (its engine file is its own, as hy4's and inkling2's are).
 #[test]
 fn sh2d_5_a_strata_nemochonk_exe_gives_the_nemochonk_shape() {
-    let imported =
-        import_with_exe(&shape_exe("nemochonk", "strata-nemochonk")).expect("nemochonk imports");
+    let run = nemochonk_run(&["--model", "/m/n.strata"]);
+    let imported = import(&conf_text(), &run.to_string()).expect("nemochonk imports");
     assert_eq!(
         imported.model.get("shape").map(String::as_str),
         Some("nemochonk")
@@ -864,15 +864,17 @@ fn nemochonk_run(args: &[&str]) -> Value {
     let mut run = run_config();
     run["exe"] = json!(shape_exe("nemochonk", "strata-nemochonk"));
     run["args"] = Value::Array(args.iter().map(|a| json!(a)).collect());
+    // The shared fixture's split is one nemochonk refuses (NM126.2).
+    run.as_object_mut().expect("object").remove("layer_split");
     run
 }
 
-/// NM3: on nemochonk, --model maps to pack, --ctx to max-context and --kv is accepted.
+/// NM3: on nemochonk, --model maps to pack and --ctx to max-context.
 #[test]
 fn nm3_model_and_ctx_map_on_nemochonk() {
     let imported = import_ok(
         &conf_text(),
-        &nemochonk_run(&["--model", "/m/n.strata", "--ctx", "262144", "--kv", "bf16"]),
+        &nemochonk_run(&["--model", "/m/n.strata", "--ctx", "262144"]),
     );
     assert_eq!(
         imported.model.get("shape").map(String::as_str),
@@ -886,7 +888,6 @@ fn nm3_model_and_ctx_map_on_nemochonk() {
         imported.shadow.get("max-context").map(String::as_str),
         Some("262144")
     );
-    assert_eq!(imported.shadow.get("kv").map(String::as_str), Some("bf16"));
 }
 
 /// NM3: an engine flag nemochonk does not take (--ids) stays strata-import-flag. The flag carries
@@ -1157,7 +1158,7 @@ fn rendered_nemochonk(extra_shadow: &[(&str, &str)]) -> Value {
         ("pack", "/m/n.strata"),
         ("tokenizer", "/m/t"),
     ]);
-    let mut shadow = map(&[("max-context", "65536"), ("kv", "bf16")]);
+    let mut shadow = map(&[("max-context", "65536")]);
     shadow.extend(map(extra_shadow));
     let text = strata_cfg::render_run(&RunInputs {
         id: "nemo",
@@ -1205,4 +1206,31 @@ fn nm6c_framework_render_round_trips_the_memory_keys() {
             "{key}"
         );
     }
+}
+
+// NM4a (brief 126, NM126.2).
+
+/// NM126.2: on nemochonk `--kv` is strata-import-flag.
+#[test]
+fn nm126_2_kv_is_refused_on_nemochonk() {
+    let refusal = refused(
+        &conf_text(),
+        &nemochonk_run(&["--model", "/m/n.strata", "--kv", "bf16"]),
+    );
+    assert_refusal(&refusal, "strata-import-flag", "--kv", &[]);
+}
+
+/// NM126.2: on nemochonk a `layer_split` other than `auto` is strata-import-key; `auto` imports.
+#[test]
+fn nm126_2_a_layer_split_is_refused_on_nemochonk_unless_auto() {
+    let mut run = nemochonk_run(&["--model", "/m/n.strata"]);
+    run["layer_split"] = json!("22");
+    let refusal = refused(&conf_text(), &run);
+    assert_refusal(&refusal, "strata-import-key", "layer_split", &[]);
+    run["layer_split"] = json!("auto");
+    let imported = import_ok(&conf_text(), &run);
+    assert_eq!(
+        imported.shadow.get("layer-split").map(String::as_str),
+        Some("auto")
+    );
 }

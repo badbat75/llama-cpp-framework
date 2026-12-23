@@ -363,7 +363,6 @@ fn shape_flags(shape: &str) -> Option<&'static [&'static str]> {
         "nemochonk" => Some(&[
             "pack",
             "max-context",
-            "kv",
             "conversation-cache-mib",
             "conversation-cache-slots",
             "ram-gib",
@@ -378,7 +377,7 @@ fn shape_kv(shape: &str) -> &'static [&'static str] {
         "q4_lite" => &["fp16", "int8", "q4_0", "k8v4", "fp8"],
         "hy4" => &["fp16", "q8", "auto"],
         "inkling2" => &["auto", "fp16", "fp8"],
-        "nemochonk" => &["bf16", "q8_0", "q4_0"],
+        "nemochonk" => &[],
         _ => &["fp16", "int8", "q4_0", "k8v4"],
     }
 }
@@ -405,7 +404,9 @@ fn check_shape<'a>(
 ) -> Result<(), Refusal> {
     let allowed = shape_flags(shape);
     for (key, value) in pairs {
-        if key == "ram-gib" && allowed.is_none() {
+        // nemochonk splits no layers; any other value only disturbs serve's card order.
+        let split = shape == "nemochonk" && key == "layer-split" && value != "auto";
+        if split || key == "ram-gib" && allowed.is_none() {
             return Err(refusal("strata-shape-key", &[key, &shape]));
         }
         if let Some(allowed) = allowed {
@@ -878,7 +879,6 @@ pub fn render_run_for(inputs: &RunInputs, layout: Layout) -> Result<String, Refu
         // config's keys, never the args.
         push_flag(&mut args, "--model", pack);
         push_flag(&mut args, "--ctx", get("max-context"));
-        push_flag(&mut args, "--kv", get("kv"));
         push_flag(
             &mut args,
             "--conversation-cache-mib",
@@ -1132,6 +1132,26 @@ pub fn entry_values(values: &BTreeMap<String, String>) -> Result<(), Refusal> {
         check_shadow_key(key)?;
         checks::model_value_text(key, value)?;
         check_shadow_value(key, value)?;
+    }
+    Ok(())
+}
+
+/// The whole-number keys of a Shadow entry, judged where the value differs from the held one.
+pub fn check_changed_whole_numbers(
+    new: &BTreeMap<String, String>,
+    held: &BTreeMap<String, String>,
+) -> Result<(), Refusal> {
+    for (key, range) in [
+        ("max-context", ini::INT_POSITIVE),
+        ("conversation-cache-mib", ini::INT_NON_NEGATIVE),
+        ("conversation-cache-slots", ini::INT_NON_NEGATIVE),
+    ] {
+        match new.get(key) {
+            Some(value) if held.get(key) != Some(value) => {
+                checks::whole_number(key, value, &range)?
+            }
+            _ => {}
+        }
     }
     Ok(())
 }

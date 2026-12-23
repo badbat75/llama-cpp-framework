@@ -655,10 +655,15 @@ pub(crate) fn se4_a_control_character_in_a_llama_entry_value_is_refused_phase() 
 /// Strata's model profile `swift` saved with `spec` added, while its configuration `Chat`
 /// holds `shadow_keys`. Answers the save and Strata's model pool after it.
 fn save_swift_adding_spec(shadow_keys: &str) -> (Result<(), ManagerError>, String) {
-    let _root = fresh_root();
-    seed_strata(&format!(
+    save_swift_adding_spec_over(&format!(
         "[sp]\nServerProfile = srv\n\n[sp/swift-27b]\nsame-as = swift\ndisplay-name = Chat\n{shadow_keys}"
-    ));
+    ))
+}
+
+/// [`save_swift_adding_spec`] over the instance profiles `profiles`.
+fn save_swift_adding_spec_over(profiles: &str) -> (Result<(), ManagerError>, String) {
+    let _root = fresh_root();
+    seed_strata(profiles);
     let pool = read(strata_dir().join("models.ini"));
     let view = pai_core::model_pool::view(Engine::Strata, "", &pool);
     let revision = pai_core::ini::text::section_text(&view, "swift").expect("the section");
@@ -684,6 +689,19 @@ pub(crate) fn sp2_a_profile_save_adding_spec_over_no_prefill_is_refused_phase() 
         "SP2: the refusal names the configuration with no prefill, got {answer:?}"
     );
     assert_eq!(pool, STRATA_MODELS, "SP2: nothing is written");
+}
+
+/// SP7: a configuration with no name of its own is named as the pages name it, by its model
+/// profile's display name, never by the entry's id.
+pub(crate) fn sp7_a_nameless_configuration_is_named_by_its_model_profile_phase() {
+    let (answer, _) = save_swift_adding_spec_over(
+        "[sp]\nServerProfile = srv\n\n[sp/c0ffee01]\nsame-as = swift\n",
+    );
+    assert!(
+        matches!(&answer, Err(ManagerError::Invalid(r))
+            if r.key == "strata-spec-needs-prefill-in" && r.values == ["Swift"]),
+        "SP7: the refusal names Swift, got {answer:?}"
+    );
 }
 
 /// SP2b (positive control, green today): the same save lands when the configuration has a
@@ -754,5 +772,62 @@ pub(crate) fn sp6_switching_off_with_spec_and_no_prefill_lands_phase() {
     assert!(
         read(strata_pool()).contains("enabled = false"),
         "SP6: the entry is off"
+    );
+}
+
+/// NM4a: the whole-number keys are judged only where the value changes. A held `131072 tokens`
+/// stays through a save of another key, a copy and a switch on; a new bad value is refused with
+/// nothing written.
+pub(crate) fn nm4a_entry_save_judges_a_changed_whole_number_phase() {
+    let _root = fresh_root();
+    seed_strata(
+        "[sp]\nServerProfile = srv\n\n[sp/swift-27b]\nsame-as = swift\nmax-context = 131072 tokens\n",
+    );
+    let manager = mgr(DRAWS);
+    let save = |values: &[(&str, &str)]| {
+        let values: Vec<(String, String)> = values
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect();
+        let revision = read(strata_pool());
+        manager.set_instance_profile_model(&alice(), "sp", "swift-27b", &values, &revision)
+    };
+    let held = ("max-context", "131072 tokens");
+    for bad in [
+        ("max-context", "16 GiB"),
+        ("max-context", "0"),
+        ("conversation-cache-mib", "auto"),
+        ("conversation-cache-slots", "-1"),
+    ] {
+        let values = if bad.0 == "max-context" {
+            vec![bad]
+        } else {
+            vec![held, bad]
+        };
+        let before = read(strata_pool());
+        let answer = save(&values);
+        assert!(
+            matches!(&answer, Err(ManagerError::Invalid(r))
+                if r.key == "not-whole-number-in-range" && r.values[..2] == [bad.0, bad.1]),
+            "NM4a: {bad:?} is refused, got {answer:?}"
+        );
+        assert_eq!(read(strata_pool()), before, "NM4a: {bad:?} writes nothing");
+    }
+    save(&[held, ("conversation-cache-mib", "0")]).expect("NM4a: the held value is not judged");
+    manager
+        .add_instance_profile_shadow(&alice(), "sp", "swift", "copy", "sp", "swift-27b")
+        .expect("NM4a: the entry is copied");
+    manager
+        .set_instance_profile_shadow_enabled(&alice(), "sp", "swift-27b", false)
+        .expect("NM4a: switched off");
+    manager
+        .set_instance_profile_shadow_enabled(&alice(), "sp", "swift-27b", true)
+        .expect("NM4a: switched on");
+    assert_eq!(
+        read(strata_pool())
+            .matches("max-context = 131072 tokens")
+            .count(),
+        2,
+        "NM4a: the entry and its copy hold the value as it was"
     );
 }
