@@ -541,7 +541,7 @@ Open work (rechecked 2026-12-23; GW1 to GW5, the metrics, the keepalive and the 
 - GW10c (the switch shown, the gateway's page), brief `fe/briefs/127-engine-switching.md`; GW10b (the instance page's section), GW6a to GW6d (the switch at idle), GW6e (none during a llama.cpp upgrade), GW7a1, GW7a2, GW7b1, GW7b2 (the gateway's sync, hold, keep-alive, log and metrics) and
   GW10a (the page's data) built and installed on this node 2026-12-23. Left from GW10a: `startable` reads
   true beside a marked running member that serves no model profile, whose want the manager refuses (the rows do not say it). The
-  real run on this node, with `llm` and a second LLM in one group, has the user's go-ahead (2026-12-23) and comes next. GW8 (Windows: service, file log, MSI, the pipe's SDDL, the keepalive), GW9 (trusted proxies, `tag:<tag>`). The slices' Done-whens are in ARCHITECTURE.md.
+  real run on this node, with `llm` and a second LLM in one group, has the user's go-ahead (2026-12-23) and comes next. GW8 (Windows), designed 2026-12-23 in slices GW8a to GW8h: the client's owner check of GW8d is built (CI is its proof); now GW8a and GW8b, which mend what already ships (with GW8d's rest, the pipe server creates its next instance before it hands off the connected one); the rest waits for a Windows machine to run it on (coordinator's choice, the user can change it). GW9 (trusted proxies, `tag:<tag>`). The slices' Done-whens are in ARCHITECTURE.md.
 - Accepted: at the affinity's 4096 cap the oldest inserted key goes, and an evicted held entry can cost one stickiness miss.
 - The benchmark portal: slices not yet written.
 

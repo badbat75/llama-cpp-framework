@@ -215,6 +215,7 @@ manager-missing-id = "run-instance needs an instance id: pai-manager run-instanc
 manager-no-config = "instance `{1}` has no configuration: check {0}"
 manager-no-model-profiles = "{0} holds no model profile: add one before starting an instance"
 manager-serve-failed = "the manager service cannot serve its clients: {0}"
+manager-pipe-owner = "cannot create the pipe {0} owned by LocalSystem, the only owner its clients accept: run the manager as its Windows service ({1})"
 manager-scm-sync-failed = "cannot set up the services of the instances: {0}"
 manager-serve-unavailable = "the pai-manager service is not available in this build"
 manager-state-dir = "cannot create the slot-state directory {0}: {1}"

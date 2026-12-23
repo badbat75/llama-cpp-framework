@@ -64,6 +64,8 @@ fn the_scm_backend_reads_and_changes_the_start_type_and_sync_keeps_it() {
 /// One ACE of an SDDL DACL: (type, flags, rights, trustee).
 fn aces(sddl: &str) -> Vec<(String, String, String, String)> {
     let dacl = sddl
+        .strip_prefix("O:SY")
+        .unwrap_or(sddl)
         .strip_prefix("D:")
         .unwrap_or_else(|| panic!("{sddl:?}"));
     let body = dacl.trim_start_matches(|c: char| c.is_ascii_uppercase());
@@ -77,6 +79,21 @@ fn aces(sddl: &str) -> Vec<(String, String, String, String)> {
             (f[0].into(), f[1].into(), f[2].into(), f[5].into())
         })
         .collect()
+}
+
+/// The owner is named, so no default decides it: the client takes a pipe of
+/// LocalSystem's only (`pai_core::client::pipe::check_pipe_owner`). The
+/// grants are the ones the pipe had without it.
+#[test]
+fn gw8d_the_pipe_sddl_names_local_system_as_owner() {
+    assert_eq!(
+        PIPE_SDDL.strip_prefix("O:SY"),
+        Some(
+            "D:P(D;;GA;;;NU)(A;;GA;;;SY)(A;;GA;;;BA)(A;;0x12008b;;;IU)\
+             (A;;0x12008b;;;S-1-5-80-4088784262-1422927641-1363593751-33154763-2531830098)"
+        )
+    );
+    assert!(pipe_sddl(Some(AUTOMATION)).starts_with("O:SYD:P("));
 }
 
 #[test]

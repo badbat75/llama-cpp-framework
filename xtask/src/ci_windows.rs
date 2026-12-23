@@ -1575,6 +1575,19 @@ fn s10d_the_windows_tests_of_strata_s_launch_run_in_the_workflow() {
     }
 }
 
+/// GW8d: the refusal of a pipe another account made runs on Windows only here.
+#[test]
+fn gw8d_the_windows_test_of_the_pipe_owner_runs_in_the_workflow() {
+    let text = workflow();
+    assert!(
+        text.lines().map(str::trim).any(|l| {
+            l.starts_with("cargo test -p pai-core --lib -- ")
+                && l.split_whitespace().any(|w| w == "gw8d")
+        }),
+        "{WORKFLOW}: no `cargo test -p pai-core --lib` line runs gw8d"
+    );
+}
+
 const STRATA_SCRIPT: &str = "installer/ci/strata_instance.ps1";
 const STRATA_FAKE: &str = "installer/ci/strata_fake_server.py";
 

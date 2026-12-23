@@ -2164,10 +2164,77 @@ pub fn open_error(code: i32) -> OpenError {
 #[cfg(windows)]
 const BUSY_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
 
+/// Whether the pipe whose owner is `owner` (the SID in text, None when it
+/// could not be read) is the manager's.
+pub fn check_pipe_owner(owner: Option<&str>) -> Result<(), ClientError> {
+    match owner {
+        Some("S-1-5-18") => Ok(()),
+        _ => Err(ClientError::Unavailable),
+    }
+}
+
+/// The SID, in text, of the owner of the object `file` is open on (the open
+/// asked for `READ_CONTROL`): None when it cannot be read.
+#[cfg(windows)]
+fn pipe_owner(file: &std::fs::File) -> Option<String> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Foundation::{LocalFree, ERROR_SUCCESS};
+    use windows_sys::Win32::Security::Authorization::{
+        ConvertSidToStringSidW, GetSecurityInfo, SE_KERNEL_OBJECT,
+    };
+    use windows_sys::Win32::Security::OWNER_SECURITY_INFORMATION;
+    let mut owner = std::ptr::null_mut();
+    let mut descriptor = std::ptr::null_mut();
+    // SAFETY: an open handle; out-parameters for the owner and the descriptor
+    // that holds it, nothing else asked.
+    let status = unsafe {
+        GetSecurityInfo(
+            file.as_raw_handle() as _,
+            SE_KERNEL_OBJECT,
+            OWNER_SECURITY_INFORMATION,
+            &mut owner,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            &mut descriptor,
+        )
+    };
+    if status != ERROR_SUCCESS {
+        return None;
+    }
+    let mut text: *mut u16 = std::ptr::null_mut();
+    // SAFETY: `owner` points into `descriptor`, still alive.
+    let converted = unsafe { ConvertSidToStringSidW(owner, &mut text) } != 0;
+    // SAFETY: allocated by GetSecurityInfo, freed once, `owner` used no more.
+    unsafe { LocalFree(descriptor) };
+    if !converted {
+        return None;
+    }
+    // SAFETY: a NUL-terminated string the call allocated with LocalAlloc.
+    let sid = unsafe {
+        let mut len = 0;
+        while *text.add(len) != 0 {
+            len += 1;
+        }
+        String::from_utf16_lossy(std::slice::from_raw_parts(text, len))
+    };
+    // SAFETY: freed once, as ConvertSidToStringSidW asks.
+    unsafe { LocalFree(text.cast()) };
+    Some(sid)
+}
+
 /// The manager's client over its named pipe (Windows). A pipe busy for
-/// longer than [`BUSY_WAIT`] is [`ClientError::Unavailable`].
+/// longer than [`BUSY_WAIT`], or one LocalSystem does not own, is
+/// [`ClientError::Unavailable`].
 #[cfg(windows)]
 pub fn connect() -> Result<PipeClient<std::fs::File>, ClientError> {
+    connect_at(PIPE_NAME)
+}
+
+/// [`connect`] on the pipe `name`: private, so that only this module's tests
+/// name another pipe.
+#[cfg(windows)]
+fn connect_at(name: &str) -> Result<PipeClient<std::fs::File>, ClientError> {
     use std::os::windows::ffi::OsStrExt;
     use std::os::windows::fs::OpenOptionsExt;
     let deadline = std::time::Instant::now() + BUSY_WAIT;
@@ -2175,9 +2242,14 @@ pub fn connect() -> Result<PipeClient<std::fs::File>, ClientError> {
         let opened = std::fs::OpenOptions::new()
             .access_mode(CLIENT_ACCESS)
             .custom_flags(CLIENT_FLAGS)
-            .open(PIPE_NAME);
+            .open(name);
         let code = match opened {
-            Ok(file) => return Ok(PipeClient::new(file)),
+            // Checked on the handle the client then talks on, before it
+            // sends a byte.
+            Ok(file) => {
+                check_pipe_owner(pipe_owner(&file).as_deref())?;
+                return Ok(PipeClient::new(file));
+            }
             Err(e) => e.raw_os_error().unwrap_or_default(),
         };
         if let OpenError::Fail(e) = open_error(code) {
@@ -2187,15 +2259,15 @@ pub fn connect() -> Result<PipeClient<std::fs::File>, ClientError> {
         if left.is_zero() {
             return Err(ClientError::Unavailable);
         }
-        let name: Vec<u16> = std::ffi::OsStr::new(PIPE_NAME)
+        let wide: Vec<u16> = std::ffi::OsStr::new(name)
             .encode_wide()
             .chain(std::iter::once(0))
             .collect();
         let ms = u32::try_from(left.as_millis()).unwrap_or(u32::MAX).max(1);
         // Returns at once when an instance is free, or at the timeout; the
         // open is retried either way, until the deadline.
-        // SAFETY: `name` is a NUL-terminated UTF-16 string that outlives the call.
-        unsafe { windows_sys::Win32::System::Pipes::WaitNamedPipeW(name.as_ptr(), ms) };
+        // SAFETY: `wide` is a NUL-terminated UTF-16 string that outlives the call.
+        unsafe { windows_sys::Win32::System::Pipes::WaitNamedPipeW(wide.as_ptr(), ms) };
     }
 }
 

@@ -17,7 +17,8 @@ use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle, RawHandle};
 use std::ptr::{null, null_mut};
 use std::sync::Arc;
 use windows_sys::Win32::Foundation::{
-    GetLastError, LocalFree, ERROR_PIPE_CONNECTED, HANDLE, INVALID_HANDLE_VALUE,
+    GetLastError, LocalFree, ERROR_INVALID_OWNER, ERROR_PIPE_CONNECTED, HANDLE,
+    INVALID_HANDLE_VALUE,
 };
 use windows_sys::Win32::Security::Authorization::{
     ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
@@ -41,7 +42,8 @@ pub type WinManager = Manager<ScmService, TokenAuthority, SystemResolver>;
 const BUFFER: u32 = 64 * 1024;
 
 /// Serve the pipe until creating an instance fails (another process
-/// already serves it: `FILE_FLAG_FIRST_PIPE_INSTANCE`).
+/// already serves it: `FILE_FLAG_FIRST_PIPE_INSTANCE`; or this one is not
+/// LocalSystem, which the descriptor names as owner).
 pub fn serve(manager: Arc<WinManager>) -> std::io::Result<()> {
     // The ACE for the group `pai-automation` is built from its SID looked
     // up here, never in an MSI SDDL: the group's SID is only known once the
@@ -77,7 +79,13 @@ pub fn serve(manager: Arc<WinManager>) -> std::io::Result<()> {
             )
         };
         if h == INVALID_HANDLE_VALUE {
-            return Err(std::io::Error::last_os_error());
+            let e = std::io::Error::last_os_error();
+            // An account other than LocalSystem may not name it as owner.
+            if e.raw_os_error() == Some(ERROR_INVALID_OWNER as i32) {
+                let why = crate::strings::fill("manager-pipe-owner", &[&PIPE_NAME, &e]);
+                return Err(std::io::Error::other(why));
+            }
+            return Err(e);
         }
         first = 0;
         // SAFETY: a handle just created and owned by nothing else.

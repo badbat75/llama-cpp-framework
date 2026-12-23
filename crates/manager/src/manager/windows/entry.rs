@@ -61,7 +61,8 @@ define_windows_service!(ffi_instance_main, instance_main);
 
 /// `pai-manager serve`: the manager's service, `report` told of every
 /// service it could not set up (the SCM itself, or an instance's). Returns when the service
-/// stops; from a console it serves until the pipe fails.
+/// stops; from a console it serves until the pipe fails, which it does at
+/// once unless the account is LocalSystem (the pipe's owner).
 pub fn serve(report: Report) -> std::io::Result<()> {
     *lock(&SERVE_REPORT) = Some(report);
     match service_dispatcher::start(super::MANAGER_SERVICE, ffi_serve_main) {

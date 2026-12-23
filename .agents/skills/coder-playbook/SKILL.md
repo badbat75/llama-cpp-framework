@@ -168,3 +168,4 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills". The 
 - fe strings keys may not hold a `mark`, `hearth`, `logo` or `emblem` segment (HearthMark H3.9). A read added before a write in the bff turns the "manager gone" fixtures that fail every call from 504 into 503.
 - A rewrite of an INI line picks the same occurrence as the reader: `instance_profiles::parse` takes the last of a repeated key, `ini::section_keys(..).find` the first.
 - fe's Reflow, HearthTokens and NodeHistory70b tests pin every class, overflow-wrap, min-width and forced-colours cascade of index.css: run the whole Vitest suite after any CSS edit.
+- A new cli.toml value may not say `private-ai-manager` alone (`private-ai-manager.service` passes): `strings::tests` reads it as the old executable's name.

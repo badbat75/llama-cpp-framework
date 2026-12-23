@@ -1680,6 +1680,120 @@ fn any_other_open_failure_names_its_code() {
     }
 }
 
+// ── The pipe's owner (GW8d) ─────────────────────────────────────────
+// ARCHITECTURE.md, "The gateway on Windows (GW8)", (4): while the manager is
+// down any local user may create its pipe's name.
+
+/// LocalSystem, the manager's account.
+#[test]
+fn gw8d_a_pipe_owned_by_local_system_is_taken() {
+    assert_eq!(check_pipe_owner(Some("S-1-5-18")), Ok(()));
+}
+
+/// A refused owner reads as an unreachable manager.
+fn assert_owner_refused(owner: Option<&str>) {
+    assert_eq!(
+        check_pipe_owner(owner),
+        Err(ClientError::Unavailable),
+        "{owner:?}"
+    );
+}
+
+#[test]
+fn gw8d_a_pipe_a_user_owns_is_refused() {
+    assert_owner_refused(Some("S-1-5-21-1004336348-1177238915-682003330-1001"));
+}
+
+#[test]
+fn gw8d_a_pipe_the_administrators_group_owns_is_refused() {
+    assert_owner_refused(Some("S-1-5-32-544"));
+}
+
+#[test]
+fn gw8d_an_empty_or_unreadable_owner_is_refused() {
+    assert_owner_refused(None);
+    assert_owner_refused(Some(""));
+}
+
+/// The whole SID is compared.
+#[test]
+fn gw8d_a_sid_that_only_resembles_local_system_s_is_refused() {
+    for owner in [
+        "S-1-5-180",
+        "S-1-5-18-1001",
+        "S-1-5-1",
+        "S-1-5-19",
+        "S-1-5-20",
+    ] {
+        assert_owner_refused(Some(owner));
+    }
+}
+
+/// The Windows open reads the owner and applies the rule before it makes a
+/// client, the only thing that can send a byte. Read as text: the open
+/// compiles on Windows only.
+#[test]
+fn gw8d_the_open_checks_the_owner_before_it_makes_a_client() {
+    let src = include_str!("pipe.rs");
+    let start = src.find("\nfn connect_at(").expect("fn connect_at");
+    let body = &src[start..];
+    let body = &body[..body.find("\n}").expect("end of connect_at")];
+    let check = body.find("check_pipe_owner(").expect("the owner rule");
+    let client = body.find("PipeClient::new(").expect("the client");
+    assert!(check < client, "{body}");
+    assert!(src.contains("GetSecurityInfo"), "the owner is never read");
+}
+
+/// A pipe this test's account made, so never LocalSystem's (CI's user, or the
+/// Administrators group for its elevated token): the open is refused.
+#[cfg(windows)]
+#[test]
+fn gw8d_a_pipe_another_account_made_is_refused_at_the_open() {
+    use std::os::windows::ffi::OsStrExt;
+    use std::os::windows::fs::OpenOptionsExt;
+    use std::os::windows::io::{FromRawHandle, OwnedHandle};
+    use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
+    use windows_sys::Win32::Storage::FileSystem::PIPE_ACCESS_DUPLEX;
+    use windows_sys::Win32::System::Pipes::{CreateNamedPipeW, PIPE_UNLIMITED_INSTANCES};
+
+    let name = format!(r"\\.\pipe\pai-test-gw8d-{}", std::process::id());
+    let wide: Vec<u16> = std::ffi::OsStr::new(&name)
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
+    let instance = || {
+        // SAFETY: a NUL-terminated name, the default security attributes.
+        let h = unsafe {
+            CreateNamedPipeW(
+                wide.as_ptr(),
+                PIPE_ACCESS_DUPLEX,
+                0,
+                PIPE_UNLIMITED_INSTANCES,
+                4096,
+                4096,
+                0,
+                std::ptr::null(),
+            )
+        };
+        assert_ne!(
+            h,
+            INVALID_HANDLE_VALUE,
+            "{}",
+            std::io::Error::last_os_error()
+        );
+        // SAFETY: a handle just created and owned by nothing else.
+        unsafe { OwnedHandle::from_raw_handle(h as _) }
+    };
+    let _served = (instance(), instance());
+    // The control: the pipe is there and lets this account in.
+    let _open = std::fs::OpenOptions::new()
+        .access_mode(CLIENT_ACCESS)
+        .custom_flags(CLIENT_FLAGS)
+        .open(&name)
+        .expect("a plain open");
+    assert!(matches!(connect_at(&name), Err(ClientError::Unavailable)));
+}
+
 // ── Authenticate ────────────────────────────────────────────────────
 
 /// `authenticate` sends `{"method":"Authenticate","user","password"}`,

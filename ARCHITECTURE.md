@@ -3658,7 +3658,7 @@ killed when it runs over. The manager's lib suite went from 7 min 39 s to 4.1 s.
 A phase that fails intermittently alone is a timing defect of that phase, to be fixed in its own right.
 Isolation removes only the interference between phases.
 
-## The gateway (R11, `PLAN.md` step 10 item 14 "The router"): GW1 to GW5 and GW4m built (bf02f17b to f3f33e59, 2026-12-03 to 12), enabled and running on this node since 2026-12-10; GQ1 to GQ5 and GQ7 built; the routing synopsis GS111 built 2026-12-18; GW6a to GW6c built 2026-12-23; the rest of GW6 to GW10 designed, not built
+## The gateway (R11, `PLAN.md` step 10 item 14 "The router"): GW1 to GW5 and GW4m built (bf02f17b to f3f33e59, 2026-12-03 to 12), enabled and running on this node since 2026-12-10; GQ1 to GQ5 and GQ7 built; the routing synopsis GS111 built 2026-12-18; GW6, GW7, GW10a and GW10b built 2026-12-23; GW8, GW9 and GW10c designed, not built
 
 One OpenAI-compatible endpoint: a client holds one address and one API key, names a model, and the gateway
 sends the request to a backend that serves it. "Router" below means llama-server's own router mode, which every
@@ -3967,7 +3967,7 @@ instances of its exclusive group. One engine per instance, profiles unchanged; a
 - **Refused at once**: a wanted profile no running instance serves and no eligible one could (marked, with model profiles, not being re-keyed, and no blocking member in its group) is `refused` `engine-not-startable`, `retry_after` 30 (the gateway's 503 code for it comes with GW7).
 - **A failed stop** (one that cannot be asked, or a member still up after 340 s) does not start the target: every member whose stop was asked is started again once, each as soon as it is down, for at most 340 s more. A late one counts: llama.cpp's unit allows a stop 250 s for the save and 250 s after SIGTERM, so a member can go down after the switch gave up. The target cools 10 min, so a client that asks again does not bounce the members at each stay.
 - **A member that comes up by hand** during the close, the stops or a restore is a person's choice: the switch ends, starting neither the target nor what it stopped, so it never brings a second member up. The failed target started by hand during a restore, once seen down, ends it likewise. A `Stop` of the failed target during a restore changes nothing: the switch has already given it up, and the members still come back.
-- **A target that reads plain `inactive` while Starting** was stopped by a person outside the manager (`systemctl stop`): as the manager's `Stop`, the switch ends, nothing is restarted, its wants are refused until they end. A load that fails reads `failed`: a failed `ExecStartPost=` (`wait-ready`) fails the unit (systemd.service(5)). A stop of a load that ends in a non-zero exit also reads `failed` and brings the members back: accepted, it errs towards a running engine. `Deactivating` waits. The step after the start never reads `inactive` for a start still queued: `StartUnit` answers once the job is queued, the job stays on the unit until `wait-ready` ends, and `unit_state_of` (`dbus.rs`) reads a queued `start` over `inactive` as `Activating`; on Windows the service is `SERVICE_START_PENDING` once `StartServiceW` returns.
+- **A target that reads plain `inactive` while Starting** was stopped by a person outside the manager (`systemctl stop`): as the manager's `Stop`, the switch ends, nothing is restarted, its wants are refused until they end. A load that fails reads `failed`: a failed `ExecStartPost=` (`wait-ready`) fails the unit (systemd.service(5)). A stop of a load that ends in a non-zero exit also reads `failed` and brings the members back: accepted, it errs towards a running engine. `Deactivating` waits. The step after the start never reads `inactive` for a start still queued: `StartUnit` answers once the job is queued, the job stays on the unit until `wait-ready` ends, and `unit_state_of` (`dbus.rs`) reads a queued `start` over `inactive` as `Activating`; on Windows the service is `SERVICE_START_PENDING` once `StartServiceW` returns, then reads `Activating` until its engine is ready ("The gateway on Windows (GW8)", 7).
 - **Starvation accepted, no thrash**: steady traffic on the current engine, with never a moment without an answer running, keeps it for good, and the other model's requests end in 503 after 15 min each. The other way, an agent that pauses between two turns can lose its engine in the pause. Both follow from the user's answers. Alternating clients cost at most one switch per stay.
 - **Direct clients** count too: the manager asks the members' port `GET /v1/models`, then `GET /slots?model=<m>&autoload=false` of the loaded ones (`server-context.cpp` 834, on by default, `common/common.h` 710), 2 s, 1 MiB, only `is_processing` read; no usable answer counts as idle. So a gateway that lies about its
   in-flight cuts no running answer either. A direct request after the last look is cut: accepted. The cost: the manager, root today, reads an instance's HTTP answer (bounded, safe Rust; the unprivileged manager of step 14 takes the exposure away).
@@ -4304,8 +4304,8 @@ One JSON line per request when it ends, the refused ones included, written by a 
 - Never the prompt, the reply, a key or a rejected key's text. `user_agent`, `model`, `route` cut at 256 characters; a 401 has no `model`, a 404 `model_not_found` names the requested one (cut). A client gone while its body is read is `client-closed`, 499, not a 400.
 - Tokens from `usage` or `timings`: a JSON answer copied up to 1 MiB, in a stream the last `data:` event holding one, at most 1 MiB. Larger: absent.
 - **Linux**: stderr, the journal, which stamps it (no time field); retention and rate limiting are journald's. **Windows** (GW8): the same line with `time` (UTC, RFC 3339) in
-  `%ProgramData%\private-ai\logs\gateway\requests.log`, 10 MiB, then `.previous.log` (SI4's `FileActionLog`, moved to `pai-core`), the MSI's folder for SYSTEM, Administrators and the
-  service's SID only: client addresses are personal data.
+  `%ProgramData%\private-ai\logs\gateway\requests.log`, 10 MiB, then `requests.previous.log` (SI4's `FileActionLog`, moved to `pai-core`), the MSI's folder for SYSTEM, Administrators, the
+  service's SID and, to read, the bff's only: client addresses are personal data.
 - **Client address**: the peer. Only (GW9) when the peer is in the options' `TrustedProxies` (addresses, CIDRs) and `ForwardedHeader` names **one** header (`X-Forwarded-For` or `Forwarded`, RFC 7239; a proxy
   may pass the other through from the client) the list is walked from the right over trusted addresses to the first that is not. Unparsable: the peer. Logged only, it decides nothing.
 
@@ -4484,6 +4484,118 @@ synopsis, which is less than the misrouting it can already do. The gateway down,
 - Docs after: `crates/bff/README.md` (the route), `fe/briefs/api-contract.md`, `crates/README.md` "The gateway" (the
   socket), the drawn views (a socket from the bff to the gateway).
 
+### The gateway on Windows (GW8): designed 2026-12-23, not built
+
+What Linux has, on Windows: the service, its log, its files, the switch, the engine switcher, the pages. The gateway's
+code already compiles there (`main.rs` in a console, `pai_core::client::pipe::connect`, the keepalive), the wire already
+carries every verb, and `GATEWAY_SID` and `is_gateway` exist. **No protocol change.** Nothing of the framework has run on
+a real Windows machine: each slice says what the CI runner can show.
+
+**(1) The service, in the framework's MSI**
+
+| Point | Value |
+| --- | --- |
+| Name, command, account | `private-ai-gateway`, `pai-gateway.exe service`, `NT SERVICE\private-ai-gateway`, its own process, as `private-ai-bff` |
+| As installed | start type **demand**, not started: Linux's "disabled". `on` sets automatic and starts it, `off` stops it and sets demand. The SCM is the only state: no key mirrors it |
+| Crash (the process ends without reporting `SERVICE_STOPPED`) | restarted after 5 s (`util:ServiceConfig`, as its siblings) |
+| Reported failure (bad `gateway.ini`) | `SERVICE_STOPPED` with a code, read as `failed`, not retried: with `fFailureActionsOnNonCrashFailures` unset the failure actions run "only if the service terminates without reporting a status of SERVICE_STOPPED" ([Microsoft](https://learn.microsoft.com/en-us/windows/win32/api/winsvc/ns-winsvc-service_failure_actions_flag)) |
+| An address not there yet at boot | the bind is retried inside the service for 60 s, reported `SERVICE_START_PENDING`, then the failure above |
+| Stop | the 5 s grace of the Unix signal, from the stop control |
+
+| Where it is packaged | Verdict |
+| --- | --- |
+| **The framework's MSI, always installed, off (chosen)** | One product, one upgrade. An unused exe and a stopped service on a node that never asks for it |
+| A third MSI, the twin of the `-gateway` package | A lifecycle, an upgrade code and a CI matrix of its own, for a machine that only balances, which needs the director (step 14). Wait for it |
+
+**(2) The log**: `%ProgramData%\private-ai\logs\gateway\requests.log`, the same JSON lines with `time` (UTC, RFC 3339), 10 MiB, then
+`requests.previous.log` (`FileActionLog`, moved to `pai-core`). Startup and failure lines go there too: a service has no console. The MSI makes the
+folder with a protected DACL: SYSTEM and Administrators full, the gateway's SID modify, the bff's SID read (its log route
+serves signed-in members of `pai`, as on Linux), users nothing: client addresses are personal data.
+
+**(3) The files**, in `%ProgramData%\private-ai\config\`: `gateway.ini`, shipped with the defaults (loopback, 23600) by a component of its own,
+never overwritten and permanent, **without** `bff.ini`'s first-install condition, or an upgrade from a version with no gateway would never lay it. It inherits the
+folder's rights (services read, users nothing). `gateway-keys.ini` does not change: SYSTEM and Administrators only, the
+gateway gets its records from the manager. The MSI opens no firewall port, as for the web service.
+
+**(4) The manager's pipe** gains `(A;;0x12008b;;;<GATEWAY_SID>)`, the rights the bff has. Behind it `is_gateway` decides as on
+Linux: `GatewayConfig`, `EngineSync` and the reads with no gate; the rest `NotAuthorized`.
+**The client checks who serves the pipe** (built 2026-12-23): any local user may create a free pipe name, so while the manager
+is down a false one could take the bff's sign-in passwords or feed the gateway false backends. After the open and before the first byte, `connect` reads the pipe's owner
+(`GetSecurityInfo`; the client already opens with `READ_CONTROL`) and goes on only for SYSTEM; anything else, Administrators and an unreadable owner included, is `Unavailable`. A user without special privileges cannot make an object owned by another account
+([Microsoft](https://learn.microsoft.com/en-us/windows/win32/secauthz/owner-of-a-new-object)). The manager's SDDL names the owner itself (`O:SY`), so no default decides it. Step 14 changes the manager's account and this constant with it.
+
+**(5) On and off.** `ScmComponents` gets real steps for the gateway: `state` from `QueryServiceStatus` (`None` only when there is no such
+service: `gateway-not-installed`), `enable` and `disable` as `ChangeServiceConfigW` start types, `start`, `stop`; `reset_failed` and `reload` do nothing and
+succeed. `set_gateway_enabled`, `pai gateway on|off`, `PUT /api/gateway/enabled` and Settings > Gateway need no other change.
+
+**(6) Upgrade, repair, uninstall.** `MajorUpgrade` removes the old product first and `InstallServices` writes the package's start type, so without a step of its own every upgrade and
+repair would switch the gateway off. The MSI reads the service's `Start` value from the registry in `AppSearch`, before the removal (raw, `#2` is automatic:
+[RegLocator](https://learn.microsoft.com/en-us/windows/win32/msi/reglocator-table), [start types](https://learn.microsoft.com/en-us/windows/win32/msi/serviceinstall-table)), and, when it was `#2` and this is no
+uninstall, a deferred action as LocalSystem after `InstallServices` runs `sc.exe config private-ai-gateway start= auto`, and one after `StartServices` starts it; a failed start does not fail the
+install. Refused: a mirror of the switch in a file or a key, which would be a second truth. Accepted: a gateway left on but stopped by hand is started by an upgrade. Uninstall stops and deletes the service;
+`config\` and `logs\` follow the rules their neighbours have.
+
+**(7) Ready, on Windows.** `run-instance` reports `SERVICE_RUNNING` when it has spawned the engine, long before it answers. The switcher would then end a switch on a model still loading, restore
+nothing when the load fails, and the gateway would answer its waiters 503. So `ScmService::status`, for everyone, reads a running instance as `Activating` until it is ready.
+
+| How ready is told | Verdict |
+| --- | --- |
+| **A second accepted control (chosen)**: the service stays `SERVICE_RUNNING` and adds `SERVICE_ACCEPT_PARAMCHANGE` to `dwControlsAccepted` once its engine is ready | One `QueryServiceStatus` gives state and mark; it dies with the process; no file, no request from LocalSystem. The control itself is accepted and does nothing |
+| `SERVICE_START_PENDING` until ready (BLs6's first design) | [Microsoft's page](https://learn.microsoft.com/en-us/windows/win32/api/winsvc/nf-winsvc-controlservice) contradicts itself: its state table sends a Stop in `START_PENDING` to a service that accepts it, its error table says `ERROR_SERVICE_CANNOT_ACCEPT_CTRL`. A load of minutes might not be stoppable. And llama.cpp's MSI script records only services that are `Running`: an upgrade would neither stop nor bring back a loading one |
+| A marker file with the process id | Stale after a crash, a second truth |
+| `/health` asked in `status` | An HTTP call from LocalSystem to a port a stranger may hold, in every list |
+
+Ready is Linux's `wait-ready`: `/health` 200 (Strata: `loaded: true`) with the listening port owned by the child (`GetExtendedTcpTable`), each 2 s; after 600 s the engine is ended and the
+service stops with a code, read `failed`. Both mains, llama.cpp's and Strata's. A service left running by an older `pai-manager` never sets the mark; the framework's upgrade recreates the instance services, so none survives it.
+
+**(8) Never two engines up.** Three gaps against Linux:
+
+- **A restart** answers after the stop, and a thread starts the service later: in between it reads `Inactive`, and the switcher could start its neighbour. `RestartGate` therefore
+  holds the pending ones: `status` reads `Activating` from before the stop is asked until the delayed start has been asked, was cancelled, or timed out.
+- **The router's children.** The stop ends `llama-server` alone. A model's child ends by itself when its standard input closes (`server-common.cpp`, `server_role::setup`, read in the packaged source), but a moment
+  later, its GPU memory still held when the service already reads stopped. A cgroup covers this on Linux; here the child goes into a job object with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`, whose later children join it by default
+  ([Microsoft](https://learn.microsoft.com/en-us/windows/win32/procthread/job-objects)): the stop ends the job and reports `SERVICE_STOPPED` once no process is left in it. A dead `pai-manager` takes the engine
+  with it. The child is assigned just after its spawn: accepted, the router has read no model yet. Strata's server keeps its own stop, with the job behind it.
+- **An upgrade of llama.cpp.** Its MSI scripts already write `%ProgramData%\llama.cpp\instances.running` before the stops and delete it after the starts, the shape of Linux's record. `paths::llama_upgrade_record` names
+  that file on Windows and GW6e's hold works as it is; the package does not change. The file is the administrators' to write.
+
+`run_manager` starts `run_switcher` as the D-Bus service does. The rules, the 120 s, the groups and the marks are the common code.
+
+**(9) The routing synopsis**: the pipe `\\.\pipe\private-ai-gateway`, served with tokio's `named_pipe`: first instance only, no remote client, the same two frames and bounds. Its DACL is the gate, `O:<GATEWAY_SID>D:P(D;;GA;;;NU)(A;;GA;;;<GATEWAY_SID>)(A;;0x12008b;;;<BFF_SID>)`,
+and the bff checks that the pipe's owner is `GATEWAY_SID`, as in (4). It replaces the bff's 422 there. Refused: a route on the TCP port (it would need a key of its own), and passing it through the manager (a read the manager has no part in).
+
+**(10) The web UI** needs no Windows case: the menu entry, the page, the keys, Start on request and the log's entry all follow `installed` (`App.tsx`, `SettingsGateway.tsx`, `NodePage.tsx`, `LogScreen.tsx`).
+So the MSI slice comes after the synopsis and the log route, or the pages would show an entry that answers "not installed" or 404.
+
+**Trust boundaries**
+
+| Crossing | Authenticated by | An attacker there can | Fails closed |
+| --- | --- | --- | --- |
+| Gateway to the manager's pipe | the token's user SID; the pipe's owner, the other way | what the Linux row says: read hashes and addresses, ask for marked instances | `NotAuthorized`; `Unavailable` for a false server |
+| bff to the gateway's pipe | the pipe's DACL; its owner, the other way | a compromised gateway: a false synopsis | 503 `gateway-unreachable` |
+| Users to the gateway's files | the DACLs of (2) and (3) | nothing: no read of the log, the keys or `gateway.ini` | access denied |
+| Another service account to `gateway.ini` | `config\` lets every service read | the address and the limits; no secret is in it | |
+
+**Slices**, in order, each test first. "Here" is Linux: pure functions are tested, Windows-only code is type-checked. Nothing is visible to a user before GW8g.
+
+- **GW8a, ready and restarting** (`windows.rs`, `windows/entry.rs`, `windows/scm.rs`). Here: the state from (SCM state, controls, pending restart), the wait as a pure loop over a clock (ready, child ended, 600 s). Done when a loading instance and one between a restart's stop
+  and start read `activating`, and a Stop while loading ends it. CI shows it: a port held by a foreign listener stays `activating`, Stop works, a restart never reads `inactive`. It closes the state half of BLs6.
+- **GW8b, the job object** (`windows/entry.rs`). CI shows: a stand-in tree (a child with a child) is gone when the service reads stopped, and when `pai-manager` is killed. Not shown: that a card's memory is free at that moment.
+- **GW8c, the gateway's service and file log** (`crates/gateway` `service` argument, `FileActionLog` to `pai-core`). Here: the log's lines, the rotation, the bind's retry over a clock, the exit codes. The service itself: type-checked.
+- **GW8d, the manager's side** (`windows.rs` SDDL, `ScmComponents`, `client/pipe.rs` owner check, `paths`, `run_switcher`). Here: the SDDL text, the steps of on and off over a fake, the owner rule, the record's path. The existing CI run shows that `pai` and the bff still reach the
+  real manager with the owner check.
+- **GW8e, the synopsis pipe** (`gateway/admin.rs`, `synopsis` out of `cfg(unix)`, `bff/gateway_routes.rs`). Here: the frames and the refusals on the shared half. CI, with GW8g: the bff's route answers 200, a user's connect is denied.
+- **GW8f, the gateway's log in the bff** (`logs.rs`, `logs_file.rs`, the reader of the instances' files; JSON lines shaped as the observer shapes them). CI, with GW8g: `/api/logs/gateway` shows the refused request.
+- **GW8g, the MSI** (`private-ai-framework.wxs`, `msi::CARGO_EXES`, staging, `ci_windows.rs`, the workflow). Here: the MSI's text as its siblings' is pinned. CI: installed stopped and on demand; `pai gateway on` as a member of `pai`; `/v1/models` answers; a wrong key is 401 once one exists; the folder's rights; a repair
+  keeps it on and running, and once off keeps it off; uninstall leaves no service. **Done when that run is green.** An upgrade is shown only by building the same package at a higher version in the run: do it, it is the riskiest text here.
+- **GW8h, a switch in CI**: an llama.cpp instance and the fake Strata of `strata_instance.ps1` in one group, both marked; a request for the second stops the first and is answered by the fake; a request for the first brings it back; at no sample are both processes alive. It costs two 120 s stays.
+
+**CI cannot show**: a GPU's memory given back, a load of minutes, a snapshot saved during a switch, a LAN address late at boot, the start at a reboot, a client through Windows Firewall, `TCP_KEEPCNT` on an old Windows. The docs say "never run on a real machine" until one has.
+
+**Not worth building now**: a gateway MSI of its own (step 14's balancer); a firewall rule; an observer, metrics or the manager's and bff's logs on Windows; an ARM64 build; the failure's reason on Windows (BLs6's other half: it serves the instance page, not the gateway).
+
+**For the user**: build GW8 now, with no Windows machine to try it, or wait for one. Recommended: GW8a and GW8b now (they also mend the instances' own states), GW8c to GW8h now only if somebody will run it; otherwise when a machine exists.
+
 ### Trust boundaries
 
 | Crossing | Authenticated by | An attacker there can | Fails closed |
@@ -4526,7 +4638,7 @@ Built: GW1 to GW5h and GW4m (above). Open, every one doable before the director:
   - (h) A kept busy for 15 min: the request for B is 503 `engine_busy`;
   - (i) A unmarked while it runs: B is 503 `engine_not_startable`, and A is not touched;
   - (j) llama.cpp reinstalled with a request for B held: nothing is switched meanwhile, and one of the two is up afterwards.
-- **GW8, Windows**: service, file log, MSI, the pipe's SDDL for its SID; a service there is running before its model has loaded, so the switch's end needs a readiness of its own (a load that fails after would restore nothing and cool nothing). Type-checked, then CI.
+- **GW8, Windows** (designed 2026-12-23): GW8a to GW8h in "The gateway on Windows (GW8)".
 - **GW9, options and tags**: trusted proxies in the manager's record; `tag:<tag>` and `tags` in the list, `model` replaced in its span.
 - **GW10b, GW10c, the web UI** for turns and the start mark (brief 127), after GW10a and shipped only once GW7a2 runs, or the page would promise what no request does. For the brief: `phase` is `waiting`, not `draining`; `on-request-effect-wait` says that the running one keeps answering and stops only once it has nothing to answer, at least 2 minutes after its start, and that a request waits at most 15 minutes, then is refused; `switching-when-idle` says that it stops for `{0}` as soon as it is idle. An instance without Start on request is **never stopped** by a request and, while it runs, blocks its alternatives: the "Two permissions" row and GW10.10 change (`stops-others` and `stops-this` count marked instances only, `stops-this` only when this one is marked; a new line for each side of the block: the ticked unmarked ones that keep this one from starting, and this one, unmarked, that keeps the ticked ones from starting; `unmarked` says they are neither started nor stopped).
 - With step 14: `Source = director`, the certificate, the disk cache, `<name>@<node>`.
@@ -5699,20 +5811,16 @@ a `journalctl` command to run, which leaves the user opening a terminal to learn
    starting; `pai server status` shows `failed` with the reason.
 6. **What bounds `starting`.** `wait-ready` gives up at `WAIT_READY_DEADLINE` (600 s) and exits 1; the unit's
    `TimeoutStartSec=11min` is the backstop; either ends in `failed` with `Result` `exit-code` or `timeout`. No new bound.
-7. **Windows (BLs6, designed, joined with BL3d; type-checked, Windows CI where named).** No manager call changes:
-   `StartServiceW` already returns at `SERVICE_START_PENDING` and the restart already starts from a thread.
-   `instance_main` reports `SERVICE_START_PENDING`, raising its checkpoint every 2 s within a 10 s wait hint, until the
-   router answers `200` with its listening port owned by the child (`GetExtendedTcpTable` with
+7. **Windows (BLs6, joined with BL3d).** No manager call changes: `StartServiceW` already returns at
+   `SERVICE_START_PENDING` and the restart already starts from a thread. The states are **GW8a's** ("The gateway on
+   Windows (GW8)", 7 and 8, amended 2026-12-23): the service is `SERVICE_RUNNING` once the engine is spawned, marked ready
+   when the router answers `200` with its listening port owned by the child (`GetExtendedTcpTable` with
    `TCP_TABLE_OWNER_PID_LISTENER`, AF_INET and AF_INET6,
-   https://learn.microsoft.com/en-us/windows/win32/api/iphlpapi/nf-iphlpapi-getextendedtcptable), then `SERVICE_RUNNING`;
-   a child that exits first ends in `SERVICE_STOPPED` with its code as today (read as `Failed`); a router not ready at the
-   same 600 s deadline is killed and stopped with a failure code. `InstanceFailure` there reads the service-specific code
-   and the first `E` line of `%ProgramData%\llama.cpp\logs\llama-server@<id>.log` (this run's file: the previous run is
-   `.previous.log`). Between a restart's stop and its delayed start `ScmService::status` answers `Activating` while the
-   restart gate (`RestartGate`) holds a pending start for the id. Unverified: whether the SCM delivers
-   `SERVICE_CONTROL_STOP` to a service in `SERVICE_START_PENDING` that lists `SERVICE_ACCEPT_STOP` (the SERVICE_STATUS page
-   does not say, https://learn.microsoft.com/en-us/windows/win32/api/winsvc/ns-winsvc-service_status); the CI run checks a
-   Stop during the pending window.
+   https://learn.microsoft.com/en-us/windows/win32/api/iphlpapi/nf-iphlpapi-getextendedtcptable), read `Activating` until
+   then and between a restart's stop and its delayed start; not ready at the same 600 s, it is ended with a failure code.
+   The first design held `SERVICE_START_PENDING` until ready, which Microsoft's pages do not clearly let anyone stop.
+   What stays BLs6's: `InstanceFailure` there reads the service-specific code and the first `E` line of
+   `%ProgramData%\llama.cpp\logs\llama-server@<id>.log` (this run's file: the previous run is `.previous.log`).
 
 ### Trust boundaries and what fails closed
 
@@ -5731,8 +5839,8 @@ framework's). No drawn view changes.
 
 ### Slices
 
-Built: BLs1 to BLs5e and BLs4r (c3ea70a4 to 07a47105, 584ab6c2). Open: **BLs6** (Windows, with BL3d): design 7 above.
-Red: the pure decision functions (pending, running, stopped with code, deadline) in `windows.rs`. Done when the type check
+Built: BLs1 to BLs5e and BLs4r (c3ea70a4 to 07a47105, 584ab6c2). Open: **BLs6** (Windows, with BL3d): design 7 above,
+its states after GW8a, then the reason. Red: the reason from a code and a log in `windows.rs`. Done when the type check
 is green and a CI step starts an instance whose port a test listener holds and reads `failed` with the reason.
 
 ### Still open (recommendation first)

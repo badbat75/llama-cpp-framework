@@ -110,7 +110,7 @@ jobs:
         timeout-minutes: 30
         run: |
           $ErrorActionPreference = 'Stop'
-          cargo test -p pai-core --lib -- s10b s10c s10d
+          cargo test -p pai-core --lib -- s10b s10c s10d gw8d
           if ($LASTEXITCODE -ne 0) { throw "cargo test failed ($LASTEXITCODE)" }
           cargo test -p pai-manager --lib -- s10b s10c s10d
           if ($LASTEXITCODE -ne 0) { throw "cargo test failed ($LASTEXITCODE)" }

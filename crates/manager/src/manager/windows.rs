@@ -113,14 +113,17 @@ fn drive_path(path: &str) -> bool {
 /// The manager's own service, registered by the MSI.
 pub const MANAGER_SERVICE: &str = "private-ai-manager";
 
-/// The named pipe's security descriptor (SDDL): network logons denied,
-/// SYSTEM and Administrators full access, interactive users read and write
-/// data only (`pai_core::client::pipe::CLIENT_ACCESS`), never
-/// `FILE_CREATE_PIPE_INSTANCE`. The last ACE gives the same client rights to
-/// `NT SERVICE\private-ai-bff`, the bff's account, by its service SID
-/// ([MS-LSAT] 3.1.1.1.2: fixed by the service's name); its token is neither
-/// interactive nor an administrator's, so it may only ask the read-only calls.
-pub const PIPE_SDDL: &str = "D:P(D;;GA;;;NU)(A;;GA;;;SY)(A;;GA;;;BA)(A;;0x12008b;;;IU)\
+/// The named pipe's security descriptor (SDDL): LocalSystem its owner, the
+/// only one the client takes (`pai_core::client::pipe::check_pipe_owner`),
+/// so only an account that may name it as owner creates the pipe; network
+/// logons denied, SYSTEM and Administrators full access, interactive users
+/// read and write data only (`pai_core::client::pipe::CLIENT_ACCESS`),
+/// never `FILE_CREATE_PIPE_INSTANCE`. The last ACE gives the same client
+/// rights to `NT SERVICE\private-ai-bff`, the bff's account, by its service
+/// SID ([MS-LSAT] 3.1.1.1.2: fixed by the service's name); its token is
+/// neither interactive nor an administrator's, so it may only ask the
+/// read-only calls.
+pub const PIPE_SDDL: &str = "O:SYD:P(D;;GA;;;NU)(A;;GA;;;SY)(A;;GA;;;BA)(A;;0x12008b;;;IU)\
     (A;;0x12008b;;;S-1-5-80-4088784262-1422927641-1363593751-33154763-2531830098)";
 
 /// The protected DACL of the secret records (`hf.ini`, `ARCHITECTURE.md` "(9) M5";
