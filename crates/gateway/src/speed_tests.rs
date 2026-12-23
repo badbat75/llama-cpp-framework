@@ -6,10 +6,11 @@
 
 use std::time::{Duration, Instant};
 
+use pai_core::speeds::Answer;
 use serde_json::{json, Value};
 
 use crate::metrics::Timings;
-use crate::speed::{last, Meter, Reading};
+use crate::speed::{last, Chart, Meter, Reading, Sum};
 
 type Rates = (Option<f64>, Option<f64>);
 
@@ -274,4 +275,248 @@ fn lt6a_strata_a_reused_prompt_arriving_at_once_is_no_speed() {
     let got = rates(vec![(0, at(0)), (2000, at(20480)), (4000, at(24576))]);
     assert_eq!(got[1], NONE, "the reused part");
     reading(got[2], 2048.0);
+}
+
+// SH5 (ARCHITECTURE.md, "The history of the engines' speeds, and the live
+// charts", (4)): the live points. Every time is given, so no test waits.
+
+/// A multiple of the step, in Unix seconds.
+const B: u64 = 1_800_000_000;
+
+fn metered(readings: Vec<(u64, Option<Reading>)>) -> (Meter, Rates) {
+    let start = Instant::now();
+    let mut meter = Meter::default();
+    let mut last = NONE;
+    for (ms, reading) in readings {
+        last = meter.add(start + Duration::from_millis(ms), reading);
+    }
+    (meter, last)
+}
+
+fn rate_of(sum: Option<Sum>) -> Option<f64> {
+    sum.map(|(tokens, seconds)| tokens / seconds)
+}
+
+#[test]
+fn sh5_two_requests_at_40_give_40_per_request_and_80_in_all() {
+    let (meter, all) = metered(vec![
+        (0, llama(&[slot(0, 1, 9000, 10), slot(1, 2, 9000, 10)])),
+        (2000, llama(&[slot(0, 1, 9000, 90), slot(1, 2, 9000, 90)])),
+    ]);
+    assert!(near(all.1, 80.0), "the figure of (2b): {all:?}");
+    let (prompt, generation) = meter.per_request();
+    assert_eq!((prompt, generation), (None, Some((160.0, 4.0))));
+}
+
+#[test]
+fn sh5_one_that_reads_beside_one_that_writes_gives_each_chart_its_own() {
+    let (meter, _) = metered(vec![
+        (0, llama(&[slot(0, 1, 1000, 0), slot(1, 2, 9000, 10)])),
+        (2000, llama(&[slot(0, 1, 5000, 0), slot(1, 2, 9000, 90)])),
+    ]);
+    let (prompt, generation) = meter.per_request();
+    assert_eq!(rate_of(prompt), Some(2000.0), "{prompt:?}");
+    assert_eq!(rate_of(generation), Some(40.0), "{generation:?}");
+}
+
+#[test]
+fn sh5_strata_slots_give_each_chart_its_own_per_request() {
+    let (meter, _) = metered(vec![
+        (
+            0,
+            strata(vec![
+                strata_slot(0, 9000, Some(1000), 0),
+                strata_slot(1, 800, None, 10),
+            ]),
+        ),
+        (
+            2000,
+            strata(vec![
+                strata_slot(0, 9000, Some(5000), 0),
+                strata_slot(1, 800, None, 90),
+            ]),
+        ),
+    ]);
+    let (prompt, generation) = meter.per_request();
+    assert_eq!(rate_of(prompt), Some(2000.0), "{prompt:?}");
+    assert_eq!(rate_of(generation), Some(40.0), "{generation:?}");
+}
+
+/// A request that writes counts for no prompt, and the time before its first
+/// token counts for no generation.
+#[test]
+fn sh5_a_reading_counts_only_in_its_own_phase() {
+    let mut readings = vec![
+        (0, llama(&[slot(0, 1, 1000, 0)])),
+        (2000, llama(&[slot(0, 1, 3000, 0)])),
+    ];
+    let (meter, _) = metered(readings);
+    assert_eq!(rate_of(meter.per_request().0), Some(1000.0));
+    readings = vec![
+        (0, llama(&[slot(0, 1, 1000, 0)])),
+        (2000, llama(&[slot(0, 1, 3000, 0)])),
+        (4000, llama(&[slot(0, 1, 3000, 20)])),
+    ];
+    let (meter, _) = metered(readings);
+    assert_eq!(meter.per_request(), (None, None), "the first token alone");
+    readings = vec![
+        (0, llama(&[slot(0, 1, 1000, 0)])),
+        (2000, llama(&[slot(0, 1, 3000, 0)])),
+        (4000, llama(&[slot(0, 1, 3000, 20)])),
+        (6000, llama(&[slot(0, 1, 3000, 100)])),
+    ];
+    let (meter, _) = metered(readings);
+    assert_eq!(meter.per_request(), (None, Some((80.0, 2.0))));
+}
+
+#[test]
+fn sh5_silence_is_no_figure_never_0() {
+    let (meter, _) = metered(vec![
+        (0, llama(&[slot(0, 1, 9000, 50)])),
+        (2000, llama(&[slot(0, 1, 9000, 50)])),
+    ]);
+    assert_eq!(meter.per_request(), (None, None));
+    let (meter, _) = metered(vec![(0, llama(&[slot(0, 1, 9000, 50)])), (2000, None)]);
+    assert_eq!(meter.per_request(), (None, None), "a failed reading");
+}
+
+/// An answer of 1 s that ends at `end_s`: 100 tokens read and 20 written in
+/// half a second each.
+fn ended(end_s: u64) -> Answer {
+    Answer {
+        end_us: end_s * 1_000_000,
+        ms: 1000,
+        prompt_n: Some(100),
+        prompt_ms: Some(500.0),
+        cache_n: None,
+        predicted_n: Some(21),
+        predicted_ms: Some(500.0),
+    }
+}
+
+/// The places that hold a figure, by their index.
+fn held(points: &[Option<Sum>]) -> Vec<(usize, Sum)> {
+    points
+        .iter()
+        .enumerate()
+        .filter_map(|(i, p)| p.map(|p| (i, p)))
+        .collect()
+}
+
+#[test]
+fn sh5_a_chart_has_60_places_each_silent_one_none() {
+    let (prompt, generation) = Chart::default().points(B);
+    assert_eq!((prompt.len(), generation.len()), (60, 60));
+    assert_eq!((held(&prompt), held(&generation)), (vec![], vec![]));
+}
+
+#[test]
+fn sh5_the_last_place_is_the_step_still_filling_and_old_steps_leave() {
+    let mut chart = Chart::default();
+    chart.live(B + 1, (None, Some((80.0, 2.0))));
+    assert_eq!(held(&chart.points(B + 4).1), [(59, (80.0, 2.0))]);
+    assert_eq!(held(&chart.points(B + 5).1), [(58, (80.0, 2.0))]);
+    assert_eq!(held(&chart.points(B + 299).1), [(0, (80.0, 2.0))]);
+    let (prompt, generation) = chart.points(B + 300);
+    assert_eq!((prompt.len(), generation.len()), (60, 60));
+    assert_eq!(held(&generation), []);
+}
+
+#[test]
+fn sh5_the_last_live_reading_of_a_step_is_its_point() {
+    let mut chart = Chart::default();
+    chart.live(B, (None, Some((80.0, 2.0))));
+    chart.live(B + 2, (Some((500.0, 1.0)), Some((30.0, 1.0))));
+    let (prompt, generation) = chart.points(B + 3);
+    assert_eq!(held(&prompt), [(59, (500.0, 1.0))]);
+    assert_eq!(held(&generation), [(59, (30.0, 1.0))]);
+}
+
+#[test]
+fn sh5_an_answer_of_1_s_fills_its_step_at_its_end() {
+    let mut chart = Chart::default();
+    chart.ended(&ended(B + 2));
+    let (prompt, generation) = chart.points(B + 2);
+    assert_eq!(held(&prompt), [(59, (100.0, 0.5))]);
+    assert_eq!(held(&generation), [(59, (20.0, 0.5))]);
+    chart.ended(&ended(B + 4));
+    let (prompt, generation) = chart.points(B + 4);
+    assert_eq!(held(&prompt), [(59, (200.0, 1.0))], "answers of a step add");
+    assert_eq!(held(&generation), [(59, (40.0, 1.0))]);
+}
+
+#[test]
+fn sh5_an_ended_answer_does_not_touch_a_live_reading() {
+    let mut chart = Chart::default();
+    // No figure is no live reading.
+    chart.live(B, (None, None));
+    chart.live(B + 1, (None, Some((80.0, 2.0))));
+    chart.ended(&ended(B + 2));
+    let (prompt, generation) = chart.points(B + 3);
+    assert_eq!(held(&generation), [(59, (80.0, 2.0))]);
+    assert_eq!(held(&prompt), [(59, (100.0, 0.5))], "each chart apart");
+}
+
+#[test]
+fn sh5_a_live_reading_takes_the_place_an_answer_filled() {
+    let mut chart = Chart::default();
+    chart.ended(&ended(B + 1));
+    chart.live(B + 2, (None, Some((80.0, 2.0))));
+    chart.ended(&ended(B + 3));
+    assert_eq!(held(&chart.points(B + 3).1), [(59, (80.0, 2.0))]);
+}
+
+#[test]
+fn sh5_a_long_answer_is_spread_over_its_steps_but_the_live_ones() {
+    let mut chart = Chart::default();
+    chart.live(B + 1, (None, Some((7.0, 1.0))));
+    chart.ended(&Answer {
+        end_us: (B + 7) * 1_000_000,
+        ms: 10_000,
+        predicted_n: Some(101),
+        predicted_ms: Some(10_000.0),
+        ..Answer::default()
+    });
+    let got = held(&chart.points(B + 7).1);
+    assert_eq!(
+        got,
+        [(57, (30.0, 3.0)), (58, (7.0, 1.0)), (59, (20.0, 2.0))]
+    );
+}
+
+/// A clock set back leaves no step later than now to come back later.
+#[test]
+fn sh5_a_clock_set_back_drops_the_later_steps() {
+    let mut chart = Chart::default();
+    chart.live(B + 100, (Some((500.0, 1.0)), Some((80.0, 2.0))));
+    chart.live(B, (None, Some((30.0, 1.0))));
+    let (prompt, generation) = chart.points(B + 100);
+    assert_eq!(held(&generation), [(39, (30.0, 1.0))]);
+    assert_eq!(held(&prompt), []);
+}
+
+/// The clock set back and only an ended answer: the later steps go, so a later
+/// answer adds onto none of their sums.
+#[test]
+fn sh5_an_answer_after_a_clock_set_back_drops_the_later_steps() {
+    let mut chart = Chart::default();
+    chart.live(B + 100, (None, Some((80.0, 2.0))));
+    chart.ended(&ended(B + 105));
+    chart.ended(&ended(B));
+    assert_eq!(held(&chart.points(B + 105).1), [(37, (20.0, 0.5))]);
+    chart.ended(&ended(B + 105));
+    let (prompt, generation) = chart.points(B + 105);
+    assert_eq!(held(&generation), [(37, (20.0, 0.5)), (58, (20.0, 0.5))]);
+    assert_eq!(held(&prompt), [(37, (100.0, 0.5)), (58, (100.0, 0.5))]);
+}
+
+/// An answer that ends at the very start of the current step, its time all
+/// before it, leaves that step's live reading.
+#[test]
+fn sh5_an_answer_that_ends_keeps_the_live_reading_of_the_current_step() {
+    let mut chart = Chart::default();
+    chart.live(B + 5, (None, Some((80.0, 2.0))));
+    chart.ended(&ended(B + 5));
+    let got = held(&chart.points(B + 5).1);
+    assert_eq!(got, [(58, (20.0, 0.5)), (59, (80.0, 2.0))]);
 }

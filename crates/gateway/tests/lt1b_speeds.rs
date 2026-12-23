@@ -460,8 +460,10 @@ async fn lt1b_strata_metrics_give_a_live_figure() {
     live_figure(STRATA).await;
 }
 
+/// SH5 changes (2b), "When it reads": a request under way is read whether or not
+/// somebody watches, and a model with none never.
 #[tokio::test]
-async fn lt1b_an_engine_is_read_only_while_watched_and_serving() {
+async fn lt1b_an_engine_is_read_only_while_serving_watched_or_not() {
     let (addr, engine) = engine(Chat::Gated).await;
     let node = node(row(LLAMA, addr, "running"), true).await;
     let reads = || engine.reads.load(Ordering::SeqCst);
@@ -472,26 +474,19 @@ async fn lt1b_an_engine_is_read_only_while_watched_and_serving() {
     tokio::time::sleep(window).await;
     assert_eq!(reads(), 0, "watched, nothing served");
     drop(watcher);
+    tokio::time::sleep(window).await;
+    assert_eq!(reads(), 0, "idle and unwatched");
 
     let client = node.post(false).await;
-    until("the chat at the engine", || async {
-        engine.chats.load(Ordering::SeqCst) == 1
-    })
-    .await;
-    tokio::time::sleep(window).await;
-    assert_eq!(reads(), 0, "served, nobody watching");
-
-    let watcher = node.watch().await;
-    until("a read", || async { reads() > 0 }).await;
-    drop(watcher);
-    // The closed watcher is seen at once; a read under way may still land.
-    tokio::time::sleep(window).await;
-    let after = reads();
-    tokio::time::sleep(window).await;
-    assert_eq!(reads(), after, "the watcher left");
+    until("a read with nobody watching", || async { reads() > 1 }).await;
 
     engine.release.notify_one();
     answer_of(client).await;
+    // A read under way may still land.
+    tokio::time::sleep(window).await;
+    let after = reads();
+    tokio::time::sleep(window).await;
+    assert_eq!(reads(), after, "nothing under way");
 }
 
 #[tokio::test]
@@ -933,9 +928,9 @@ async fn lt6a_a_request_entering_or_leaving_takes_the_counts_away() {
     answer_of(first).await;
 }
 
-/// The next reading is held, so none can give the count again.
+/// SH5: the readings go on with no watcher, so a later one sees what is now.
 #[tokio::test]
-async fn lt6a_the_last_watcher_leaving_takes_the_counts_away() {
+async fn lt6a_the_counts_go_on_with_no_watcher() {
     let (addr, engine) = engine(Chat::Gated).await;
     *engine.counters.lock().unwrap() = Counters::Body(json!([llama_slot(0, 40)]));
     let node = node(row(LLAMA, addr, "running"), true).await;
@@ -944,16 +939,13 @@ async fn lt6a_the_last_watcher_leaving_takes_the_counts_away() {
     watcher
         .until("a count", |f| entry(f)["written"] == 40)
         .await;
-    *engine.counters.lock().unwrap() = Counters::Hang;
+    drop(watcher);
+    *engine.counters.lock().unwrap() = Counters::Body(json!([llama_slot(0, 41)]));
     let reads = || engine.reads.load(Ordering::SeqCst);
     let before = reads();
-    until("a held read", || async { reads() > before }).await;
-    drop(watcher);
-    // As for the reads: the closed watcher is seen within a few periods.
-    tokio::time::sleep(EVERY * 4).await;
+    until("reads with no watcher", || async { reads() >= before + 3 }).await;
     let frame = node.watch().await.until("a first frame", |_| true).await;
-    assert!(working(&frame), "{frame}");
-    assert_eq!(counts(&frame), json!([null, null, null]), "{frame}");
+    assert_eq!(counts(&frame), json!([null, null, 41]), "{frame}");
 }
 
 /// A backend that left the answer is read no more, so only dropping its counts
@@ -1013,4 +1005,265 @@ async fn lt6a_a_reading_under_way_while_one_request_replaces_another_gives_no_co
             assert_eq!(counts(&frame), json!([null, null, null]), "{frame}");
         }
     }
+}
+
+// SH5 (ARCHITECTURE.md, "The history of the engines' speeds, and the live
+// charts", (4), (5) and (7)): the admin socket's read `speeds`. The arithmetic of
+// the points is in src/speed_tests.rs. The frame pinned here:
+// {"start": s, "series": [{"backend", "config", "name", "prefill": [60],
+// "generation": [60]}]}, a place `null` or {"tokens", "seconds"}.
+
+const CONFIG: &str = "4be1c09d";
+
+/// `row`, its models served by the configuration `config`.
+fn configured(mut row: GatewayBackend, config: &str) -> GatewayBackend {
+    for model in &mut row.models {
+        model.config = Some(config.to_string());
+    }
+    row
+}
+
+/// The one answer of the read `speeds`.
+async fn speeds(node: &Node) -> Value {
+    let mut stream = node.read("speeds").await.expect("the admin socket");
+    tokio::time::timeout(WAIT, read_frame(&mut stream))
+        .await
+        .expect("in time")
+        .expect("a frame")
+}
+
+/// The first answer of `speeds` that satisfies `ok`.
+async fn speeds_until(node: &Node, what: &str, ok: impl Fn(&Value) -> bool) -> Value {
+    let deadline = Instant::now() + WAIT;
+    loop {
+        let frame = speeds(node).await;
+        assert!(frame.get("error").is_none(), "{what}: {frame}");
+        if ok(&frame) {
+            return frame;
+        }
+        assert!(Instant::now() < deadline, "never {what}; the last: {frame}");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+fn series(frame: &Value) -> &[Value] {
+    frame["series"].as_array().map_or(&[], Vec::as_slice)
+}
+
+/// Tokens and seconds of every place of `chart` in the first series.
+fn total(frame: &Value, chart: &str) -> (f64, f64) {
+    let places = series(frame).first().and_then(|s| s[chart].as_array());
+    places.into_iter().flatten().filter(|p| !p.is_null()).fold(
+        (0.0, 0.0),
+        |(tokens, seconds), p| {
+            (
+                tokens + p["tokens"].as_f64().expect("tokens"),
+                seconds + p["seconds"].as_f64().expect("seconds"),
+            )
+        },
+    )
+}
+
+/// The places of every series and chart that hold a figure.
+fn filled(frame: &Value) -> usize {
+    series(frame)
+        .iter()
+        .flat_map(|s| ["prefill", "generation"].map(|chart| &s[chart]))
+        .flat_map(|places| places.as_array().into_iter().flatten())
+        .filter(|place| !place.is_null())
+        .count()
+}
+
+/// Whether the series of `config` holds a figure.
+fn charted(frame: &Value, config: &str) -> bool {
+    series(frame)
+        .iter()
+        .any(|s| s["config"] == config && filled(&json!({"series": [s]})) > 0)
+}
+
+fn unix_now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("a clock")
+        .as_secs()
+}
+
+/// 100 tokens read in 400 ms and 21 written in 500: within the request's own
+/// time and its second of slack.
+const SHORT: &str =
+    r#"{"timings":{"prompt_n":100,"prompt_ms":400.0,"predicted_n":21,"predicted_ms":500.0}}"#;
+
+#[tokio::test]
+async fn sh5_a_request_under_way_is_charted_with_nobody_watching() {
+    let (addr, _engine) = engine(Chat::Gated).await;
+    let node = node(configured(row(LLAMA, addr, "running"), CONFIG), true).await;
+    let first = speeds(&node).await;
+    assert_eq!(filled(&first), 0, "after a start: {first}");
+    let _client = node.post(false).await;
+    let frame = speeds_until(&node, "a live point", |f| total(f, "generation").1 > 0.0).await;
+    let one = &series(&frame)[0];
+    assert_eq!(
+        (&one["backend"], &one["config"], &one["name"]),
+        (&json!(LLAMA), &json!(CONFIG), &json!("alpha"))
+    );
+    for chart in ["prefill", "generation"] {
+        assert_eq!(one[chart].as_array().map(Vec::len), Some(60), "{chart}");
+    }
+    // The fake's counter grows 100 tokens a second.
+    let (tokens, seconds) = total(&frame, "generation");
+    assert!((80.0..120.0).contains(&(tokens / seconds)), "{frame}");
+    assert_eq!(total(&frame, "prefill"), (0.0, 0.0), "{frame}");
+    let start = frame["start"].as_u64().expect("start");
+    assert_eq!(start % 5, 0, "{frame}");
+    let last = unix_now() / 5 * 5;
+    assert!([last - 295, last - 300].contains(&start), "{start} {last}");
+    assert!(!frame.to_string().contains("slot-secret"), "{frame}");
+}
+
+#[tokio::test]
+async fn sh5_an_ended_answer_fills_the_chart_of_an_engine_that_gives_no_reading() {
+    let (addr, engine) = engine(Chat::Whole(SHORT)).await;
+    *engine.counters.lock().unwrap() = Counters::NotImplemented;
+    let node = node(configured(row(LLAMA, addr, "running"), CONFIG), true).await;
+    assert!(answer_of(node.post(false).await).await.contains("200"));
+    let frame = speeds_until(&node, "the answer", |f| charted(f, CONFIG)).await;
+    let near = |chart, tokens: f64, seconds: f64| {
+        let got = total(&frame, chart);
+        assert!(
+            (got.0 - tokens).abs() < 1e-6 && (got.1 - seconds).abs() < 1e-6,
+            "{chart} {got:?}: {frame}"
+        );
+    };
+    near("prefill", 100.0, 0.4);
+    near("generation", 20.0, 0.5);
+}
+
+/// The answer of a model with no configuration id has no chart.
+#[tokio::test]
+async fn sh5_a_model_with_no_configuration_has_no_series() {
+    let (addr, _engine) = engine(Chat::Whole(SHORT)).await;
+    let node = node(row(LLAMA, addr, "running"), true).await;
+    assert!(answer_of(node.post(false).await).await.contains("200"));
+    assert_eq!(speeds(&node).await["series"], json!([]));
+}
+
+/// One configuration on two instances: one series of each, which the bff joins.
+#[tokio::test]
+async fn sh5_one_configuration_on_two_instances_has_the_figures_of_both() {
+    let (addr, _engine) = engine(Chat::Whole(SHORT)).await;
+    let (other, _second) = engine_listing(Chat::Whole(SHORT), &["beta"]).await;
+    let first = configured(row(LLAMA, addr, "running"), CONFIG);
+    let second = configured(backend(STRATA, other, "running", &[("beta", "p2")]), CONFIG);
+    let node = node(first.clone(), true).await;
+    node.source
+        .set(Ok(config(&[&node.key], vec![first, second])));
+    until("beta routed", || async {
+        answer_of(node.post_to("beta", false).await)
+            .await
+            .contains("200 OK")
+    })
+    .await;
+    assert!(answer_of(node.post(false).await).await.contains("200"));
+    let frame = speeds_until(&node, "both", |f| {
+        series(f).len() == 2
+            && series(f)
+                .iter()
+                .all(|s| filled(&json!({"series": [s]})) > 0)
+    })
+    .await;
+    let mut of: Vec<(&str, &str)> = series(&frame)
+        .iter()
+        .map(|s| {
+            (
+                s["backend"].as_str().expect("backend"),
+                s["config"].as_str().expect("config"),
+            )
+        })
+        .collect();
+    of.sort_unstable();
+    assert_eq!(of, [(LLAMA, CONFIG), (STRATA, CONFIG)]);
+}
+
+/// A configuration or a backend gone from the manager's answer loses its points,
+/// for good.
+#[tokio::test]
+async fn sh5_what_leaves_the_answer_loses_its_points() {
+    let (addr, _engine) = engine(Chat::Whole(SHORT)).await;
+    let first = configured(row(LLAMA, addr, "running"), CONFIG);
+    let node = node(first.clone(), true).await;
+    let gone = [
+        vec![configured(row(LLAMA, addr, "running"), "0badc0de")],
+        vec![],
+    ];
+    for without in gone {
+        node.source
+            .set(Ok(config(&[&node.key], vec![first.clone()])));
+        until("an answer", || async {
+            answer_of(node.post(false).await).await.contains("200 OK")
+        })
+        .await;
+        speeds_until(&node, "a charted series", |f| charted(f, CONFIG)).await;
+        node.source.set(Ok(config(&[&node.key], without)));
+        speeds_until(&node, "no series of it", |f| {
+            series(f).iter().all(|s| s["config"] != CONFIG)
+        })
+        .await;
+        node.source
+            .set(Ok(config(&[&node.key], vec![first.clone()])));
+        tokio::time::sleep(EVERY * 4).await;
+        let back = speeds(&node).await;
+        assert_eq!(filled(&back), 0, "came back: {back}");
+    }
+}
+
+/// `instances` names every instance serving the configuration (design (7)), so
+/// one with no traffic since the start is in the frame, from the answer.
+#[tokio::test]
+async fn sh5_an_instance_with_no_traffic_is_in_the_frame() {
+    let (addr, _engine) = engine(Chat::Gated).await;
+    let first = configured(row(LLAMA, addr, "running"), CONFIG);
+    let second = configured(row(STRATA, addr, "stopped"), CONFIG);
+    let node = node(first.clone(), true).await;
+    node.source
+        .set(Ok(config(&[&node.key], vec![first, second])));
+    let frame = speeds_until(&node, "both instances", |f| series(f).len() == 2).await;
+    let of: Vec<(&Value, &Value, &Value)> = series(&frame)
+        .iter()
+        .map(|s| (&s["backend"], &s["config"], &s["name"]))
+        .collect();
+    let (llama, strata, id, name) = (json!(LLAMA), json!(STRATA), json!(CONFIG), json!("alpha"));
+    assert_eq!(of, [(&llama, &id, &name), (&strata, &id, &name)], "{frame}");
+    assert_eq!(filled(&frame), 0, "{frame}");
+    for one in series(&frame) {
+        for chart in ["prefill", "generation"] {
+            assert_eq!(one[chart].as_array().map(Vec::len), Some(60), "{chart}");
+        }
+    }
+}
+
+/// With two names under way at a Strata its one reading is neither's: no live
+/// point. Once one is left, the same engine gives it one (the control).
+#[tokio::test]
+async fn sh5_two_names_at_a_strata_get_no_live_point() {
+    let (addr, engine) = engine_listing(Chat::Gated, &["alpha", "beta"]).await;
+    let mut both = backend(STRATA, addr, "running", &[("alpha", "p1"), ("beta", "p2")]);
+    both.models[0].config = Some("0000000a".to_string());
+    both.models[1].config = Some("0000000b".to_string());
+    let node = node(both, true).await;
+    let _alpha = node.post(false).await;
+    let _beta = node.post_to("beta", false).await;
+    until("both at the engine", || async {
+        engine.chats.load(Ordering::SeqCst) == 2
+    })
+    .await;
+    // Longer than the second a figure needs.
+    let end = Instant::now() + Duration::from_millis(1500);
+    while Instant::now() < end {
+        let frame = speeds(&node).await;
+        assert_eq!(filled(&frame), 0, "{frame}");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(engine.reads.load(Ordering::SeqCst) > 2, "read all along");
+    engine.release.notify_one();
+    speeds_until(&node, "a point with one name left", |f| filled(f) > 0).await;
 }

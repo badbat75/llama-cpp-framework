@@ -36,6 +36,7 @@ pub(crate) fn routes(
     slots: Arc<StreamSlots>,
 ) -> axum::Router {
     let traffic = traffic::route(sessions.clone(), gateway.clone(), slots);
+    let speeds = crate::gateway_speeds::route(sessions.clone(), gateway.clone(), timeout);
     let read = move |headers: axum::http::HeaderMap| {
         read(
             connect.clone(),
@@ -48,6 +49,7 @@ pub(crate) fn routes(
     axum::Router::new()
         .route("/api/gateway/routes", axum::routing::get(read))
         .route("/api/gateway/traffic", traffic)
+        .route("/api/gateway/speeds", speeds)
 }
 
 #[cfg(not(unix))]

@@ -62,7 +62,7 @@ pub fn bounds(observer_timeout: Duration) -> (Duration, Duration) {
 
 /// The session of a History read: `peeked` when the query holds `poll=1`, a
 /// refresh by itself that keeps no session alive, else `current`.
-fn history_session(
+pub(crate) fn history_session(
     sessions: &Sessions,
     headers: &HeaderMap,
     query: Option<&str>,

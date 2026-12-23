@@ -185,6 +185,18 @@ impl Drop for RequestLine {
                 self.shared
                     .traffic
                     .finished(backend, model, speed::last(timings));
+                if let Some(config) = &self.config {
+                    let answer = pai_core::speeds::Answer {
+                        ms: self.started.elapsed().as_millis() as u64,
+                        prompt_n: timings.prompt_n,
+                        prompt_ms: timings.prompt_ms,
+                        cache_n: timings.cache_n,
+                        predicted_n: timings.predicted_n,
+                        predicted_ms: timings.predicted_ms,
+                        ..Default::default()
+                    };
+                    self.shared.charts.ended(backend, config, model, answer);
+                }
             }
         }
         // The scrape itself is no traffic: it feeds no series, or the collector's

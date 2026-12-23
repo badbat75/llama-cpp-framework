@@ -5,6 +5,7 @@ pub mod bff;
 mod control;
 mod downloads;
 mod gateway_routes;
+mod gateway_speeds;
 pub mod hf;
 pub mod hf_account;
 mod instance_pool;
