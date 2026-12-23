@@ -606,7 +606,7 @@ Slices:
 Done when: inkling starts and answers a completion on the two cards with its campaign in `bench.db`, and the
 estimate refuses a looped entry whose real split does not fit, pinned by a test.
 
-### 38. Strata on Windows (S10) and the node's leftovers of strata-framework (S11) (user, 2026-12-17)
+### 38. Strata on Windows: our MSI (S10f) (user, 2026-12-17)
 
 S10 designed 2026-12-23 (ARCHITECTURE.md "Strata as the second engine", section (12)): upstream runs natively on Windows; the
 manager finds a machine-wide tree through `HKLM\Software\strata`, runs `strata_<id>` under its own virtual account and stops it by
@@ -615,11 +615,10 @@ closing a pipe. S10a to S10e are done, green in one Windows CI run
 upstream's archives, waits for the user (with a Windows machine to run it on; which HIP card families); until then Windows has no
 supported way to install Strata.
 
-S11: done 2026-12-23, with the user's yes: the strata-framework repo is archived on GitHub, its open items carried to 13c. Left on
-this node, which needs its own go-ahead: the disabled `/etc/systemd/system/strata.service` and `/opt/strata-hip/` (old `strata.conf`
-files, which can hold an API key).
+S11: done 2026-12-23, with the user's yes: the strata-framework repo is archived on GitHub, its open items carried to 13c, and this
+node's leftovers (`/etc/systemd/system/strata.service`, `/opt/strata-hip/`) removed.
 
-- Done when: S10f is decided and the node's leftovers are removed or kept by the user's word.
+- Done when: S10f is decided and, if a yes, built and run on a Windows machine.
 
 ## Waiting for the user
 

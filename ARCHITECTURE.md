@@ -8725,8 +8725,8 @@ first thing nobody could check, and S10a to S10e need nothing from it. Until the
 
 The repo is archived on GitHub, private and readable; its open items are in `PLAN.md` 13c and `docs/strata.md` section 5. No build, test
 or package reads it or its folders. What still names it is history: "ported from" comments, the import's fixture path
-`/opt/strata-hip`, briefs 98c, 98d and 109, this file's records. Left on this node: the disabled `/etc/systemd/system/strata.service`
-and `/opt/strata-hip/`, removed only on the user's word.
+`/opt/strata-hip`, briefs 98c, 98d and 109, this file's records. This node's leftovers, `/etc/systemd/system/strata.service` and
+`/opt/strata-hip/`, were removed the same day with the user's yes.
 
 ### Trust boundaries and what fails closed
 
