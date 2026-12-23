@@ -141,6 +141,33 @@ async fn until_refused(addr: SocketAddr) {
     }
 }
 
+/// Waits until the gateway's own listing names `model`: a probe the upstream
+/// answered may not be applied yet.
+async fn until_listed(addr: SocketAddr, auth: &str, model: &str) {
+    let deadline = Instant::now() + WAIT;
+    loop {
+        let live = send(
+            addr,
+            "GET",
+            "/v1/models",
+            &[("authorization", auth)],
+            Vec::new(),
+        )
+        .await
+        .expect("an answer");
+        let listing: serde_json::Value =
+            serde_json::from_slice(&live.all().await).expect("a JSON listing");
+        let listed = listing["data"]
+            .as_array()
+            .is_some_and(|rows| rows.iter().any(|row| row["id"] == model));
+        if listed {
+            return;
+        }
+        assert!(Instant::now() < deadline, "{model} never listed: {listing}");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn bl4d_a_the_connection_cap_is_one_for_every_socket_of_the_set() {
     let port = free_port();
@@ -336,11 +363,7 @@ async fn bl4d_g_a_stop_waits_for_a_request_on_a_socket_a_follow_closed() {
     }));
     let old = SocketAddr::new(at(2), port);
     until_200(old, &key.text).await;
-    let deadline = Instant::now() + WAIT;
-    while up.probes() == 0 {
-        assert!(Instant::now() < deadline, "the upstream was never probed");
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
+    until_listed(old, &bearer(&key), "alpha").await;
     let auth = bearer(&key);
     let in_flight = tokio::spawn(async move {
         send(
@@ -375,6 +398,110 @@ async fn bl4d_g_a_stop_waits_for_a_request_on_a_socket_a_follow_closed() {
     tokio::time::timeout(WAIT, serving)
         .await
         .expect("serve_set ends once the request is done")
+        .expect("no panic")
+        .expect("a clean stop");
+}
+
+/// The request lines of the relayed route, once there are `n` (bounded).
+async fn chat_lines(log: &Memory, n: usize) -> Vec<serde_json::Value> {
+    let deadline = Instant::now() + WAIT;
+    loop {
+        let lines: Vec<serde_json::Value> = log
+            .lines()
+            .iter()
+            .filter_map(|line| serde_json::from_str(line).ok())
+            .filter(|v: &serde_json::Value| v["route"] == "/v1/chat/completions")
+            .collect();
+        if lines.len() >= n {
+            return lines;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "{n} request lines never came: {:?}",
+            log.lines()
+        );
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn bl4d_h_a_cut_on_a_closed_socket_does_not_mark_later_cancels_shutdown() {
+    let port = free_port();
+    let dir = tempfile::tempdir().unwrap();
+    let path = ini(&dir, port, "");
+    let key = drawn("00000013", 0x13);
+    let up = Upstream::start(
+        &["alpha"],
+        Script::Gated {
+            release: Arc::new(tokio::sync::Notify::new()),
+            status: 200,
+            body: br#"{"answer":"never"}"#.to_vec(),
+        },
+    )
+    .await;
+    let source: Arc<dyn Source> = Arc::new(FakeSource::answering(config(
+        &[&key],
+        vec![backend("llm", up.addr, "running", &[("alpha", "p1")])],
+    )));
+    let log = Arc::new(Memory::default());
+    let (net, machine) = machine(wlan(&[2, 3]));
+    let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
+    let serving = tokio::spawn(serve_set(
+        path,
+        source,
+        log.clone(),
+        cadence(Duration::from_millis(100)),
+        net,
+        async {
+            let _ = stop_rx.await;
+        },
+    ));
+    let gone = SocketAddr::new(at(2), port);
+    let kept = SocketAddr::new(at(3), port);
+    until_200(gone, &key.text).await;
+    until_200(kept, &key.text).await;
+    until_listed(kept, &bearer(&key), "alpha").await;
+    let ask = |addr: SocketAddr, auth: String| {
+        tokio::spawn(async move {
+            send(
+                addr,
+                "POST",
+                "/v1/chat/completions",
+                &[
+                    ("authorization", &auth),
+                    ("content-type", "application/json"),
+                ],
+                br#"{"model":"alpha"}"#.to_vec(),
+            )
+            .await
+        })
+    };
+
+    // In flight on the interface that goes, past the grace: the gateway cuts it.
+    let cut = ask(gone, bearer(&key));
+    up.wait_hits(1).await;
+    machine.set_and_reread(wlan(&[3]));
+    let lines = chat_lines(&log, 1).await;
+    assert_eq!(
+        lines[0]["outcome"], "shutdown",
+        "the cut request: {lines:?}"
+    );
+
+    // A client that leaves a request on the other address, with no stop asked.
+    let left = ask(kept, bearer(&key));
+    up.wait_hits(2).await;
+    left.abort();
+    let lines = chat_lines(&log, 2).await;
+    assert_eq!(
+        lines[1]["outcome"], "client-closed",
+        "a cancel on an address still served: {lines:?}"
+    );
+
+    cut.abort();
+    let _ = stop_tx.send(());
+    tokio::time::timeout(WAIT, serving)
+        .await
+        .expect("serve_set ends at the stop")
         .expect("no panic")
         .expect("a clean stop");
 }

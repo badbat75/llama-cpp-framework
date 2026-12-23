@@ -8,6 +8,7 @@ use std::future::Future;
 use std::io::IoSlice;
 use std::net::SocketAddr;
 use std::pin::Pin;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::task::{Context, Poll};
 use std::time::{Duration, Instant};
@@ -24,7 +25,7 @@ use tokio::sync::{watch, Semaphore};
 use tokio::task::JoinSet;
 use tokio::time::Sleep;
 
-use crate::{keepalive, log, Gateway, Limits, LogSink};
+use crate::{keepalive, line, log, Gateway, Limits, LogSink};
 
 /// The least time between two `connections` lines: the cap is told once as it is
 /// reached, not at every refill.
@@ -132,6 +133,8 @@ pub(crate) async fn serve_sharing(
     let (ending, ended) = watch::channel(false);
     let mut connections = JoinSet::new();
     let mut full_told: Option<Instant> = None;
+    // Raised for this socket's requests alone, not the set's other sockets'.
+    let cut = Arc::new(AtomicBool::new(false));
     tokio::pin!(stop);
     loop {
         // A place is taken before the accept: past the cap, connections wait in the
@@ -165,7 +168,11 @@ pub(crate) async fn serve_sharing(
             bound: limits.stall,
             timer: None,
         };
-        let service = TowerToHyperService::new(app.clone().layer(Extension(ConnectInfo(peer))));
+        let service = TowerToHyperService::new(
+            app.clone()
+                .layer(Extension(ConnectInfo(peer)))
+                .layer(Extension(line::Cut(cut.clone()))),
+        );
         let connection = http1::Builder::new()
             .timer(TokioTimer::new())
             .header_read_timeout(limits.header_timeout)
@@ -189,7 +196,7 @@ pub(crate) async fn serve_sharing(
     let drained = tokio::time::timeout(limits.stop_grace, drain(&mut connections)).await;
     if drained.is_err() {
         // What is still served is cut with the flag up, so each request's line says so.
-        gateway.begin_shutdown();
+        cut.store(true, Ordering::SeqCst);
         connections.abort_all();
         drain(&mut connections).await;
     }

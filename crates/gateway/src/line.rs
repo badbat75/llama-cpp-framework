@@ -3,7 +3,7 @@
 //! other path can miss.
 
 use std::net::SocketAddr;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -19,12 +19,18 @@ use crate::{log, Shared};
 /// The status a line names when the client left before any status was sent.
 const CLIENT_GONE_STATUS: u16 = 499;
 
+/// Raised by the listener before it cuts what is past its stop grace; a request
+/// dropped while it is up is logged as `shutdown`.
+#[derive(Clone)]
+pub(crate) struct Cut(pub Arc<AtomicBool>);
+
 pub(crate) struct RequestLine {
     shared: Arc<Shared>,
     pub started: Instant,
     route: String,
     user_agent: Option<String>,
     client: Option<String>,
+    cut: Option<Cut>,
     pub key: Option<String>,
     pub model: Option<String>,
     pub backend: Option<String>,
@@ -63,6 +69,7 @@ impl RequestLine {
                 .and_then(|value| value.to_str().ok())
                 .map(str::to_string),
             client,
+            cut: parts.extensions.get::<Cut>().cloned(),
             key: None,
             model: None,
             backend: None,
@@ -92,7 +99,14 @@ impl Drop for RequestLine {
     fn drop(&mut self) {
         let outcome = match (self.outcome, self.finished) {
             (Some(outcome), _) => outcome,
-            (None, false) if self.shared.shutting_down.load(Ordering::SeqCst) => "shutdown",
+            (None, false)
+                if self
+                    .cut
+                    .as_ref()
+                    .is_some_and(|c| c.0.load(Ordering::SeqCst)) =>
+            {
+                "shutdown"
+            }
             (None, false) => "client-closed",
             (None, true) => match self.status {
                 Some(status) if (200..300).contains(&status) => "done",

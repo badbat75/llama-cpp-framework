@@ -36,7 +36,7 @@ mod synopsis_tests; // GS111g1
 use std::collections::{BTreeSet, HashMap};
 use std::hash::RandomState;
 use std::net::SocketAddr;
-use std::sync::atomic::{AtomicBool, AtomicUsize};
+use std::sync::atomic::AtomicUsize;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -133,9 +133,6 @@ pub(crate) struct Shared {
     queue: Arc<tokio::sync::Semaphore>,
     /// The requests waiting for a place now.
     waiting: AtomicUsize,
-    /// Set by the listener once the grace of a stop has passed: a request that ends
-    /// while it is up is logged as `shutdown`.
-    shutting_down: AtomicBool,
     /// The conversation key's hash state (GW5): per-process random, used where
     /// there is no table lock, so the scan of a body never blocks `choose`, the
     /// metrics and the probes.
@@ -175,7 +172,6 @@ impl Gateway {
                 places: Arc::new(tokio::sync::Semaphore::new(Limits::DESIGN.in_flight)),
                 queue: Arc::new(tokio::sync::Semaphore::new(Limits::DESIGN.queue_length)),
                 waiting: AtomicUsize::new(0),
-                shutting_down: AtomicBool::new(false),
                 keyer: RandomState::new(),
                 table: Mutex::new(Table::default()),
                 source_note: Mutex::new(None),
@@ -197,14 +193,6 @@ impl Gateway {
             .unwrap_or_else(|e| e.into_inner())
             .affinity = Affinity::with_ttl(limits.affinity_ttl);
         self
-    }
-
-    /// The listener's stop has passed its grace: the requests it cuts are logged as
-    /// `shutdown`.
-    pub(crate) fn begin_shutdown(&self) {
-        self.shared
-            .shutting_down
-            .store(true, std::sync::atomic::Ordering::SeqCst);
     }
 
     /// The requests waiting for a place now (GQ1a's seam for the tests).

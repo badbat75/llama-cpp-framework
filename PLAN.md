@@ -163,7 +163,7 @@ The Settings menu (Network, System, Gateway) and every slice listed here before 
 Open work, by area (each small; take them as one slice per area, a designer brief first where the user sees it):
 
 - **NS6w** (user, 2026-12-11): save the models folder on Windows. The architect designs the access check per instance account (each instance its own `NT SERVICE\llama.cpp_<id>`, the manager LocalSystem, so no single account to probe as) and a write into a folder those accounts may modify without a planted junction redirecting a SYSTEM write or delete; then the manager, the bff's `readOnly` dropped, the field shown on Windows, checked in Windows CI. Then **NS8** (not designed in this file).
-- **BL leftovers**: a socket closed by a follow whose grace runs out calls `gateway.begin_shutdown()` for the whole gateway (`crates/gateway/src/listener.rs`), so requests cancelled later on the live sockets are logged as "shutdown" (`line.rs`); BL3d and BLs6 are Windows only, type-checked, a Stop during the up-to-30 s wait is refused (worth a line in the docs), checked only on a real machine (`installer/TEST-PLAN.md`).
+- **BL leftovers**: BL3d and BLs6 are Windows only, type-checked, a Stop during the up-to-30 s wait is refused (worth a line in the docs), checked only on a real machine (`installer/TEST-PLAN.md`).
 - **Devices (DV)**: DV1's live check; the write-time startup count in `pai server set` counts the pool on every backend, macOS-specific only in consequence; the test helper `render_bound` copied into three test modules could be one shared helper or `render_instance` made `pub(crate)`.
 - **Failed starts (BLs)**: BLs1's live check.
 - **Gateway (GQ, SL)**: GQ2c's leftover (an unreadable gateway.ini shows installed with no row and no reason, decide a reason); GQ1a's `first_byte_ms` counts from the request's start, the wait included, to note in the docs (GQ6).
@@ -504,8 +504,7 @@ stream route is served since a3d7fbf0), and the runs on real Windows and macOS m
 - M5, the Hugging Face token: the real check needs the user's OAuth client id and one accepted gated
   repository; it also checks whether the old access token survives its refresh (the 2.99.3 leftover).
 - IP7b: the real-machine check, one short sweep on the GPUs, needs the user's go-ahead.
-- The nits left by built slices were rechecked one by one on 2026-12-23: gone, or dropped as harmless; the one
-  real defect is the gateway's "shutdown" wording (step 13f, BL leftovers).
+- The nits left by built slices were rechecked one by one on 2026-12-23: gone, dropped as harmless, or fixed.
 
 **13c. Strata as the second engine** (user, 2026-11-17; open, after the manager's instance slices): the
 manager runs and configures a Strata instance beside the llama.cpp ones.
