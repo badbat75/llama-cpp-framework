@@ -491,3 +491,75 @@ fn nb9a_a_view_split_again_is_the_form() {
         }
     }
 }
+
+// A byte order mark on the first section's line: the section is viewed,
+// form-checked, split and migrated like the others, and the mark never enters
+// a record.
+const BOM_FORM: &str = "[first]\nmodel = /models/a.gguf\n";
+const BOM_POOL: &str = "[first]\ndisplay-name = A\nmodel = /models/a.gguf\n";
+
+#[test]
+fn bom_the_view_adds_the_record_to_the_first_section() {
+    let record = "[first]\ntemperature = 0.5\n";
+    let plain = view(Engine::LlamaCpp, record, BOM_FORM);
+    assert_ne!(plain, BOM_FORM, "the fixture adds a line");
+    assert_eq!(
+        view(Engine::LlamaCpp, record, &format!("\u{feff}{BOM_FORM}")),
+        format!("\u{feff}{plain}")
+    );
+}
+
+#[test]
+fn bom_the_form_check_judges_the_first_section() {
+    // `[*]` may hold a neutral key, so it must be seen as `[*]` behind the mark.
+    let form = "[*]\ntemperature = 0.5\n";
+    let plain = check_form(Engine::LlamaCpp, form);
+    assert_eq!(plain, Ok(()), "the fixture is accepted without the mark");
+    assert_eq!(
+        check_form(Engine::LlamaCpp, &format!("\u{feff}{form}")),
+        plain
+    );
+}
+
+#[test]
+fn bom_the_split_takes_the_first_section_into_a_record_without_the_mark() {
+    let (record, form) = split(Engine::LlamaCpp, BOM_POOL);
+    assert!(!record.is_empty(), "the fixture moves a name");
+    assert_eq!(
+        split(Engine::LlamaCpp, &format!("\u{feff}{BOM_POOL}")),
+        (record, format!("\u{feff}{form}"))
+    );
+}
+
+/// The record, the llama.cpp form and the count of notes of a neutral plan.
+fn bom_plan(record: &str, pool: &str) -> (Option<String>, Option<String>, usize) {
+    let plan = crate::neutral::plan(
+        record,
+        [(Engine::LlamaCpp, pool), (Engine::Strata, "")],
+        ["", ""],
+    )
+    .expect("a plan");
+    (plan.record, plan.forms[0].clone(), plan.log.len())
+}
+
+#[test]
+fn bom_the_neutral_plan_migrates_the_first_section() {
+    let (record, form, notes) = bom_plan("", BOM_POOL);
+    assert!(record.is_some() && form.is_some(), "the fixture migrates");
+    assert_eq!(
+        bom_plan("", &format!("\u{feff}{BOM_POOL}")),
+        (record, form.map(|form| format!("\u{feff}{form}")), notes)
+    );
+}
+
+#[test]
+fn bom_the_neutral_plan_keeps_a_conflicting_value_of_the_first_section() {
+    let held = "[first]\ntemperature = 0.5\n";
+    let pool = "[first]\ntemperature = 0.7\nmodel = /models/a.gguf\n";
+    let (record, form, notes) = bom_plan(held, pool);
+    assert_eq!(notes, 1, "the fixture is a kept conflict");
+    assert_eq!(
+        bom_plan(held, &format!("\u{feff}{pool}")),
+        (record, form.map(|form| format!("\u{feff}{form}")), notes)
+    );
+}

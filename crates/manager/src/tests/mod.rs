@@ -9784,3 +9784,59 @@ fn st2_a_save_with_no_bff_ini_creates_it() {
         crate::tests::st2_session_idle::st2_a_save_with_no_bff_ini_creates_it_phase,
     );
 }
+
+#[test]
+fn bom_a_gateway_figure_is_saved_and_read_back() {
+    isolated(
+        "tests::bom_a_gateway_figure_is_saved_and_read_back",
+        crate::tests::bl2_bind::bom_a_gateway_figure_is_saved_and_read_back_phase,
+    );
+}
+
+#[test]
+fn bom_the_start_converts_the_listen_of_the_first_section() {
+    isolated(
+        "tests::bom_the_start_converts_the_listen_of_the_first_section",
+        crate::tests::bl2_bind::bom_the_start_converts_the_listen_of_the_first_section_phase,
+    );
+}
+
+#[test]
+fn bom_a_literal_listen_save_removes_bind_and_port() {
+    isolated(
+        "tests::bom_a_literal_listen_save_removes_bind_and_port",
+        crate::tests::bl2_bind::bom_a_literal_listen_save_removes_bind_and_port_phase,
+    );
+}
+
+#[test]
+fn bom_a_first_model_profile_is_not_created_again() {
+    isolated(
+        "tests::bom_a_first_model_profile_is_not_created_again",
+        crate::tests::bl2_bind::bom_a_first_model_profile_is_not_created_again_phase,
+    );
+}
+
+#[test]
+fn bom_a_first_instance_profile_id_is_not_created_again() {
+    isolated(
+        "tests::bom_a_first_instance_profile_id_is_not_created_again",
+        crate::tests::bl2_bind::bom_a_first_instance_profile_id_is_not_created_again_phase,
+    );
+}
+
+#[test]
+fn bom_a_first_instance_profile_name_is_not_taken_twice() {
+    isolated(
+        "tests::bom_a_first_instance_profile_name_is_not_taken_twice",
+        crate::tests::bl2_bind::bom_a_first_instance_profile_name_is_not_taken_twice_phase,
+    );
+}
+
+#[test]
+fn bom_a_save_keeps_the_held_key_and_the_next_one_too() {
+    isolated(
+        "tests::bom_a_save_keeps_the_held_key_and_the_next_one_too",
+        crate::tests::bl2_bind::bom_a_save_keeps_the_held_key_and_the_next_one_too_phase,
+    );
+}

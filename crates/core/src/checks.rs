@@ -1698,7 +1698,7 @@ fn cut_comment(v: &str) -> &str {
 /// before the first section is no section.
 fn raw_sections(text: &str) -> Vec<RawSection> {
     let mut out: Vec<RawSection> = Vec::new();
-    for line in text.lines() {
+    for line in crate::ini::split_bom(text).1.lines() {
         let t = line.trim();
         if t.is_empty() {
             continue;

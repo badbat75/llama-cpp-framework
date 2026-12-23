@@ -1256,3 +1256,66 @@ fn delete_of_a_middle_section_leaves_every_other_byte() {
         );
     }
 }
+
+// A byte order mark hides no section on the first line from the reader.
+#[test]
+fn bom_parse_sections_gives_the_first_section() {
+    let sections = parse_sections("\u{feff}[A]\nk = 1\n[B]\n");
+    let ids: Vec<&str> = sections.iter().map(|s| s.id.as_str()).collect();
+    assert_eq!(ids, ["A", "B"]);
+    assert_eq!(sections[0].keys.get("k").map(String::as_str), Some("1"));
+}
+
+// A comment before the first header belongs to no section, mark or not.
+#[test]
+fn bom_a_leading_comment_reads_as_without_the_mark() {
+    let plain = "; note\n[A]\nk = 1\n";
+    let marked = parse_sections(&format!("\u{feff}{plain}"));
+    let read = parse_sections(plain);
+    assert_eq!(marked.len(), read.len());
+    assert_eq!(marked[0].id, read[0].id);
+    assert_eq!(marked[0].keys, read[0].keys);
+    assert_eq!(marked[0].comments, read[0].comments);
+}
+
+/// One writer by name, run over a text.
+type Write = (&'static str, fn(&str) -> String);
+
+// The writers over a first section behind a byte order mark: as without it, the
+// mark kept where the text is returned whole.
+#[test]
+fn bom_the_writers_edit_the_first_section_and_keep_the_mark() {
+    let plain = "[A]\nk = 1\n[B]\nx = 2\n";
+    let marked = format!("\u{feff}{plain}");
+    assert_eq!(
+        text::section_text(&marked, "A"),
+        text::section_text(plain, "A")
+    );
+    let cases: [Write; 3] = [
+        ("delete", |t| {
+            text::delete_section(t, "A").expect("the section")
+        }),
+        ("replace_key", |t| text::replace_key(t, "A", "k", "9")),
+        ("replace_section", |t| {
+            text::replace_section(t, "A", "[A]\nk = 9\n")
+        }),
+    ];
+    for (name, write) in cases {
+        assert_ne!(write(plain), plain, "{name}: the fixture changes");
+        assert_eq!(
+            write(&marked),
+            format!("\u{feff}{}", write(plain)),
+            "{name}"
+        );
+    }
+}
+
+// A first line that opens like a header and is none is reported behind the mark
+// too.
+#[test]
+fn bom_an_unread_bracket_on_the_first_line_is_reported() {
+    let plain = "[A] ; note\nk = 1\n";
+    let read = unread_bracket_line(plain);
+    assert!(read.is_some(), "the fixture is reported without the mark");
+    assert_eq!(unread_bracket_line(&format!("\u{feff}{plain}")), read);
+}

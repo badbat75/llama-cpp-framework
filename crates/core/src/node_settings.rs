@@ -63,9 +63,6 @@ pub fn apply(text: &str, setting: Setting, value: &str) -> String {
     if value.contains(['\n', '\r']) {
         return text.to_string();
     }
-    if let Some(rest) = text.strip_prefix('\u{feff}') {
-        return format!("\u{feff}{}", apply(rest, setting, value));
-    }
     if value.is_empty() {
         return ini::text::remove_key(text, section, key);
     }

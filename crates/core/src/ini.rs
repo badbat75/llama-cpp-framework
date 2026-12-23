@@ -72,7 +72,7 @@ pub fn header_name(line: &str) -> Option<&str> {
 /// of [`text`] alike read it as a line of the section before it.
 pub fn unread_bracket_line(content: &str) -> Option<String> {
     let mut section = "";
-    for line in content.lines() {
+    for line in split_bom(content).1.lines() {
         match header_name(line) {
             Some(name) => section = name,
             None if line.trim().starts_with('[') => return Some(section.to_string()),
@@ -86,7 +86,7 @@ pub fn unread_bracket_line(content: &str) -> Option<String> {
 pub fn parse_sections(text: &str) -> Vec<Section> {
     let mut out: Vec<Section> = Vec::new();
     let mut cur: Option<Section> = None;
-    for line in text.lines() {
+    for line in split_bom(text).1.lines() {
         let t = line.trim();
         if t.is_empty() {
             continue;
@@ -193,7 +193,7 @@ pub fn strict_sections(text: &str) -> Result<StrictSections, StrictError> {
 pub fn section_keys(text: &str, section: &str) -> Vec<(String, String)> {
     let mut out = Vec::new();
     let mut inside = false;
-    for line in text.lines() {
+    for line in split_bom(text).1.lines() {
         let t = line.trim();
         if let Some(name) = t.strip_prefix('[').and_then(|rest| rest.strip_suffix(']')) {
             inside = name.trim().eq_ignore_ascii_case(section);
@@ -728,10 +728,10 @@ fn line_spells_key(line: &str, key: &str) -> bool {
 /// writers find a section wherever the reader does: an indented, trailing-space
 /// or internally-spaced `[ name ]` header is still that section. Returning the
 /// real span (not `"[name]".len()`) keeps splicers correct when the on-disk
-/// header is longer than the canonical one.
+/// header is longer than the canonical one. A leading byte order mark is skipped.
 fn find_section_header(content: &str, section: &str) -> Option<(usize, usize)> {
-    let mut offset = 0;
-    for line in content.split_inclusive('\n') {
+    let mut offset = bom_len(content);
+    for line in content[offset..].split_inclusive('\n') {
         let t = line.trim();
         if let Some(name) = header_name(t) {
             if name.eq_ignore_ascii_case(section) {
@@ -759,9 +759,27 @@ fn next_section_start(content: &str, from: usize) -> Option<usize> {
 }
 
 /// Start of the line containing byte offset `pos`, used to widen a section
-/// splice back over the header's indentation.
+/// splice back over the header's indentation. The first line starts after a byte
+/// order mark, so a splice keeps the mark.
 fn line_start_of(content: &str, pos: usize) -> usize {
-    content[..pos].rfind('\n').map(|p| p + 1).unwrap_or(0)
+    content[..pos]
+        .rfind('\n')
+        .map_or_else(|| bom_len(content), |p| p + 1)
+}
+
+/// `text` as its leading byte order mark (empty without one) and the rest: a
+/// loop over the lines reads the rest, and a writer puts the mark back first.
+pub fn split_bom(text: &str) -> (&str, &str) {
+    text.split_at(bom_len(text))
+}
+
+/// The bytes a leading byte order mark takes, `0` without one.
+fn bom_len(content: &str) -> usize {
+    if content.starts_with('\u{feff}') {
+        '\u{feff}'.len_utf8()
+    } else {
+        0
+    }
 }
 
 /// The file's line-ending style: LF only when the content has newlines and no

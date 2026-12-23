@@ -4001,3 +4001,30 @@ fn st2_session_idle_invalid_is_keyed_and_its_text_shows_the_value_and_range() {
         assert!(shown.contains(part), "{part} in {shown:?}");
     }
 }
+
+// A byte order mark hides no first section from the rules: a bad value there is
+// refused as without the mark.
+#[test]
+fn bom_a_bad_value_in_the_first_section_is_refused() {
+    let server = "[Server]\nMoeCacheDirectIo = maybe\n";
+    let models = "[first]\nmodel = /models/a.gguf\nfit-target = abc\n";
+    let cases = [
+        (
+            "server",
+            server_file(server, ""),
+            server_file(&format!("\u{feff}{server}"), ""),
+        ),
+        (
+            "models.ini",
+            models_file(models, "", "", None),
+            models_file(&format!("\u{feff}{models}"), "", "", None),
+        ),
+    ];
+    for (name, plain, marked) in cases {
+        assert!(
+            plain.is_err(),
+            "{name}: the fixture is refused without the mark"
+        );
+        assert_eq!(marked, plain, "{name}");
+    }
+}

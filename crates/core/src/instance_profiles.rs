@@ -182,7 +182,8 @@ pub fn migrate_to_shadows(
     // The text in blocks: the lines before the first header, then each section
     // with its header line.
     let mut blocks: Vec<(Option<&str>, Vec<&str>)> = vec![(None, Vec::new())];
-    for line in text.split_inclusive('\n') {
+    let (mark, unmarked) = ini::split_bom(text);
+    for line in unmarked.split_inclusive('\n') {
         if header_name(line).is_some() {
             blocks.push((Some(line), Vec::new()));
         } else if let Some((_, body)) = blocks.last_mut() {
@@ -205,7 +206,7 @@ pub fn migrate_to_shadows(
             }
         }
     }
-    let mut out = String::new();
+    let mut out = mark.to_string();
     for (head, body) in &blocks {
         let Some(head) = head else {
             out.extend(body.iter().copied());
@@ -319,7 +320,7 @@ pub fn parse(text: &str) -> Vec<Profile> {
     // The section the lines read so far belong to: the profile's place, and the
     // entry its key lines feed (`None` for a `[<p>]` section).
     let mut current: Option<(usize, Option<usize>)> = None;
-    for line in text.lines() {
+    for line in ini::split_bom(text).1.lines() {
         let t = line.trim();
         if t.is_empty() {
             continue;
@@ -1552,5 +1553,20 @@ mod tests {
                 assert_eq!(after, before);
             }
         }
+    }
+
+    #[test]
+    fn bom_the_first_entry_is_migrated_to_a_shadow() {
+        let pool = "[m]\nmodel = /models/a.gguf\n";
+        let text = "[p/m]\nctx-size = 4096\n";
+        let migrate = |text: &str| {
+            migrate_to_shadows(text, pool, &mut std::iter::once([1, 2, 3, 4])).expect("an id")
+        };
+        let plain = migrate(text);
+        assert_ne!(plain, text, "the fixture migrates");
+        assert_eq!(
+            migrate(&format!("\u{feff}{text}")),
+            format!("\u{feff}{plain}")
+        );
     }
 }

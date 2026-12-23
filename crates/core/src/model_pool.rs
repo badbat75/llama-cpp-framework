@@ -51,11 +51,14 @@ struct Chunk<'a> {
 }
 
 fn chunks(text: &str) -> Vec<Chunk<'_>> {
+    // A byte order mark is a piece of its own before the first header: written
+    // back first, never part of a record's section.
+    let (mark, body) = ini::split_bom(text);
     let mut out = vec![Chunk {
         id: None,
-        lines: Vec::new(),
+        lines: vec![mark],
     }];
-    for line in text.split_inclusive('\n') {
+    for line in body.split_inclusive('\n') {
         let t = line.trim();
         match t.strip_prefix('[').and_then(|r| r.strip_suffix(']')) {
             Some(name) => out.push(Chunk {

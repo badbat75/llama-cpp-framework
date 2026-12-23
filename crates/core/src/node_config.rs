@@ -49,7 +49,7 @@ pub struct ModelsDirReason {
 /// such line, or `None` when the section or the key is missing.
 pub fn node_key<'a>(text: &'a str, key: &str) -> Option<&'a str> {
     let mut in_node = false;
-    for line in text.lines() {
+    for line in crate::ini::split_bom(text).1.lines() {
         let line = line.trim();
         if let Some(name) = line
             .strip_prefix('[')

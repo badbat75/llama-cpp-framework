@@ -879,3 +879,151 @@ pub(crate) fn bl2b_d4_an_unparsable_listen_stays_byte_identical_phase() {
         "BL2b D4: gateway.ini byte-identical"
     );
 }
+
+// ── A file that starts with a byte order mark ──────────────────────────
+
+/// A figure saved into a `gateway.ini` whose first line is `[Gateway]` behind a
+/// byte order mark is changed in place and read back.
+pub(crate) fn bom_a_gateway_figure_is_saved_and_read_back_phase() {
+    let _dir = fresh_root();
+    write_system(
+        "gateway.ini",
+        "\u{feff}[Gateway]\nBind = localhost\nPort = 23600\nInFlight = 32\n",
+    );
+    let m = mgr(FakeAuthority::new(true), FakeComponents::new());
+    let rev = m.setting_revision("gateway").expect("the revision");
+    let answer = m.set_node_setting(
+        &Caller(DESKTOP.into()),
+        "gateway",
+        r#"{"inFlight":16}"#,
+        &rev,
+    );
+    assert!(answer.is_ok(), "the save answers ok: {answer:?}");
+    let text = read_system("gateway.ini");
+    assert_eq!(
+        text,
+        "\u{feff}[Gateway]\nBind = localhost\nPort = 23600\nInFlight = 16\n"
+    );
+    let read = pai_core::gateway_cfg::figures(&text).in_flight;
+    assert_eq!(read.effective, 16, "the read gives the saved figure");
+}
+
+/// The start conversion sees the `Listen` of a first section behind a byte
+/// order mark and converts it in place.
+pub(crate) fn bom_the_start_converts_the_listen_of_the_first_section_phase() {
+    let _dir = fresh_root();
+    write_system("bff.ini", "\u{feff}[Bff]\nListen = 127.0.0.1:8590\n");
+    let m = mgr(FakeAuthority::new(true), FakeComponents::new());
+    m.convert_listen_at_start();
+    assert_eq!(
+        read_system("bff.ini"),
+        "\u{feff}[Bff]\nBind = localhost\nPort = 8590\n"
+    );
+}
+
+/// A literal address saved over the bind form removes `Bind` and `Port` from a
+/// first section behind a byte order mark.
+pub(crate) fn bom_a_literal_listen_save_removes_bind_and_port_phase() {
+    let _dir = fresh_root();
+    write_system(
+        "bff.ini",
+        "\u{feff}[Bff]\nBind = localhost\nPort = 23611\nSource = manager\n",
+    );
+    let m = mgr(FakeAuthority::new(true), FakeComponents::new());
+    let rev = m.setting_revision("web.listen").expect("the revision");
+    let answer = m.set_node_setting(
+        &Caller(DESKTOP.into()),
+        "web.listen",
+        "127.0.0.1:23612",
+        &rev,
+    );
+    assert!(answer.is_ok(), "the save answers ok: {answer:?}");
+    assert_eq!(
+        read_system("bff.ini"),
+        "\u{feff}[Bff]\nSource = manager\nListen = 127.0.0.1:23612\n"
+    );
+}
+
+/// A model profile behind a byte order mark, first in `models.ini`, is seen by
+/// a create: neither its id nor its name can be taken again.
+pub(crate) fn bom_a_first_model_profile_is_not_created_again_phase() {
+    let _dir = fresh_root();
+    let pool = "\u{feff}[first]\nmodel = /models/a.gguf\n";
+    let path = seed_engine("models.ini", pool);
+    let m = mgr(FakeAuthority::new(true), FakeComponents::new());
+    let who = Caller(DESKTOP.into());
+    let values = [("model".to_string(), "/models/b.gguf".to_string())];
+
+    let by_id = m.create_model_profile(&who, "first", "", &values);
+    assert!(
+        is_refused_with(&by_id, "model-profile-name-taken"),
+        "by id: {by_id:?}"
+    );
+    let by_name = m.create_model_profile_named(&who, "first", "", &values);
+    assert!(
+        matches!(&by_name, Err(ManagerError::Invalid(r)) if r.key == "profile-name-taken"),
+        "by name: {by_name:?}"
+    );
+    assert_eq!(std::fs::read_to_string(path).expect("the pool"), pool);
+}
+
+/// The instance profile pool, the same: a create under the id of its first
+/// section behind a byte order mark is refused as existing.
+pub(crate) fn bom_a_first_instance_profile_id_is_not_created_again_phase() {
+    let _dir = fresh_root();
+    seed_engine("server@s1.ini", "[Server]\n");
+    let pool = "\u{feff}[first]\nServerProfile = s1\n";
+    let path = seed_engine("instance-profiles.ini", pool);
+    let m = mgr(FakeAuthority::new(true), FakeComponents::new());
+
+    let answer = m.create_instance_profile(&Caller(DESKTOP.into()), "first", "s1");
+    assert!(
+        matches!(answer, Err(ManagerError::InstanceProfileExists(_))),
+        "by id: {answer:?}"
+    );
+    assert_eq!(std::fs::read_to_string(path).expect("the pool"), pool);
+}
+
+/// And a create under the name of that first instance profile is refused.
+pub(crate) fn bom_a_first_instance_profile_name_is_not_taken_twice_phase() {
+    let _dir = fresh_root();
+    seed_engine("server@s1.ini", "[Server]\n");
+    let pool = "\u{feff}[first]\nServerProfile = s1\nName = Alpha\n";
+    let path = seed_engine("instance-profiles.ini", pool);
+    let m = mgr(FakeAuthority::new(true), FakeComponents::new());
+
+    let answer = m.create_instance_profile_named(&Caller(DESKTOP.into()), "Alpha", "s1", "", None);
+    assert!(
+        matches!(&answer, Err(ManagerError::Invalid(r)) if r.key == "profile-name-taken"),
+        "by name: {answer:?}"
+    );
+    assert_eq!(std::fs::read_to_string(path).expect("the pool"), pool);
+}
+
+fn seed_engine(name: &str, text: &str) -> std::path::PathBuf {
+    let dir = crate::paths::engine_config_dir();
+    std::fs::create_dir_all(&dir).expect("engine config dir");
+    let path = dir.join(name);
+    std::fs::write(&path, text).expect("seed a file");
+    path
+}
+
+/// A save of a server profile behind a byte order mark, with no key line, keeps
+/// the held key in the one `[Server]`, and the next save does too.
+pub(crate) fn bom_a_save_keeps_the_held_key_and_the_next_one_too_phase() {
+    let _dir = fresh_root();
+    let path = seed_engine(
+        "server@s1.ini",
+        "\u{feff}[Server]\nPort = 8090\nOpencodeApiKey = sk-made-up-0000\n",
+    );
+    let m = mgr(FakeAuthority::new(true), FakeComponents::new());
+    let sent = "\u{feff}[Server]\nPort = 8090\n\n[Extra]\nFoo = 1\n";
+    let want =
+        "\u{feff}[Server]\nPort = 8090\nOpencodeApiKey = sk-made-up-0000\n\n[Extra]\nFoo = 1\n";
+    for save in ["first save", "next save"] {
+        let answer = m.write_file(&Caller(DESKTOP.into()), "server@s1.ini", sent, true);
+        assert!(answer.is_ok(), "{save}: {answer:?}");
+        let held = std::fs::read_to_string(&path).expect("the profile");
+        assert_eq!(held, want, "{save}");
+    }
+}

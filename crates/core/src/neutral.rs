@@ -89,11 +89,12 @@ fn guard(
     kept: &mut Vec<String>,
     notes: &mut Vec<Note>,
 ) -> String {
-    let mut out = String::new();
+    let (mark, body) = crate::ini::split_bom(pool);
+    let mut out = mark.to_string();
     let mut section: Option<String> = None;
     // The neutral values of the sections before this one, and of this one.
     let (mut earlier, mut own): (Record, Record) = (Vec::new(), Vec::new());
-    for line in pool.split_inclusive('\n') {
+    for line in body.split_inclusive('\n') {
         let t = line.trim();
         if let Some(name) = t.strip_prefix('[').and_then(|r| r.strip_suffix(']')) {
             section = Some(name.trim().to_string());

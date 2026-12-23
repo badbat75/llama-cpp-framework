@@ -394,3 +394,11 @@ fn p1_the_engine_ports_key_name_is_case_insensitive() {
         "a lower-case key name is the same key"
     );
 }
+
+#[test]
+fn bom_a_key_of_the_first_section_is_read() {
+    assert_eq!(
+        super::node_key("\u{feff}[Node]\nModelsDir = /srv/models\n", "ModelsDir"),
+        Some("/srv/models")
+    );
+}

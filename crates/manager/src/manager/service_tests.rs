@@ -13242,6 +13242,26 @@ fn a_kept_key_goes_into_the_server_section_the_readers_find() {
     }
 }
 
+// A byte order mark hides no section on the first line: the bind form is set in
+// place, the mark and the other lines kept.
+#[test]
+fn bom_the_web_address_is_set_in_the_first_section() {
+    let text = "\u{feff}[Bff]\nBind = localhost\nPort = 23611\nSource = manager\n";
+    assert_eq!(
+        bind_form(text, "Bff", &pai_core::bind::Bind::All, 23612),
+        "\u{feff}[Bff]\nBind = all\nPort = 23612\nSource = manager\n"
+    );
+}
+
+#[test]
+fn bom_the_gateway_address_replaces_the_listen_line_of_the_first_section() {
+    let text = "\u{feff}[Gateway]\nListen = 127.0.0.1:23700\nInFlight = 32\n";
+    assert_eq!(
+        bind_form(text, "Gateway", &pai_core::bind::Bind::All, 23600),
+        "\u{feff}[Gateway]\nInFlight = 32\nBind = all\nPort = 23600\n"
+    );
+}
+
 #[test]
 fn action_ids_are_the_agreed_polkit_ids() {
     assert_eq!(Action::Control.id(), "org.privateai.manager.control");
@@ -34570,4 +34590,18 @@ fn cm2_an_add_refuses_the_global_section_as_a_model() {
             assert_eq!(dv1b_pool(&sys), pool, "nothing is written");
         },
     );
+}
+
+// The held key goes into the one `[Server]` behind a byte order mark, not at the
+// end of the file.
+#[test]
+fn bom_a_kept_key_goes_into_the_first_section() {
+    let key = "sk-made-up-0000";
+    let sent = "\u{feff}[Server]\nPort = 8090\n\n[Extra]\nFoo = 1\n";
+    let out = keep_held_api_key(sent, key);
+    assert_eq!(
+        out,
+        "\u{feff}[Server]\nPort = 8090\nOpencodeApiKey = sk-made-up-0000\n\n[Extra]\nFoo = 1\n"
+    );
+    assert_eq!(keep_held_api_key(&out, key), out);
 }

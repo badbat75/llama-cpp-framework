@@ -2401,3 +2401,12 @@ fn nb9c_a_save_of_a_form_key_leaves_the_records_bytes() {
         fake::writes(&log)
     );
 }
+
+#[test]
+fn bom_a_marker_of_the_first_section_is_rewritten_in_place() {
+    let text = format!("\u{feff}[first]\n{PROJECT_URL_MARKER}http://a\nmodel = /models/a.gguf\n");
+    assert_eq!(
+        set_marker(&text, "first", PROJECT_URL_MARKER, "http://b"),
+        format!("\u{feff}[first]\n{PROJECT_URL_MARKER}http://b\nmodel = /models/a.gguf\n")
+    );
+}

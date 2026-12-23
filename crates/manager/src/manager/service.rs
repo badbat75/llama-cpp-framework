@@ -14234,7 +14234,9 @@ fn keep_held_api_key(contents: &str, key: &str) -> String {
     // Byte offset in `out` just past [Server]'s last key line, or its header.
     let mut insert_at = None;
     let mut in_server = false;
-    for line in contents.split_inclusive('\n') {
+    let (mark, body) = pai_core::ini::split_bom(contents);
+    out.push_str(mark);
+    for line in body.split_inclusive('\n') {
         let body = line.trim_end_matches(['\r', '\n']);
         let t = body.trim();
         let is_comment = t.starts_with([';', '#']);

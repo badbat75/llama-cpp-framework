@@ -1701,11 +1701,12 @@ fn marker_value<'a>(body: &'a str, marker: &str) -> &'a str {
 fn set_marker(text: &str, id: &str, marker: &str, value: &str) -> String {
     // The section's body span: the lines after the `[id]` header up to the
     // next `[...]` header line, scoped the way `section_keys` scopes them.
-    let mut offset = 0usize;
+    let (mark, unmarked) = ini::split_bom(text);
+    let mut offset = mark.len();
     let mut inside = false;
     let mut start = text.len();
     let mut end = text.len();
-    for line in text.split_inclusive('\n') {
+    for line in unmarked.split_inclusive('\n') {
         let t = line.trim();
         let header = t.strip_prefix('[').and_then(|s| s.strip_suffix(']'));
         if inside {
