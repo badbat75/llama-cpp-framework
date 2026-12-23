@@ -1,6 +1,6 @@
 # Brief 127: instances started on request, and instances that take turns (GW10)
 
-Criteria **GW10.1** to **GW10.26**; test names cite them so. No em-dashes. Design: `ARCHITECTURE.md`
+Criteria **GW10.1** to **GW10.31**; test names cite them so. No em-dashes. Design: `ARCHITECTURE.md`
 "Switching engines". Three sub-slices, each read on its own with sections 1 to 3: **GW10a** the API
 (section 3), **GW10b** the instance page (section 4), **GW10c** the tiles, the switch in progress and the
 gateway page (section 5). GW10b and GW10c ship only once the gateway obeys (GW7a): until then the texts
@@ -12,7 +12,7 @@ would promise what no request does.
 | --- | --- |
 | Where it is set | **On the instance page only**, in a new section `On request` after Instance profile and before Address. The Overview tile shows it and its name leads there: Overview, tile, tick is 2 clicks, the limit of `fe/DESIGN.md` principle 7. Not on the tile: a tick there could stop other instances and has no room to say so. |
 | How instances become alternatives | **Tick the other instances, never type a word.** The page asks "Takes turns with" and lists the node's other instances; one Save sets the whole set, from any member's page. Two instances: open one, tick the other, tick the offer below, Save (4 clicks). NemoChonk on llama.cpp, NemoChonk and Swift on Strata: open one, two ticks, the offer, Save (5 clicks), nothing on the other two pages. With one word per instance it would be three pages and three identical words to type. |
-| The words | "Start on request" beside "Start at boot" (the same kind of permission), and "Takes turns with". "Exclusive group" and the group's word are never shown. On purpose `pai` differs: `pai instance group <id> <word>` keeps the word, for scripts; the section's About names it. |
+| The words | "Start on request" beside "Start at boot" (the same kind of permission), and "Takes turns with". "Exclusive group" and the group's word are never shown. On purpose `pai` differs: `pai instance group <id> <word>` keeps the word, for scripts; the field's About names it (GW10.29). |
 | Two permissions, not one | Start on request says that requests may start **and stop** an instance; Takes turns with says which ones cannot run together. A request stops only what a request can bring back (user, 2026-12-23): an instance without Start on request is never stopped by one and, while it runs, keeps its alternatives from starting. The page says both sides of that block before Save. |
 | Both are needed for a pair to alternate | **Save turns offers, in one checkbox, to turn Start on request on for every instance of the set that lacks it**, named in its label (GW10.25). Without it each instance's own page must be opened, and turns saved without marks only block. **Not ticked beforehand**: the user's rule is that the mark is off until set, and it is a permission on other instances. It costs one click. |
 | How it is written | Start on request writes at once, as Start at boot. Takes turns with has its own Save: it is a set, and its effect must be read before it is written. |
@@ -62,10 +62,10 @@ gateway's synopsis, made false by the bff for a blocked instance.
 ## 4. The instance page (GW10b)
 
 ```
-On request   [About]                                                      (h2)
-Start on request           [x] start it when a client asks the gateway for one of its models
+On request                                                                (h2)
+Start on request [About]   [x] start it when a client asks the gateway for one of its models
                            (status line)
-Takes turns with           [x] NemoChonk Strata
+Takes turns with [About]   [x] NemoChonk Strata
                            [ ] llama.cpp :23621
                                Takes turns with Reranker
 What requests do           - A request for one of its models starts this instance when ...
@@ -78,7 +78,7 @@ What requests do           - A request for one of its models starts this instanc
 
 **GW10.5 When it shows.** `section#on-request`, its `h2` `on-request-title`, shown when the shell's
 `gatewayInstalled` is `true`; while that is `null`, or `false`, nothing (no gateway, no requests:
-principle 4). About, on the `h2`, holds `on-request-hint`.
+principle 4). The `h2` has no About: each field has its own (GW10.27).
 
 **GW10.6 Unreadable.** `startOnRequest` `null`, absent or no boolean: the heading and
 one paragraph `on-request-load-failed`, no control. The list's 5 s poll brings the controls when it can.
@@ -142,7 +142,8 @@ gives `on-request-turns-gone`; every other key as `failureText`; 401 with Sign i
 **GW10.14 Start at boot's refusal** speaks the same words: `api-exclusive-group-boot` changes to the text
 of section 6 (its copies: `fe/src/test/bff.ts`; the test: `Boot.test.tsx`).
 
-**GW10.15 Keyboard and size.** Tab: About, Start on request, the turns boxes in order, the links of
+**GW10.15 Keyboard and size.** Tab: About Start on request, Start on request, About Takes turns
+with, the turns boxes in order, the links of
 `on-request-effect-unmarked`, the offer, Save turns (2.4.3). Each box and link at least 24 by 24 px (2.5.8). At 320 px
 and at 200 % text a 64-character label wraps beside its box, no sideways scroll (1.4.10, 1.4.4).
 A label never drops under its box, at any width: its lines start at one left edge, 8 px after the box, whose centre
@@ -227,12 +228,46 @@ control column's left edge, the effects' bullets inside it (at 320 px and 200 % 
 effects, the offer and Save turns; a `on-request-turns-already` line is nearer to its own Name than to the next box; the tile's turns names wrap in the box without widening it; the tiles of a
 row keep their run buttons whole.
 
+## 5a. An About on each field (GW10d; user, 2026-12-23)
+
+The user could not tell from the page how Takes turns with works: its explanation sat in one long text on the
+section's title, away from the field. **Each field gets its own About; the title's goes**, since nothing would be
+left in it that a field does not say. The list What requests do stays: it is always shown and says what the ticks do
+to the instances by name, where an About explains the idea.
+
+**GW10.27 The title.** `section#on-request`'s `h2` holds `on-request-title` alone: no button, no hint under it. The
+key `on-request-hint` is removed (`en_US.json`, `fe/src/test/bff.ts`). With the section unreadable (GW10.6)
+there is no About at all.
+
+**GW10.28 Start on request.** The Checkbox field gets `hint` = `on-request-start-hint` (the prop it has already, as
+Start at boot). Button named "About Start on request" in the legend, `aria-expanded` false at first,
+`aria-controls` the id `<fieldId>-start-hint`; pressed, the text shows under the box and its status line, one
+paragraph a line; pressed again, it hides (4.1.2).
+
+**GW10.29 Takes turns with.** The same on the Group field: `hint` = `on-request-turns-hint`, button "About Takes
+turns with", id `<fieldId>-turns-hint`, the text under the boxes. Also with no other instance (GW10.9). The two open
+and close apart from each other; opening one changes no tick, writes nothing and leaves focus on its button (3.2.2).
+
+**GW10.30 Order and names.** Tab as GW10.15 now says: each About before its own field's controls (2.4.3). The groups
+stay named "Start on request" and "Takes turns with", without "About" (1.3.1). The boxes are not described by the
+hint: it is long, and the button is the Tab stop just before them.
+
+**GW10.31 UX check.** New state `instance-on-request-about` (`session=admin&turns=set`, `#/instances/default`), both
+opened: click `main section#on-request fieldset[aria-labelledby$="-start-label"] button.about`, then
+`main [id$="-request-start-hint"] p`; click the same with `-turns-label`, then `main [id$="-request-turns-hint"] p`.
+At 1280 px both texts sit in the control column; no sideways scroll at 320 px. The states of GW10.23 stay as they
+are: none opens the title's About.
+
+Tests to amend: `OnRequest10b.test.tsx` GW10.5 (no About in the `h2`) and GW10.15 (two About stops). No new
+component, style or token; `HintToggle`, `Hint` and the `about` state leave `OnRequest.tsx`.
+
 ## 6. Strings (`fe/src/strings/en_US.json`)
 
 | Key | English |
 | --- | --- |
 | `on-request-title` | `On request` |
-| `on-request-hint` | `A client asks the gateway for a model by its name. When no running instance serves it, the server can start one that does, and first stop the ones it takes turns with. Use turns for instances that do not fit in the GPUs together; leave out those that can run beside them. A request stops only instances with Start on request on, and each comes back at its next request. Start, Stop and Start at boot stay yours. In pai: "pai instance gateway-start" and "pai instance group".` |
+| `on-request-start-hint` | `Clients ask the gateway for a model by its name. With this ticked, a request for a model that no running instance serves can start this instance, if it has that model. The client waits while it starts.\nThe tick also lets requests stop this instance, but only to make room for one it takes turns with. Its next request starts it again.\nUnticked, no request starts or stops it. Start, Stop and Start at boot stay yours.\nIn pai: "pai instance gateway-start".` |
+| `on-request-turns-hint` | `Tick the instances that do not fit in the GPUs together with this one: requests then run only one of them at a time. Leave out those that can run beside it.\nWhen a client asks for a model of a stopped one, the server stops the running one and starts the other in its place. The running one is not cut off: it runs for at least 2 minutes, and goes on serving its own clients until it has nothing left to answer. The new request waits at most 15 minutes, then its client is told to try again later.\nThe one that stopped is not lost: the next request for one of its models brings it back, in the same way.\nA tick counts in both directions, so it shows on the other instance's page too, and all the ticked ones take turns with each other.\nTurns alone start and stop nothing: turn on Start on request for each of these instances. One without it is never stopped by a request, and while it runs no request can start the others.\nIn pai: "pai instance group".` |
 | `on-request-load-failed` | `Whether requests start this instance could not be read.` |
 | `on-request-start-label` | `Start on request` |
 | `on-request-start-toggle` | `start it when a client asks the gateway for one of its models` |
@@ -270,7 +305,7 @@ row keep their run buttons whole.
 | `gateway-routes-blocked` | `Cannot start on request: {0} is running, and requests cannot stop it.` |
 | `api-exclusive-group-boot` (changed) | `Not changed: {0} takes turns with this instance and already starts with the system. Turn that off first.` |
 
-"2 minutes" is the manager's `STAY` (`switcher.rs`), "15 minutes" the gateway's bound on a held request
+In the two hints `\n` parts paragraphs, as `Hint` draws them. "2 minutes" is the manager's `STAY` (`switcher.rs`), "15 minutes" the gateway's bound on a held request
 (GW7a): the slice that changes one changes the text.
 
 ## 7. Left out
@@ -283,5 +318,5 @@ row keep their run buttons whole.
 - A note that the gateway is off: its page says it.
 - Windows, until its gateway ships (GW8): GW10.5 hides the section.
 
-Sources: WCAG 2.2, https://www.w3.org/TR/WCAG22/ (1.3.1, 1.3.2, 1.4.1, 1.4.4, 1.4.10, 2.4.3, 2.5.8, 3.3.1,
-4.1.3).
+Sources: WCAG 2.2, https://www.w3.org/TR/WCAG22/ (1.3.1, 1.3.2, 1.4.1, 1.4.4, 1.4.10, 2.4.3, 2.5.8, 3.2.2, 3.3.1,
+4.1.2, 4.1.3).
