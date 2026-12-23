@@ -603,6 +603,8 @@ The user's go-ahead of 2026-12-23 covers preparing it and publishing it on GitHu
 
 - With the `release` skill; `xtask test` first, once, on a clean main. Only engine versions that work on this node go in it.
 - Done when: the release 2.99.8 is on GitHub with its packages, and this node runs it.
+- After it (user, 2026-12-23): let every pending job end and start no new one, everything committed and pushed; then tell the user the
+  node is free, since he restarts it to activate its updates. The remaining steps go on after his restart.
 
 ### 38. Strata on Windows: our MSI (S10f) (user, 2026-12-17)
 
