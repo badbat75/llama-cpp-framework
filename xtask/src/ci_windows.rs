@@ -1673,6 +1673,57 @@ fn gw8a_the_strata_script_checks_loading_and_restarting() {
     assert!(fake.contains("ci-hold"), "the fake server cannot hold back");
 }
 
+/// GW8b: the restart's sampling fails without the pending gate, which reads
+/// `deactivating` while the first stop is under way; and two Restarts in a row,
+/// the first stop held long enough for the second to meet it, leave the
+/// instance running.
+#[test]
+fn gw8b_the_strata_script_restarts_twice_and_refuses_deactivating() {
+    let script = read(STRATA_SCRIPT);
+    let code = code_lines(&script).join("\n");
+    let sampled = code
+        .lines()
+        .find(|l| l.contains("'a restart never reads inactive'"))
+        .expect("the sampling's expectation");
+    for needle in ["-notcontains 'inactive'", "-notcontains 'deactivating'"] {
+        assert!(sampled.contains(needle), "the sampling lacks `{needle}`");
+    }
+    for needle in ["ci-slow-stop", "'two restarts in a row leave it running'"] {
+        assert!(code.contains(needle), "the script lacks `{needle}`");
+    }
+    let fake = read(STRATA_FAKE);
+    assert!(
+        fake.contains("ci-slow-stop"),
+        "the fake server cannot stop slowly"
+    );
+}
+
+/// GW8b: the stand-in is a launcher whose child listens and has a child of its
+/// own that outlives a clean stop; the tree is gone when the service reads
+/// stopped, and when the service's `pai-manager` is killed.
+#[test]
+fn gw8b_the_strata_script_shows_the_whole_tree_gone() {
+    let fake = read(STRATA_FAKE);
+    for needle in [
+        "subprocess.Popen",
+        "CI_FAKE_CHILD",
+        "straggler",
+        "time.sleep(",
+    ] {
+        assert!(fake.contains(needle), "the fake server lacks `{needle}`");
+    }
+    let script = read(STRATA_SCRIPT);
+    let code = code_lines(&script).join("\n");
+    for needle in [
+        "'the tree is a child with a child'",
+        "'no process left'",
+        "Stop-Process -Id $service.ProcessId",
+        "'the tree dies with pai-manager'",
+    ] {
+        assert!(code.contains(needle), "the script lacks `{needle}`");
+    }
+}
+
 const MODELS_SCRIPT: &str = "installer/ci/models_folder.ps1";
 
 /// NS6w-2: the installed products save the models folder, on the Python of the Terminal the

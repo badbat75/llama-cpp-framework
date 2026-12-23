@@ -170,3 +170,4 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills". The 
 - fe's Reflow, HearthTokens and NodeHistory70b tests pin every class, overflow-wrap, min-width and forced-colours cascade of index.css: run the whole Vitest suite after any CSS edit.
 - A new cli.toml value may not say `private-ai-manager` alone (`private-ai-manager.service` passes): `strings::tests` reads it as the old executable's name.
 - A text pin in `*_tests.rs` finds the FIRST `name(` of a function: a new ordering can contradict an old pin there, so grep the function's pins before writing.
+- On Windows `Command::creation_flags` replaces the earlier flags: a caller adding one ORs in those the command's builder set.

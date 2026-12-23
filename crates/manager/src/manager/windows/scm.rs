@@ -6,8 +6,9 @@
 use super::{
     boot_enabled_of, boot_start_type, engine_scm_error, image_path, instance_state,
     ready_strata_instance, restart_failure_line, restart_stop_wait, scm_error, scm_wide_error,
-    service_name, service_plan, service_spec, start_failure, status_failure, stop_failure,
-    unit_state, RestartGate, ServiceSpec, StrataSteps, SyncFailure,
+    service_name, service_plan, service_spec, start_failure, status_failure,
+    stop_already_under_way, stop_failure, unit_state, RestartGate, ServiceSpec, StrataSteps,
+    SyncFailure,
 };
 use crate::manager::service::{ActionLog, NoActionLog, ServiceControl, ServiceError, UnitState};
 use pai_core::engine::Engine;
@@ -154,6 +155,14 @@ impl ScmService {
             });
         match stopped {
             Ok(()) => Ok(()),
+            // A second stop while the first is under way is not a failure.
+            Err(code)
+                if self
+                    .query(&name)
+                    .is_ok_and(|s| stop_already_under_way(code, s.dwCurrentState)) =>
+            {
+                Ok(())
+            }
             Err(code) => stop_failure(id, code).map_err(|_| engine_scm_error(engine, id, code)),
         }
     }

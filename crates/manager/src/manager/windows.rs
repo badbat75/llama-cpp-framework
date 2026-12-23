@@ -17,6 +17,8 @@ pub mod entry;
 #[cfg(windows)]
 pub mod folders;
 #[cfg(windows)]
+mod job;
+#[cfg(windows)]
 pub mod logon;
 #[cfg(windows)]
 pub mod models_folder;
@@ -732,12 +734,62 @@ pub fn wait_for_ready(
     }
 }
 
-/// Whether the engine `child` is ready: its health is, and every listener on
-/// its port (`listener_owners`, their process ids) is the child itself.
-pub fn engine_ready(health: super::Health, listener_owners: &[u32], child: u32) -> bool {
+/// Whether the engine is ready: its health is, and every listener on its port
+/// (`listener_owners`, their process ids) is a process of its job.
+pub fn engine_ready(health: super::Health, listener_owners: &[u32], job: &[u32]) -> bool {
     health == super::Health::Ready
         && !listener_owners.is_empty()
-        && listener_owners.iter().all(|&owner| owner == child)
+        && listener_owners.iter().all(|owner| job.contains(owner))
+}
+
+/// Whether a `ControlService(STOP)` that failed with `code`, the service then
+/// in `current_state`, found its stop already under way.
+pub fn stop_already_under_way(code: u32, current_state: u32) -> bool {
+    // ERROR_SERVICE_CANNOT_ACCEPT_CTRL, in SERVICE_STOPPED or
+    // SERVICE_STOP_PENDING.
+    code == 1061 && matches!(current_state, 1 | 3)
+}
+
+/// The job object holding every process of one instance.
+pub trait InstanceJob {
+    /// Ends every process in the job.
+    fn terminate(&mut self);
+    /// The process ids in the job; None when they cannot be read.
+    fn processes(&mut self) -> Option<Vec<u32>>;
+}
+
+/// How long an ended job has to empty.
+const JOB_EMPTY_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// The pause between two reads of an ended job.
+const JOB_POLL: std::time::Duration = std::time::Duration::from_millis(100);
+
+/// Ends the job and returns once no process is left in it, `pending` called
+/// for each wait. False when it has not emptied within [`JOB_EMPTY_WAIT`].
+pub fn end_job(
+    job: &mut dyn InstanceJob,
+    sleep: &mut dyn FnMut(std::time::Duration),
+    pending: &mut dyn FnMut(),
+) -> bool {
+    job.terminate();
+    let mut waited = std::time::Duration::ZERO;
+    loop {
+        // A list that cannot be read is not an empty one.
+        if job.processes().is_some_and(|left| left.is_empty()) {
+            return true;
+        }
+        if waited >= JOB_EMPTY_WAIT {
+            return false;
+        }
+        pending();
+        sleep(JOB_POLL);
+        waited += JOB_POLL;
+    }
+}
+
+/// The exit report of an instance whose job did not empty.
+pub fn job_not_empty_report() -> (u32, u32) {
+    (ERROR_SERVICE_SPECIFIC_ERROR, 2)
 }
 
 /// The exit report of an engine that was never ready and was not asked to

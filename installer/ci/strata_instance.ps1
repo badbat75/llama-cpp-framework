@@ -188,9 +188,13 @@ try {
   $service = Get-StrataService
   Expect 'the service runs under its virtual account' ($service.State -eq 'Running' -and $service.StartName -eq "NT SERVICE\strata_$id") "strata_$id is $($service.State) as '$($service.StartName)'"
   Expect 'the service is run-instance strata' ($service.PathName.EndsWith("run-instance strata $id")) $service.PathName
-  $child = Get-CimInstance Win32_Process -Filter "ProcessId=$($health.pid)"
-  $owner = Invoke-CimMethod -InputObject $child -MethodName GetOwner
-  Expect 'the server is the service''s child, as its account' ($child.ParentProcessId -eq $service.ProcessId -and $owner.User -eq "strata_$id") "parent $($child.ParentProcessId) (service $($service.ProcessId)), owner $($owner.Domain)\$($owner.User)"
+  # GW8b: the service's child only launches; the listener is its child, with a child of its own.
+  $server = Get-CimInstance Win32_Process -Filter "ProcessId=$($health.pid)"
+  $launcher = Get-CimInstance Win32_Process -Filter "ProcessId=$($server.ParentProcessId)"
+  $straggler = Get-CimInstance Win32_Process -Filter "ProcessId=$($health.straggler)"
+  Expect 'the tree is a child with a child' ($launcher.ParentProcessId -eq $service.ProcessId -and $straggler.ParentProcessId -eq $health.pid) "service $($service.ProcessId), launcher $($launcher.ProcessId) (parent $($launcher.ParentProcessId)), server $($health.pid), straggler $($straggler.ProcessId) (parent $($straggler.ParentProcessId))"
+  $owner = Invoke-CimMethod -InputObject $server -MethodName GetOwner
+  Expect 'the server runs as the service''s account' ($owner.User -eq "strata_$id") "owner $($owner.Domain)\$($owner.User)"
   # The service marks itself ready at its next probe.
   Expect 'the manager says active' ([bool](Wait-For { (Get-State) -eq 'active' } 30)) 'Status'
 
@@ -252,11 +256,26 @@ try {
   $null = Invoke-Pai 'pai restarts it' 'control', 'restart', '--instance', $id
   $script:states = @()
   $new = Wait-For { $s = Get-State; $script:states += $s; if ($s -eq 'active') { $h = Get-Health; if ($h.pid -ne $health.pid) { $h } } } 120
-  Expect 'a restart never reads inactive' ($script:states -notcontains 'inactive') "Status $($script:states -join ', ')"
+  Expect 'a restart never reads inactive' ($script:states -notcontains 'inactive' -and $script:states -notcontains 'deactivating') "Status $($script:states -join ', ')"
   Expect 'the restart brings a new server' ([bool]$new) "server pid $($health.pid) before, $($new.pid) after" -Fatal
   $previous = "$data\logs\strata@$id.previous.log"
   $text = Read-Shared $previous
   Expect 'the restart stopped the old server cleanly' ($text.Contains("the owner's pipe closed") -and $text.Contains('[strata] stopped')) $previous
+
+  # GW8b: a second Restart while the first one's stop is under way.
+  Set-Content "$current\serve\ci-slow-stop" '' -NoNewline
+  $before = (Get-Health).pid
+  $first = Invoke-AsUser $pai 'control', 'restart', '--instance', $id
+  $second = Invoke-AsUser $pai 'control', 'restart', '--instance', $id
+  $meanwhile = (Get-StrataService).State
+  Expect 'the second restart meets the stop under way' ($meanwhile -eq 'Stop Pending') "the service was $meanwhile"
+  $again = Wait-For { if ((Get-State) -eq 'active') { $h = Get-Health; if ($h.pid -ne $before) { $h } } } 120
+  Expect 'two restarts in a row leave it running' ($first.Code -eq 0 -and $second.Code -eq 0 -and [bool]$again) "pai exited $($first.Code) and $($second.Code) ($($second.Err.Trim())), server pid $before before, $($again.pid) after"
+  Remove-Item -LiteralPath "$current\serve\ci-slow-stop"
+  if (-not $again) {
+    $null = Invoke-Pai 'pai starts it again' 'control', 'start', '--instance', $id
+    Expect 'it runs again' ([bool](Wait-For { (Get-State) -eq 'active' } 90)) 'Status' -Fatal
+  }
 
   # Stop: on the pipe, nothing left.
   $asked = Get-Date
@@ -272,6 +291,18 @@ try {
   Expect 'the port is free' (Test-PortRefused) "port $port"
   $now = Get-State
   Expect 'the manager says inactive' ($now -eq 'inactive') "Status '$now'"
+
+  # GW8b: a killed pai-manager takes the whole tree with it, the straggler too.
+  $null = Invoke-Pai 'pai starts it to be killed' 'control', 'start', '--instance', $id
+  $active = Wait-For { (Get-State) -eq 'active' } 90
+  $service = Get-StrataService
+  $tracked = Get-TreeProcesses
+  Expect 'the tree is running before the kill' ($active -and $tracked.Count -eq 3) "$($tracked.Count) processes" -Fatal
+  Stop-Process -Id $service.ProcessId -Force
+  $gone = Wait-For { (Get-TreeProcesses).Count -eq 0 } 30
+  Expect 'the tree dies with pai-manager' ([bool]$gone) "$((Get-TreeProcesses | ForEach-Object { "$($_.Name) ($($_.ProcessId))" }) -join ', ')"
+  $stopped = Wait-For { (Get-StrataService).State -eq 'Stopped' } 30
+  Expect 'the killed service reads stopped' ([bool]$stopped) "$((Get-StrataService).State)"
 
   # Remove: the service and the state go.
   $null = Get-Accepted 'instance removed' @{ method = 'RemoveInstance'; instance = $id }

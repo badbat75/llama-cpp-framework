@@ -4,15 +4,16 @@
 //! instead.
 
 use super::folders::{secure_folder, secure_folder_alone};
+use super::job::{self, Job};
 use super::pipe_server::{self, WinManager};
 use super::remove_by_handle::NtfsHandles;
 use super::scm::{ScmComponents, ScmService};
 use super::{
-    controls_accepted, ends_instance, ends_manager, engine_ready, exit_report,
-    instance_save_target, manager_controls_accepted, ready_controls_accepted,
+    controls_accepted, end_job, ends_instance, ends_manager, engine_ready, exit_report,
+    instance_save_target, job_not_empty_report, manager_controls_accepted, ready_controls_accepted,
     ready_deadline_report, record_sync, secure_strata_folders, service_name, stop_checkpoint,
-    strata_command, strata_stop, strata_stop_deadline, wait_for_ready, walks_contents, ReadyWait,
-    RecordSync, SyncFailure, TokenAuthority, ERROR_SERVICE_SPECIFIC_ERROR, STOP_TICK,
+    strata_command, strata_stop, strata_stop_deadline, wait_for_ready, walks_contents, InstanceJob,
+    ReadyWait, RecordSync, SyncFailure, TokenAuthority, ERROR_SERVICE_SPECIFIC_ERROR, STOP_TICK,
     STOP_WAIT_HINT,
 };
 use crate::manager::action_log::{manager_log_path, FileActionLog};
@@ -28,6 +29,7 @@ use pai_core::engine::Engine;
 use pai_core::http::Endpoint;
 use std::ffi::{OsStr, OsString};
 use std::io::Write;
+use std::os::windows::process::CommandExt;
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
@@ -45,6 +47,7 @@ use windows_sys::Win32::NetworkManagement::IpHelper::{
     MIB_TCPTABLE_OWNER_PID, TCP_TABLE_OWNER_PID_LISTENER,
 };
 use windows_sys::Win32::Networking::WinSock::{AF_INET, AF_INET6};
+use windows_sys::Win32::System::Threading::{CREATE_NO_WINDOW, CREATE_SUSPENDED};
 
 /// The dispatcher's error when the process was not started by the SCM.
 const NOT_A_SERVICE: i32 = 1063;
@@ -373,6 +376,8 @@ fn instance_main(_arguments: Vec<OsString>) {
     });
     let spawned = cmd.and_then(|mut cmd| {
         let (out, err) = (log.try_clone(), log.try_clone());
+        // Suspended, so that it starts nothing before it is in its job.
+        cmd.creation_flags(CREATE_SUSPENDED);
         out.and_then(|out| cmd.stdout(out).stderr(err?).spawn())
             .map_err(|e| match &shown {
                 // The rebuild's exe names the real path in the message.
@@ -386,6 +391,14 @@ fn instance_main(_arguments: Vec<OsString>) {
             let _ = log
                 .write_all(text.as_bytes())
                 .and_then(|()| log.write_all(b"\n"));
+            return failed(&status);
+        }
+    };
+    let mut job = match job::assign(&child) {
+        Ok(job) => job,
+        Err(e) => {
+            end_unready(&mut child);
+            write_line(&mut log, &job_failed(&id, &e));
             return failed(&status);
         }
     };
@@ -403,7 +416,7 @@ fn instance_main(_arguments: Vec<OsString>) {
     // request. No `--slot-save-path` in the launch, no thread.
     let child_over = Arc::new(AtomicBool::new(false));
     watch_readiness(
-        child.id(),
+        job.clone(),
         endpoint,
         Engine::LlamaCpp,
         Arc::clone(&child_over),
@@ -411,10 +424,11 @@ fn instance_main(_arguments: Vec<OsString>) {
     );
     if let (Some((ep, dir)), Ok(mut restore_log)) = (target.clone(), log.try_clone()) {
         let child_over = Arc::clone(&child_over);
+        let mut job = job.clone();
         std::thread::spawn(move || {
             let started = std::time::Instant::now();
             restore_when_ready(
-                &mut || health_of(&ep.host, ep.port, WAIT_READY_INTERVAL) == Health::Ready,
+                &mut || probe_ready(&ep, Engine::LlamaCpp, &mut job),
                 &mut || child_over.load(Ordering::SeqCst),
                 &mut |pause| std::thread::sleep(pause),
                 &mut || started.elapsed(),
@@ -435,6 +449,8 @@ fn instance_main(_arguments: Vec<OsString>) {
         });
     }
     let mut ready = false;
+    // The last `dwCheckPoint` told the SCM while stopping.
+    let mut checkpoint = 0;
     let (requested, code) = loop {
         if let Ok(Some(exit)) = child.try_wait() {
             child_over.store(true, Ordering::SeqCst);
@@ -489,11 +505,12 @@ fn instance_main(_arguments: Vec<OsString>) {
                         Ok(answer) => break answer,
                         Err(mpsc::RecvTimeoutError::Timeout) => {
                             tick += 1;
+                            checkpoint = stop_checkpoint(tick);
                             set(
                                 &status,
                                 ServiceState::StopPending,
                                 ServiceExitCode::NO_ERROR,
-                                stop_checkpoint(tick),
+                                checkpoint,
                                 controls_accepted,
                             );
                         }
@@ -520,16 +537,30 @@ fn instance_main(_arguments: Vec<OsString>) {
             break (true, code);
         }
     };
-    set(
-        &status,
-        ServiceState::Stopped,
-        final_exit_code(requested, ready, code),
-        0,
-        controls_accepted,
-    );
+    // What the engine started and left is ended before the service reads stopped.
+    let emptied = end_job(&mut job, &mut std::thread::sleep, &mut || {
+        checkpoint += 1;
+        set(
+            &status,
+            ServiceState::StopPending,
+            ServiceExitCode::NO_ERROR,
+            checkpoint,
+            controls_accepted,
+        );
+    });
+    let mut exit = final_exit_code(requested, ready, code);
+    if !emptied {
+        write_line(
+            &mut log,
+            &crate::strings::fill("manager-job-not-empty", &[&id]),
+        );
+        exit = ServiceExitCode::ServiceSpecific(job_not_empty_report().1);
+    }
+    set(&status, ServiceState::Stopped, exit, 0, controls_accepted);
 }
 
-/// Ends and reaps an engine that was not ready within the bound.
+/// Ends and reaps an engine the service gives up on: not ready within the
+/// bound, or not held in its job.
 fn end_unready(child: &mut std::process::Child) {
     let _ = child.kill();
     let _ = child.wait();
@@ -568,7 +599,11 @@ fn strata_main(_arguments: Vec<OsString>) {
             let endpoint = launch_endpoint(&launch.args);
             let (out, err) = (log.try_clone(), log.try_clone());
             strata_command(&launch)
-                .and_then(|mut cmd| cmd.stdout(out?).stderr(err?).spawn())
+                .and_then(|mut cmd| {
+                    // The flags replace those of `strata_command`.
+                    cmd.creation_flags(CREATE_SUSPENDED | CREATE_NO_WINDOW);
+                    cmd.stdout(out?).stderr(err?).spawn()
+                })
                 .map(|child| (child, shutdown_timeout, endpoint))
                 .map_err(|e| {
                     crate::strings::fill("manager-launch-failed", &[&launch.program.display(), &e])
@@ -581,6 +616,14 @@ fn strata_main(_arguments: Vec<OsString>) {
             return failed(&status);
         }
     };
+    let mut job = match job::assign(&child) {
+        Ok(job) => job,
+        Err(e) => {
+            end_unready(&mut child);
+            write_line(&mut log, &job_failed(&id, &e));
+            return failed(&status);
+        }
+    };
     set(
         &status,
         ServiceState::Running,
@@ -590,13 +633,15 @@ fn strata_main(_arguments: Vec<OsString>) {
     );
     let child_over = Arc::new(AtomicBool::new(false));
     watch_readiness(
-        child.id(),
+        job.clone(),
         endpoint,
         Engine::Strata,
         Arc::clone(&child_over),
         tx,
     );
     let mut ready = false;
+    // The last `dwCheckPoint` told the SCM while stopping.
+    let mut last = 0;
     let (requested, code) = loop {
         if let Ok(Some(exit)) = child.try_wait() {
             break (false, exit.code());
@@ -615,6 +660,7 @@ fn strata_main(_arguments: Vec<OsString>) {
         if let Ok(End::Stop | End::NeverReady) = end {
             child_over.store(true, Ordering::SeqCst);
             let mut pending = |checkpoint| {
+                last = checkpoint;
                 set(
                     &status,
                     ServiceState::StopPending,
@@ -633,13 +679,26 @@ fn strata_main(_arguments: Vec<OsString>) {
     };
     // Over in every case: the readiness thread stops probing.
     child_over.store(true, Ordering::SeqCst);
-    set(
-        &status,
-        ServiceState::Stopped,
-        final_exit_code(requested, ready, code),
-        0,
-        controls_accepted,
-    );
+    // What the server started and left is ended before the service reads stopped.
+    let emptied = end_job(&mut job, &mut std::thread::sleep, &mut || {
+        last += 1;
+        set(
+            &status,
+            ServiceState::StopPending,
+            ServiceExitCode::NO_ERROR,
+            last,
+            controls_accepted,
+        );
+    });
+    let mut exit = final_exit_code(requested, ready, code);
+    if !emptied {
+        write_line(
+            &mut log,
+            &crate::strings::fill("manager-job-not-empty", &[&id]),
+        );
+        exit = ServiceExitCode::ServiceSpecific(job_not_empty_report().1);
+    }
+    set(&status, ServiceState::Stopped, exit, 0, controls_accepted);
 }
 
 /// The launcher's wait of BL3d: the launch's `Bind`, when it names an
@@ -682,13 +741,33 @@ fn launch_endpoint(args: &[String]) -> Option<Endpoint> {
     Some(Endpoint { host, port })
 }
 
-/// The readiness wait of the engine with process id `child`, on a thread
+/// Why an engine that could not be held in its job does not start.
+fn job_failed(id: &str, e: &std::io::Error) -> String {
+    crate::strings::fill("manager-job-failed", &[&id, e])
+}
+
+/// Whether the engine at `ep` is ready: it answers so, and the port is its job's.
+fn probe_ready(ep: &Endpoint, engine: Engine, job: &mut Job) -> bool {
+    let health = match engine {
+        Engine::LlamaCpp => health_of(&ep.host, ep.port, WAIT_READY_INTERVAL),
+        Engine::Strata => strata_health_of(&ep.host, ep.port, WAIT_READY_INTERVAL),
+    };
+    // The owners are asked only of a port that answers ready.
+    health == Health::Ready
+        && engine_ready(
+            health,
+            &listener_owners(ep.port),
+            &job.processes().unwrap_or_default(),
+        )
+}
+
+/// The readiness wait of the engine held in `job`, on a thread
 /// nothing joins: it sends [`End::Ready`] or [`End::NeverReady`] to the
 /// service main, which alone reports to the SCM, and ends with nothing once
 /// `child_over` is set. The control handler and the main loop never wait for
 /// it.
 fn watch_readiness(
-    child: u32,
+    mut job: Job,
     endpoint: Option<Endpoint>,
     engine: Engine,
     child_over: Arc<AtomicBool>,
@@ -698,15 +777,9 @@ fn watch_readiness(
         let started = std::time::Instant::now();
         let waited = wait_for_ready(
             &mut || {
-                endpoint.as_ref().is_some_and(|ep| {
-                    let health = match engine {
-                        Engine::LlamaCpp => health_of(&ep.host, ep.port, WAIT_READY_INTERVAL),
-                        Engine::Strata => strata_health_of(&ep.host, ep.port, WAIT_READY_INTERVAL),
-                    };
-                    // The owners are asked only of a port that answers ready.
-                    health == Health::Ready
-                        && engine_ready(health, &listener_owners(ep.port), child)
-                })
+                endpoint
+                    .as_ref()
+                    .is_some_and(|ep| probe_ready(ep, engine, &mut job))
             },
             &mut || child_over.load(Ordering::SeqCst),
             &mut |pause| std::thread::sleep(pause),

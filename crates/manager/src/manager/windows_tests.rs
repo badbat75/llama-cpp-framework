@@ -4450,11 +4450,14 @@ fn gw8a_the_wait_probes_at_once_and_then_every_2_s_until_ready() {
 #[test]
 fn gw8a_a_200_from_a_port_the_child_does_not_own_is_not_ready() {
     use crate::manager::Health;
-    assert!(!engine_ready(Health::Ready, &[], 42), "no owner read");
-    assert!(!engine_ready(Health::Ready, &[7], 42), "a foreign listener");
-    assert!(!engine_ready(Health::Loading, &[42], 42));
-    assert!(!engine_ready(Health::Unreachable, &[42], 42));
-    assert!(engine_ready(Health::Ready, &[42], 42));
+    assert!(!engine_ready(Health::Ready, &[], &[42]), "no owner read");
+    assert!(
+        !engine_ready(Health::Ready, &[7], &[42]),
+        "a foreign listener"
+    );
+    assert!(!engine_ready(Health::Loading, &[42], &[42]));
+    assert!(!engine_ready(Health::Unreachable, &[42], &[42]));
+    assert!(engine_ready(Health::Ready, &[42], &[42]));
 }
 
 /// The engine ended at the bound leaves a failed instance, not a stopped one,
@@ -4557,4 +4560,308 @@ fn gw8a_a_llama_cpp_never_ready_saves_no_snapshot_at_its_stop() {
         .find("if let Some((ep, dir)) = target.filter(|_| ready) {")
         .expect("the save is for a ready engine alone");
     assert!(gate < body.find("save_all(").expect("counted"));
+}
+
+// ── GW8b: the job object ─────────────────────────────────────────────
+// ARCHITECTURE.md, "The gateway on Windows (GW8)", 7, 8 and slice GW8b.
+
+/// A venv's `python.exe` may only launch the real interpreter: the listener
+/// is then another process of the instance's job.
+#[test]
+fn gw8b_a_listener_that_is_any_process_of_the_job_is_ready() {
+    use crate::manager::Health;
+    assert!(engine_ready(Health::Ready, &[43], &[42, 43]));
+    // One listener per family, two processes of the job.
+    assert!(engine_ready(Health::Ready, &[43, 44], &[42, 43, 44]));
+}
+
+#[test]
+fn gw8b_a_listener_outside_the_job_is_still_foreign() {
+    use crate::manager::Health;
+    let job = [42, 43];
+    assert!(!engine_ready(Health::Ready, &[7], &job), "foreign");
+    assert!(
+        !engine_ready(Health::Ready, &[43, 7], &job),
+        "a foreign listener beside the engine's"
+    );
+    assert!(!engine_ready(Health::Ready, &[], &job), "no owner read");
+    assert!(!engine_ready(Health::Ready, &[42], &[]), "no process read");
+    assert!(!engine_ready(Health::Loading, &[43], &job));
+}
+
+/// `ControlService` answers 1061 to a second Stop while the first is under
+/// way (the service in stop pending, 3), or once it has ended (1): the stop
+/// counts as done. A service starting (2) or running (4) that refuses the
+/// control was not stopped.
+#[test]
+fn gw8b_a_stop_already_under_way_counts_as_done() {
+    assert!(stop_already_under_way(1061, 3), "stop pending");
+    assert!(stop_already_under_way(1061, 1), "stopped since");
+    for state in [2, 4, 5, 6, 7] {
+        assert!(!stop_already_under_way(1061, state), "state {state}");
+    }
+    for code in [5, 87, 1051, 1053] {
+        assert!(!stop_already_under_way(code, 3), "code {code}");
+    }
+}
+
+/// A job on a script: `left` is what each read answers, the last one for good.
+struct ScriptedJob {
+    left: Vec<Option<Vec<u32>>>,
+    did: std::rc::Rc<std::cell::RefCell<Vec<String>>>,
+}
+
+impl InstanceJob for ScriptedJob {
+    fn terminate(&mut self) {
+        self.did.borrow_mut().push("terminate".into());
+    }
+
+    fn processes(&mut self) -> Option<Vec<u32>> {
+        let next = if self.left.len() > 1 {
+            self.left.remove(0)
+        } else {
+            self.left[0].clone()
+        };
+        assert!(self.did.borrow().len() < 1000, "the wait never ends");
+        self.did.borrow_mut().push(format!("read {next:?}"));
+        next
+    }
+}
+
+/// What `end_job` did over a job answering `left`, and the pauses.
+fn ended(left: Vec<Option<Vec<u32>>>) -> (Vec<String>, Vec<std::time::Duration>) {
+    ended_as(left, true)
+}
+
+/// [`ended`], for an `end_job` that answers `emptied`.
+fn ended_as(left: Vec<Option<Vec<u32>>>, emptied: bool) -> (Vec<String>, Vec<std::time::Duration>) {
+    let did = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let mut job = ScriptedJob {
+        left,
+        did: did.clone(),
+    };
+    let mut sleeps = Vec::new();
+    let told = did.clone();
+    let answer = end_job(
+        &mut job,
+        &mut |pause| {
+            assert!(sleeps.len() < 1000, "the wait never ends");
+            sleeps.push(pause);
+        },
+        &mut || told.borrow_mut().push("pending".into()),
+    );
+    assert_eq!(answer, emptied, "whether the job emptied");
+    let did = did.borrow().clone();
+    (did, sleeps)
+}
+
+#[test]
+fn gw8b_the_job_is_terminated_and_waited_until_no_process_is_left() {
+    let (did, sleeps) = ended(vec![Some(vec![42, 43]), Some(vec![43]), Some(vec![])]);
+    assert_eq!(
+        did.first().map(String::as_str),
+        Some("terminate"),
+        "{did:?}"
+    );
+    assert_eq!(
+        did.last().map(String::as_str),
+        Some("read Some([])"),
+        "{did:?}"
+    );
+    assert_eq!(sleeps.len(), 2, "{sleeps:?}");
+    assert!(
+        sleeps.iter().all(|&p| !p.is_zero() && p <= STOP_TICK),
+        "{sleeps:?}"
+    );
+    let pending = did.iter().filter(|d| *d == "pending").count();
+    assert_eq!(pending, 2, "the SCM is told at each wait: {did:?}");
+}
+
+#[test]
+fn gw8b_a_job_that_cannot_be_read_is_not_an_empty_one() {
+    let (did, sleeps) = ended(vec![None, None, Some(vec![])]);
+    assert_eq!(
+        did.last().map(String::as_str),
+        Some("read Some([])"),
+        "{did:?}"
+    );
+    assert_eq!(sleeps.len(), 2, "{did:?}");
+}
+
+/// Every file of the Windows glue, comments left out.
+fn windows_glue() -> String {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/manager/windows");
+    let mut out = String::new();
+    for entry in std::fs::read_dir(dir).expect("the windows folder") {
+        let path = entry.expect("an entry").path();
+        if path.to_string_lossy().ends_with("_tests.rs") {
+            continue;
+        }
+        let text = std::fs::read_to_string(&path).expect("a source file");
+        for line in text.lines().filter(|l| !l.trim_start().starts_with("//")) {
+            out.push_str(line);
+            out.push('\n');
+        }
+    }
+    out
+}
+
+/// Text pin (cfg(windows)): a job that ends its processes when its last handle
+/// closes, so a dead `pai-manager` takes the engine with it, and that no
+/// process may break away from.
+#[test]
+fn gw8b_the_job_dies_with_its_owner_and_keeps_every_process() {
+    let glue = windows_glue();
+    for want in [
+        "CreateJobObjectW",
+        "JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE",
+        "AssignProcessToJobObject",
+        "TerminateJobObject",
+    ] {
+        assert!(glue.contains(want), "the Windows glue lacks {want}");
+    }
+    assert!(!glue.contains("BREAKAWAY"), "a process may leave the job");
+}
+
+/// Text pin: both mains put their child in the job, and end it after the run,
+/// however it ended, before the service reads stopped.
+#[test]
+fn gw8b_both_services_end_the_job_before_they_read_stopped() {
+    for main in ["instance_main", "strata_main"] {
+        let body = entry_fn(main);
+        let spawned = body.find("spawn").expect("a spawn");
+        let assigned = body
+            .find("assign(")
+            .unwrap_or_else(|| panic!("{main} puts no child in a job"));
+        assert!(spawned < assigned, "{main} assigns before the spawn");
+        let ended = body
+            .rfind("end_job(")
+            .unwrap_or_else(|| panic!("{main} never ends the job"));
+        assert!(
+            body.rfind("try_wait()").expect("the run's loop") < ended,
+            "{main}: an engine that ends by itself leaves the job"
+        );
+        assert!(
+            ended < body.rfind("ServiceState::Stopped").expect("counted"),
+            "{main} reads stopped before the job is empty"
+        );
+    }
+}
+
+/// Text pin: one readiness for the mark and for the snapshot restore, over the
+/// job's processes, not a bare `/health` 200.
+#[test]
+fn gw8b_the_restore_uses_the_same_readiness_as_the_mark() {
+    let probe = entry_fn("probe_ready");
+    for want in ["engine_ready(", "listener_owners(", ".processes("] {
+        assert!(probe.contains(want), "probe_ready lacks {want}:\n{probe}");
+    }
+    assert!(
+        entry_fn("watch_readiness").contains("probe_ready("),
+        "the mark asks something else"
+    );
+    let main = entry_fn("instance_main");
+    let restore = &main[main.find("restore_when_ready(").expect("the restore")..];
+    let ready = &restore[..restore.find("child_over").expect("its second probe")];
+    assert!(ready.contains("probe_ready("), "the restore asks:\n{ready}");
+}
+
+/// Text pin: a Stop asked while one is under way asks the service's state and
+/// is not a failure, so the last Restart starts the instance.
+#[test]
+fn gw8b_ask_stop_takes_a_stop_under_way_as_done() {
+    let ask = scm_fn("ask_stop");
+    assert!(ask.contains("stop_already_under_way("), "{ask}");
+}
+
+#[test]
+fn gw8b_a_job_still_not_empty_after_30_s_is_given_up() {
+    for left in [Some(vec![43]), None] {
+        let (did, sleeps) = ended_as(vec![left.clone()], false);
+        assert_eq!(did.first().map(String::as_str), Some("terminate"));
+        assert_eq!(
+            sleeps.iter().sum::<std::time::Duration>(),
+            std::time::Duration::from_secs(30),
+            "{left:?}"
+        );
+    }
+}
+
+/// Its own code: the row reads failed, and not as an engine never ready.
+#[test]
+fn gw8b_a_job_that_did_not_empty_reads_failed_with_its_own_code() {
+    let (win32, specific) = job_not_empty_report();
+    assert_eq!(unit_state(1, win32, specific), UnitState::Failed);
+    assert_ne!((win32, specific), ready_deadline_report());
+}
+
+/// Text pin: both mains report that code, and log it, when `end_job` gives up.
+#[test]
+fn gw8b_both_services_report_and_log_a_job_that_did_not_empty() {
+    for main in ["instance_main", "strata_main"] {
+        let body = entry_fn(main);
+        let after = &body[body.rfind("end_job(").expect("counted")..];
+        let gave_up = &after[after.find("if !emptied").expect("its answer is read")..];
+        for want in [
+            "\"manager-job-not-empty\"",
+            "ServiceExitCode::ServiceSpecific(job_not_empty_report().1)",
+        ] {
+            assert!(gave_up.contains(want), "{main} lacks {want}:\n{gave_up}");
+        }
+    }
+}
+
+/// Text pin: a child that cannot be put in its job is killed, the reason
+/// logged, and the launch fails before the service reads running.
+#[test]
+fn gw8b_a_child_that_cannot_be_held_fails_the_launch() {
+    for main in ["instance_main", "strata_main"] {
+        let body = entry_fn(main);
+        let held = &body[body.find("job::assign(").expect("counted")..];
+        let refused = &held[held.find("Err(e) =>").expect("a failure arm")..];
+        let refused = &refused[..refused
+            .find("ServiceState::Running")
+            .expect("running comes after")];
+        for want in [
+            "end_unready(&mut child)",
+            "job_failed(&id, &e)",
+            "return failed(&status);",
+        ] {
+            assert!(refused.contains(want), "{main} lacks {want}:\n{refused}");
+        }
+    }
+    assert!(entry_fn("end_unready").contains("child.kill()"));
+    assert!(entry_fn("job_failed").contains("\"manager-job-failed\""));
+}
+
+/// Text pin: spawned suspended, put in the job with its limit already set,
+/// then resumed, a resume that fails failing the whole.
+#[test]
+fn gw8b_the_engine_is_spawned_suspended_assigned_then_resumed() {
+    for (main, flags) in [
+        ("instance_main", "creation_flags(CREATE_SUSPENDED)"),
+        (
+            "strata_main",
+            "creation_flags(CREATE_SUSPENDED | CREATE_NO_WINDOW)",
+        ),
+    ] {
+        let body = entry_fn(main);
+        let flagged = body
+            .find(flags)
+            .unwrap_or_else(|| panic!("{main} lacks {flags}"));
+        assert!(
+            flagged < body.find(".spawn()").expect("a spawn"),
+            "{main} flags the command after its spawn"
+        );
+    }
+    let glue = windows_glue();
+    let at = |want: &str| {
+        glue.find(want)
+            .unwrap_or_else(|| panic!("the Windows glue lacks `{want}`"))
+    };
+    let limited = at("SetInformationJobObject(\n");
+    let assigned = at("AssignProcessToJobObject(handle");
+    let resumed = at("resume(child.id())?;");
+    assert!(limited < assigned && assigned < resumed);
+    at("ResumeThread(");
 }
