@@ -90,19 +90,9 @@ No run in bench.db is on v0.9.0 or later. What was checked among the out-of-tree
 
 ## Next steps
 
-### 35. Download defects the user met on 2026-12-17
-
-- The catalogs (user, 2026-12-18) are built: CA1 to CA3 and LA1 to LA5 (see the commits; brief 116), the llama.cpp
-  +pai4 package installed on this node (user's go-ahead, 2026-12-18). Left: Strata's `catalog` field in `strata scan
-  --output json`, asked of its agent (2026-12-18); until it ships the notice stays generic. The designer's advice
-  (brief 116 review), taken: the unknown-architecture line on the configuration page (brief 122, slice 122a,
-  built); its Model profiles list half (122b) is not taken (2026-12-23: a new manager verb for one
-  muted line). Dropped: the Found list behind a disclosure for a build outside the catalog (a preference that reopens
-  CL116.9).
-
 ### 42. The order of work (user, 2026-12-23)
 
-After the release 2.99.8 (step 47) and the user's restart of the node: step 50 first, then close 13f, 35, 10 and 49, in this order. Every
+After the release 2.99.8 (step 47) and the user's restart of the node: step 50 first, then close 13f, 10 and 49, in this order (35 closed 2026-12-23). Every
 other step waits for the user. Remove this section when the list is done.
 
 ### 13f. A Settings menu for PAI's own components (user, 2026-12-04)
@@ -499,6 +489,8 @@ Waiting for a start, a measurement or upstream:
   - A smaller prompt chunk for UD-Q4_K_XL (the engine estimates about 40 GB read from the SSD for a 32k-token prompt with 8192).
   - Upstream issue 5949 proposes `HSA_USERPTR_FOR_PAGED_MEM=0` and `HSA_SVM_FOR_PAGED_MEM=0` as defaults on discrete cards: drop
     ours when it ships.
+  - The scan's `catalog` titles, asked of Strata's agent on 2026-12-18, not in v0.2.40: once a release has them, the notice about a build
+    outside the catalog names the supported ones by itself (built, CA1); until then it stays generic (step 35, closed).
   - Dropped: the choice of the model Strata keeps and its API key (instances, their profiles and the gateway's keys replace them),
     the licence texts of `engine/` (the packages here carry them), the old start script's Windows keys.
 
