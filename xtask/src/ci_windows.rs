@@ -1595,7 +1595,7 @@ fn s10e_the_strata_script_drives_the_whole_life_and_cleans_up() {
     let code = code_lines(&script).join("\n");
     for needle in [
         "CreateServerProfileNamed",
-        "backend cuda is not installed",
+        "strata-backend-not-installed",
         "CreateModelProfileInEngine",
         "CreateInstance",
         "'control', 'start'",

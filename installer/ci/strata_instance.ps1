@@ -144,7 +144,7 @@ try {
   # Server profile, model profile, instance profile, instance: the installed backend is hip alone.
   $server = Get-Accepted 'server profile created' @{ method = 'CreateServerProfileNamed'; engine = 'strata'; name = 'ci-strata'; from = '' }
   $serverFile = "strata/server@$server.ini"
-  Assert-Refused 'a backend that is not installed is refused' @{ method = 'WriteFile'; name = $serverFile; contents = "[Server]`nName = ci-strata`nBackend = cuda`n"; keep_api_key = $false } 'backend cuda is not installed'
+  Assert-Refused 'a backend that is not installed is refused' @{ method = 'WriteFile'; name = $serverFile; contents = "[Server]`nName = ci-strata`nBackend = cuda`n"; keep_api_key = $false } "strata-backend-not-installed$([char]0x1F)cuda"
   $null = Get-Accepted 'the installed backend is seen' @{ method = 'WriteFile'; name = $serverFile; contents = "[Server]`nName = ci-strata`nBackend = hip`nShutdownTimeout = 20`n"; keep_api_key = $false }
   $models = "$env:ProgramData\private-ai\models"
   $modelProfile = Get-Accepted 'model profile created' @{ method = 'CreateModelProfileInEngine'; engine = 'strata'; name = 'ci-mock'; from = ''; values = @{ pack = "$models\ci-strata\pack"; native = "$models\ci-strata\native.gguf" } }
@@ -158,7 +158,9 @@ try {
   $id = $created.id
   Expect 'the instance has an id and the port asked' ($id -match '^[0-9a-f]{8}$' -and $created.port -eq $port) "id '$id', port $($created.port)" -Fatal
   $list = Invoke-Pai 'pai lists the instances' 'instance', 'list'
-  Expect 'pai shows the Strata instance' ($list.Contains($id)) $list.Trim()
+  # `pai instance list` shows the label and the port, never the id.
+  $row = "(?m)^\s*ci-strata\s.*\b$port\b"
+  Expect 'pai shows the Strata instance' ($list -match $row) $list.Trim()
 
   # Start: its service, its account, /health.
   $null = Invoke-Pai 'pai starts it' 'control', 'start', '--instance', $id
@@ -255,7 +257,7 @@ try {
   Expect 'the service is gone' ([bool]$gone) "strata_$id"
   Expect 'the state is gone' (-not (Test-Path -LiteralPath $state)) $state
   $list = Invoke-Pai 'pai lists the instances after' 'instance', 'list'
-  Expect 'the record no longer names it' (-not $list.Contains($id)) $list.Trim()
+  Expect 'the record no longer names it' ($list -notmatch $row) $list.Trim()
   Expect 'llama.cpp''s services are untouched' ((Get-LlamaServices) -eq $llama) (Get-LlamaServices)
 } catch {
   $script:failed += 'the script'

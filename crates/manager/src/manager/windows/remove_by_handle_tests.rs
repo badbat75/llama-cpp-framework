@@ -251,13 +251,18 @@ impl Drop for Throwaway {
 /// running under its virtual account. Needs an elevated run.
 #[test]
 fn ns6w1_a_real_service_token_holds_the_five_sids() {
-    let (_dir, root) = root();
-    let groups = root.join("groups.csv");
+    // Not `root()`: the virtual account may not reach a folder in the runner's profile.
+    // Declared before the service, so it goes after it.
+    let dir = tempfile::Builder::new()
+        .prefix("pai-ns6w1-")
+        .tempdir_in(std::env::var("ProgramData").expect("ProgramData"))
+        .expect("a folder under ProgramData");
+    let groups = dir.path().join("groups.csv");
     let name = format!("pai-ns6w1-{}", std::process::id());
     let system = PathBuf::from(std::env::var("SystemRoot").expect("SystemRoot")).join("System32");
     // Not a service program: the SCM reports an error once it exits, after it wrote.
     let command = format!(
-        "{} /c {} /groups /fo csv /nh > {}",
+        "{} /c {} /groups /fo csv /nh > {} 2>&1",
         system.join("cmd.exe").display(),
         system.join("whoami.exe").display(),
         groups.display()
@@ -269,26 +274,36 @@ fn ns6w1_a_real_service_token_holds_the_five_sids() {
         .output()
         .expect("sc create");
     assert!(made.status.success(), "sc create: {made:?}");
+    // The account resolves only once its service exists.
+    icacls(dir.path(), &["/grant", &format!("{account}:(OI)(CI)M")]);
     let started = Command::new("sc.exe")
         .args(["start", &name])
         .output()
         .expect("sc start");
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
     let token = loop {
-        let text = std::fs::read_to_string(&groups).unwrap_or_default();
-        if text.ends_with('\n') {
+        let text = std::fs::read_to_string(&groups);
+        if text.as_ref().is_ok_and(|text| text.ends_with('\n'))
+            || std::time::Instant::now() >= deadline
+        {
             break text;
         }
-        assert!(
-            std::time::Instant::now() < deadline,
-            "no groups written: {started:?}"
-        );
         std::thread::yield_now();
     };
+    let config = Command::new("sc.exe")
+        .args(["qc", &name])
+        .output()
+        .expect("sc qc");
+    let why = format!(
+        "groups file: {token:?}\nsc start: {}\nsc qc: {}",
+        String::from_utf8_lossy(&started.stdout),
+        String::from_utf8_lossy(&config.stdout)
+    );
+    let token = token.unwrap_or_default();
     for sid in std::iter::once(ALL_SERVICES).chain(SERVICE_GROUPS) {
         assert!(
             token.contains(&format!("\"{sid}\"")),
-            "{sid} is not in {token}"
+            "{sid} is not there\n{why}"
         );
     }
 }
