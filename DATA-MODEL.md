@@ -358,7 +358,7 @@ one-minute transaction, a fourth with SH7. An older observer ignores them; each 
 - Tiers: the five above and 1 day for 366 days (UTC). An expired row is deleted at a commit.
 - `speed_cursor(id INTEGER PRIMARY KEY CHECK (id = 1), cursor TEXT, at INTEGER)`: the journal position (and its line's time in microseconds, used when the journal has dropped that entry) up to which the gateway's lines are in the sums, written in their transaction: no line lost, none counted twice. Without the row the observer reads the last 30 days again,
   into empty tables: cursor and sums are only ever dropped together.
-- `speed_marks(series INTEGER, at INTEGER, engine_version TEXT, settings TEXT)`, primary key (`series`, `at`) (SH7): the first answer after a change of either.
+- `speed_marks(series INTEGER, at INTEGER, engine_version TEXT, settings TEXT)`, primary key (`series`, `at`) (SH7): the values at the series' first answer, which is no mark, then at the first answer after each change of either; a mark's kind comes from comparing a row with the one before. Rows older than a year go, but the newest of them stays, as the value to compare with.
 - Never in it: text, a key or its id, a client, a single request's row.
 
 The last 5 minutes of the live charts are not here: they are in the gateway's memory and end with its process.

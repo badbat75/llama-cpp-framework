@@ -4959,13 +4959,22 @@ What is lost is real (529 of 1 777 above) but is mostly our own benchmarks, whic
 `GET /api/gateway/speeds?range=<r>[&config=<id>][&instance=<id>][&poll=1]`, `r` one of `5m`, `1h`, `4h`, `24h`, `7d`, `30d`, `1y`:
 
 ```json
-{"range": "24h", "step": 120, "configurations": [{"config": "4be1c09d", "name": "Swift", "engine": "strata", "instances": ["0f902a3d"],
-  "untimed": 0, "prefill": [{"t": 1798036080, "rate": 812.4, "context": 41200}, null],
-  "generation": [{"t": 1798036080, "rate": 44.0, "context": 39800}, null], "marks": []}]}
+{"range": "24h", "step": 120, "start": 1797949800, "configurations": [{"config": "4be1c09d", "name": "Swift", "engine": "strata", "instances": ["0f902a3d"],
+  "untimed": 0, "average": {"prefill": {"rate": 790.2, "context": 40100}, "generation": {"rate": 43.1, "context": 39000}},
+  "prefill": [{"t": 1798036080, "rate": 812.4, "context": 41200}, null],
+  "generation": [{"t": 1798036080, "rate": 44.0, "context": 39800}, null],
+  "marks": [{"t": 1798036101, "instance": "0f902a3d", "kind": "version", "version": "0.1.92"}, {"t": 1798020000, "instance": "0f902a3d", "kind": "settings", "version": null}]}]}
 ```
+(The point arrays are cut here.)
+
+- **`prefill` and `generation` hold one place for each step of the range**, oldest first, `null` where nothing ran: 60 at `5m`, 720 at `1h`, `4h`, `24h` and `30d`, 672 at `7d`, 366 at `1y`. `start` is the first place's time and the last place is the step still filling, so the range's ends are known with no point at all. Times are Unix seconds.
+- **`average`** is the range's sums divided, for the instances asked: tokens over seconds, and the context by its seconds, never the mean of the points. A phase with no work is `null`. At `5m` `average` is `null`: there are no sums there.
+- **`marks`**, newest first, those inside the range, empty until SH7 and at `5m`. `t` is the first answer after the change, `kind` is `settings` or `version`, `version` the new engine version as the package names it (`null` for `settings`). Both changed at once are two marks of one time. The first answer a series ever has is its starting point, not a mark.
+- **Which entries**: past `5m` the one asked, or an empty list when it has no series; with a series and no work in the range, the entry with its `null` places. At `5m` only the configurations with a point. `instances` names all of the configuration's, also with `instance=`; `untimed` counts the range's.
 
 - **One route, two holders.** `5m` is the gateway's memory (its admin socket gains the read `{"read": "speeds"}`, every configuration in one frame, `context` `null`); the others the observer's store (requests `Speeds` and `SpeedsList`, its framing and its refusals). One shape, so the live chart and the window share their code.
-- Past `5m`, `config` is required: a year of every configuration is not one answer. `GET /api/gateway/speeds/configurations` lists what there is to choose: `config`, `name`, `engine`, `instances`, `first`, `last`. The page tells a removed one by its absence from `/api/gateway/routes`, whose models gain `config`.
+- Past `5m`, `config` is required: a year of every configuration is not one answer. `GET /api/gateway/speeds/configurations` lists what there is to choose: `config`, `name`, `engine`, `instances`, `first`, `last`. The page tells a removed one by its absence from `/api/gateway/routes`, whose `paths[].models[].instances[]` each gain `config`
+  (on the instance, not the model: one served name can be two configurations). `first` and `last` are Unix seconds, of any good answer, one without timings included; the list opens with `current` and fails as the history does.
 - The bff judges the query before asking anybody, and rebuilds the answer field by field as in (3) above.
 
 | Answer | When |
@@ -5004,11 +5013,11 @@ and 1 day steps are worth it. The oldest lines go when journald needs their room
 - **SH2, the line** (`pai-gateway` `state.rs`, `line.rs`, `log.rs`, `lib.rs` for the routes' `config`; `pai-bff` `gateway_routes.rs`). Done when, with a fake engine: an answer's five timings and `config` are in its line, streamed or not; `usage` alone gives `config` and no timing; `5.0`, `-3` and a negative `_ms` are absent; a Shadow renamed while its answer runs keeps its id; the line holds no new text; `/metrics` unchanged.
 - **SH3, the observer keeps them** (`pai-core` new `speeds.rs` for the steps and the spread; `pai-manager` `observer/speeds.rs` new, `store.rs`, `manager.rs`). Done when: an answer ended at 10:00:12 with 900 tokens read in 3 s and 101 written in 10 s gives, in the 5 s steps, 300 tokens at 09:59:55 and 600 at 10:00:00 read, and 30, 50 and 20 written at 10:00:00, :05 and :10, so 300 t/s and 10 t/s;
   100 tokens in 1 s and 100 in 4 s in one step are 40 t/s, not 62.5; a stop between the read and the commit, and one after it, end in the same sums; a cursor the journal has dropped counts no line twice; a store of today opens with its `buckets` kept; a lost store is rebuilt from the given lines; the 129th series removes the most silent; expired rows go; a blocked `journalctl` leaves the 1 s samples on time.
-- **SH4, the history's route** (`pai-manager` `observer/mod.rs`; `pai-bff` new `gateway_speeds.rs`). Done when: the table of (7) row by row; two instances of one configuration answer one series of their sums, and `instance=` one; a step without work is `null`; `context` is weighted by time; `poll=1` leaves the idle limit where it was; the Windows build answers 503.
+- **SH4, the history's route** (`pai-manager` `observer/mod.rs`; `pai-bff` new `gateway_speeds.rs`). Done when: the table of (7) row by row; two instances of one configuration answer one series of their sums, and `instance=` one; a step without work is `null`, and each array has the places of (7), all `null` in a range with no work; 100 tokens in 1 s in one step and 100 in 4 s in another average 40 t/s; `context` is weighted by time; `poll=1` leaves the idle limit where it was; the Windows build answers 503.
 - **SH5, the live points** (`pai-gateway` `speed.rs`, `traffic.rs`, `line.rs`, `admin.rs`; `pai-bff` `gateway_speeds.rs`). Can go before SH3 and SH4. Done when, on a paused clock: with nobody watching, a request under way is read each 2 s and an idle or sleeping model never; two requests at 40 t/s give 40; one that reads beside one that writes gives both charts their own; an answer of 1 s fills its step at its end and does not touch a step with a live reading;
   silence is `null`; 60 points, the last still filling; after a restart they are empty; one configuration on two instances is one series. The live figures of (2b) and (2c) unchanged.
 - **SH6, the proof on this node** (sys-admin, after SH5's deploy; generations need the user's go-ahead). As GM4: one prompt, fixed seed, 1 000 tokens, through the gateway with its reading on and straight to the port with none, A B B A, three times, on each engine. Done when the medians are within A's own spread and 1 %; else a reading each 5 s while nobody watches.
-- **SH7, the marks** (`pai-manager` `manager/gateway.rs`, `observer/speeds.rs`; `pai-gateway` `line.rs`; `pai-bff`). Done when: a changed placement key marks after the restart and not before; a renamed Shadow or a new tag does not; a new engine version does; an unchanged restart does not.
+- **SH7, the marks** (accepted by the user, right after SH4) (`pai-manager` `manager/gateway.rs`, `observer/speeds.rs`; `pai-gateway` `line.rs`; `pai-bff`). Done when: a changed placement key marks after the restart and not before; a renamed Shadow or a new tag does not; a new engine version does, with its words; both at once give two; an unchanged restart and a series' first answer do not; a mark whose earlier value is older than the range is still told rightly.
 - **SH8, the page** (`fe`), after the designer's brief: the live charts after SH5, the window after SH4. **SH9, the past** (`tools/`), if the user wants it, after SH3.
 - Docs with SH4 and SH5: `crates/README.md` "The observer" and "The gateway", `crates/bff/README.md`, `fe/briefs/api-contract.md`, the routes of `docs/architecture/system.html`.
 
