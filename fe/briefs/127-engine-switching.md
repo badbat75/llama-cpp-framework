@@ -1,6 +1,6 @@
 # Brief 127: instances started on request, and instances that take turns (GW10)
 
-Criteria **GW10.1** to **GW10.31**; test names cite them so. No em-dashes. Design: `ARCHITECTURE.md`
+Criteria **GW10.1** to **GW10.34**; test names cite them so. No em-dashes. Design: `ARCHITECTURE.md`
 "Switching engines". Three sub-slices, each read on its own with sections 1 to 3: **GW10a** the API
 (section 3), **GW10b** the instance page (section 4), **GW10c** the tiles, the switch in progress and the
 gateway page (section 5). GW10b and GW10c ship only once the gateway obeys (GW7a): until then the texts
@@ -11,10 +11,11 @@ would promise what no request does.
 | Question | Decision and reason |
 | --- | --- |
 | Where it is set | **On the instance page only**, in a new section `On request` after Instance profile and before Address. The Overview tile shows it and its name leads there: Overview, tile, tick is 2 clicks, the limit of `fe/DESIGN.md` principle 7. Not on the tile: a tick there could stop other instances and has no room to say so. |
-| How instances become alternatives | **Tick the other instances, never type a word.** The page asks "Takes turns with" and lists the node's other instances; one Save sets the whole set, from any member's page. Two instances: open one, tick the other, tick the offer below, Save (4 clicks). NemoChonk on llama.cpp, NemoChonk and Swift on Strata: open one, two ticks, the offer, Save (5 clicks), nothing on the other two pages. With one word per instance it would be three pages and three identical words to type. |
+| How instances become alternatives | **Tick the other instances, never type a word.** The page asks "Takes turns with" and lists the node's other instances; one Save sets the whole set, from any member's page. Two instances: open one, Start on request, tick the other, tick the offer below, Save (5 clicks). NemoChonk on llama.cpp, NemoChonk and Swift on Strata: open one, Start on request, two ticks, the offer, Save (6 clicks), nothing on the other two pages. With one word per instance it would be three pages and three identical words to type. |
 | The words | "Start on request" beside "Start at boot" (the same kind of permission), and "Takes turns with". "Exclusive group" and the group's word are never shown. On purpose `pai` differs: `pai instance group <id> <word>` keeps the word, for scripts; the field's About names it (GW10.29). |
 | Two permissions, not one | Start on request says that requests may start **and stop** an instance; Takes turns with says which ones cannot run together. A request stops only what a request can bring back (user, 2026-12-23): an instance without Start on request is never stopped by one and, while it runs, keeps its alternatives from starting. The page says both sides of that block before Save. |
 | Both are needed for a pair to alternate | **Save turns offers, in one checkbox, to turn Start on request on for every instance of the set that lacks it**, named in its label (GW10.25). Without it each instance's own page must be opened, and turns saved without marks only block. **Not ticked beforehand**: the user's rule is that the mark is off until set, and it is a permission on other instances. It costs one click. |
+| Turns need Start on request | With Start on request off on this instance, no box can be newly ticked (user, 2026-12-23: turns make no sense then; GW10.32). Saved ticks stay, because they still protect: while this instance runs, no request starts one it cannot share the GPUs with. They can be unticked, so there is no dead end. A rule of this page alone: the API and `pai` keep accepting such a set. |
 | How it is written | Start on request writes at once, as Start at boot. Takes turns with has its own Save: it is a set, and its effect must be read before it is written. |
 | A switch in progress | A sentence under the state, on the three places that show the state. The State badge keeps the five real states: an instance that will stop once idle **is** running, and still takes requests. |
 
@@ -91,13 +92,13 @@ alert and re-read as `Boot` (`InstancePage.tsx`). The status line after a 200: `
 **GW10.8 Takes turns with.** A `fieldset`, legend `on-request-turns-label`, with one checkbox per other
 instance of the node, both engines, in the list's order, labelled by its Name (1.3.1). It starts ticked for the alternatives. Under
 a Name that has alternatives **outside** this instance's own group, `--muted` and named by the box's
-`aria-describedby`: `on-request-turns-already`, `{0}` their names joined.
+`aria-describedby`: `on-request-turns-already`, `{0}` their names joined. With Start on request off, GW10.32.
 
 **GW10.9 No other instance.** With no other instance, in place of the checkboxes and Save turns:
 `on-request-turns-alone`.
 
 **GW10.10 What requests do.** A `ul` (`role="list"`) labelled by the visible `on-request-effects-label`, computed from the **ticks as
-they are now**, saved or not, and from the marks, the offer of GW10.25 counting as given while it is ticked.
+they are now**, saved or not, and from the marks, the offer of GW10.25 counting as given, for the ticked instances, while it is ticked. "This one marked" is its own saved mark, never the offer. The table holds with the mark off too: `never`, and `blocks` while saved ticks remain.
 Items in this order, each only when its condition holds (T the ticked instances, TM those of T that are
 marked, TU those that are not; one whose mark is null is in neither, and then nothing is said of all of them: no "No other instance stops", no "requests can start each of them"):
 
@@ -118,8 +119,8 @@ It is not a live region: Save turns has `aria-describedby` on the `ul`, so it is
 The list comes **before** Save turns, drawn and in the DOM (1.3.2).
 
 **GW10.25 The offer.** Between the effects and Save turns, one checkbox labelled `on-request-turns-also`,
-`{0}` the names joined of the instances without the mark among T and this one, shown only while T and those are
-both not empty; not ticked at first, and unticked again when it goes away. Ticked, Save turns first sends
+`{0}` the names joined of the instances of T without the mark, never this one, shown only while this one is
+marked and those are not empty; not ticked at first, and unticked again when it goes away. Ticked, Save turns first sends
 `PUT .../turns` (left out when the set is unchanged), then, after its 204, `PUT .../start-on-request`
 `{"enabled": true}` for each named instance, one after the other in the list's order. Not atomic on purpose:
 a mark missing only blocks, and the offer then names what is left. If one fails, the rest are not sent:
@@ -127,11 +128,11 @@ alert `on-request-turns-also-failed`, `{0}` those left (after a 401, `session-en
 instances read again and the box still ticked, so Save turns retries.
 
 **GW10.11 Save turns.** `button.secondary` `on-request-turns-save`, `aria-disabled` while the ticks equal
-the saved set with the offer not ticked, or a write is open. It sends the ticked ids to `PUT .../turns`. No confirmation: nothing is
+the saved set with the offer not ticked, or a write is open. With Start on request off it is drawn as ever and works once a saved tick is taken off. It sends the ticked ids to `PUT .../turns`. No confirmation: nothing is
 stopped by the save itself. After the 204: status `on-request-turns-saved` with `{0}` T, `on-request-turns-saved-marked` when the offer was ticked, or
 `on-request-turns-none` with T empty; the instances are read again. Focus stays on the button.
 
-**GW10.12 Unsaved ticks.** They, and a ticked offer, join the page's unsaved-changes question, as the address does. A poll does
+**GW10.12 Unsaved ticks.** (Turning Start on request off: GW10.33.) They, and a ticked offer, join the page's unsaved-changes question, as the address does. A poll does
 not move an edited tick; with no edit, the ticks follow the poll. An instance that disappears loses its box.
 
 **GW10.13 Failures of Save turns.** `role="alert"` under the button, the ticks kept, the instances read
@@ -258,6 +259,28 @@ opened: click `main section#on-request fieldset[aria-labelledby$="-start-label"]
 At 1280 px both texts sit in the control column; no sideways scroll at 320 px. The states of GW10.23 stay as they
 are: none opens the title's About.
 
+**GW10.32 Ticking needs Start on request.** While this instance's mark is off, a turns box that is not in the
+**saved** set is `aria-disabled`: drawn inactive, still a Tab stop, pressing it changes nothing. A box in the saved set
+stays active, both to untick and to tick again before Save. While at least one box is inactive for this, one line
+`p.field-hint#on-request-turns-need-start`, `on-request-turns-need-start`, stands above the boxes, and each of those
+boxes names it in `aria-describedby`, after its `on-request-turns-already` line (1.3.1, 3.3.2). It is no live region.
+Not shown with no other instance (GW10.9), nor when every other instance is in the saved set.
+
+**GW10.33 Turning it on and off.** The rule follows the mark as the server answered it, not the click: after the 200
+that turns it on, the line goes and the boxes are active at once, before the list is read again; a failed write changes nothing. Turned off, here or
+elsewhere (the poll), saved ticks stay, saved ticks taken off and not saved stay off, and new ticks not saved go,
+with the offer; nothing is written to the turns. Focus stays on the Start on request box.
+
+**GW10.34 Clearing with it off.** Untick the saved ones, Save turns: one `PUT .../turns` with what is left, no
+`start-on-request`, then `on-request-turns-saved` or `on-request-turns-none` as GW10.11. The boxes saved off are
+then inactive and the line shows; focus stays on Save turns.
+
+UX check for these: new state `instance-on-request-off` (`turns=off`: the page's instance unmarked, in one group with
+NemoChonk Strata marked and Swift Strata unmarked, the Embedder outside), expecting the line, a ticked box without
+`aria-disabled`, and `on-request-effect-blocks`. `turns=unmarked` (`instance-on-request-offer-three`) changes: the page's
+instance is marked and **three** others, the Embedder included, are in its group without the mark, or the offer
+would not show or name three.
+
 Tests to amend: `OnRequest10b.test.tsx` GW10.5 (no About in the `h2`) and GW10.15 (two About stops). No new
 component, style or token; `HintToggle`, `Hint` and the `about` state leave `OnRequest.tsx`.
 
@@ -266,8 +289,8 @@ component, style or token; `HintToggle`, `Hint` and the `about` state leave `OnR
 | Key | English |
 | --- | --- |
 | `on-request-title` | `On request` |
-| `on-request-start-hint` | `Clients ask the gateway for a model by its name. With this ticked, a request for a model that no running instance serves can start this instance, if it has that model. The client waits while it starts.\nThe tick also lets requests stop this instance, but only to make room for one it takes turns with. Its next request starts it again.\nUnticked, no request starts or stops it. Start, Stop and Start at boot stay yours.\nIn pai: "pai instance gateway-start".` |
-| `on-request-turns-hint` | `Tick the instances that do not fit in the GPUs together with this one: requests then run only one of them at a time. Leave out those that can run beside it.\nWhen a client asks for a model of a stopped one, the server stops the running one and starts the other in its place. The running one is not cut off: it runs for at least 2 minutes, and goes on serving its own clients until it has nothing left to answer. The new request waits at most 15 minutes, then its client is told to try again later.\nThe one that stopped is not lost: the next request for one of its models brings it back, in the same way.\nA tick counts in both directions, so it shows on the other instance's page too, and all the ticked ones take turns with each other.\nTurns alone start and stop nothing: turn on Start on request for each of these instances. One without it is never stopped by a request, and while it runs no request can start the others.\nIn pai: "pai instance group".` |
+| `on-request-start-hint` | `Clients ask the gateway for a model by its name. With this ticked, a request for a model that no running instance serves can start this instance, if it has that model. The client waits while it starts.\nThe tick also lets requests stop this instance, but only to make room for one it takes turns with. Its next request starts it again.\nUnticked, no request starts or stops it, and no new turns can be set below. Start, Stop and Start at boot stay yours.\nIn pai: "pai instance gateway-start".` |
+| `on-request-turns-hint` | `Tick the instances that do not fit in the GPUs together with this one: requests then run only one of them at a time. Leave out those that can run beside it.\nWhen a client asks for a model of a stopped one, the server stops the running one and starts the other in its place. The running one is not cut off: it runs for at least 2 minutes, and goes on serving its own clients until it has nothing left to answer. The new request waits at most 15 minutes, then its client is told to try again later.\nThe one that stopped is not lost: the next request for one of its models brings it back, in the same way.\nA tick counts in both directions, so it shows on the other instance's page too, and all the ticked ones take turns with each other.\nTurns alone start and stop nothing, so a box can be ticked only with Start on request on, and the other instances need it on too. An instance without it is never stopped by a request, and while it runs no request can start the others. Turning it off here keeps the saved turns for that reason; untick them and save to end it.\nIn pai: "pai instance group".` |
 | `on-request-load-failed` | `Whether requests start this instance could not be read.` |
 | `on-request-start-label` | `Start on request` |
 | `on-request-start-toggle` | `start it when a client asks the gateway for one of its models` |
@@ -275,6 +298,7 @@ component, style or token; `HintToggle`, `Hint` and the `about` state leave `OnR
 | `on-request-start-off` | `Requests no longer start or stop this instance.` |
 | `on-request-turns-label` | `Takes turns with` |
 | `on-request-turns-already` | `Takes turns with {0}` |
+| `on-request-turns-need-start` | `To tick an instance here, first turn on Start on request.` |
 | `on-request-turns-alone` | `This node has no other instance.` |
 | `on-request-turns-save` | `Save turns` |
 | `on-request-turns-saved` | `Saved: this instance takes turns with {0}. Nothing was stopped.` |
@@ -318,5 +342,5 @@ In the two hints `\n` parts paragraphs, as `Hint` draws them. "2 minutes" is the
 - A note that the gateway is off: its page says it.
 - Windows, until its gateway ships (GW8): GW10.5 hides the section.
 
-Sources: WCAG 2.2, https://www.w3.org/TR/WCAG22/ (1.3.1, 1.3.2, 1.4.1, 1.4.4, 1.4.10, 2.4.3, 2.5.8, 3.2.2, 3.3.1,
+Sources: WCAG 2.2, https://www.w3.org/TR/WCAG22/ (1.3.1, 1.3.2, 1.4.1, 1.4.4, 1.4.10, 2.4.3, 2.5.8, 3.2.2, 3.3.1, 3.3.2,
 4.1.2, 4.1.3).

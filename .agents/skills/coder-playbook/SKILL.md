@@ -176,3 +176,4 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills". The 
 - Keep `<main>` the same React node with or without the shell: a remounted main breaks the session-end tests that hold it.
 - A layout rule on `main > *` or stronger also styles the in-page `<dialog>`: check its specificity against `.dialog`.
 - The designer's browser scripts live in the repo root's `build/ux-review/`, not in `fe/build/`.
+- While another slice's tester edits tests in the tree, prove no regression by running HEAD's tests against your production files in a worktree of your own.

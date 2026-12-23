@@ -577,7 +577,9 @@ for that metric with the history of its use.
 Covers: the web UI's On request section (brief 127). The user could not tell how "Takes turns with" works: each of the two fields gets
 its own About. Before the release 2.99.8.
 
-- Done when: the two fields' own texts explain them without the section's title.
+- With Start on request off no new turn can be ticked, and a line says why (user, 2026-12-23: turns make no sense without it); saved
+  turns stay, since they keep a request from starting an instance that does not fit beside this one.
+- Done when: the two fields' own texts explain them without the section's title, and the rule above holds on the page.
 
 ### 47. Release 2.99.8 (user, 2026-12-23)
 
