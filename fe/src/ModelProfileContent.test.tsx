@@ -504,7 +504,6 @@ test('2d.78: Tab on the model profile page goes skip link, banner, nav, the back
     // Brief 36 (NS3b.1): System follows Network; Gateway left Settings (78 GN.4).
     en('nav-settings-system'),
     // 13 N.6: About, last in the nav, before the page.
-    en('nav-logs'),
     en('nav-about'),
     ...pageTopTabStops(),
     ...CARD_TAB_STOPS,

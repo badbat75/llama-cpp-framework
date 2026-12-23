@@ -51,8 +51,6 @@ const NETWORK_ENTRY = en('nav-settings-network')
 const SYSTEM_ENTRY = en('nav-settings-system')
 /** Brief 78 (GN.1): the Gateway entry leads the node's nested list. */
 const GATEWAY_ENTRY = en('nav-node-gateway')
-/** Slice 13 (13 N.3): the last entry of the nav. */
-const LOGS = en('nav-logs')
 const ABOUT = en('nav-about')
 /** The host link's words when no name is read: the fallback (34 NL.3). */
 const HOST_LINK = en('nav-this-node')
@@ -266,7 +264,6 @@ test('5b.1 (17a.2, 26.1): signed in, the nav holds a Profiles group: a p#nav-pro
     ENTRY,
     NETWORK_ENTRY,
     SYSTEM_ENTRY,
-    LOGS,
     ABOUT,
   ])
   expect(
@@ -317,7 +314,6 @@ test('5b.1: the Profiles group shows whatever the instances read gives: loading,
     ENTRY,
     NETWORK_ENTRY,
     SYSTEM_ENTRY,
-    LOGS,
     ABOUT,
   ])
   cleanup()
@@ -369,7 +365,6 @@ test('5b.1: the Profiles group shows whatever the instances read gives: loading,
     ENTRY,
     NETWORK_ENTRY,
     SYSTEM_ENTRY,
-    LOGS,
     ABOUT,
   ])
 })

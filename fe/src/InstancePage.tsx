@@ -29,7 +29,7 @@ import { CheckboxField, GroupField } from './Field.tsx'
 import { Icon } from './Icon.tsx'
 import { addressOfRow } from './instanceAddress.ts'
 import { InstanceAddress } from './InstanceAddress.tsx'
-import { instanceLogHref, instanceProfileHref } from './route.ts'
+import { instanceProfileHref } from './route.ts'
 import { unfitText } from './unfit.ts'
 import { InstanceProfileSection } from './InstanceProfileSection.tsx'
 import {
@@ -69,6 +69,7 @@ import { alertText, TagsField } from './TagsField.tsx'
 import type { Runs } from './ServerForm.tsx'
 import type { Session, SignedOut } from './session.ts'
 import SignIn from './SignIn.tsx'
+import { LogLink } from './WindowLink.tsx'
 import { engineName, STRATA } from './engines.ts'
 import { StateShape, stateLabel } from './StateBadge.tsx'
 import { StaleLine, useStaleState } from './StaleState.tsx'
@@ -645,10 +646,10 @@ export default function InstancePage({
                   <StateShape state={instance.state} />
                   {t('instance-state', stateLabel(instance.state))}
                 </p>
-                <a className="instance-show-log" href={instanceLogHref(id)}>
-                  <Icon name="scroll-text" />
-                  {t('instance-show-log')}
-                </a>
+                <LogLink
+                  log={`instance/${encodeURIComponent(id)}`}
+                  words={t('instance-show-log')}
+                />
               </div>
               {/* The reason a failed instance gives (brief 67 SF.2): right
                   after the state it qualifies, before the stale-state region,

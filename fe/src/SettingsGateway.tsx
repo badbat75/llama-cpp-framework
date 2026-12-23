@@ -49,6 +49,7 @@ import { StaleLine, useStaleState } from './StaleState.tsx'
 import type { Session, SignedOut } from './session.ts'
 import { t } from './strings.ts'
 import { Value } from './Value.tsx'
+import { LogLink } from './WindowLink.tsx'
 
 type Gateway = {
   listen: Setting
@@ -1056,6 +1057,7 @@ function GatewayBody({
           <StateShape state={unit.state} />
           {stateLabel(unit.state)}
         </span>
+        <LogLink log="gateway" words={t('instance-show-log')} />
       </div>
       {/* The stale-state region (brief 63 SL1): always in the page, empty
           while the state is fresh (4.1.3). */}
@@ -1235,6 +1237,11 @@ export default function SettingsGateway({
       title={t('settings-gateway-title')}
       check={gatewayIn}
       onSignedOut={onSignedOut}
+      failed={
+        <p>
+          <LogLink log="gateway" words={t('instance-show-log')} />
+        </p>
+      }
     >
       {(gateway) => (
         <GatewayBody

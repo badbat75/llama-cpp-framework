@@ -120,6 +120,12 @@ const LOG_AT_END = `new Promise((done) => setTimeout(done, 200)).then(() => {
   if (box.scrollHeight - box.scrollTop - box.clientHeight <= 1)
     document.body.dataset.logAtEnd = ''
 })`
+// Marks the body when the log box ends at the window's bottom (129 LW129.16).
+const LOG_AT_BOTTOM = `new Promise((done) => setTimeout(done, 200)).then(() => {
+  const box = document.querySelector('.logs-box').getBoundingClientRect()
+  if (Math.abs(window.innerHeight - box.bottom) <= 1)
+    document.body.dataset.logAtBottom = ''
+})`
 // The label stub.py `list=many` gives the `default` row: a plain one with
 // spaces, the shape a name has when it is read.
 const OWNED_LABEL = 'Coding assistant'
@@ -6044,7 +6050,7 @@ const STATES = [
     hash: '#/settings/system',
     expect: [
       { selector: '#page-heading', text: S['settings-system-title'] },
-      { selector: 'main h2', count: 1 },
+      { selector: 'main h2', count: 2 },
       { selector: 'main fieldset', count: 1 },
       { selector: 'main dl.assets', absent: true },
       { selector: '#settings-models-dir-box:checked' },
@@ -6052,6 +6058,28 @@ const STATES = [
       { selector: '#settings-models-dir-save[aria-disabled="true"]' },
       { selector: '#settings-models-dir-note', count: 1 },
       { selector: '#settings-models-dir-outside a', text: 'Qwen3-27B' },
+    ],
+  },
+  {
+    // Brief 129 LW129.7: the Logs section, after the models folder.
+    name: 'settings-system-logs',
+    set: 'session=admin&settings=ok',
+    hash: '#/settings/system',
+    expect: [
+      { selector: 'main h2', text: S['settings-logs-title'] },
+      { selector: 'main a[href="#/logs/manager"]', text: S['settings-logs-manager'] },
+      { selector: 'main a[href="#/logs/web"]', text: S['settings-logs-web'] },
+      { selector: 'main a[href="#/logs/web"] .visually-hidden', text: S['logs-opens-window'] },
+    ],
+  },
+  {
+    // Brief 129 LW129.6: the gateway log's link in the Switch row.
+    name: 'settings-gateway-log',
+    set: 'session=admin&settings=ok',
+    hash: '#/settings/gateway',
+    expect: [
+      { selector: '.gateway-switch a[href="#/logs/gateway"]', text: S['instance-show-log'] },
+      { selector: 'a[href="#/logs/gateway"] .visually-hidden', text: S['logs-opens-window'] },
     ],
   },
   {
@@ -7199,26 +7227,53 @@ const STATES = [
     expect: [],
   },
   {
-    // Brief 71 (LV7U, fe/briefs/71-log-screen.md section 6): the log screen
-    // over its lines (`logs=lines`, the stub's LOG_LINES): the heading naming
-    // the log, the picker with the widest pill of the list (`list=many`), the
-    // box with the table's six lines, each a time cell and the text.
+    // Brief 71 (LV7U) as 129 LW129.8, .11 and .16 amend it: the log's window:
+    // the bar and the box alone, the box ending at the window's bottom. The
+    // stream is held quiet and open (`hold`: it never goes idle).
     name: 'logs-lines',
-    set: 'session=admin&list=many&logs=lines',
+    set: 'session=admin&list=many&logs=lines&logstream=held',
     hash: '#/logs/instance/default',
+    hold: true,
     expect: [
       { selector: '#page-heading', text: S['logs-title'].replace('{0}', OWNED_LABEL) },
-      { selector: '.logs-pick', text: LONG_LABEL, message: 'the 64-character name inside its pill' },
+      { selector: '.logs-bar' },
+      { selector: '.banner', absent: true },
+      { selector: '.nav', absent: true },
       { selector: '.logs-box' },
       { selector: '.log-line', count: 6, message: 'the six lines of LOG_LINES' },
+    ],
+    opens: [{ script: LOG_AT_BOTTOM }, { wait: 'body[data-log-at-bottom]' }],
+  },
+  {
+    // Brief 129 LW129.12: the 64-character name in the bar.
+    name: 'logs-long-name',
+    set: 'session=admin&list=many&logstream=held',
+    hash: `#/logs/instance/${MANY_ID}`,
+    hold: true,
+    expect: [
+      { selector: '#page-heading', text: LONG_LABEL },
+      { selector: '.logs-box' },
+    ],
+  },
+  {
+    // Brief 129 LW129.13: the filter filled: the count and the clear button.
+    name: 'logs-filter',
+    set: 'session=admin&logs=lines&logstream=held',
+    hash: '#/logs/instance/default',
+    hold: true,
+    expect: [{ selector: '.log-line' }],
+    opens: [
+      { fill: '#logs-filter', value: 'e', then: '.logs-count' },
+      { wait: `.logs-filter-row button:has-text("${S['logs-filter-clear']}")` },
     ],
   },
   {
     // Brief 71 section 6 (Truncated): `logs=truncated` answers the lines with
     // the flag on, the note first in the box.
     name: 'logs-truncated',
-    set: 'session=admin&logs=truncated',
+    set: 'session=admin&logs=truncated&logstream=held',
     hash: '#/logs/instance/default',
+    hold: true,
     expect: [
       { selector: '#page-heading', text: S['logs-title'].replace('{0}', DEFAULT_NAME) },
       { selector: '.logs-note', text: S['logs-truncated'] },
@@ -7229,8 +7284,9 @@ const STATES = [
     // Brief 71 section 6 (Empty log): `logs=empty` answers no lines, the
     // empty words in the box.
     name: 'logs-empty',
-    set: 'session=admin&logs=empty',
+    set: 'session=admin&logs=empty&logstream=held',
     hash: '#/logs/instance/default',
+    hold: true,
     expect: [
       { selector: '#page-heading', text: S['logs-title'].replace('{0}', DEFAULT_NAME) },
       { selector: '.logs-box .muted', text: S['logs-empty'] },
@@ -7243,7 +7299,7 @@ const STATES = [
     set: 'session=admin',
     hash: '#/logs/zzz',
     expect: [
-      { selector: '#page-heading', text: S['nav-logs'] },
+      { selector: '#page-heading', text: S['logs-window-unknown'] },
       { selector: 'main p', text: S['api-log-unknown'] },
     ],
   },
@@ -7298,7 +7354,7 @@ const STATES = [
     hold: true,
     expect: [
       { selector: '#page-heading', text: S['logs-title'].replace('{0}', DEFAULT_NAME) },
-      { selector: '.logs-tools button[aria-disabled="true"]', text: S['logs-download'] },
+      { selector: '.logs-bar button[aria-disabled="true"]', text: S['logs-download'] },
       { selector: '[role="status"]', text: S['logs-loading'] },
       { selector: 'main .logs-skeleton' },
     ],
@@ -7315,19 +7371,43 @@ const STATES = [
         selector: 'main a[href="#/logs/instance/default"]',
         text: S['instance-show-log'],
       },
+      { selector: 'main a[href="#/logs/instance/default"] .visually-hidden', text: S['logs-opens-window'] },
     ],
   },
   {
-    // Brief 71 LG.21 to LG.23: following, the switch On and the new lines at
-    // the box's end (`logstream=lines`, the stream held open).
+    // Brief 71 LG.21 to LG.23 as 129 LW129.17 amends them: On at arrival, the
+    // new lines at the box's end (`logstream=lines`, the stream held open).
     name: 'logs-follow',
     set: 'session=admin&logs=lines&logstream=lines',
     hash: '#/logs/instance/default',
+    hold: true,
     opens: [
-      { click: '#logs-follow', then: '#logs-follow:checked' },
       // Six lines of the tail, three of the stream.
       { wait: '.log-line >> nth=8' },
-      { wait: `.logs-status:has-text("${S['logs-follow-started']}")` },
+      { wait: '#logs-follow:checked' },
+      { script: LOG_AT_END },
+      { wait: 'body[data-log-at-end]' },
+    ],
+    expect: [{ selector: '#logs-follow' }, { selector: '.log-line' }],
+  },
+  {
+    // Brief 129 LW129.19: a hidden window with no animation frame still gets
+    // the late lines and stays at the end.
+    name: 'logs-follow-hidden',
+    set: 'session=admin&logs=many&logstream=late',
+    hash: '#/logs/instance/default',
+    hold: true,
+    opens: [
+      { wait: '.log-line' },
+      {
+        script: `Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+  document.dispatchEvent(new Event('visibilitychange'));
+  window.requestAnimationFrame = () => 0`,
+      },
+      // 84 lines of the tail, three of the stream.
+      { wait: '.log-line >> nth=86' },
+      { script: LOG_AT_END },
+      { wait: 'body[data-log-at-end]' },
     ],
     expect: [{ selector: '#logs-follow' }, { selector: '.log-line' }],
   },
@@ -7337,11 +7417,63 @@ const STATES = [
     name: 'logs-follow-jump',
     set: 'session=admin&logs=many&logstream=late',
     hash: '#/logs/instance/default',
+    hold: true,
     opens: [
-      { click: '#logs-follow', then: '.logs-status:not(:empty)' },
-      { script: "document.querySelector('.logs-box').scrollTop = 0" },
+      { wait: '.log-line' },
+      // Scrolled once the font is in and the lines have their height.
+      {
+        script: `document.fonts.ready.then(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))).then(() => {
+  document.querySelector('.logs-box').scrollTop = 0
+})`,
+      },
       { wait: `.logs-box + button:has-text("${S['logs-jump']}")` },
       { wait: `.logs-box + button:has-text("${S['logs-jump-count'].replace('{0}', '3')}")` },
+      { wait: '#logs-follow:not(:checked)' },
+    ],
+    expect: [{ selector: '#logs-follow' }, { selector: '.log-line' }],
+  },
+  {
+    // Brief 129 LW129.18a: a 10 px step up turns Follow off and the view stays.
+    name: 'logs-follow-small',
+    set: 'session=admin&logs=many&logstream=held',
+    hash: '#/logs/instance/default',
+    hold: true,
+    opens: [
+      { wait: '.log-line' },
+      {
+        script: `document.fonts.ready.then(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))).then(() => {
+  const box = document.querySelector('.logs-box')
+  box.scrollTop -= 10
+  setTimeout(() => {
+    if (Math.abs(box.scrollHeight - box.scrollTop - box.clientHeight - 10) <= 1)
+      document.body.dataset.logStayed = ''
+  }, 200)
+})`,
+      },
+      { wait: '#logs-follow:not(:checked)' },
+      { wait: 'body[data-log-stayed]' },
+    ],
+    expect: [{ selector: '#logs-follow' }, { selector: '.log-line' }],
+  },
+  {
+    // Brief 129 LW129.18d: the switch turns Follow on again, at the end.
+    name: 'logs-follow-switch',
+    set: 'session=admin&logs=many&logstream=late',
+    hash: '#/logs/instance/default',
+    hold: true,
+    opens: [
+      { wait: '.log-line' },
+      // Scrolled once the font is in and the lines have their height.
+      {
+        script: `document.fonts.ready.then(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))).then(() => {
+  document.querySelector('.logs-box').scrollTop = 0
+})`,
+      },
+      { wait: `.logs-box + button:has-text("${S['logs-jump-count'].replace('{0}', '3')}")` },
+      { click: '#logs-follow', then: '#logs-follow:checked' },
+      { wait: '.logs-box:not(:has(+ button))' },
+      { script: LOG_AT_END },
+      { wait: 'body[data-log-at-end]' },
     ],
     expect: [{ selector: '#logs-follow' }, { selector: '.log-line' }],
   },
@@ -7350,55 +7482,84 @@ const STATES = [
     name: 'logs-follow-gap',
     set: 'session=admin&logs=lines&logstream=gap',
     hash: '#/logs/instance/default',
-    opens: [
-      { click: '#logs-follow', then: '.log-gap' },
-      { wait: `.log-gap:has-text("${S['logs-gap']}")` },
-    ],
+    hold: true,
+    opens: [{ wait: `.log-gap:has-text("${S['logs-gap']}")` }],
     expect: [{ selector: '#logs-follow' }, { selector: '.log-line' }],
   },
   {
-    // Brief 71 LG.31: a stream that ends, and ends again after the reopen:
-    // Follow Off, the alert.
+    // Brief 129 LW129.21 to .23: a stream that ends and whose next try is
+    // refused: the strip, the switch still On.
     name: 'logs-follow-lost',
-    set: 'session=admin&logs=lines&logstream=lost',
+    set: 'session=admin&logs=lines&logstream=lost503',
     hash: '#/logs/instance/default',
+    hold: true,
     opens: [
-      { click: '#logs-follow', then: '.logs-alert:not(:empty)' },
-      { wait: `.logs-alert:has-text("${S['logs-follow-lost']}")` },
-      { wait: '#logs-follow:not(:checked)' },
+      { wait: `.logs-strip:has-text("${S['api-log-unavailable']}")` },
+      { wait: '#logs-follow:checked' },
     ],
     expect: [{ selector: '#logs-follow' }, { selector: '.log-line' }],
   },
   {
-    // Brief 71 LG.28: the session's two streams are taken (429).
+    // Brief 129 LW129.25: the session's streams are taken (429).
     name: 'logs-follow-full',
     set: 'session=admin&logs=lines&logstream=429',
     hash: '#/logs/instance/default',
     opens: [
-      { click: '#logs-follow', then: '.logs-alert:not(:empty)' },
-      { wait: `.logs-alert:has-text("${S['api-log-streams-full']}")` },
+      { wait: `.logs-strip:has-text("${S['api-log-streams-full']}")` },
+      { wait: '#logs-follow:checked' },
     ],
     expect: [{ selector: '#logs-follow' }, { selector: '.log-line' }],
+  },
+  {
+    // Brief 129 LW129.28: the session ended under the lines.
+    name: 'logs-session-ended',
+    set: 'session=admin&logs=lines&logstream=401',
+    hash: '#/logs/instance/default',
+    expect: [{ selector: '.log-line' }],
+    opens: [
+      { wait: `.logs-strip:has-text("${S['logs-session-ended']}")` },
+      { wait: `.logs-strip button:has-text("${S['session-sign-in']}")` },
+    ],
+  },
+  {
+    // Brief 129 LW129.28: the sign-in dialog over the log window, whole inside
+    // the window at 320 px too.
+    name: 'logs-sign-in-dialog',
+    set: 'session=admin&logs=lines&logstream=401',
+    hash: '#/logs/instance/default',
+    expect: [{ selector: '.log-line' }],
+    opens: [
+      { click: `.logs-strip button:has-text("${S['session-sign-in']}")`, then: 'dialog[open]' },
+      {
+        script: `const r = document.querySelector('dialog[open]').getBoundingClientRect()
+  if (r.left >= 0 && r.right <= document.documentElement.clientWidth)
+    document.body.dataset.dialogInside = ''`,
+      },
+      { wait: 'body[data-dialog-inside]' },
+    ],
   },
   {
     // Brief 71 LG.24: the reader at the end without having scrolled stays
     // there when the lines wrap anew (a late font).
     name: 'logs-follow-end-rewrap',
-    set: 'session=admin&logs=many',
+    set: 'session=admin&logs=many&logstream=held',
     hash: '#/logs/instance/default',
+    hold: true,
     opens: [
       { wait: '.log-line' },
       { script: "document.documentElement.style.fontSize = '150%'" },
       { script: LOG_AT_END },
       { wait: 'body[data-log-at-end]' },
+      { wait: '#logs-follow:checked' },
     ],
     expect: [{ selector: '.logs-box' }],
   },
   {
     // Brief 71 LG.24: the same when the filter is cleared.
     name: 'logs-follow-end-filter',
-    set: 'session=admin&logs=many',
+    set: 'session=admin&logs=many&logstream=held',
     hash: '#/logs/instance/default',
+    hold: true,
     opens: [
       { fill: '#logs-filter', value: 'offloaded', then: '.logs-status:not(:empty)' },
       // The browser clamps the short list's scroll before it is cleared.
@@ -7406,19 +7567,22 @@ const STATES = [
       { fill: '#logs-filter', value: '', then: '.log-line >> nth=83' },
       { script: LOG_AT_END },
       { wait: 'body[data-log-at-end]' },
+      { wait: '#logs-follow:checked' },
     ],
     expect: [{ selector: '.logs-box' }],
   },
   {
-    // Brief 71 LG.24: the same when the box changes size (a window resize).
+    // Brief 71 LG.24: the same when the window is resized.
     name: 'logs-follow-end-resize',
-    set: 'session=admin&logs=many',
+    set: 'session=admin&logs=many&logstream=held',
     hash: '#/logs/instance/default',
+    hold: true,
     opens: [
       { wait: '.log-line' },
-      { script: "document.querySelector('.logs-box').style.height = '12rem'" },
+      { height: 480 },
       { script: LOG_AT_END },
       { wait: 'body[data-log-at-end]' },
+      { wait: '#logs-follow:checked' },
     ],
     expect: [{ selector: '.logs-box' }],
   },
@@ -7628,6 +7792,11 @@ async function openedChain(page, state) {
     // late (a 401 in flight) did NOT happen.
     if (step.sleep !== undefined) {
       await page.waitForTimeout(step.sleep)
+      continue
+    }
+    // Brief 129: `height` resizes the viewport (`load` puts it back).
+    if (step.height !== undefined) {
+      await page.setViewportSize({ width: page.viewportSize().width, height: step.height })
       continue
     }
     if (step.scroll !== undefined) {

@@ -1002,9 +1002,12 @@ test('H1a.12 guard: the sizes that moved are the controls, and H2a draws with th
     '.logs-filter: min-width: 0',
     '.logs-filter-row input: min-height: var(--control-h)',
     '.logs-filter-row input: min-width: 0',
-    '.logs-picker li: min-width: 0',
-    '.logs-pick: min-height: 32px',
+    // Brief 129 (LW129.13, .16): the 32 px clear button and the box's floor;
+    // the picker's rules went with it.
+    '.logs-filter-row button: min-height: 32px',
+    '.logs-filter-row button: min-width: 32px',
     '.logs-status: min-height: 1lh',
+    '.logs-box: min-height: 10rem',
     '.log-line span: min-width: 0',
     // Brief 70 MT.26: the chart is a grid item that shrinks (a 256-character GPU
     // label wraps inside it), and the Figures summary is a 24 px target (MT.21).

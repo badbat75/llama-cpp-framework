@@ -432,8 +432,8 @@ test('H8a.2: the Overview link holds Icon house then its text, the Server profil
   }
   expect(
     nav.querySelectorAll('svg.icon').length,
-    'twelve icons in the nav: Overview, the host link (computer, 34 NL.2), the two instance links, Instance profiles, Server profiles, Model profiles, Network (36 NS3.1), System (36 NS3b.1) and the Gateway entry (waypoints, 78 GN.3), Logs (71 LG.2), About (20 N.5, N.8, N.9, 17a.2, 26.1)',
-  ).toBe(12)
+    'eleven icons in the nav: Overview, the host link (computer, 34 NL.2), the two instance links, Instance profiles, Server profiles, Model profiles, Network (36 NS3.1), System (36 NS3b.1) and the Gateway entry (waypoints, 78 GN.3), About (20 N.5, N.8, N.9, 17a.2, 26.1)',
+  ).toBe(11)
 })
 
 // ── H8a.3: the banner ─────────────────────────────────────────────────────
@@ -564,7 +564,7 @@ test.each([
   // nav draws eight: Overview, the host (computer, 34 NL.2), its two instances,
   // Instance profiles, Server profiles, Model profiles, Network (36 NS3.1),
   // About (as H8a.2).
-  { signed: 'in', options: {} as BffOptions, banner: 3, nav: 12 },
+  { signed: 'in', options: {} as BffOptions, banner: 3, nav: 11 },
   // 09 S1a.4: signed out there is no nav, so the nav has no icon to sweep and
   // the banner has the theme icon only.
   {

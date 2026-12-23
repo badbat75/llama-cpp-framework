@@ -175,3 +175,4 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills". The 
 - hyper does not poll a body while its write buffer is full: a stop that relies on a body ending needs a grace bound too.
 - Keep `<main>` the same React node with or without the shell: a remounted main breaks the session-end tests that hold it.
 - A layout rule on `main > *` or stronger also styles the in-page `<dialog>`: check its specificity against `.dialog`.
+- The designer's browser scripts live in the repo root's `build/ux-review/`, not in `fe/build/`.

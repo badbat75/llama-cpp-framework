@@ -1713,7 +1713,7 @@ test('1c.46a: Tab reaches Start, Stop, Restart (inactive ones included), then th
   expect(names.slice(0, 3)).toEqual([
     en('instance-back'),
     en('instance-name-edit'),
-    en('instance-show-log'),
+    `${en('instance-show-log')} ${en('logs-opens-window')}`,
   ])
   expect(names.slice(3, 6)).toEqual([
     en('run-start'),
@@ -1746,7 +1746,7 @@ test('1c.46a: Tab reaches Start, Stop, Restart (inactive ones included), then th
   ).toEqual([
     en('instance-back'),
     en('instance-name-edit'),
-    en('instance-show-log'),
+    `${en('instance-show-log')} ${en('logs-opens-window')}`,
     en('run-start'),
     en('run-stop'),
     en('run-restart'),

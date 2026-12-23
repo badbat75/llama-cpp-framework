@@ -1,11 +1,8 @@
-// The log screen (#/logs/<log>, fe/briefs/71-log-screen.md): part A, the
-// route, the heading naming the log, the picker of the node's four logs, the
-// instance page's link to its log, and the tail (LG.5 to LG.11: the read's
-// states, the box, the lines, the notes and the refusals); part B, the filter
-// and Download (LG.13 to LG.20: the field and its count, the Clear, the file
-// save and its refusals, the filter note); part C, Follow (LG.21 to LG.33:
-// the switch, the stream of logStream.ts, the reader's place, Jump to newest,
-// the gap row, the cap, the retry and the hidden tab).
+// A log's window (#/logs/<log>, fe/briefs/71-log-screen.md as
+// fe/briefs/129-log-window.md amends it): the bar (name, filter, Follow,
+// Download), the lines of the tail and of the stream of logStream.ts, the
+// filter, the download, the reader's place and the cap, and what Follow does
+// about a lost stream, a refused one and a session that ended.
 import {
   memo,
   useCallback,
@@ -17,6 +14,7 @@ import {
   useState,
   type ReactNode,
 } from 'react'
+import { flushSync } from 'react-dom'
 import {
   apiError,
   call,
@@ -27,6 +25,7 @@ import {
   type FileReply,
   type Reply,
 } from './api.ts'
+import { HintBox, HintTip, useHint } from './Hint.tsx'
 import { Icon } from './Icon.tsx'
 import {
   instanceName,
@@ -37,9 +36,9 @@ import {
 import { followLog, logLines, type LogLine } from './logStream.ts'
 import PageHeading from './PageHeading.tsx'
 import { ReadAgain, focusHeading } from './ReadAgain.tsx'
-import { logHref } from './route.ts'
-import type { SignedOut } from './session.ts'
-import { Box, Loading } from './Skeleton.tsx'
+import type { Session, SignedOut } from './session.ts'
+import { SignInDialog, useSignInDialog } from './SignIn.tsx'
+import { Loading } from './Skeleton.tsx'
 import { t } from './strings.ts'
 
 /** A row the box holds: a line, numbered for its key and with its local date
@@ -47,23 +46,35 @@ import { t } from './strings.ts'
 type Held = { n: number; time: string | null; text: string; day: string | null }
 type Item = Held | { n: number; gap: true }
 
-/** The most lines the page holds for one log (71 LG.29). */
+/** The most lines the page holds for one log (71 LG.29), and the most while
+ * the reader is away from the end (129 LW129.20). */
 const HELD_LINES = 2000
+const HELD_LINES_AWAY = 10_000
 
-/** How near its end the box counts as being at it (71 LG.24). */
-const END_SLACK_PX = 24
+/** How near its end a scroll of the reader's turns Follow on again, and how
+ * far from it the box still counts as at it: positions are fractional (129
+ * LW129.18). */
+const CATCH_END_PX = 24
+const AT_END_PX = 1
 
-const atEnd = (box: HTMLElement): boolean =>
-  box.scrollHeight - box.scrollTop - box.clientHeight <= END_SLACK_PX
+const fromEnd = (box: HTMLElement): number =>
+  box.scrollHeight - box.scrollTop - box.clientHeight
 
 /** The sizes a scroll position hangs on, null for a box that is not laid
  * out. */
 const sizeOf = (box: HTMLElement): string | null =>
   box.clientHeight > 0 ? `${box.scrollHeight} ${box.clientHeight}` : null
 
-/** A stream that ends again this soon after a reopen is lost (71 LG.31). */
-const LOST_WITHIN_MS = 30_000
-const REOPEN_AFTER_MS = 2_000
+/** The waits between tries (129 LW129.21, .22, .25): the first, the longest,
+ * the one after `log-streams-full`, and how long a stream stays open before
+ * the next wait is the first again. */
+const RETRY_MS = 2_000
+const RETRY_MAX_MS = 30_000
+const FULL_RETRY_MS = 30_000
+const SETTLED_MS = 30_000
+/** How often a followed window reads the tail again, so the session lives
+ * (129 LW129.31). */
+const KEEP_ALIVE_MS = 5 * 60_000
 
 /** The last row number given out: the rows' keys stay as lines are dropped. */
 let serial = 0
@@ -88,10 +99,13 @@ type Loaded = {
   cursor: string | null
 }
 
-/** The tail with more rows, the oldest dropped past the cap (71 LG.29). */
-function grown(tail: Loaded, more: Item[]): Loaded {
+/** The tail with more rows, the oldest lines dropped past `cap` (71 LG.29);
+ * a gap row is not counted. */
+function grown(tail: Loaded, more: Item[], cap: number): Loaded {
   const items = tail.items.concat(more)
-  let over = items.filter(isLine).length - HELD_LINES
+  let over = items.filter(isLine).length - cap
+  // Nothing to add or drop: the same tail, so no render.
+  if (more.length === 0 && over <= 0) return tail
   if (over <= 0) return { ...tail, items }
   let cut = 0
   while (over > 0) if (isLine(items[cut++]!)) over--
@@ -186,6 +200,15 @@ function lineTime(utc: string): string {
   })
 }
 
+/** The local time a stream was lost, HH:MM, 24 h (129 LW129.23). */
+function lostTime(at: number): string {
+  return new Date(at).toLocaleTimeString(undefined, {
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  })
+}
+
 /** The local date in long form, the date row's text (71 LG.9). */
 function lineDay(utc: string): string {
   return new Date(utc).toLocaleDateString(undefined, { dateStyle: 'full' })
@@ -255,111 +278,78 @@ function logRows(items: Item[]): ReactNode[] {
   return rows
 }
 
-/** True while the tab is not hidden (71 LG.32). */
-function useTabVisible(): boolean {
-  const [visible, setVisible] = useState(
-    () => document.visibilityState !== 'hidden',
-  )
-  useEffect(() => {
-    const changed = () => setVisible(document.visibilityState !== 'hidden')
-    document.addEventListener('visibilitychange', changed)
-    return () => document.removeEventListener('visibilitychange', changed)
-  }, [])
-  return visible
-}
-
 export default function LogScreen({
   log,
   store,
-  gatewayInstalled,
-  filterText,
-  onFilterText,
   onSignedOut,
+  onRenewed,
 }: {
-  /** The route's rest, null for the bare `#/logs`, which is rewritten in
-   * place to the first instance of the nav's list, else the manager's log
-   * (71 LG.1). */
-  log: string | null
-  /** The app's one instance list, read and watched as the nav's (71 LG.3,
-   * LG.4). */
+  /** The route's rest, e.g. `manager` or `instance/<id>`. */
+  log: string
+  /** The app's one instance list, read for an instance's name (71 LG.3). */
   store: InstancesStore
-  /** The gateway's installed state from the shell's one read (71 LG.4, the
-   * rule of 62 GE.1): null while that read is pending, when the picker holds
-   * its Gateway link back as the nav's entry does. */
-  gatewayInstalled: boolean | null
-  /** The filter text, kept by the shell (71 LG.16): the screen is keyed by the
-   * address, so a picker change remounts it, and the text has to outlive that
-   * remount, which the shell's state does. */
-  filterText: string
-  /** The filter field typed: the shell keeps the text (71 LG.14). */
-  onFilterText: (text: string) => void
   /** Raised when the tail's read answers 401 or 403 (71 LG.11, 09 S1b.1): the
    * app shows the sign-in in place. */
   onSignedOut: (reason: SignedOut) => void
+  /** A sign-in in the window's dialog (129 LW129.29). */
+  onRenewed: (session: Session) => boolean
 }) {
-  // undefined while the list is awaited; the answer or the error key after.
+  const known = knownLog(log)
   const [answer, setAnswer] = useState<InstancesAnswer | undefined>(undefined)
-  // The log the bare `#/logs` resolves to, once the list answers.
-  const [bare, setBare] = useState<string | null>(null)
-
   // The tail's read state (71 LG.6 to LG.11): null while the read is open,
-  // the answer after. A log change shows the new log's pending and never the
-  // last log's lines, so the state is adjusted during render, as the picker
-  // that follows the saved source does (OptionalPicker, 40 F.4).
-  const shownLog = log ?? bare
-  const [shown, setShown] = useState<string | null>(null)
+  // the answer after.
   const [tail, setTail] = useState<Tail | null>(null)
   // Whether the read on screen was a Read again: its refusal is an alert, an
   // arrival's a plain paragraph (71 LG.11, fe/DESIGN.md 6).
   const [retried, setRetried] = useState(false)
-  // Part B (71 LG.13 to LG.20). The filter text is the shell's (LG.16): the
-  // screen is keyed by the address and a picker change remounts it, so the
-  // text lives above it and is kept across logs, dropped with the page. The
-  // status line and the alert are written by the user's acts alone (LG.15,
-  // LG.18, LG.30): the filter's count or the download's done line in the
-  // status, a refused download's words in the alert.
+  // The filter text lives as long as the window's page (129 LW129.13). The
+  // status line and the alert are written by the user's acts and by coming
+  // back (129 LW129.15); the strip says the connection's state.
+  const [filterText, setFilterText] = useState('')
   const [status, setStatus] = useState('')
   const [alertText, setAlertText] = useState('')
+  const [note, setNote] = useState('')
+  // The session ended under the lines on screen (129 LW129.28).
+  const [sessionLost, setSessionLost] = useState(false)
   // A download in flight (71 LG.18): the button is aria-disabled while it
   // runs, and the ref guards the second press, whose onClick still runs on
   // an aria-disabled button.
   const [downloading, setDownloading] = useState(false)
   const inFlight = useRef(false)
   const fieldRef = useRef<HTMLInputElement>(null)
-  // Part C (71 LG.21 to LG.33). The switch, and the number of the first row
-  // that arrived after the reader left the end (LG.24, LG.25).
-  const [follow, setFollow] = useState(false)
+  // Follow (129 LW129.17, On at arrival): `follow` wants the stream, `paused`
+  // is the reader's scroll up, which keeps it open (LW129.18). The switch shows
+  // On with the first and without the second. `unseenFrom` numbers the first
+  // row that arrived while paused (LG.24, LG.25).
+  const [follow, setFollow] = useState(true)
+  const [paused, setPaused] = useState(false)
   const [unseenFrom, setUnseenFrom] = useState<number | null>(null)
-  const visible = useTabVisible()
   // The last cursor held (LG.22) and whether the next 200 is the user's to
   // hear of (LG.30).
   const cursorRef = useRef<string | null>(null)
   const announce = useRef(false)
-  // Whether the reader is at the end (LG.24): after a tail read, a Jump or a
-  // scroll of theirs to the end. While they are, the box goes back to its end
-  // whenever it or its rows change size. The sizes last seen tell a scroll of
-  // the reader's from one a change of size brought.
+  // What the running stream can be told from outside (LW129.28).
+  const streamRef = useRef<{ lose: () => void; wake: () => void } | null>(null)
+  // When this window last read the tail (LW129.31).
+  const readAt = useRef(0)
+  // Whether the switch shows On, known before the render that shows it. While
+  // it does, the box goes back to its end whenever it or its rows change size.
+  // The sizes last seen tell a scroll of the reader's from one a change of
+  // size brought.
   const atEndRef = useRef(true)
   const sizeRef = useRef<string | null>(null)
   // Where the box was last seen or put: a scroll of the reader's whose event
   // has not come yet shows against it.
   const topRef = useRef(0)
+  // How far from the end the last scroll event found the box.
+  const leftRef = useRef(0)
   const boxRef = useRef<HTMLDivElement | null>(null)
-  if (shown !== shownLog) {
-    setShown(shownLog)
-    setTail(null)
-    setRetried(false)
-    setFollow(false)
-    setUnseenFrom(null)
-  }
-  // A named log leaves no bare resolution behind (71 LG.1): the bare `#/logs`
-  // resolves again each time it is opened, so a past resolution must not flash
-  // the old log when the nav's Logs is clicked while a log shows.
-  if (log !== null && bare !== null) setBare(null)
+  const signIn = useSignInDialog('session-sign-in')
 
-  // The shared list, watched as the nav's is (the nav redraws with every
-  // answer, and so do the picker's names and the heading's).
+  // An instance's name is the nav list's (71 LG.3).
+  const isInstance = known && log.startsWith('instance/')
   useEffect(() => {
+    if (!isInstance) return
     let live = true
     const unwatch = store.watch((a) => {
       if (live) setAnswer(a)
@@ -371,36 +361,11 @@ export default function LogScreen({
       live = false
       unwatch()
     }
-  }, [store])
-
-  // The bare `#/logs` is rewritten in place, with no history entry (71 LG.1,
-  // as 05b 5b.8): the first instance of the nav's order, or the manager's log
-  // when the nav holds no instance, the list failed or answered none.
-  useEffect(() => {
-    if (log !== null) return
-    let live = true
-    void store.read().then((a) => {
-      if (!live) return
-      const first = Array.isArray(a) ? a[0] : undefined
-      const rest = first === undefined ? 'manager' : `instance/${first.id}`
-      history.replaceState(
-        null,
-        '',
-        `${window.location.pathname}${window.location.search}${logHref(rest)}`,
-      )
-      setBare(rest)
-    })
-    return () => {
-      live = false
-    }
-  }, [log, store])
+  }, [store, isInstance])
 
   // The arrival focus (fe/DESIGN.md 2.3, 16 17a.1): the page gives its h1 the
-  // focus when it opens. The bare #/logs' h1 comes with the list's answer, so
-  // the effect follows the log the screen shows, and it moves the focus only
-  // while nothing else holds it: a reader who has moved on keeps their place.
+  // focus when it opens, only while nothing else holds it.
   useEffect(() => {
-    if (shownLog === null) return
     const heading = document.getElementById('page-heading')
     const active = document.activeElement
     if (
@@ -408,10 +373,10 @@ export default function LogScreen({
       (active === null || active === document.body || active === heading)
     )
       heading.focus()
-  }, [shownLog])
+  }, [])
 
   // The read's number: a read that answers after a newer one started is
-  // dropped, so a log picked while a read is open never shows the old log.
+  // dropped.
   const seq = useRef(0)
 
   /** The answer on screen: the session's end signs the app out (71 LG.11),
@@ -424,7 +389,9 @@ export default function LogScreen({
         if (r.kind === 'loaded') {
           cursorRef.current = r.cursor
           atEndRef.current = true
+          setPaused(false)
           setUnseenFrom(null)
+          setStatus((now) => (now === t('logs-follow-paused') ? '' : now))
         }
         setTail(r)
       }
@@ -432,25 +399,25 @@ export default function LogScreen({
     [onSignedOut],
   )
 
-  // The tail is read at arrival and at every picker change (71 LG.6), once
-  // per log; Read again repeats it (71 LG.11).
+  // The tail is read at arrival (71 LG.6); Read again repeats it (71 LG.11).
   useEffect(() => {
-    if (shownLog === null || !knownLog(shownLog)) return
+    if (!known) return
     const n = ++seq.current
-    void readTail(shownLog).then((r) => {
+    readAt.current = Date.now()
+    void readTail(log).then((r) => {
       if (n === seq.current) apply(r)
     })
-  }, [shownLog, apply])
+  }, [log, known, apply])
 
   /** Read again (71 LG.11): the tail is read again, back to the loading
    * state, and the focus lands on the h1 once the answer is on screen, as
    * every Read again does (ReadAgain). */
   const readAgain = (): Promise<void> => {
-    if (shownLog === null) return Promise.resolve()
     setTail(null)
     setRetried(true)
     const n = ++seq.current
-    return readTail(shownLog).then((r) => {
+    readAt.current = Date.now()
+    return readTail(log).then((r) => {
       if (n !== seq.current) return
       apply(r)
       if (r.kind !== 'ended' && r.kind !== 'revoked') focusHeading()
@@ -463,113 +430,234 @@ export default function LogScreen({
     topRef.current = box.scrollTop
   }, [])
 
-  // The stream (71 LG.22 to LG.33): open while the switch is On and the tab is
-  // shown; the cleanup aborts it, which frees the session's stream slot.
+  /** The reader scrolled up (LW129.18a): Follow shows Off, the view stays. */
+  const pause = useCallback(() => {
+    atEndRef.current = false
+    announce.current = false
+    setPaused(true)
+    setStatus(t('logs-follow-paused'))
+  }, [])
+
+  // The stream (71 LG.22 to LG.33, 129 LW129.17 to .32): one loop while the
+  // switch is On and the tail is held, hidden or not; the cleanup aborts it,
+  // which frees the session's stream slot.
+  const loaded = tail?.kind === 'loaded'
   useEffect(() => {
-    if (!follow || !visible || shownLog === null) return
-    const log = shownLog
+    if (!follow || !loaded) return
     const stopped = new AbortController()
     const { signal } = stopped
-    let wait: ReturnType<typeof setTimeout> | undefined
+    let attempt: AbortController | null = null
+    let resume: (() => void) | null = null
+    let timer: ReturnType<typeof setTimeout> | undefined
+    // A session that ended waits for a sign-in, not for a time.
+    let lost = false
+    // Whether the strip says something, which an open then ends out loud.
+    let said = false
+    let openedAt: number | null = null
+    let downAt: number | null = null
+    let delay = RETRY_MS
+    let badCursor = false
+    let reading = false
 
-    /** The switch back to Off, with the reason in the alert (LG.28). */
+    const wake = () => resume?.()
+    const lose = () => {
+      lost = true
+      said = true
+      setNote('')
+      setSessionLost(true)
+    }
+    streamRef.current = {
+      lose: () => {
+        lose()
+        attempt?.abort()
+        wake()
+      },
+      wake,
+    }
+
+    /** Waits `ms`, or for ever, or until woken. */
+    const wait = (ms: number | null) =>
+      new Promise<void>((done) => {
+        resume = () => {
+          clearTimeout(timer)
+          resume = null
+          done()
+        }
+        if (ms !== null) timer = setTimeout(resume, ms)
+      })
+
+    const online = () => {
+      if (!lost) wake()
+    }
+    const focused = () => {
+      if (lost) wake()
+    }
+    const shown = () => {
+      if (document.visibilityState === 'visible') wake()
+    }
+    window.addEventListener('online', online)
+    window.addEventListener('focus', focused)
+    document.addEventListener('visibilitychange', shown)
+
+    /** A final answer (LW129.26): the switch Off, the reason in the alert. */
     const off = (words: string) => {
+      atEndRef.current = false
       setFollow(false)
+      setPaused(false)
       setUnseenFrom(null)
+      setNote('')
       setAlertText(words)
       // The line that says Follow runs is no longer so.
-      setStatus((now) => (now === t('logs-follow-started') ? '' : now))
+      setStatus((now) =>
+        now === t('logs-follow-started') || now === t('logs-follow-paused')
+          ? ''
+          : now,
+      )
     }
     /** Appends rows, keeping the reader's place (LG.24). */
     const append = (more: Item[]) => {
       const el = boxRef.current
       if (
         el !== null &&
-        el.scrollTop < topRef.current &&
-        !atEnd(el) &&
+        atEndRef.current &&
+        fromEnd(el) > AT_END_PX &&
         (sizeRef.current === null || sizeRef.current === sizeOf(el))
       )
-        atEndRef.current = false
+        pause()
       const first = more[0]
       if (!atEndRef.current && first !== undefined)
         setUnseenFrom((n) => n ?? first.n)
-      setTail((now) => (now?.kind === 'loaded' ? grown(now, more) : now))
+      const cap = atEndRef.current ? HELD_LINES : HELD_LINES_AWAY
+      setTail((now) => (now?.kind === 'loaded' ? grown(now, more, cap) : now))
+    }
+    /** A followed window keeps its session (LW129.31): a chunk, 5 minutes
+     * after the last tail read, sends one more and drops its lines. */
+    const keepAlive = () => {
+      if (reading || Date.now() - readAt.current < KEEP_ALIVE_MS) return
+      reading = true
+      readAt.current = Date.now()
+      call(`/api/logs/${log}`)
+        .then((reply) => {
+          if (!signal.aborted && sessionRevoked(reply)) onSignedOut('revoked')
+        })
+        .catch(() => undefined)
+        .finally(() => {
+          reading = false
+        })
     }
 
     async function run(): Promise<void> {
-      let badCursor = false
-      // When the last lost stream ended, and whether this request reopens one.
-      let endedAt: number | null = null
-      let reopening = false
       for (;;) {
-        const end = await followLog(log, cursorRef.current, signal, {
+        attempt = new AbortController()
+        openedAt = null
+        const end = await followLog(log, cursorRef.current, attempt.signal, {
           open: () => {
             badCursor = false
-            reopening = false
+            lost = false
+            downAt = null
+            openedAt = Date.now()
             if (announce.current) setStatus(t('logs-follow-started'))
+            else if (said) setStatus(t('logs-reconnected'))
             announce.current = false
+            said = false
+            setNote('')
+            setSessionLost(false)
           },
           lines: (lines, cursor) => {
             if (cursor !== null) cursorRef.current = cursor
             append(held(lines))
           },
           gap: () => append([{ n: serial++, gap: true }]),
+          chunk: keepAlive,
         })
         if (signal.aborted) return
+        if (lost && attempt.signal.aborted) {
+          await wait(null)
+          if (signal.aborted) return
+          continue
+        }
+        let full = false
+        let words: string | null = null
         if (end.kind === 'refused') {
           const { reply } = end
-          if (sessionEnded(reply)) return onSignedOut('ended')
-          if (sessionRevoked(reply)) return onSignedOut('revoked')
-          const key = apiError(reply.body)?.key
-          if (reply.status === 400 && key === 'log-bad-cursor') {
-            if (badCursor) return off(t('logs-follow-failed'))
-            // The journal no longer holds the cursor: the tail anew (LG.27).
-            badCursor = true
-            const r = await readTail(log)
+          if (sessionEnded(reply)) {
+            lose()
+            await wait(null)
             if (signal.aborted) return
-            if (r.kind !== 'loaded') {
-              if (r.kind === 'ended' || r.kind === 'revoked') return apply(r)
-              return off(t('logs-follow-failed'))
-            }
-            apply(r)
             continue
           }
-          if (reopening) return off(t('logs-follow-lost'))
-          if (reply.status === 429 && key === 'log-streams-full')
-            return off(t('api-log-streams-full'))
-          if (reply.status === 503 && key === 'log-unavailable')
-            return off(t('api-log-unavailable'))
+          if (sessionRevoked(reply)) return onSignedOut('revoked')
+          const key = apiError(reply.body)?.key
           if (reply.status === 404 && key === 'log-unknown')
             return off(t('api-log-unknown'))
-          return off(t('logs-follow-failed'))
+          if (reply.status === 400 && key === 'log-bad-cursor' && !badCursor) {
+            // The journal no longer holds the cursor: the tail anew (LG.27).
+            badCursor = true
+            readAt.current = Date.now()
+            const r = await readTail(log)
+            if (signal.aborted) return
+            if (r.kind === 'revoked') return apply(r)
+            if (r.kind === 'loaded') {
+              apply(r)
+              continue
+            }
+          }
+          full = reply.status === 429 && key === 'log-streams-full'
+          if (full) words = t('api-log-streams-full')
+          else if (reply.status === 503 && key === 'log-unavailable')
+            words = t('api-log-unavailable')
         }
-        if (end.kind === 'failed')
-          return off(t(reopening ? 'logs-follow-lost' : 'logs-follow-failed'))
-        if (endedAt !== null && Date.now() - endedAt < LOST_WITHIN_MS)
-          return off(t('logs-follow-lost'))
-        endedAt = Date.now()
-        await new Promise((resolve) => {
-          wait = setTimeout(resolve, REOPEN_AFTER_MS)
-        })
+        badCursor = false
+        lost = false
+        if (openedAt !== null && Date.now() - openedAt >= SETTLED_MS)
+          delay = RETRY_MS
+        downAt ??= Date.now()
+        // A stream that was open and ended is tried again with nothing said.
+        if (end.kind !== 'ended') {
+          said = true
+          setSessionLost(false)
+          setNote(words ?? t('logs-reconnecting', lostTime(downAt)))
+        }
+        await wait(full ? FULL_RETRY_MS : delay)
         if (signal.aborted) return
-        reopening = true
+        if (!full) delay = Math.min(delay * 2, RETRY_MAX_MS)
       }
     }
     void run()
     return () => {
       stopped.abort()
-      clearTimeout(wait)
+      attempt?.abort()
+      clearTimeout(timer)
+      streamRef.current = null
+      window.removeEventListener('online', online)
+      window.removeEventListener('focus', focused)
+      document.removeEventListener('visibilitychange', shown)
     }
-  }, [follow, visible, shownLog, apply, onSignedOut])
+  }, [follow, loaded, log, apply, pause, onSignedOut])
 
   /** The switch (LG.22, LG.33): inactive until the tail's cursor is held. */
   function toggleFollow(on: boolean): void {
     if (tail?.kind !== 'loaded') return
+    setAlertText('')
+    if (on && paused) return resume()
     announce.current = on
     setFollow(on)
-    setUnseenFrom(null)
-    setAlertText('')
+    setNote('')
     setStatus(on ? '' : t('logs-follow-stopped'))
+    if (on) goToEnd()
+    else atEndRef.current = false
+  }
+
+  /** The sign-in of the window's dialog (LW129.29): on from where it was, the
+   * focus on the lines. */
+  function signedInAgain(session: Session): void {
+    flushSync(() => {
+      onRenewed(session)
+      setSessionLost(false)
+    })
+    signIn.close()
+    boxRef.current?.focus()
+    streamRef.current?.wake()
   }
 
   // However Jump leaves (Follow ended, the box scrolled to its end by hand),
@@ -581,15 +669,30 @@ export default function LogScreen({
     [],
   )
 
-  /** Jump to newest (LG.25): the box to its end, and the focus on it, as the
-   * button leaves. */
-  function jump(): void {
-    const el = boxRef.current
-    if (el === null) return
+  /** The box to its end at once: nothing is new, and the lines held past the
+   * cap while the reader was away go (LW129.20). */
+  function goToEnd(): void {
     atEndRef.current = true
-    toBottom(el)
+    setPaused(false)
     setUnseenFrom(null)
-    el.focus()
+    setTail((now) =>
+      now?.kind === 'loaded' ? grown(now, [], HELD_LINES) : now,
+    )
+    if (boxRef.current !== null) toBottom(boxRef.current)
+  }
+
+  /** Follow on again after the reader's scroll up, the stream still the same
+   * one (LW129.18c to e). */
+  function resume(): void {
+    goToEnd()
+    setStatus(t('logs-follow-started'))
+  }
+
+  /** Jump to newest (LG.25): Follow on again, and the focus on the box, as
+   * the button leaves. */
+  function jump(): void {
+    resume()
+    boxRef.current?.focus()
   }
 
   // The lines the filter lets through (71 LG.14): the text, lowercased,
@@ -629,7 +732,7 @@ export default function LogScreen({
    * count goes to the status, as typed, no Enter, no delay; nothing moves the
    * focus. */
   function typed(text: string): void {
-    onFilterText(text)
+    setFilterText(text)
     setStatus(filterCount(text))
   }
 
@@ -646,11 +749,11 @@ export default function LogScreen({
    * words in the alert; the session's end signs the app out. The lines on
    * screen are untouched, and the focus stays on the button. */
   async function downloadLog(): Promise<void> {
-    if (shownLog === null || tail === null || tail.kind !== 'loaded') return
+    if (tail === null || tail.kind !== 'loaded') return
     if (inFlight.current) return
-    const log = shownLog
     inFlight.current = true
     setDownloading(true)
+    setAlertText('')
     let reply: FileReply
     try {
       reply = await callFile(`/api/logs/${log}/download`)
@@ -663,7 +766,9 @@ export default function LogScreen({
     inFlight.current = false
     setDownloading(false)
     if (sessionEnded(reply)) {
-      onSignedOut('ended')
+      // The lines stay (LW129.28): only the sign-in is asked for.
+      if (streamRef.current === null) setSessionLost(true)
+      else streamRef.current.lose()
       return
     }
     if (sessionRevoked(reply)) {
@@ -731,231 +836,189 @@ export default function LogScreen({
     [toBottom],
   )
 
-  /** A scroll of the reader's says whether they are at the end; one that
-   * comes with a changed size is the browser's and says nothing. */
+  /** A scroll of the reader's turns Follow off when it leaves the end, and on
+   * again when it goes towards the end and stops near it (LW129.18). One that
+   * comes with a changed size is the browser's: the box stays followed. */
   function scrolled(box: HTMLDivElement): void {
     const seen = sizeRef.current
+    // Both: scroll anchoring moves the box down without bringing it nearer.
+    const nearer =
+      box.scrollTop > topRef.current && fromEnd(box) < leftRef.current
+    leftRef.current = fromEnd(box)
     sizeRef.current = sizeOf(box)
     topRef.current = box.scrollTop
-    if (seen !== null && seen !== sizeRef.current) return
-    atEndRef.current = atEnd(box)
-    if (atEndRef.current) setUnseenFrom(null)
+    if (seen !== null && seen !== sizeRef.current) {
+      if (atEndRef.current) toBottom(box)
+    } else if (atEndRef.current) {
+      if (fromEnd(box) > AT_END_PX) pause()
+    } else if (paused && nearer && fromEnd(box) <= CATCH_END_PX) resume()
   }
 
-  if (shownLog === null) {
-    // The bare route resolves to a log once the list answers (71 LG.1).
-    return <Loading text={t('logs-loading')} shape={<Box />} />
-  }
-
-  const known = knownLog(shownLog)
   const instances = Array.isArray(answer) ? answer : null
-  const title = known
-    ? t('logs-title', logName(shownLog, instances))
-    : t('nav-logs')
+  const name = known ? logName(log, instances) : ''
+  const title = known ? t('logs-title', name) : t('logs-window-unknown')
 
-  // The filter field and the Download note exist only over a log with lines
-  // (71 LG.13, LG.20): no filter over nothing, and no note over a field that
-  // is not there.
+  // The filter exists only over a log with lines (71 LG.13): no filter over
+  // nothing. While it holds text the Download says it saves the whole log.
   const filterable = tail?.kind === 'loaded' && tail.items.some(isLine)
   const filtering = filterable && filterText !== ''
+  const downloadBox = useRef<HTMLSpanElement>(null)
+  const tipRef = useRef<HTMLSpanElement>(null)
+  const hint = useHint(filtering, downloadBox)
 
-  // The Follow switch (71 LG.21): its label, the switch and its word are one
-  // item of the toolbar; aria-disabled while there is no tail to follow from.
-  const followSwitch = (
-    <span className="check">
-      <label htmlFor="logs-follow">{t('logs-follow')}</label>
-      <input
-        type="checkbox"
-        role="switch"
-        id="logs-follow"
-        checked={follow}
-        aria-disabled={tail?.kind !== 'loaded' || undefined}
-        onChange={(e) => toggleFollow(e.target.checked)}
-      />
-      <span aria-hidden="true">
-        {follow ? t('logs-follow-on') : t('logs-follow-off')}
-      </span>
-    </span>
-  )
+  // A log that is not one of this node's, or that the tail says is not kept
+  // (LW129.10).
+  if (!known || tail?.kind === 'unknown')
+    return (
+      <>
+        <div className="logs-bar">
+          <PageHeading text={title} title={title} />
+        </div>
+        <p className="logs-message">{t('api-log-unknown')}</p>
+        <p>
+          <a href="#/">{t('not-found-home')}</a>
+        </p>
+      </>
+    )
 
-  // The Download button (71 LG.17, LG.18): the toolbar row's last control,
-  // its icon aria-hidden, and aria-disabled, never disabled, so the focus
-  // stays, while the tail is pending or a download runs. While the filter
-  // holds text, the note under the row is its description (LG.20).
-  const downloadButton = (
-    <button
-      type="button"
-      className="secondary"
-      aria-disabled={tail === null || downloading ? true : undefined}
-      aria-describedby={filtering ? 'logs-download-note' : undefined}
-      onClick={() => void downloadLog()}
-    >
-      <Icon name="download" />
-      {downloading ? t('logs-download-pending') : t('logs-download')}
-    </button>
-  )
+  const strip = sessionLost ? t('logs-session-ended') : note
+  // The tail's read is open or answered with lines: the bar has its controls.
+  const usable = tail === null || tail.kind === 'loaded'
 
   return (
     <>
-      <PageHeading text={title} />
-      <p className="intro">{t('logs-intro')}</p>
-      {/* The picker holds back until the instance list and the shell's gateway
-          read have both answered (71 LG.4): the row shows all the logs at
-          once, and a row that grows entries as the reads land would move
-          under the pointer. */}
-      {answer !== undefined && gatewayInstalled !== null && (
-        <nav className="logs-picker" aria-label={t('logs-picker')}>
-          <ul>
-            {instances?.map((i) => (
-              <li key={i.id}>
-                <a
-                  className="logs-pick"
-                  href={logHref(`instance/${i.id}`)}
-                  aria-current={
-                    shownLog === `instance/${i.id}` ? 'page' : undefined
+      <div className="logs-bar">
+        <PageHeading text={title} title={title} />
+        {filterable && (
+          <div className="logs-filter">
+            <label htmlFor="logs-filter">{t('logs-filter-label')}</label>
+            <div className="logs-filter-row">
+              <Icon name="search" />
+              <input
+                ref={fieldRef}
+                id="logs-filter"
+                type="search"
+                autoComplete="off"
+                spellCheck={false}
+                value={filterText}
+                onChange={(e) => typed(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape' && filterText !== '') {
+                    e.preventDefault()
+                    typed('')
                   }
-                  // The name is one line with an ellipsis past 16rem (71 LG.4,
-                  // as the nav, brief 37): the title holds it whole.
-                  title={instanceName(i)}
+                }}
+              />
+              {filterText !== '' && (
+                <button
+                  type="button"
+                  className="secondary"
+                  onClick={clearFilter}
                 >
-                  {instanceName(i)}
-                </a>
-              </li>
-            ))}
-            {gatewayInstalled && (
-              <li>
-                <a
-                  className="logs-pick"
-                  href={logHref('gateway')}
-                  aria-current={shownLog === 'gateway' ? 'page' : undefined}
-                >
-                  {t('logs-name-gateway')}
-                </a>
-              </li>
-            )}
-            <li>
-              <a
-                className="logs-pick"
-                href={logHref('manager')}
-                aria-current={shownLog === 'manager' ? 'page' : undefined}
-              >
-                {t('logs-name-manager')}
-              </a>
-            </li>
-            <li>
-              <a
-                className="logs-pick"
-                href={logHref('web')}
-                aria-current={shownLog === 'web' ? 'page' : undefined}
-              >
-                {t('logs-name-web')}
-              </a>
-            </li>
-          </ul>
-        </nav>
-      )}
-      {!known ? (
-        // A rest that is no log of this node (71 LG.1): the message in place
-        // of the tail, and no request was sent.
-        <p>{t('api-log-unknown')}</p>
-      ) : tail === null ? (
-        // The read is open (71 LG.6): the toolbar's row is there with its
-        // Download, aria-disabled until the tail answered (71 LG.17), the
-        // loading text is read politely, and 300 ms in the skeleton stands
-        // in the box's place.
-        <>
-          <div className="logs-tools">
-            {followSwitch}
-            {downloadButton}
+                  <Icon name="x" />
+                  <span className="visually-hidden">
+                    {t('logs-filter-clear')}
+                  </span>
+                </button>
+              )}
+            </div>
           </div>
-          <p className="logs-status" role="status">
+        )}
+        {filtering && (
+          <span className="logs-count" aria-hidden="true">
+            {t(
+              'logs-count',
+              String(shownItems.filter(isLine).length),
+              String(tail.items.filter(isLine).length),
+            )}
+          </span>
+        )}
+        {usable && (
+          <>
+            {/* The switch with its label and word (71 LG.21); aria-disabled
+                while there is no tail to follow from. */}
+            <span className="check">
+              <label htmlFor="logs-follow">{t('logs-follow')}</label>
+              <input
+                type="checkbox"
+                role="switch"
+                id="logs-follow"
+                checked={follow && !paused}
+                aria-disabled={!loaded || undefined}
+                onChange={(e) => toggleFollow(e.target.checked)}
+              />
+              <span aria-hidden="true">
+                {follow && !paused ? t('logs-follow-on') : t('logs-follow-off')}
+              </span>
+            </span>
+            {/* aria-disabled, never disabled, so the focus stays (71 LG.17,
+                LG.18). */}
+            <HintBox boxRef={downloadBox} tipRef={tipRef} hint={hint}>
+              <button
+                type="button"
+                className="secondary"
+                aria-disabled={tail === null || downloading ? true : undefined}
+                aria-describedby={
+                  filtering ? 'logs-download-filter-note' : undefined
+                }
+                onClick={() => void downloadLog()}
+              >
+                <Icon name="download" />
+                {downloading ? t('logs-download-pending') : t('logs-download')}
+              </button>
+              {filtering && (
+                <HintTip
+                  id="logs-download-filter-note"
+                  hidden={!hint.shown}
+                  tipRef={tipRef}
+                  anchorRef={downloadBox}
+                  reason={t('logs-download-filter-note')}
+                />
+              )}
+            </HintBox>
+          </>
+        )}
+      </div>
+      {usable && (
+        <>
+          <p className="logs-status visually-hidden" role="status">
             {status}
           </p>
-          {/* The refusal's icon comes with its words, as the field error's
-              does (71 review LG.19); an empty alert carries none. */}
+          <div className="logs-strip">
+            {strip !== '' && <Icon name="triangle-alert" />}
+            <span role="status">{strip}</span>
+            {sessionLost && (
+              <button
+                type="button"
+                id="session-sign-in"
+                className="secondary"
+                onClick={signIn.open}
+              >
+                {t('session-sign-in')}
+              </button>
+            )}
+          </div>
+          {/* The refusal's icon comes with its words (71 review LG.19). */}
           <p className="logs-alert" role="alert">
             {alertText !== '' && <Icon name="circle-alert" />}
             {alertText}
           </p>
-          <Loading
-            text={t('logs-loading')}
-            shape={<span className="logs-skeleton" />}
-          />
         </>
+      )}
+      {tail === null ? (
+        // The read is open (71 LG.6): the loading text is read politely, and
+        // 300 ms in the skeleton stands in the box's place.
+        <Loading
+          text={t('logs-loading')}
+          shape={<span className="logs-skeleton" />}
+        />
       ) : tail.kind === 'loaded' ? (
         <>
-          {/* The toolbar's row (71 LG.5): the filter field first (LG.13),
-              the Clear button inside its row while the field holds text
-              (LG.16), then the Follow switch (LG.21) and Download last
-              (LG.17). The field's hint is the filter's last child (71
-              review LG.5, LG71c): below 45em it flows under the input, and
-              from 45em the toolbar's grid places it on the row under the
-              controls, Download aligned to the field's bottom. The status
-              and the alert are always in the DOM, empty until an act writes
-              to them. */}
-          <div className="logs-tools">
-            {filterable && (
-              <div className="logs-filter">
-                <label htmlFor="logs-filter">{t('logs-filter-label')}</label>
-                <div className="logs-filter-row">
-                  <Icon name="search" />
-                  <input
-                    ref={fieldRef}
-                    id="logs-filter"
-                    type="search"
-                    autoComplete="off"
-                    spellCheck={false}
-                    aria-describedby="logs-filter-hint"
-                    value={filterText}
-                    onChange={(e) => typed(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Escape' && filterText !== '') {
-                        e.preventDefault()
-                        typed('')
-                      }
-                    }}
-                  />
-                  {filterText !== '' && (
-                    <button
-                      type="button"
-                      className="secondary"
-                      onClick={clearFilter}
-                    >
-                      {t('logs-filter-clear')}
-                    </button>
-                  )}
-                </div>
-                {/* The field's hint (71 LG.13), the filter's last child, and
-                    its id what the field's aria-describedby names (71 review
-                    LG.5, LG71c). */}
-                <p id="logs-filter-hint" className="logs-filter-hint">
-                  {t('logs-filter-hint')}
-                </p>
-              </div>
-            )}
-            {followSwitch}
-            {downloadButton}
-          </div>
-          {/* The Download note (71 LG.20): while the filter holds text, the
-              Download saves the whole log, and the note sits between the row
-              and the status, the button's description. */}
-          {filtering && (
-            <p className="logs-download-note" id="logs-download-note">
-              {t('logs-download-filter-note')}
-            </p>
-          )}
-          <p className="logs-status" role="status">
-            {status}
-          </p>
-          <p className="logs-alert" role="alert">
-            {alertText !== '' && <Icon name="circle-alert" />}
-            {alertText}
-          </p>
           <div
             className="logs-box"
             role="region"
             tabIndex={0}
-            aria-label={t('logs-lines', logName(shownLog, instances))}
+            aria-label={t('logs-lines', name)}
             ref={watchBox}
             // Back at the end by the reader, nothing is new (71 LG.24).
             onScroll={(e) => scrolled(e.currentTarget)}
@@ -979,7 +1042,7 @@ export default function LogScreen({
           </div>
           {/* Jump to newest (71 LG.25): after the box, while lines arrived out
               of view. */}
-          {follow && newCount > 0 && (
+          {newCount > 0 && (
             <button
               ref={jumpRef}
               type="button"
@@ -994,19 +1057,21 @@ export default function LogScreen({
         </>
       ) : (
         // The tail's refusal (71 LG.11, LG.37): the Message in place of the
-        // toolbar, its status lines and the box, the picker keeping its
-        // place. After Read again it is an alert; at arrival a plain
-        // paragraph.
+        // box. After Read again it is an alert; at arrival a plain paragraph.
         <>
           <p className="logs-message" role={retried ? 'alert' : undefined}>
-            {tail.kind === 'unknown'
-              ? t('api-log-unknown')
-              : tail.kind === 'unavailable'
-                ? t('api-log-unavailable')
-                : t('logs-failed')}
+            {tail.kind === 'unavailable'
+              ? t('api-log-unavailable')
+              : t('logs-failed')}
           </p>
-          {tail.kind !== 'unknown' && <ReadAgain onRead={readAgain} />}
+          <ReadAgain onRead={readAgain} />
         </>
+      )}
+      {signIn.asking && (
+        <SignInDialog
+          onSignedIn={signedInAgain}
+          onClose={() => signIn.close()}
+        />
       )}
     </>
   )

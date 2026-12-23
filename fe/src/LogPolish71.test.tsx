@@ -1,11 +1,9 @@
 // fe/src/LogPolish71.test.tsx
 // Brief 71 (fe/briefs/71-log-screen.md), part A: the design review's fixes
-// (D1 to D6, LG.35, LG.37) and the user's decision "keep pills, tighter"
-// (2026-12-12). The sheet is read as text (jsdom applies none), as in
-// LogPicker71a.test.ts; the markup is rendered with the LogScreen71a helpers'
-// pattern. Not pinned (the designer's call): LG.36 borders, LG.38 line spacing.
-// Assumed names the brief leaves open: `.logs-skeleton` (the pending box's
-// placeholder) and `.logs-message` (the tail's refusal paragraph).
+// that brief 129 keeps (D5, D6, LG.35, LG.37); the picker's went with it. The
+// sheet is read as text (jsdom applies none). Assumed names the brief leaves
+// open: `.logs-skeleton` (the pending box's placeholder) and `.logs-message`
+// (the tail's refusal paragraph).
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
@@ -27,6 +25,7 @@ import {
   startAt,
   type BffOptions,
 } from './test/bff.ts'
+import { fakeStream } from './test/stream.ts'
 
 const CSS = readFileSync(
   join(import.meta.dirname, 'index.css'),
@@ -72,107 +71,6 @@ const decls = (rules: Rule[]) => rules.map((r) => r.body).join('\n')
 const has = (body: string, name: string, value: string) =>
   new RegExp(`(^|[;\\s])${name}\\s*:\\s*${value}\\s*(;|$)`).test(body)
 
-/** A selector's specificity [ids, classes+attrs+pseudo-classes, types]. */
-function specificity(sel: string): [number, number, number] {
-  const s = sel.replace(/::?[\w-]+\([^)]*\)/g, ':x')
-  const ids = (s.match(/#[\w-]+/g) ?? []).length
-  const cls =
-    (s.match(/\.[\w-]+/g) ?? []).length +
-    (s.match(/\[[^\]]*\]/g) ?? []).length +
-    (s.match(/:(?!:)[\w-]+/g) ?? []).length
-  const types = (
-    s
-      .replace(/\[[^\]]*\]|[.#:][\w-]+/g, ' ')
-      .match(/(^|[\s>+~])[a-z][\w-]*/gi) ?? []
-  ).length
-  return [ids, cls, types]
-}
-const cmp = (a: number[], b: number[]) => {
-  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i]! - b[i]!
-  return 0
-}
-
-// ── D2: reflow at 200% ───────────────────────────────────────────────────
-
-test('71 D2: the picker items may shrink: .logs-picker li has min-width 0 and max-width min(16rem, 100%)', () => {
-  const li = decls(top('.logs-picker li'))
-  expect(has(li, 'min-width', '0')).toBe(true)
-  expect(has(li, 'max-width', 'min\\(16rem,\\s*100%\\)')).toBe(true)
-})
-
-test('71 D2: .logs-pick is display block and carries no max-width of its own (the li holds it)', () => {
-  const pick = decls(top('.logs-pick'))
-  expect(has(pick, 'display', 'block')).toBe(true)
-  expect(pick).not.toMatch(/(^|[;\s])max-width\s*:/)
-})
-
-// ── D3: forced colours ───────────────────────────────────────────────────
-
-test('71 D3: the forced-colours rule for the current pill wins the cascade over the base rule', () => {
-  const base = RULES.filter(
-    (r) =>
-      r.at.length === 0 &&
-      r.sels.some((s) => /\.logs-pick\[aria-current/.test(s)),
-  )
-  const forced = RULES.filter(
-    (r) =>
-      r.at.some((h) => /forced-colors:\s*active/.test(h)) &&
-      r.sels.some((s) => /\.logs-pick\[aria-current/.test(s)),
-  )
-  expect(base.length, 'a base rule').toBeGreaterThan(0)
-  expect(forced.length, 'a forced rule').toBeGreaterThan(0)
-  const best = (rs: Rule[]) =>
-    rs
-      .flatMap((r) =>
-        r.sels
-          .filter((s) => /\.logs-pick\[aria-current/.test(s))
-          .map((s) => ({ spec: specificity(s), order: r.order })),
-      )
-      .sort((a, b) => cmp(b.spec, a.spec) || b.order - a.order)[0]!
-  const b = best(base)
-  const f = best(forced)
-  const c = cmp(f.spec, b.spec)
-  expect(c > 0 || (c === 0 && f.order > b.order)).toBe(true)
-})
-
-// ── D1: the pills look like the nav's ────────────────────────────────────
-
-test('71 D1: a pill has the text colour and no underline at rest; the underline only on :hover', () => {
-  const pick = decls(top('.logs-pick'))
-  expect(has(pick, 'color', 'var\\(--text\\)')).toBe(true)
-  expect(has(pick, 'text-decoration', 'none')).toBe(true)
-  const hover = RULES.filter(
-    (r) => r.at.length === 0 && r.sels.some((s) => /\.logs-pick:hover/.test(s)),
-  )
-  expect(hover.length, 'a :hover rule').toBeGreaterThan(0)
-  expect(decls(hover)).toMatch(/text-decoration\s*:\s*underline/)
-})
-
-test('71 D1: the current pill keeps --accent', () => {
-  const cur = decls(top('.logs-pick[aria-current]'))
-  expect(has(cur, 'color', 'var\\(--accent\\)')).toBe(true)
-})
-
-// ── D4 and "keep pills, tighter" ─────────────────────────────────────────
-
-test('71 D4: a pill pads --space-1 --space-3 and stays 32 px high', () => {
-  const pick = decls(top('.logs-pick'))
-  expect(has(pick, 'padding', 'var\\(--space-1\\) var\\(--space-3\\)')).toBe(
-    true,
-  )
-  expect(has(pick, 'min-height', '32px')).toBe(true)
-})
-
-// ── D5: the skeleton has the box's size ──────────────────────────────────
-
-test('71 D5: the box height is shared: .logs-skeleton has the same height as .logs-box', () => {
-  const height = /(^|[;\s])height\s*:\s*([^;]+);/
-  const boxH = decls(top('.logs-box')).match(height)?.[2]?.trim()
-  expect(boxH, 'the box sets a height').toBeTruthy()
-  const skel = decls(top('.logs-skeleton'))
-  expect(skel.match(height)?.[2]?.trim()).toBe(boxH)
-})
-
 // ── Rendering ────────────────────────────────────────────────────────────
 
 beforeEach(() => startAt('#/'))
@@ -197,6 +95,8 @@ function withLogs(
           : String(input instanceof URL ? input.href : input)
       const path = url.replace(/^https?:\/\/[^/]+/, '')
       if (!path.startsWith('/api/logs/')) return inner(input, init)
+      if (path.endsWith('/stream'))
+        return Promise.resolve(fakeStream().respond(init))
       return Promise.resolve(answer())
     }),
   )
@@ -213,7 +113,7 @@ async function open(
   startAt(hash)
   withLogs(answer, options)
   render(<App />)
-  await screen.findByRole('button', { name: en('session-sign-out') })
+  await waitFor(() => expect(document.querySelector('main h1')).not.toBeNull())
 }
 
 test('71 D5: while the tail is pending the skeleton is .logs-skeleton, not the generic .skeleton-box', async () => {
@@ -257,7 +157,7 @@ test('71 D6 (amended by 120 FU120.6): on the instance page the link is on the st
     },
   )
   const link = await within(main()).findByRole('link', {
-    name: en('instance-show-log'),
+    name: `${en('instance-show-log')} ${en('logs-opens-window')}`,
   })
   expect(link.classList.contains('instance-show-log')).toBe(true)
   const state = main().querySelector('.instance-state')!
@@ -278,10 +178,30 @@ test('71 D6 (amended by 120 FU120.6): on the instance page the link is on the st
 
 // ── LG.35: the time stacks only at large text ────────────────────────────
 
-test('71 LG.35: .logs-box is an inline-size container', () => {
-  expect(has(decls(top('.logs-box')), 'container-type', 'inline-size')).toBe(
-    true,
+test("71 LG.35 (amended by 129 D4): the window's main is the inline-size container, not .logs-box, which WebKit threw to the top on a width change", () => {
+  const container = (sel: string) =>
+    has(decls(top(sel)), 'container-type', 'inline-size')
+  expect(container('main:has(> .logs-bar)')).toBe(true)
+  expect(container('.logs-box')).toBe(false)
+})
+
+test('129 D4: below 45em the Download keeps to the right end of its row', async () => {
+  await open('#/logs/manager', () =>
+    reply(200, { lines: LINES, cursor: null, truncated: false }),
   )
+  const button = await within(main()).findByRole('button', {
+    name: en('logs-download'),
+  })
+  const bar = main().querySelector('.logs-bar')!
+  let item: Element = button
+  while (item.parentElement !== bar) item = item.parentElement!
+  const rules = RULES.filter(
+    (r) =>
+      r.at.some((h) => /max-width:\s*44\.99875em|width\s*<\s*45em/.test(h)) &&
+      has(r.body, 'margin-left', 'auto') &&
+      r.sels.some((s) => item.matches(s) || button.matches(s)),
+  )
+  expect(rules.length, 'a margin-left: auto rule below 45em').toBeGreaterThan(0)
 })
 
 test('71 LG.35: under @container (width < 16rem) a .log-line is one column with no gap', () => {
@@ -298,7 +218,7 @@ test('71 LG.35: under @container (width < 16rem) a .log-line is one column with 
   expect(has(body, 'gap', '0(px)?')).toBe(true)
 })
 
-// ── LG.37: the refusal under the picker ──────────────────────────────────
+// ── LG.37: the refusal in the box's place ──────────────────────────────────
 
 test('71 LG.37: the refusal paragraph is .logs-message, with --space-4 above like the toolbar', async () => {
   await open('#/logs/manager', () =>
@@ -330,7 +250,7 @@ test('120 FU120.6: after Edit name and the address, the Show log link follows th
     },
   )
   const link = await within(main()).findByRole('link', {
-    name: en('instance-show-log'),
+    name: `${en('instance-show-log')} ${en('logs-opens-window')}`,
   })
   const state = main().querySelector('p.instance-state')!
   const start = within(main()).getByRole('button', { name: en('run-start') })
@@ -355,7 +275,7 @@ test('120 FU120.6: the link and the state paragraph share one wrapping row eleme
     reply(200, { lines: LINES, cursor: 'c1', truncated: false }),
   )
   const link = await within(main()).findByRole('link', {
-    name: en('instance-show-log'),
+    name: `${en('instance-show-log')} ${en('logs-opens-window')}`,
   })
   const state = main().querySelector('p.instance-state')!
   expect(link.parentElement, 'a row holds both').toBe(state.parentElement)

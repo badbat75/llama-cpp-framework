@@ -15,6 +15,7 @@ import {
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import App from './App.tsx'
 import { EN, fakeBff, reply, startAt } from './test/bff.ts'
+import { fakeStream } from './test/stream.ts'
 
 const SHEET = readFileSync(
   join(import.meta.dirname, 'index.css'),
@@ -42,22 +43,9 @@ test('71 LG.35 (review): the time column stacks under 16rem of the box (rem, not
   expect(SHEET).not.toMatch(/@container\s*\(\s*width\s*<\s*28ch\s*\)/)
 })
 
-test('71 LG.7 (review): the box and the skeleton are max(16rem, 100dvh - 25rem) high', () => {
-  const h = /(^|[;\s])height\s*:\s*max\(16rem,\s*100dvh\s*-\s*25rem\)\s*;/
-  expect(declsOf('.logs-box')).toMatch(h)
-  expect(declsOf('.logs-skeleton')).toMatch(h)
-})
-
-test('71 LG.13 (review): the filter row wraps and its field is flex: 1 1 10rem', () => {
-  expect(declared(declsOf('.logs-filter-row'), 'flex-wrap', 'wrap')).toBe(true)
-  expect(declared(declsOf('.logs-filter-row input'), 'flex', '1 1 10rem')).toBe(
-    true,
-  )
-})
-
 test('71 LG.17 (review), section 2: the strings: logs-empty points to Follow, the 10 000 holds a no-break space (JSON and mirror)', () => {
   const empty =
-    'This log has no lines yet. Turn Follow on to see new ones as they are written.'
+    'This log has no lines yet. With Follow on, new ones appear here as they are written.'
   expect(EN['logs-empty']).toBe(empty)
   expect(JSON.parse(STRINGS)['logs-empty']).toBe(empty)
   for (const s of [
@@ -99,6 +87,8 @@ async function openManagerLog(download: () => Response) {
           : String(input instanceof URL ? input.href : input)
       const path = url.replace(/^https?:\/\/[^/]+/, '')
       if (!path.startsWith('/api/logs/')) return inner(input, init)
+      if (path.endsWith('/stream'))
+        return Promise.resolve(fakeStream().respond(init))
       if (path.includes('/download')) return Promise.resolve(download())
       return Promise.resolve(
         reply(200, {
@@ -110,30 +100,9 @@ async function openManagerLog(download: () => Response) {
     }),
   )
   render(<App />)
-  await screen.findByRole('button', { name: EN['session-sign-out'] })
+  await waitFor(() => expect(document.querySelector('main h1')).not.toBeNull())
   return within(screen.getByRole('main'))
 }
-
-test("71 LG.5 (review, amended by LG71c): the hint is the filter wrapper's last child, after its field row", async () => {
-  const m = await openManagerLog(() => reply(200, ''))
-  await m.findByRole('button', { name: EN['logs-download'] })
-  // The Download button stands while the tail is still pending, but the
-  // wrapper mounts behind the `filterable` gate (LogScreen.tsx), a commit
-  // after it: wait for the wrapper itself, never query once.
-  const filter = await waitFor(() => {
-    const wrapper = document.querySelector('.logs-filter')
-    expect(wrapper, 'the filter wrapper is there').not.toBeNull()
-    return wrapper
-  })
-  const hints = filter!.querySelectorAll('.logs-filter-hint')
-  expect(hints.length, 'the hint is on the page once, inside the filter').toBe(
-    1,
-  )
-  expect(
-    filter!.lastElementChild?.classList.contains('logs-filter-hint'),
-    'the hint is the last child of .logs-filter, after the field row',
-  ).toBe(true)
-})
 
 test('71 LG.19 (review): the download refusal carries the circle-alert icon before its text', async () => {
   const m = await openManagerLog(() =>

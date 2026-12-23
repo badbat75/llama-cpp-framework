@@ -470,9 +470,9 @@ test('2b.35, 2c.53, 2d.60, 22 D4.1, 22 IP5.1 (as 17c.2 amends it: the two sortab
   await screen.findByRole('link', { name: en('nav-node-gateway') })
   const order = tabbable().map(nameOf)
   // The Gateway entry sits above the window (after the node link, 78 GN.1), so
-  // the last fourteen stops are the Profiles group, the Settings pair and the
+  // the last thirteen stops are the Profiles group, the Settings pair and the
   // page's own.
-  expect(order.slice(-14)).toEqual([
+  expect(order.slice(-13)).toEqual([
     // Brief 26 (26.1) puts Instance profiles at the head of the Profiles group,
     // then Server profiles and Model profiles, then About, all before the
     // filter. The node link leads the Nodes group, before its instances (34 NL.7).
@@ -483,7 +483,6 @@ test('2b.35, 2c.53, 2d.60, 22 D4.1, 22 IP5.1 (as 17c.2 amends it: the two sortab
     en('nav-settings-network'),
     // Brief 36 (NS3b.1): System follows Network; Gateway left Settings (78 GN.4).
     en('nav-settings-system'),
-    en('nav-logs'),
     en('nav-about'),
     en('model-profiles-filter-label'),
     en('model-profiles-filter-clear'),

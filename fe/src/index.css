@@ -317,6 +317,12 @@ h4 {
   margin: 0 0 var(--space-1);
 }
 
+/* Settings > System's log links (129 LW129.7): a list without bullets. */
+.logs-list {
+  list-style: none;
+  padding: 0;
+}
+
 /* The room above the instance create form's heading (the 17c review's A1, as
    its re-check's D4 amends it): the heading sits right under the + that opens
    the form, and with no room the + reads as part of it. Scoped to that one
@@ -1486,9 +1492,11 @@ table.used-by {
   max-width: min(16rem, 100vw - 16px);
 }
 
-/* The instance's log link (brief 71 LG.12, D6): the icon beside the words. */
+/* The links that open a log (brief 71 LG.12, D6; brief 129): the icon beside
+   the words. */
 .instance-show-log {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
 }
@@ -4476,20 +4484,6 @@ form > ul.check-list + .save-actions {
     color: HighlightText;
   }
 
-  /* The log screen's picker keeps its current log the same way (brief 71
-     LG.4, D3): the pill's fill and label take the system highlight, and the
-     bolder label of the top-level rule stays the cue that needs no colour.
-     It joins this block, the nav entry's own, because the token guards pin
-     the count of the sheet's forced-colours blocks. The selector names the
-     pill through the picker (D3): this block sits before the base rule in
-     the sheet and a media query adds no specificity, so only the more
-     specific selector (0,3,0 over 0,2,0) wins the cascade. */
-  .logs-picker .logs-pick[aria-current] {
-    forced-color-adjust: none;
-    background: Highlight;
-    color: HighlightText;
-  }
-
   /* The jump list's index entry (08-hearth-h9-jump.md H9a.5): with no border it
      reads as the link it looks like, so it takes the link colour of the forced
      palette. Only the colour is forced: the underline stays (CSS Color
@@ -5360,45 +5354,111 @@ div.field > div > p.muted {
   background: transparent;
 }
 
-/* ── The log screen (fe/briefs/71-log-screen.md, part A) ─────────────────
-   The toolbar row (LG.5), the status and alert lines under it, the box with
-   its lift (LG.7, the table box's look) and the lines inside it (LG.8, LG.9).
-   Parts B and C add the row's controls and their own rules. */
-
-/* LG.5: one row between the picker and the box, --space-4 below the picker.
-   The row's controls align to the filter field's bottom, its label above and
-   its hint below the field (section 8); Follow joins the row in part C's
-   slice. */
-.logs-tools {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: var(--space-3);
-  margin-top: var(--space-4);
-}
-
-/* LG.13: the filter field is the toolbar's first control: it grows (flex: 1 1
-   16rem, min-width: 0) and holds the label above, the row of the search icon,
-   the field and the Clear button, and the hint below, as the Model profiles
-   filter (brief 02 2b.4). */
-.logs-filter {
+/* ── A log's window (fe/briefs/71-log-screen.md as fe/briefs/129-log-window.md
+   amends it) ─────────────────────────────────────────────────────────────
+   Edge to edge: main holds the bar, the messages and the box, which takes
+   the rest of the window (129 LW129.8, .11, .16). */
+main:has(> .logs-bar) {
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
-  flex: 1 1 16rem;
+  height: 100dvh;
+  padding: 0;
+  /* 71 LG.35: the lines answer to this width. Not the scroll box: WebKit
+     throws a scrolled container to its top on a change of width. */
+  container-type: inline-size;
+}
+
+main:has(> .logs-bar) > :not(dialog) {
+  max-width: none;
+}
+
+/* What is said in place of the box keeps off the window's edge. */
+main:has(> .logs-bar) > p:not(.logs-alert),
+main:has(> .logs-bar) > a,
+main:has(> .logs-bar) > button {
+  margin-inline: var(--space-3);
+}
+
+main:has(> .logs-bar) > button {
+  align-self: flex-start;
+}
+
+/* LW129.11: one wrapping row: the name, the filter, its count, Follow and
+   Download at the right end. */
+.logs-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--control);
+}
+
+/* LW129.12: a row of its own, whole; from 45em one line, cut. */
+.logs-bar h1 {
+  margin: 0;
+  flex-basis: 100%;
+  overflow-wrap: anywhere;
+  font-size: var(--fs-md);
+  font-weight: 600;
+}
+
+/* LW129.13: the lines shown of the lines held. */
+.logs-count {
+  font-size: var(--fs-sm);
+  color: var(--muted);
+}
+
+.logs-bar > .check {
+  margin-left: auto;
+}
+
+/* Below 45em the Download keeps to the right end of the row it wraps to;
+   Follow takes what is left of its own, so neither floats in the middle. */
+@media (max-width: 44.99875em) {
+  .logs-bar > .check {
+    flex-grow: 1;
+    justify-content: flex-end;
+  }
+
+  .logs-bar > .hint-box {
+    margin-left: auto;
+  }
+}
+
+/* LG.13: the label and the field's row on one line, below 45em a row of
+   their own. The label is plain, so it does not read on with the name. */
+.logs-filter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  flex: 1 1 100%;
   min-width: 0;
 }
 
 .logs-filter label {
-  font-weight: 600;
+  font-weight: 400;
 }
 
-/* 71 LG.13, review 2026-12-12: the row wraps, and the field keeps a 10rem
-   basis, so at 320 px the Clear button drops to its own line instead of
-   squeezing the field. */
+@media (min-width: 45em) {
+  .logs-bar h1 {
+    flex-basis: auto;
+    max-width: 40%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .logs-filter {
+    flex: 1 1 12rem;
+    max-width: 24rem;
+  }
+}
+
 .logs-filter-row {
   display: flex;
-  flex-wrap: wrap;
+  flex: 1 1 8rem;
   align-items: center;
   gap: var(--space-2);
   position: relative;
@@ -5407,21 +5467,21 @@ div.field > div > p.muted {
 /* The search icon inside the field (08-hearth-h8-icons.md H8b.4): the row is
    the positioned box, and the icon leaves its flow and sits at the field's own
    padding, so the field keeps its full width and a click on the drawing
-   reaches the field. The row wraps at 320 px (the Clear button drops to its
-   own line), so align-self and a top pin the icon to the field's line instead
-   of centring it across both lines. It takes no tint of its own, so forced
-   colours need no rule for it (H8b.4's tint needs one, and the token guards
-   pin the count of the sheet's forced-colours blocks). */
+   reaches the field. It takes no tint of its own, so forced colours need no
+   rule for it. */
 .logs-filter-row > .icon {
   position: absolute;
   left: var(--space-3);
   align-self: flex-start;
-  top: calc((var(--control-h) - 1.25em) / 2);
+  /* The middle of the row, which is the field's height at any text size. */
+  top: 50%;
+  transform: translateY(-50%);
   pointer-events: none;
 }
 
 .logs-filter-row input {
-  flex: 1 1 10rem;
+  flex: 1 1 0;
+  width: 100%;
   min-width: 0;
   font: inherit;
   min-height: var(--control-h);
@@ -5441,78 +5501,21 @@ div.field > div > p.muted {
   appearance: none;
 }
 
+/* LW129.13: the Clear button, an icon alone. */
 .logs-filter-row button {
-  white-space: nowrap;
+  justify-content: center;
+  min-height: 32px;
+  min-width: 32px;
+  padding: 0;
 }
 
-.logs-filter-hint {
-  margin: 0;
-  color: var(--muted);
-  font-size: var(--fs-sm);
-}
-
-/* LG71c: the hint is the filter's last child, so below 45em the filter's
-   column flows it under the field. From 45em the toolbar becomes a grid and
-   the filter's children join it: the label and the field row in the first
-   column, Download beside the field on the control row, and the hint on the
-   row under them across the toolbar's width, the wide look of the review's
-   LG.5 kept. The gaps carry what the flex layout gave: --space-1 between the
-   filter's own lines, --space-3 between the filter's column and Download. */
-@media (min-width: 45em) {
-  .logs-tools {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto auto;
-    align-items: end;
-    gap: var(--space-1) var(--space-3);
-  }
-
-  .logs-filter {
-    display: contents;
-  }
-
-  .logs-filter label {
-    grid-column: 1;
-    grid-row: 1;
-  }
-
-  .logs-filter-row {
-    grid-column: 1;
-    grid-row: 2;
-  }
-
-  /* The Follow switch and Download keep their columns, with or without the
-     field, and join it on the control row. */
-  .logs-tools > .check {
-    grid-column: 2;
-  }
-
-  .logs-tools > button {
-    grid-column: 3;
-  }
-
-  .logs-filter ~ .check,
-  .logs-filter ~ button {
-    grid-row: 2;
-  }
-
-  .logs-filter-hint {
-    grid-column: 1 / -1;
-    grid-row: 3;
-  }
-}
-
-/* LG.17: the Download button holds its icon beside the words, as every verb
-   does (08-hearth-h8-icons.md H8b.5, the run row's rule). */
-.logs-tools button {
+/* LG.17: a button holds its icon beside the words, as every verb does
+   (08-hearth-h8-icons.md H8b.5, the run row's rule). */
+.logs-bar button,
+.logs-strip button {
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
-}
-
-/* LG.21: the switch with its label and word, level with the middle of the
-   controls beside it. */
-.logs-tools .check {
-  align-self: center;
 }
 
 /* LG.25: Jump to newest sits under the box, at its own width. */
@@ -5520,7 +5523,7 @@ div.field > div > p.muted {
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
-  margin-top: var(--space-2);
+  margin: var(--space-2);
 }
 
 /* LG.26: the row of skipped lines, between two dashed rules; the words say
@@ -5537,75 +5540,34 @@ div.field > div > p.muted {
   vertical-align: -0.25em;
 }
 
-/* LG.20: while the filter holds text, the Download button's note sits between
-   the toolbar row and the status line, in the muted small text. */
-.logs-download-note {
-  font-size: var(--fs-sm);
-  color: var(--muted);
+/* LW129.15: under the bar the connection's state and a refused download's
+   words, each a row when it says something and no height when empty. */
+.logs-status {
+  min-height: 1lh;
 }
 
-/* LG.4: the picker is a wrapping row of pills, --space-2 apart, never a
-   bulleted list: the links are the row, the list only holds them. */
-.logs-picker ul {
-  list-style: none;
-  margin: 0;
-  padding: 0;
+.logs-strip {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: var(--space-2);
-}
-
-/* 71 D2: the item holds the cap, not the link: min-width 0 lets it shrink
-   below its content, and the cap is the smaller of 16rem and the row, so a
-   long instance name ellipsises inside the row at 200 % text (1.4.10). */
-.logs-picker li {
-  min-width: 0;
-  max-width: min(16rem, 100%);
-}
-
-/* LG.4, 71 D1 and D4: a link is a pill of the nav's look, at least 32 px
-   high (2.5.8) and padded --space-1 --space-3 (the review's "keep pills,
-   tighter"): the text colour and no underline at rest, the nav's links'
-   own look, the underline under the pointer alone. An instance name is one
-   line with an ellipsis: the li caps it and the title holds it whole (as
-   the nav, brief 37). */
-.logs-pick {
-  display: block;
-  border-radius: var(--radius-pill);
-  min-height: 32px;
-  padding: var(--space-1) var(--space-3);
-  color: var(--text);
-  text-decoration: none;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-/* 71 D1: the underline only under the pointer, as the nav's links. */
-.logs-pick:hover {
-  text-decoration: underline;
-}
-
-/* LG.4: the current log takes the nav's current style; the weight is the cue
-   that stays when forced colours drop the fill (1.4.1), and the sheet's
-   forced-colours block gives the fill the system highlight. */
-.logs-pick[aria-current] {
-  background: var(--accent-soft);
-  color: var(--accent);
-  font-weight: 600;
-}
-
-/* LG.5: the two lines under the row, always in the DOM; the status holds its
-   height empty so a line written to it does not move the box. */
-.logs-status {
-  margin-top: var(--space-1);
-  min-height: 1lh;
+  padding: var(--space-2) var(--space-3);
   font-size: var(--fs-sm);
-  color: var(--muted);
+}
+
+.logs-strip:has(> span:empty) {
+  padding: 0;
 }
 
 .logs-alert {
+  padding: var(--space-2) var(--space-3);
+  font-size: var(--fs-sm);
   color: var(--danger);
+}
+
+.logs-alert:empty {
+  margin: 0;
+  padding: 0;
 }
 
 /* The refusal's icon (71 review LG.19): as the field error's (H8b.6), the
@@ -5616,50 +5578,32 @@ div.field > div > p.muted {
   vertical-align: -0.25em;
 }
 
-/* 71 LG.37: the tail's refusal takes the toolbar's place under the picker,
-   and the toolbar's space above it. */
+/* 71 LG.37: the tail's refusal takes the box's place under the bar. */
 .logs-message {
   margin-top: var(--space-4);
 }
 
-/* LG.7: the box takes the table box's lift (the look of .table-scroll), with
-   the lines' area for a height; the review of 2026-12-12 (r717074) measures the
-   page's chrome at 25rem, so the box takes what is left of the viewport
-   (section 7). The focus ring insets so the card's edge does not clip it; the
-   box is a Tab stop of its own, so it scrolls by keyboard. */
+/* LW129.16: the box fills what is left of the window, at least 10rem; the
+   focus ring insets so the window's edge does not clip it; the box is a Tab
+   stop of its own, so it scrolls by keyboard. */
 .logs-box {
-  margin-top: var(--space-2);
+  flex: 1 1 auto;
+  min-height: 10rem;
   padding: var(--space-3);
   background: var(--bg);
-  border: 1px solid transparent;
-  border-radius: var(--radius-card);
-  box-shadow: var(--shadow);
-  height: max(16rem, 100dvh - 25rem);
   overflow-y: auto;
   overflow-x: hidden;
-  /* 71 LG.35: the box is the container the lines answer to. */
-  container-type: inline-size;
-}
-
-/* LG.25: Jump to newest under the box takes its room from the box. */
-.logs-box:has(+ button) {
-  height: max(16rem, 100dvh - 28rem);
 }
 
 .logs-box:focus-visible {
   outline-offset: calc(-1 * var(--ring-w));
 }
 
-/* 71 D5: the pending placeholder stands in the box's place and size: the
-   box's height (not the generic .skeleton-box's 8rem), its corner and its
-   transparent border; no shadow, which no placeholder carries. */
+/* 71 D5: the pending placeholder stands in the box's place and size. */
 .logs-skeleton {
   display: block;
-  height: max(16rem, 100dvh - 25rem);
-  max-width: 100%;
+  height: max(10rem, 100dvh - 8rem);
   background: var(--bg);
-  border: var(--border-w) solid transparent;
-  border-radius: var(--radius-card);
 }
 
 /* LG.8: a line is a grid of the 8ch time column and the text. The text span

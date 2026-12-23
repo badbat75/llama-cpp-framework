@@ -263,6 +263,8 @@ test('SL123.5 SL123.6: the busy alert links Model profiles to a new tab, focus a
     button,
     link,
     ...within(line()!).getAllByRole('link'),
+    // 129 LW129.7: the Logs section's two links end the page.
+    ...main.querySelectorAll<HTMLElement>('a[href^="#/logs/"]'),
   ])
 })
 

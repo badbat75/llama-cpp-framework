@@ -9,7 +9,7 @@ export type Route =
   | { page: 'settings-network' }
   | { page: 'settings-system' }
   | { page: 'settings-gateway' }
-  | { page: 'logs'; log: string | null }
+  | { page: 'logs'; log: string }
   | { page: 'model-profiles' }
   | { page: 'model-profile'; id: string }
   | { page: 'server-profiles' }
@@ -28,9 +28,8 @@ export function parseRoute(hash: string): Route {
   if (hash === '#/settings/network') return { page: 'settings-network' }
   if (hash === '#/settings/system') return { page: 'settings-system' }
   if (hash === '#/settings/gateway') return { page: 'settings-gateway' }
-  // The log screen (brief 71, LG.1): `log` is the route's rest, null for the
-  // bare `#/logs`, which the screen rewrites in place to a real log.
-  if (hash === '#/logs') return { page: 'logs', log: null }
+  // The log's window (brief 71, LG.1; brief 129): `log` is the route's rest.
+  // The bare `#/logs` is rewritten to the Overview before it is read here.
   const logs = /^#\/logs\/(.*)$/.exec(hash)
   if (logs) return { page: 'logs', log: logs[1]! }
   if (hash === '#/profiles/model') return { page: 'model-profiles' }
@@ -103,6 +102,8 @@ export function parseRoute(hash: string): Route {
  */
 export function legacyHref(hash: string): string | null {
   if (hash === '#/models') return '#/profiles/model'
+  // The bare log address has no page (129 LW129.10): the Overview.
+  if (hash === '#/logs') return '#/'
   const rest = /^#\/models\/(.*)$/.exec(hash)
   return rest === null ? null : `#/profiles/model/${rest[1]}`
 }
@@ -116,11 +117,6 @@ export function instanceHref(id: string): string {
  *  e.g. `manager`, `web`, `gateway` or `instance/<id>`. */
 export function logHref(log: string): string {
   return `#/logs/${log}`
-}
-
-/** The link to an instance's log (brief 71, LG.12). */
-export function instanceLogHref(id: string): string {
-  return logHref(`instance/${encodeURIComponent(id)}`)
 }
 
 /** The link to an instance profile's page (brief 22, IP5.2; the page is

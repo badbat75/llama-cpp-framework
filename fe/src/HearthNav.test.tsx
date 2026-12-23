@@ -110,7 +110,6 @@ test('H5b.7: one nav landmark named Main, each group named by a .nav-label above
     EN['nav-settings-network'],
     // Brief 36 (NS3b.1): System follows Network; Gateway left Settings (78 GN.4).
     EN['nav-settings-system'],
-    EN['nav-logs'],
     EN['nav-about'],
   ])
 })

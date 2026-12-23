@@ -1,6 +1,8 @@
 // fe/src/LogFollow71c.test.tsx
 // Brief 71 (fe/briefs/71-log-screen.md), part C (LG.21 to LG.33): Follow.
-// "LG.n" is the brief's criterion n. The wire is the bff's (logs.rs
+// "LG.n" is the brief's criterion n. Amended by brief 129: Follow is on at
+// arrival, and what it does about a lost stream or a hidden tab is
+// LogFollow129.test.tsx's. The wire is the bff's (logs.rs
 // `lines_chunk`, GAP_CHUNK, HEARTBEAT_CHUNK; test/stream.ts). Not pinned here
 // (jsdom draws no boxes, applies no sheet): the look of the switch, the gap
 // row and the jump button, real scrolling, the box's smooth or instant
@@ -14,11 +16,8 @@ import {
   waitFor,
   within,
 } from '@testing-library/react'
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import App from './App.tsx'
-import { declOf, parts, rulesOf } from './test/css.ts'
 import { en, fakeBff, reply, startAt } from './test/bff.ts'
 import {
   fakeStream,
@@ -34,8 +33,6 @@ afterEach(() => {
   cleanup()
   vi.useRealTimers()
   vi.unstubAllGlobals()
-  Reflect.deleteProperty(document, 'visibilityState')
-  Reflect.deleteProperty(document, 'hidden')
   startAt('')
 })
 
@@ -148,16 +145,16 @@ async function opened(
   startAt(options.hash ?? '#/logs/manager')
   const ctx = wire(options.tails ?? [tail(LINES)], options.answers ?? [])
   render(<App />)
-  await screen.findByRole('button', { name: en('session-sign-out') })
+  await waitFor(() => expect(document.querySelector('main h1')).not.toBeNull())
   await waitFor(() => expect(box()).not.toBeNull())
   return ctx
 }
 
-/** Turns Follow on and waits for the stream's 200 to be taken. */
+/** Waits for the stream that opens at arrival (129 LW129.17). */
 async function following(options: Parameters<typeof opened>[0] = {}) {
   const ctx = await opened(options)
-  fireEvent.click(follow())
-  await waitFor(() => expect(statusText()).toBe(en('logs-follow-started')))
+  await waitFor(() => expect(ctx.streams).toHaveLength(1))
+  await act(async () => {})
   return { ...ctx, stream: ctx.streams[0]! }
 }
 
@@ -166,17 +163,6 @@ async function push(stream: Stream, ...chunks: string[]) {
   await act(async () => {
     for (const c of chunks) stream.send(c)
   })
-}
-
-/** Advances the fake clock (and the stream's microtasks) inside act. */
-async function tick(ms = 0) {
-  await act(async () => {
-    await vi.advanceTimersByTimeAsync(ms)
-  })
-}
-
-async function settle() {
-  for (let i = 0; i < 20; i++) await tick(0)
 }
 
 /** The box's geometry: 20 px a row, a 100 px window, both changeable;
@@ -231,42 +217,7 @@ function geometry() {
   }
 }
 
-function showTab(state: 'visible' | 'hidden') {
-  Object.defineProperty(document, 'visibilityState', {
-    configurable: true,
-    get: () => state,
-  })
-  Object.defineProperty(document, 'hidden', {
-    configurable: true,
-    get: () => state === 'hidden',
-  })
-  act(() => {
-    document.dispatchEvent(new Event('visibilitychange'))
-  })
-}
-
 // ── LG.21 The switch ────────────────────────────────────────────────────
-
-test('LG.21: the Follow switch is in the toolbar after the filter and before Download, Off at arrival, its word hidden, no stream asked', async () => {
-  const { asked } = await opened()
-  const sw = follow()
-  expect(sw.checked).toBe(false)
-  const tools = main().querySelector('.logs-tools')!
-  expect(tools.contains(sw)).toBe(true)
-  const after = (a: Element, b: Element) =>
-    a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING
-  expect(after(tools.querySelector('input[type="search"]')!, sw)).toBeTruthy()
-  expect(
-    after(
-      sw,
-      within(main()).getByRole('button', { name: en('logs-download') }),
-    ),
-  ).toBeTruthy()
-  const word = within(main()).getByText(en('logs-follow-off'))
-  expect(word.getAttribute('aria-hidden')).toBe('true')
-  expect(after(sw, word)).toBeTruthy()
-  expect(asked).toEqual([])
-})
 
 test('LG.21: while the tail is pending the switch is aria-disabled and a press opens nothing', async () => {
   startAt('#/logs/manager')
@@ -276,33 +227,16 @@ test('LG.21: while the tail is pending the switch is aria-disabled and a press o
   })
   const { asked } = wire([() => pending as unknown as Response], [])
   render(<App />)
-  await screen.findByRole('button', { name: en('session-sign-out') })
+  await waitFor(() => expect(document.querySelector('main h1')).not.toBeNull())
   const sw = await waitFor(follow)
   expect(sw.getAttribute('aria-disabled')).toBe('true')
   fireEvent.click(sw)
-  expect(sw.checked).toBe(false)
+  expect(sw.checked).toBe(true)
   expect(asked).toEqual([])
   await act(async () => {
     answer(tail(LINES)())
   })
   await waitFor(() => expect(follow().getAttribute('aria-disabled')).toBeNull())
-})
-
-test('LG.21, LG.32: picking another log closes the stream and the switch is Off there', async () => {
-  const { stream, asked } = await following()
-  fireEvent.click(
-    within(
-      screen.getByRole('navigation', { name: en('logs-picker') }),
-    ).getByRole('link', { name: en('logs-name-web') }),
-  )
-  await within(main()).findByRole('heading', {
-    level: 1,
-    name: en('logs-title', en('logs-name-web')),
-  })
-  await waitFor(() => expect(stream.closed).toBe(true))
-  await waitFor(() => expect(box()).not.toBeNull())
-  expect(follow().checked).toBe(false)
-  expect(asked).toHaveLength(1)
 })
 
 // ── LG.22 Turning it on ─────────────────────────────────────────────────
@@ -324,28 +258,6 @@ test.each([
   },
 )
 
-test('LG.22: logs-follow-started is said on the 200, not before it', async () => {
-  let answer!: (r: Response) => void
-  let init: RequestInit | undefined
-  await opened({
-    answers: [
-      (i) => {
-        init = i
-        return new Promise<Response>((r) => {
-          answer = r
-        })
-      },
-    ],
-  })
-  fireEvent.click(follow())
-  await waitFor(() => expect(init).toBeDefined())
-  expect(statusText()).toBe('')
-  await act(async () => {
-    answer(fakeStream().respond(init))
-  })
-  await waitFor(() => expect(statusText()).toBe(en('logs-follow-started')))
-})
-
 test('LG.22: an event split across chunks and a heartbeat comment are read as the standard says', async () => {
   const { stream } = await following()
   const event = linesEvent('c2', [line('split across')])
@@ -355,44 +267,6 @@ test('LG.22: an event split across chunks and a heartbeat comment are read as th
   await waitFor(() =>
     expect(texts()).toEqual(['alpha', 'beta', 'split across']),
   )
-})
-
-test('LG.22: no answer within 15 s is logs-follow-failed, the switch Off', async () => {
-  let init: RequestInit | undefined
-  await opened({
-    answers: [
-      (i) => {
-        init = i
-        return new Promise<Response>((_, reject) => {
-          i?.signal?.addEventListener('abort', () =>
-            reject(i.signal?.reason as Error),
-          )
-        })
-      },
-    ],
-  })
-  vi.useFakeTimers()
-  fireEvent.click(follow())
-  await settle()
-  await tick(14_900)
-  expect(init?.signal?.aborted).toBe(false)
-  await tick(200)
-  await settle()
-  expect(alertText()).toBe(en('logs-follow-failed'))
-  expect(follow().checked).toBe(false)
-})
-
-test('LG.22: once the headers arrived the stream has no time limit', async () => {
-  const { streams } = await opened()
-  vi.useFakeTimers()
-  fireEvent.click(follow())
-  await settle()
-  await tick(120_000)
-  expect(streams[0]!.closed).toBe(false)
-  expect(follow().checked).toBe(true)
-  await push(streams[0]!, linesEvent('c2', [line('late')]))
-  await settle()
-  expect(texts()).toContain('late')
 })
 
 // ── LG.23 A lines event ─────────────────────────────────────────────────
@@ -428,7 +302,6 @@ test('LG.23: arriving lines are matched by the filter and leave its status alone
 test('LG.10, LG.23: an empty log says Follow brings the new lines; they replace the message and bring the filter', async () => {
   const { streams } = await opened({ tails: [tail([], null)] })
   expect(box()!.textContent).toBe(en('logs-empty'))
-  fireEvent.click(follow())
   await waitFor(() => expect(streams).toHaveLength(1))
   await push(streams[0]!, linesEvent('c2', [line('first')]))
   await waitFor(() => expect(texts()).toEqual(['first']))
@@ -438,10 +311,10 @@ test('LG.10, LG.23: an empty log says Follow brings the new lines; they replace 
 
 // ── LG.24, LG.25 The reader's place ─────────────────────────────────────
 
-test('LG.24: a box at its end, or within 24 px of it, follows the new lines and shows no Jump', async () => {
+test('LG.24: a box at its end follows the new lines and shows no Jump', async () => {
   const { stream } = await following({ tails: [tail(many(20))] })
   const g = geometry()
-  g.set(g.end - 24)
+  g.set(g.end)
   await push(stream, linesEvent('c2', many(3, 20)))
   await waitFor(() => expect(g.top).toBe(g.end))
   expect(jump()).toBeNull()
@@ -459,6 +332,7 @@ test('LG.24, LG.25: a box scrolled up keeps its view; Jump counts the new lines,
     ),
   )
   expect(g.top).toBe(100)
+  expect(follow().checked).toBe(false)
   const button = jump()!
   expect(
     box()!.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING,
@@ -469,9 +343,10 @@ test('LG.24, LG.25: a box scrolled up keeps its view; Jump counts the new lines,
   expect(button.querySelector('span')?.textContent).toBe(
     en('logs-jump-count', '3'),
   )
-  expect(statusText()).toBe(en('logs-follow-started'))
+  expect(statusText()).toBe(en('logs-follow-paused'))
   fireEvent.click(button)
   await waitFor(() => {
+    expect(follow().checked).toBe(true)
     expect(jump()).toBeNull()
     expect(document.activeElement).toBe(box())
   })
@@ -486,6 +361,7 @@ test('LG.24: scrolling back to the end by hand sets the count to 0', async () =>
   await waitFor(() => expect(jump()).not.toBeNull())
   g.set(g.end)
   await waitFor(() => expect(jump()).toBeNull())
+  expect(follow().checked).toBe(true)
   g.set(0)
   await push(stream, linesEvent('c3', many(1, 22)))
   await waitFor(() =>
@@ -510,7 +386,7 @@ test('LG.26: a gap event puts a row before the lines that follow, with its icon,
   expect(gap.closest('[role="alert"], [role="status"], [role="log"]')).toBe(
     null,
   )
-  expect(statusText()).toBe(en('logs-follow-started'))
+  expect(statusText()).toBe('')
 })
 
 // ── LG.27, LG.28 Refusals ───────────────────────────────────────────────
@@ -520,7 +396,6 @@ test('LG.27: 400 log-bad-cursor reads the tail again and opens once more with th
     tails: [tail(LINES, 'old'), tail([line('fresh')], 'new')],
     answers: [refuse(400, 'log-bad-cursor')],
   })
-  fireEvent.click(follow())
   await waitFor(() => expect(streams).toHaveLength(1))
   await waitFor(() => expect(texts()).toEqual(['fresh']))
   expect(asked.map((a) => a.cursor)).toEqual(['old', 'new'])
@@ -529,52 +404,10 @@ test('LG.27: 400 log-bad-cursor reads the tail again and opens once more with th
   expect(alertText()).toBe('')
 })
 
-test('LG.27: a second 400 in a row turns Follow off with logs-follow-failed', async () => {
-  const { asked } = await opened({
-    answers: [refuse(400, 'log-bad-cursor'), refuse(400, 'log-bad-cursor')],
-  })
-  fireEvent.click(follow())
-  await waitFor(() => expect(alertText()).toBe(en('logs-follow-failed')))
-  expect(follow().checked).toBe(false)
-  expect(asked).toHaveLength(2)
-})
-
-test.each<[string, StreamAnswer, string]>([
-  ['429', refuse(429, 'log-streams-full'), 'api-log-streams-full'],
-  ['503', refuse(503, 'log-unavailable'), 'api-log-unavailable'],
-  ['404', refuse(404, 'log-unknown'), 'api-log-unknown'],
-  ['502', refuse(502, 'client-other'), 'logs-follow-failed'],
-  ['an unknown answer', refuse(500, 'nonsense'), 'logs-follow-failed'],
-  [
-    'a network failure',
-    () => Promise.reject(new TypeError('offline')),
-    'logs-follow-failed',
-  ],
-])(
-  'LG.28: %s turns Follow off, says why in the alert, keeps the lines and the focus',
-  async (_name, answer, key) => {
-    await opened({ answers: [answer] })
-    follow().focus()
-    fireEvent.click(follow())
-    await waitFor(() => expect(alertText()).toBe(en(key)))
-    expect(follow().checked).toBe(false)
-    expect(texts()).toEqual(['alpha', 'beta'])
-    expect(document.activeElement).toBe(follow())
-    expect(statusText()).toBe('')
-  },
-)
-
-test('LG.28: 401 on the stream shows the sign-in', async () => {
-  await opened({ answers: [refuse(401, 'session-required')] })
-  fireEvent.click(follow())
-  expect(
-    await within(main()).findByRole('button', { name: en('signin-submit') }),
-  ).toBeTruthy()
-})
-
 test('LG.28: 403 session-not-administrator on the stream takes the removed path', async () => {
-  await opened({ answers: [refuse(403, 'session-not-administrator')] })
-  fireEvent.click(follow())
+  startAt('#/logs/manager')
+  wire([tail(LINES)], [refuse(403, 'session-not-administrator')])
+  render(<App />)
   expect(await within(main()).findByText(en('session-revoked'))).toBeTruthy()
 })
 
@@ -592,7 +425,7 @@ test('LG.29: the page holds 2 000 lines, drops the oldest, says so first in the 
   const note = box()!.querySelector('p, .log-line, .log-day, .log-gap')!
   expect(note.matches('p.logs-note')).toBe(true)
   expect(note.textContent).toBe(en('logs-dropped'))
-  expect(statusText()).toBe(en('logs-follow-started'))
+  expect(statusText()).toBe('')
   fireEvent.change(within(main()).getByRole('searchbox'), {
     target: { value: 'n2002' },
   })
@@ -601,110 +434,7 @@ test('LG.29: the page holds 2 000 lines, drops the oldest, says so first in the 
   )
 }, 30_000)
 
-// ── LG.31 Lost ──────────────────────────────────────────────────────────
-
-/** Following, with the clock faked from the press on. */
-async function followingFake(answers: StreamAnswer[] = []) {
-  const ctx = await opened({ answers })
-  vi.useFakeTimers()
-  fireEvent.click(follow())
-  await settle()
-  expect(statusText()).toBe(en('logs-follow-started'))
-  return ctx
-}
-
-describe.each(['end', 'fail'] as const)('a stream that does %s', (how) => {
-  test(`LG.31: ${how}: 2 s later it is opened once more with the cursor held, saying nothing`, async () => {
-    const { streams, asked } = await followingFake()
-    await push(streams[0]!, linesEvent('c2', [line('gamma')]))
-    await push(streams[0]!, linesEvent(null, [line('no id')]))
-    await settle()
-    await act(async () => streams[0]![how]())
-    await settle()
-    await tick(1_900)
-    expect(asked).toHaveLength(1)
-    await tick(200)
-    await settle()
-    expect(asked.map((a) => a.cursor)).toEqual(['c1', 'c2'])
-    expect(follow().checked).toBe(true)
-    expect(alertText()).toBe('')
-  })
-})
-
-test('LG.31: a second end within 30 s turns Follow off with logs-follow-lost', async () => {
-  const { streams, asked } = await followingFake()
-  await act(async () => streams[0]!.end())
-  await tick(2_100)
-  await settle()
-  await tick(20_000)
-  await act(async () => streams[1]!.end())
-  await settle()
-  expect(alertText()).toBe(en('logs-follow-lost'))
-  expect(follow().checked).toBe(false)
-  await tick(5_000)
-  expect(asked).toHaveLength(2)
-})
-
-test('LG.31: a second end after 30 s is retried again', async () => {
-  const { streams, asked } = await followingFake()
-  await act(async () => streams[0]!.end())
-  await tick(2_100)
-  await settle()
-  await tick(31_000)
-  await act(async () => streams[1]!.end())
-  await tick(2_100)
-  await settle()
-  expect(asked).toHaveLength(3)
-  expect(follow().checked).toBe(true)
-  expect(alertText()).toBe('')
-})
-
-test('LG.31: a reopen that fails turns Follow off with logs-follow-lost', async () => {
-  const stream = fakeStream()
-  await followingFakeWith(stream, refuse(502, 'client-other'))
-  await act(async () => stream.end())
-  await tick(2_100)
-  await settle()
-  expect(alertText()).toBe(en('logs-follow-lost'))
-  expect(follow().checked).toBe(false)
-})
-
-test('LG.31: a reopen answered 401 shows the sign-in (the idle end)', async () => {
-  const stream = fakeStream()
-  await followingFakeWith(stream, refuse(401, 'session-required'))
-  await act(async () => stream.end())
-  await tick(2_100)
-  await settle()
-  expect(
-    within(main()).getByRole('button', { name: en('signin-submit') }),
-  ).toBeTruthy()
-})
-
-/** Following on `first`, the reopen answered with `then`. */
-function followingFakeWith(
-  first: ReturnType<typeof fakeStream>,
-  then: StreamAnswer,
-) {
-  return followingFake([(init) => first.respond(init), then])
-}
-
-// ── LG.32, LG.33 Hidden tab, leaving, off ───────────────────────────────
-
-test('LG.32: a hidden tab closes the stream, the switch stays On, and on return it reopens with the cursor held', async () => {
-  const { stream, streams, asked } = await following()
-  await push(stream, linesEvent('c2', [line('gamma')]))
-  await waitFor(() => expect(texts()).toContain('gamma'))
-  showTab('hidden')
-  await waitFor(() => expect(stream.closed).toBe(true))
-  expect(follow().checked).toBe(true)
-  expect(alertText()).toBe('')
-  expect(asked).toHaveLength(1)
-  showTab('visible')
-  await waitFor(() => expect(streams).toHaveLength(2))
-  expect(asked[1]!.cursor).toBe('c2')
-  expect(follow().checked).toBe(true)
-  expect(texts()).toEqual(['alpha', 'beta', 'gamma'])
-})
+// ── LG.32, LG.33 Leaving, off ───────────────────────────────
 
 test('LG.32: leaving the log screen closes the stream', async () => {
   const { stream } = await following()
@@ -731,85 +461,23 @@ test('LG.33: off closes the stream, keeps the lines and says logs-follow-stopped
   expect(asked[1]!.cursor).toBe('c2')
 })
 
-test('LG.28, LG.33: the alert of a refusal is gone once Follow is turned on again', async () => {
-  await opened({ answers: [refuse(429, 'log-streams-full')] })
-  fireEvent.click(follow())
-  await waitFor(() => expect(alertText()).toBe(en('api-log-streams-full')))
-  fireEvent.click(follow())
-  await waitFor(() => expect(statusText()).toBe(en('logs-follow-started')))
-  expect(alertText()).toBe('')
-})
-
 // ── The review of Follow ────────────────────────────────────────────────
 
-test('LG.31: a loss after it had opened takes logs-follow-started back (review)', async () => {
-  const { streams } = await followingFake()
-  await act(async () => streams[0]!.end())
-  await tick(2_100)
-  await settle()
-  await act(async () => streams[1]!.end())
-  await settle()
-  expect(alertText()).toBe(en('logs-follow-lost'))
-  expect(statusText()).not.toBe(en('logs-follow-started'))
-})
-
-test('LG.28, LG.31: a refused reopen takes logs-follow-started back (review)', async () => {
-  const stream = fakeStream()
-  await followingFakeWith(stream, refuse(502, 'client-other'))
-  await act(async () => stream.end())
-  await tick(2_100)
-  await settle()
-  expect(alertText()).toBe(en('logs-follow-lost'))
-  expect(statusText()).not.toBe(en('logs-follow-started'))
-})
-
-test('LG.28: a refusal on the return of a hidden tab takes logs-follow-started back (review)', async () => {
-  const stream = fakeStream()
-  await opened({
-    answers: [(init) => stream.respond(init), refuse(429, 'log-streams-full')],
-  })
-  fireEvent.click(follow())
-  await waitFor(() => expect(statusText()).toBe(en('logs-follow-started')))
-  showTab('hidden')
-  await waitFor(() => expect(stream.closed).toBe(true))
-  showTab('visible')
-  await waitFor(() => {
-    expect(alertText()).toBe(en('api-log-streams-full'))
-    expect(statusText()).not.toBe(en('logs-follow-started'))
-  })
-})
-
 /** Following, scrolled up, two new lines counted and the focus on Jump. */
-async function onJump(answers: StreamAnswer[] = []) {
-  const ctx = await opened({ tails: [tail(many(20))], answers })
-  vi.useFakeTimers()
-  fireEvent.click(follow())
-  await settle()
+async function onJump() {
+  const ctx = await following({ tails: [tail(many(20))] })
   const g = geometry()
   g.set(0)
   await push(ctx.streams[0]!, linesEvent('c2', many(2, 20)))
-  await settle()
+  await waitFor(() => expect(jump()).not.toBeNull())
   jump()!.focus()
   expect(document.activeElement).toBe(jump())
   return { ...ctx, g }
 }
 
-test('LG.25: Follow ending while the focus is on Jump moves the focus to the lines box (review)', async () => {
-  const { streams } = await onJump()
-  await act(async () => streams[0]!.end())
-  await tick(2_100)
-  await settle()
-  await act(async () => streams[1]!.end())
-  await settle()
-  expect(follow().checked).toBe(false)
-  expect(jump()).toBeNull()
-  expect(document.activeElement).toBe(box())
-})
-
 test('LG.24, LG.25: the box scrolled to its end by the wheel while the focus is on Jump moves the focus to the box (review)', async () => {
   const { g } = await onJump()
   await act(async () => g.set(g.end))
-  await settle()
   expect(jump()).toBeNull()
   expect(document.activeElement).toBe(box())
 })
@@ -835,23 +503,6 @@ test('LG.22: a chunk split inside a UTF-8 character and inside a CRLF is read wh
   )
   await push(stream, linesEvent('c3', [line('next')]))
   await waitFor(() => expect(texts()).toContain('next'))
-})
-
-test('LG.31, LG.32: the tab hidden during the 2 s wait opens no stream until it returns (review)', async () => {
-  const { streams, asked } = await followingFake()
-  await act(async () => streams[0]!.end())
-  await tick(500)
-  showTab('hidden')
-  await tick(10_000)
-  await settle()
-  expect(asked).toHaveLength(1)
-  expect(follow().checked).toBe(true)
-  expect(alertText()).toBe('')
-  showTab('visible')
-  await tick(2_100)
-  await settle()
-  expect(asked.map((a) => a.cursor)).toEqual(['c1', 'c1'])
-  expect(follow().checked).toBe(true)
 })
 
 // ── The browser review of Follow ────────────────────────────────────────
@@ -921,6 +572,7 @@ test('LG.7, LG.14: at the end and never scrolled, clearing the filter brings the
   filterBy('')
   await waitFor(() => expect(texts()).toHaveLength(20))
   await waitFor(() => expect(g.top).toBe(g.end))
+  expect(follow().checked).toBe(true)
 })
 
 test.each([
@@ -948,8 +600,10 @@ test('LG.24: a box the reader scrolled up stays where it is on a size change (br
   g.set(100)
   g.view(60)
   g.row(30)
+  fireEvent.scroll(box()!)
   await resize.report(() => true)
   expect(g.top).toBe(100)
+  expect(follow().checked).toBe(false)
 })
 
 test.each([
@@ -962,6 +616,9 @@ test.each([
     const g = geometry()
     change(g)
     fireEvent.scroll(box()!)
+    expect(g.top, 'back to the end with the event').toBe(g.end)
+    expect(follow().checked).toBe(true)
+    expect(statusText()).toBe('')
     await push(stream, linesEvent('c2', many(2, 20)))
     await waitFor(() => expect(texts()).toHaveLength(22))
     await waitFor(() => expect(g.top).toBe(g.end))
@@ -1029,17 +686,3 @@ test('LG.25: the count is of the lines since the reader left the end, as the fil
   fireEvent.scroll(box()!)
   await count('3')
 })
-
-test.each([
-  ['.logs-tools > .check', '2'],
-  ['.logs-tools > button', '3'],
-])(
-  'LG.5: the sheet puts %s in grid column %s, with the filter or without (browser review)',
-  (selector, column) => {
-    const sheet = readFileSync(join(import.meta.dirname, 'index.css'), 'utf8')
-    const columns = rulesOf(sheet)
-      .filter((r) => parts(r.selector).includes(selector))
-      .map((r) => declOf(r.body, 'grid-column'))
-    expect(columns).toContain(column)
-  },
-)

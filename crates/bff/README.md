@@ -589,13 +589,19 @@ stand behind the session and the `Host` guard. On Linux they read through the ob
 `pai-manager observer` ([crates/README.md](../README.md#the-observer-pai-manager-observer-linux)),
 over its socket `/run/private-ai-observer.sock` (`OBSERVER_SOCKET`, a constant, never a `bff.ini`
 key): one request per connection, the manager pipe's framing, the signed-in user as the principal.
-The node page's Usage section reads the two metrics routes (brief 70, `fe/src/node.ts`); the log
-screen (brief 71, `fe/src/LogScreen.tsx`), reached from the nav's Logs entry and the instance page's
-Show log link, calls the tail and the download routes and, with its Follow switch on and the tab
-shown, the stream route from the tail's cursor (41c082f2): it keeps the reader at the end, or keeps
-their place when they scroll up and offers Jump to newest with the count of new lines the filter lets
-through; a stream that ends is reopened from the last cursor, Follow turning off with a message when
-the request fails or the stream ends again soon; `log-bad-cursor` re-reads the tail.
+The node page's Usage section reads the two metrics routes (brief 70, `fe/src/node.ts`). The log
+screen (`fe/src/LogScreen.tsx`, `logStream.ts`; brief `fe/briefs/129-log-window.md`) calls the three
+log routes. It has no menu entry: Show log on an instance's page and in Settings > Gateway, and the two
+links of Settings > System (manager, web service), open each log in a window of its own, without banner
+or menu (`WindowLink.tsx`; `#/logs/<log>`, the bare `#/logs` going to the Overview). Follow is on at
+arrival and goes on while the window is hidden. A scroll up by the reader turns it off at once: the view stays
+and the stream stays open, so Jump to newest counts the new lines and the session lives. The switch, Jump to
+newest or scrolling back to the end turns it on again, from the end; turning it off by the switch closes the
+stream. A lost stream is asked again from the last cursor,
+waiting longer after each failure (30 s at most), and `log-bad-cursor` re-reads the tail; a
+`log-unknown` turns Follow off. While lines or heartbeats arrive, the window reads the tail again every
+5 minutes, which keeps the session alive (the stream route alone does not). When the session has ended,
+the lines stay, with a Sign in button.
 The observer is installed
 and running on this node since 2026-12-12 (its unit's journal). Tests: `tests/lv4_logs.rs`,
 `tests/lv5_stream.rs`, `tests/m5_metrics.rs`, `src/logs_tests.rs`, `src/logs_file_tests.rs`.

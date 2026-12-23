@@ -17,6 +17,7 @@ import { SaveSection } from './SaveSection.tsx'
 import { settingIn, SettingsPage, type Setting } from './Settings.tsx'
 import type { Session, SignedOut } from './session.ts'
 import { t } from './strings.ts'
+import { LogLink } from './WindowLink.tsx'
 
 type System = { modelsDir: Setting }
 
@@ -247,6 +248,24 @@ function GrantCommand({ folder }: { folder: string }) {
   )
 }
 
+/** The manager's and the web service's logs (brief 129, LW129.7). */
+function Logs() {
+  return (
+    <section>
+      <h2>{t('settings-logs-title')}</h2>
+      <p className="intro">{t('logs-intro')}</p>
+      <ul className="logs-list">
+        <li>
+          <LogLink log="manager" words={t('settings-logs-manager')} />
+        </li>
+        <li>
+          <LogLink log="web" words={t('settings-logs-web')} />
+        </li>
+      </ul>
+    </section>
+  )
+}
+
 export default function SettingsSystem({
   onSignedOut,
   onRenewed,
@@ -282,6 +301,7 @@ export default function SettingsSystem({
       title={t('settings-system-title')}
       check={systemIn}
       onSignedOut={onSignedOut}
+      after={<Logs />}
     >
       {(system) => {
         const windows = system.modelsDir.windows === true

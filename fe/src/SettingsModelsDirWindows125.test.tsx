@@ -528,6 +528,8 @@ test('MW125.9: the tab order is the box, the input, Copy the command, Save folde
     copyOf(main),
     saveOf(main),
     link,
+    // 129 LW129.7: the Logs section's two links end the page.
+    ...main.querySelectorAll('a[href^="#/logs/"]'),
   ])
 })
 

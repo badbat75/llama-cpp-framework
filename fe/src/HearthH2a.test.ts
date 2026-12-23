@@ -1058,7 +1058,10 @@ test('section 4 (1.4.12): every fixed height is a box without text, and the cont
       // text of its own (its label carries the text), centred on the first line.
       r.flat !== ".dialog-wide fieldset label > input[type='radio']" &&
       // Brief 120 FU120.2: the Strata build radios are 1.5rem boxes too.
-      r.flat !== ".strata-prepare fieldset input[type='radio']"
+      r.flat !== ".strata-prepare fieldset input[type='radio']" &&
+      // Brief 129 LW129.16: the log window's main is a column of the
+      // window's height; its box scrolls and the page does past 10rem.
+      r.flat !== 'main:has(> .logs-bar)'
     )
       fixed.push(`${r.flat}: ${height}`)
   }
@@ -1145,6 +1148,6 @@ test('section 4 (1.4.12): every fixed height is a box without text, and the cont
   ).toEqual(['.theme-switch-label: 20px'])
   expect(
     heightsInCss(CSS),
-    'no fixed height on a box with text, the media rules included',
-  ).toEqual([])
+    'no fixed height on a box with text, the media rules included (the one exception: the log window, 129 LW129.16)',
+  ).toEqual(['main:has(> .logs-bar): 100dvh'])
 })

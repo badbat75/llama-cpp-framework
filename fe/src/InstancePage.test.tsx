@@ -1129,7 +1129,6 @@ const SHELL = [
   // Brief 36 (NS3b.1): System follows Network; Gateway left Settings (78 GN.4).
   en('nav-settings-system'),
   // Slice 13: About is the nav's last entry, so it precedes the page.
-  en('nav-logs'),
   en('nav-about'),
 ]
 
@@ -1144,7 +1143,7 @@ const TAB_PATH_INSTANCE = [
   // form it opens adds its stops only while it is open.
   en('instance-name-edit'),
   // 120 FU120.6: the Show log link sits on the state line, before the run buttons.
-  en('instance-show-log'),
+  `${en('instance-show-log')} ${en('logs-opens-window')}`,
   // The header's run buttons, inactive ones included, then Start at boot's
   // About toggle and its box (1c.45b, 46a: the box is enabled for every session).
   en('run-start'),

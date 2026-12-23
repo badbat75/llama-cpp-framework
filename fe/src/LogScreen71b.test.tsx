@@ -29,6 +29,7 @@ import {
   startAt,
   type BffOptions,
 } from './test/bff.ts'
+import { fakeStream } from './test/stream.ts'
 
 const restores: (() => void)[] = []
 
@@ -82,6 +83,10 @@ function withLogs(
           : String(input instanceof URL ? input.href : input)
       const path = url.replace(/^https?:\/\/[^/]+/, '')
       if (!path.startsWith('/api/logs/')) return inner(input, init)
+      // Follow is on at arrival (129 LW129.17): the stream opens and stays
+      // quiet, and is not one of the reads these tests count.
+      if (path.endsWith('/stream'))
+        return Promise.resolve(fakeStream().respond(init))
       logCalls.push(path)
       const rest = path.slice('/api/logs/'.length)
       const a =
@@ -109,7 +114,7 @@ async function open(
   startAt(hash)
   const ctx = withLogs(answers, options)
   render(<App />)
-  await screen.findByRole('button', { name: en('session-sign-out') })
+  await waitFor(() => expect(document.querySelector('main h1')).not.toBeNull())
   return ctx
 }
 
@@ -199,32 +204,6 @@ const FILE = (name?: string) =>
   })
 
 // ── LG.13 Field ─────────────────────────────────────────────────────────
-
-test('LG.13: the field is a type="search" input labelled logs-filter-label, hinted by logs-filter-hint through aria-describedby', async () => {
-  await opened('#/logs/manager')
-  const f = field() as HTMLInputElement
-  expect(f.type).toBe('search')
-  const hint = document.getElementById(
-    f.getAttribute('aria-describedby')!.split(/\s+/)[0]!,
-  )
-  expect(hint?.textContent).toBe(en('logs-filter-hint'))
-  expect(f.value).toBe('')
-})
-
-test("LG.13: the field is the toolbar's first control, with the search icon, and Download is its last", async () => {
-  await opened('#/logs/manager')
-  const tools = main().querySelector('div.logs-tools')!
-  expect(tools.contains(field())).toBe(true)
-  expect(
-    tools.querySelector('svg.icon'),
-    'the icon inside the field row',
-  ).not.toBeNull()
-  const controls = Array.from(
-    tools.querySelectorAll('input, button, [role="switch"]'),
-  )
-  expect(controls[0]).toBe(field())
-  expect(controls[controls.length - 1]).toBe(downloadBtn())
-})
 
 test('LG.13: no field over a log with no line, a refused tail or a pending one', async () => {
   const h = held()
@@ -329,12 +308,11 @@ test('LG.15: the count goes to the status, never to the alert', async () => {
 
 // ── LG.16 Clear ─────────────────────────────────────────────────────────
 
-test('LG.16: Clear is a .secondary button after the field, only while the field holds text', async () => {
+test('LG.16: Clear is a button after the field, only while the field holds text', async () => {
   await opened('#/logs/manager')
   expect(clearBtn()).toBeNull()
   type('a')
   const c = clearBtn()!
-  expect(c.className).toContain('secondary')
   expect(
     field().compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING,
   ).toBeTruthy()
@@ -371,47 +349,6 @@ test('LG.16: Escape in an empty field does nothing', async () => {
   expect(fireEvent.keyDown(field(), { key: 'Escape' }), 'not prevented').toBe(
     true,
   )
-})
-
-test('LG.16: the filter is kept when another log is picked', async () => {
-  await opened('#/logs/manager', {
-    manager: ok(LINES),
-    web: ok([
-      { time: '2026-12-12T12:00:00Z', text: 'web ALPHA line' },
-      ...LINES,
-    ]),
-  })
-  type('alpha')
-  fireEvent.click(
-    within(
-      screen.getByRole('navigation', { name: en('logs-picker') }),
-    ).getByRole('link', { name: en('logs-name-web') }),
-  )
-  await waitFor(() =>
-    expect(shown()).toEqual(['web ALPHA line', 'Alpha one', 'ALPHA three']),
-  )
-  expect((field() as HTMLInputElement).value).toBe('alpha')
-})
-
-test('LG.16: the filter is dropped when the page is left', async () => {
-  await opened('#/logs/manager')
-  type('alpha')
-  fireEvent.click(
-    within(screen.getByRole('navigation', { name: en('nav-label') })).getByRole(
-      'link',
-      { name: en('nav-about') },
-    ),
-  )
-  await screen.findByRole('heading', { level: 1, name: en('nav-about') })
-  fireEvent.click(
-    within(screen.getByRole('navigation', { name: en('nav-label') })).getByRole(
-      'link',
-      { name: en('nav-logs') },
-    ),
-  )
-  await waitFor(() => expect(box()).not.toBeNull())
-  expect((field() as HTMLInputElement).value).toBe('')
-  expect(status().textContent).toBe('')
 })
 
 // ── LG.17 Download button ───────────────────────────────────────────────
@@ -649,63 +586,17 @@ test('LG.19: 403 session-not-administrator takes the removed-from-the-group path
   expect(await within(main()).findByText(en('session-revoked'))).toBeTruthy()
 })
 
-// ── LG.20 Filter note ───────────────────────────────────────────────────
-
-const note = () => main().querySelector('p.logs-download-note')
-
-test('LG.20: no note while the field is empty', async () => {
-  await opened('#/logs/manager')
-  expect(note()).toBeNull()
-})
-
-test('LG.20: while the field holds text p.logs-download-note says logs-download-filter-note, between the toolbar and the status', async () => {
-  await opened('#/logs/manager')
-  type('alpha')
-  const n = note()!
-  expect(n.textContent).toBe(en('logs-download-filter-note'))
-  const tools = main().querySelector('div.logs-tools')!
-  const follows = (a: Element, b: Element) =>
-    a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING
-  expect(follows(tools, n), 'after the toolbar').toBeTruthy()
-  expect(follows(n, status()), 'before the status').toBeTruthy()
-})
-
-test("LG.20: the note is in the Download button's aria-describedby, and gone when the field empties", async () => {
-  await opened('#/logs/manager')
-  type('alpha')
-  const n = note()!
-  expect(n.id).not.toBe('')
-  expect(
-    downloadBtn().getAttribute('aria-describedby')!.split(/\s+/),
-  ).toContain(n.id)
-  type('')
-  expect(note()).toBeNull()
-  expect(downloadBtn().getAttribute('aria-describedby') ?? '').not.toContain(
-    n.id,
-  )
-})
-
-test('LG.20: Escape and Clear also take the note away', async () => {
-  await opened('#/logs/manager')
-  type('alpha')
-  fireEvent.click(clearBtn()!)
-  expect(note()).toBeNull()
-  type('beta')
-  fireEvent.keyDown(field(), { key: 'Escape' })
-  expect(note()).toBeNull()
-})
-
 // ── Section 7: keyboard and focus ───────────────────────────────────────
 
-test('section 7: the tab order is the picker, the field, Clear, Download, the box', async () => {
+test('section 7: the tab order is the field, Clear, Follow, Download, the box (129 section 8)', async () => {
   await opened('#/logs/manager')
   type('alpha')
   const order = (a: Element, b: Element) =>
     a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING
-  const picker = screen.getByRole('navigation', { name: en('logs-picker') })
-  expect(order(picker, field())).toBeTruthy()
+  const sw = within(main()).getByRole('switch', { name: en('logs-follow') })
   expect(order(field(), clearBtn()!)).toBeTruthy()
-  expect(order(clearBtn()!, downloadBtn())).toBeTruthy()
+  expect(order(clearBtn()!, sw)).toBeTruthy()
+  expect(order(sw, downloadBtn())).toBeTruthy()
   expect(order(downloadBtn(), box()!)).toBeTruthy()
   for (const el of [field(), clearBtn()!, downloadBtn()])
     expect(el.tabIndex, 'a natural tab stop').toBe(0)

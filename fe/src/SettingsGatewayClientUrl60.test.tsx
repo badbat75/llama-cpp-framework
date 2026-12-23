@@ -357,9 +357,10 @@ test('60 CU.4 (amended by 61 GK.6): in the tab order the Switch comes first, the
   )
     .filter((el) => el.closest('nav') === null)
     .filter((el) => el.tagName !== 'H1')
-    .map((el) => el.id)
-  expect(ids.slice(0, 2)).toEqual([
+    .map((el) => el.id || el.getAttribute('href'))
+  expect(ids.slice(0, 3)).toEqual([
     'settings-gateway-switch',
+    '#/logs/gateway',
     'settings-gateway-client-url-copy',
   ])
   expect(ids).toContain('gateway-settings-save')

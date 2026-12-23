@@ -493,7 +493,8 @@ Waiting for a start, a measurement or upstream:
 
 **13d. Hardware monitoring, metrics and log consultation** (user, 2026-11-21): built (ARCHITECTURE.md 13d, LV and M1 to M8). Decisions that
 still bind: every `pai` member reads instance logs; the disk card follows the default models folder only; logs stay on each host, read on
-demand. Not now: an OTLP export and a central log collector.
+demand; a log opens in a window of its own (brief 129), and while one is followed the session does not end for idleness (user, 2026-12-23,
+against the designer's advice). Not now: an OTLP export and a central log collector.
 
 **14. The router (R11's gateway)**: one OpenAI-compatible endpoint, a service of its own, with
 authentication, sending each request to the instance serving the model asked for, across instances and later
@@ -553,25 +554,6 @@ how the first administrator is created (the group `pai`) and how the node is rea
 installed.
 
 
-### 45. The logs in a window of their own (user, 2026-12-23)
-
-Covers: the web UI's logs (step 13d). The user's words: remove the Logs menu, keep the link on the instances; a click opens a new
-window that looks like today's log frame, with no header and no menu, and fits the browser window; following the log can be switched,
-is on by default, and scrolls while the window is open, also when it is not in the foreground.
-
-- Decided (user, 2026-12-23): the logs that belong to no instance open from Settings, the gateway's from Gateway, the manager's and
-  the web service's from System, in the same kind of window; the window keeps one thin bar with the log's name, the filter, Follow and
-  Download.
-- Decided (user, 2026-12-23, against the designer's advice): while a log is being followed the session does not end for idleness, so
-  the whole web UI stays signed in beside it.
-- To check in the design: the stream's bounds (2 a session, 8 a bff) against several windows following by default, a session's idle
-  end while a window follows, and a background window, where the browser slows timers and stops animation frames.
-- Brief: `fe/briefs/129-log-window.md`.
-- Done when: no Logs entry in the menu, every log opens in its own window from its instance or its Settings page, fills it at any
-  size, and follows from the start, in the background too.
-- Scrolling up turns the tail off (user, 2026-12-23: "se scrolli si disabilita il tail"); coming back to the end turns it on again,
-  and turning Follow on goes to the end at once (user, 2026-12-23).
-
 ### 46. The node page's live metrics (user, 2026-12-23)
 
 Covers: the web UI's node page (step 13d). The user's words: on the node's page also the GPU's use, not only the VRAM used, and the
@@ -587,7 +569,7 @@ for that metric with the history of its use.
 - Designed: ARCHITECTURE.md "GPU use, temperatures and the 5-minute charts", slices GM1 to GM4; the page's brief:
   `fe/briefs/130-node-live-charts.md`. GM4 (the speed with and without the sampling): 18 generations
   of about 1 000 tokens on NemoChonk, go-ahead given (user, 2026-12-23), once installed and while nobody uses the model, before the release.
-- Uses the separate windows of step 45.
+- Uses the log windows' `WindowLink` (brief 129).
 - Done when: the page shows the four live charts and the temperatures the machine can read, no history; a click opens the metric's
   window with its history; the speed of a generation is the same with and without the sampling.
 

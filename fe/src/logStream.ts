@@ -24,6 +24,9 @@ export function logLines(body: unknown): LogLine[] | null {
 
 /** How long the stream's headers may take; its body has no limit (LG.22). */
 const HEADERS_LIMIT_MS = 15_000
+/** How long an open stream may bring no byte: three of the bff's heartbeats;
+ * a sleeping machine leaves a connection that never ends (129 LW129.21). */
+const IDLE_LIMIT_MS = 45_000
 
 /** How a stream ended: `refused`, an answer that is no stream; `failed`, no
  * answer (network or time limit); `ended`, a stream that was answered and then
@@ -36,8 +39,10 @@ export type StreamHandlers = {
   open: () => void
   /** A `lines` event; `cursor` is its id, null when it carries none. */
   lines: (lines: LogLine[], cursor: string | null) => void
-  /** A `gap` event: lines were skipped. */
+  /** A `gap` or `restarted` event: lines were skipped. */
   gap: () => void
+  /** Bytes arrived, a heartbeat's among them. */
+  chunk: () => void
 }
 
 /** Follows one log after `cursor` until the stream ends or `signal` aborts.
@@ -77,7 +82,7 @@ export async function followLog(
     if (signal.aborted) return { kind: 'ended' }
     opened = true
     on.open()
-    await readEvents(reply.body, signal, on)
+    await readEvents(reply.body, controller, on)
     return { kind: 'ended' }
   } catch {
     return { kind: opened ? 'ended' : 'failed' }
@@ -88,12 +93,14 @@ export async function followLog(
 }
 
 /** Reads the body to its end, raising each event the page knows. Lines that
- * start with `:` (the heartbeat) and events of other names are ignored. */
+ * start with `:` (the heartbeat) and events of other names are ignored. A
+ * silent body is aborted through `controller`. */
 async function readEvents(
   body: ReadableStream<Uint8Array>,
-  signal: AbortSignal,
+  controller: AbortController,
   on: StreamHandlers,
 ): Promise<void> {
+  const { signal } = controller
   const reader = body.getReader()
   const decoder = new TextDecoder()
   let pending = ''
@@ -101,8 +108,16 @@ async function readEvents(
   let data: string[] = []
   let id: string | null = null
   for (;;) {
-    const { done, value } = await reader.read()
+    const idle = setTimeout(() => controller.abort(), IDLE_LIMIT_MS)
+    let read: ReadableStreamReadResult<Uint8Array>
+    try {
+      read = await reader.read()
+    } finally {
+      clearTimeout(idle)
+    }
+    const { done, value } = read
     if (done || signal.aborted) return
+    on.chunk()
     pending += decoder.decode(value, { stream: true })
     // A lone CR at the end may be half of a CRLF: it waits for the next chunk.
     const rows = pending.split(/\r\n|\n|\r(?!$)/)
@@ -131,7 +146,7 @@ function dispatch(
   id: string | null,
   on: StreamHandlers,
 ): void {
-  if (event === 'gap') return on.gap()
+  if (event === 'gap' || event === 'restarted') return on.gap()
   if (event !== 'lines') return
   let body: unknown
   try {

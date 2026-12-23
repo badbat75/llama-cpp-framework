@@ -257,7 +257,6 @@ test('34 NL.1 (20 N.7 amended): the host link is the first item of the Nodes lis
     '#/settings/network',
     // Brief 36 (NS3b.1): System follows Network; Gateway left Settings (78 GN.4).
     '#/settings/system',
-    '#/logs',
     '#/about',
   ])
   expect(
@@ -365,16 +364,15 @@ test('20 N.9: the last list of the nav has no label and holds one item, the Abou
   const items = Array.from(last.children)
   expect(
     items.map((el) => el.tagName.toLowerCase()),
-    'two items (71 LG.2: Logs, then About)',
-  ).toEqual(['li', 'li'])
+    'one item (129: no Logs entry)',
+  ).toEqual(['li'])
   const links = Array.from(last.querySelectorAll('a'))
   expect(
     links.map((a) => a.getAttribute('href')),
-    'Logs first, then About',
-  ).toEqual(['#/logs', '#/about'])
-  expectShape(links[1]!, 'info', 'About keeps its info icon')
-  expect(words(links[1]!), 'the text is nav-about').toBe(en('nav-about'))
-  expect(words(links[0]!), 'the first text is nav-logs').toBe(en('nav-logs'))
+    'About alone',
+  ).toEqual(['#/about'])
+  expectShape(links[0]!, 'info', 'About keeps its info icon')
+  expect(words(links[0]!), 'the text is nav-about').toBe(en('nav-about'))
   expect(
     navLinks(nav).at(-1)?.getAttribute('href'),
     'About is the last link the nav reads',
@@ -437,7 +435,6 @@ test('20 N.10: at #/about the Tab path is the shell, Overview, the two instance 
     en('nav-settings-network'),
     // Brief 36 (NS3b.1): System follows Network; Gateway left Settings (78 GN.4).
     en('nav-settings-system'),
-    en('nav-logs'),
     en('nav-about'),
     // 24 LIC2: the page's own stops are the two links of its License and
     // Source code rows, after the shell.
@@ -483,7 +480,6 @@ test('20 N.10: the Menu button opens the nav holding the same links in the same 
     en('nav-settings-network'),
     // Brief 36 (NS3b.1): System follows Network; Gateway left Settings (78 GN.4).
     en('nav-settings-system'),
-    en('nav-logs'),
     en('nav-about'),
   ])
   for (const href of [

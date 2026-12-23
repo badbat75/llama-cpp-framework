@@ -245,14 +245,15 @@ test.each([
   },
 )
 
-test('58 GS.2: div.gateway-switch holds two items: the Switch with its word, then the state', async () => {
+test('58 GS.2: div.gateway-switch holds the Switch with its word, the state, then the log link (129 LW129.6)', async () => {
   const { main } = await loaded()
   const row = main.querySelector('div.gateway-switch')!
   const items = Array.from(row.children)
   expect(
     items.map((e) => e.tagName),
-    'two spans',
-  ).toEqual(['SPAN', 'SPAN'])
+    'two spans and the link',
+  ).toEqual(['SPAN', 'SPAN', 'A'])
+  expect(items[2]!.getAttribute('href')).toBe('#/logs/gateway')
   expect(items[0]!.contains(sw()), 'the Switch in the first').toBe(true)
   expect(items[0]!.contains(main.querySelector('#settings-gateway-word'))).toBe(
     true,
@@ -815,9 +816,10 @@ test('58 GS.11 (amended by 60 CU.4, 61 GK.6, 68 GQ.1): in the tab order the Swit
   const focusable = Array.from(
     main.querySelectorAll('a, button, input, select, textarea, [tabindex]'),
   ).filter((el) => el.getAttribute('tabindex') !== '-1')
-  const ids = focusable.map((el) => el.id)
-  expect(ids.slice(0, 2)).toEqual([
+  const ids = focusable.map((el) => el.id || el.getAttribute('href'))
+  expect(ids.slice(0, 3)).toEqual([
     'settings-gateway-switch',
+    '#/logs/gateway',
     'settings-gateway-client-url-copy',
   ])
   expect(ids).not.toContain('settings-gateway-address-change')

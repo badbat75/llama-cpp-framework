@@ -512,7 +512,7 @@ test('NL.6: the name comes from the shell host read, not from GET /api/node, in 
 
 // ── NL.7 Keyboard and menu ──────────────────────────────────────────────────
 
-test('NL.7: the Tab order runs Sign out, Overview, the node, its instances, then the Profiles group, Logs and About (amended by 62 GE.2, 71 LG.2)', async () => {
+test('NL.7: the Tab order runs Sign out, Overview, the node, its instances, then the Profiles group and About (amended by 62 GE.2, 129)', async () => {
   const { nav } = await open({ version: VERSION_HOST, instances: TWO })
   // 78 GN.1: the Gateway entry lands under the node after the nav's read.
   await screen.findByRole('link', { name: en('nav-node-gateway') })
@@ -532,8 +532,6 @@ test('NL.7: the Tab order runs Sign out, Overview, the node, its instances, then
     '#/settings/network',
     // Brief 36 (NS3b.1): System follows Network; Gateway left Settings (78 GN.4).
     '#/settings/system',
-    // Brief 71 (LG.2): Logs leads the last list, before About.
-    '#/logs',
     '#/about',
   ])
   const order = tabbable()

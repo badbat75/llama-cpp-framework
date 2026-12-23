@@ -245,16 +245,15 @@ test('62 GE.3: hidden means absent: with the gateway not installed the Settings 
 
 // ── GE.4: keyboard and screen reader ────────────────────────────────────
 
-test('62 GE.4 (amended by 78 GN.1): without the entry the links run Network, System, About; with it, the entry leads the nested list and the Settings pair stays before Logs and About', async () => {
+test('62 GE.4 (amended by 78 GN.1): without the entry the links run Network, System, About; with it, the entry leads the nested list and the Settings pair stays before About (129)', async () => {
   const absent = await open({ navGateway: reply(200, NOT_INSTALLED) })
   await quiet(absent.bff)
   const without = within(absent.nav)
     .getAllByRole('link')
     .map((a) => a.textContent?.trim())
-  expect(without.slice(-4), 'the last four links').toEqual([
+  expect(without.slice(-3), 'the last three links').toEqual([
     en('nav-settings-network'),
     en('nav-settings-system'),
-    en('nav-logs'),
     en('nav-about'),
   ])
   cleanup()
@@ -264,12 +263,11 @@ test('62 GE.4 (amended by 78 GN.1): without the entry the links run Network, Sys
     .getAllByRole('link')
     .map((a) => a.textContent?.trim())
   expect(
-    withIt.slice(-4),
-    'the last four links, Gateway no longer among them',
+    withIt.slice(-3),
+    'the last three links, Gateway no longer among them',
   ).toEqual([
     en('nav-settings-network'),
     en('nav-settings-system'),
-    en('nav-logs'),
     en('nav-about'),
   ])
   expect(

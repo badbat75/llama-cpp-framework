@@ -107,7 +107,6 @@ test('09 S1a.3 (1a.2): until the session answers, main shows loading and there i
     en('nav-settings-network'),
     // Brief 36 (NS3b.1): System follows Network; Gateway left Settings (78 GN.4).
     en('nav-settings-system'),
-    en('nav-logs'),
     en('nav-about'),
   ])
   expect(bff.to('GET', '/api/session')).toHaveLength(1)
@@ -145,7 +144,6 @@ test('1a.4: a failed instances read leaves the instance links out of the nav, th
     en('nav-settings-network'),
     // Brief 36 (NS3b.1): System follows Network; Gateway left Settings (78 GN.4).
     en('nav-settings-system'),
-    en('nav-logs'),
     en('nav-about'),
   ])
 })
@@ -367,7 +365,6 @@ test('1a.4: signed in, the nav holds Overview then the host list with the Gatewa
     en('nav-settings-network'),
     // Brief 36 (NS3b.1): System follows Network; Gateway left Settings (78 GN.4).
     en('nav-settings-system'),
-    en('nav-logs'),
     en('nav-about'),
   ])
   const overview = within(nav).getByRole('link', { name: en('nav-overview') })
@@ -532,6 +529,13 @@ test('1a strings: en_US.json holds the English the brief gives (section 5.5)', (
   // RowDelete.tsx for every list (the Server page's model list, which showed
   // the On/Off word, left with brief 26.13).
   const removed = [
+    // Brief 129: the Logs menu, its picker, the filter's hint and the two
+    // words of a Follow that gave up.
+    'nav-logs',
+    'logs-picker',
+    'logs-filter-hint',
+    'logs-follow-lost',
+    'logs-follow-failed',
     // Brief 121 (MP121.13, MP121.17): the prepare's button and name field.
     'prepare-open',
     'prepare-name',

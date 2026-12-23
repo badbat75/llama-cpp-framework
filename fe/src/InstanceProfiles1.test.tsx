@@ -437,7 +437,7 @@ test('26.1: on the Server profiles list the Instance profiles entry stands befor
   // 78 GN.1: the Gateway entry lands under the node after the nav's read.
   await screen.findByRole('link', { name: en('nav-node-gateway') })
   expect(
-    tabbableNames().slice(0, 17),
+    tabbableNames().slice(0, 16),
     'the shell in 20 N.10 order with Instance profiles before Server profiles, the Gateway entry after the node link (78 GN.1)',
   ).toEqual([
     en('skip-to-content'),
@@ -457,7 +457,6 @@ test('26.1: on the Server profiles list the Instance profiles entry stands befor
     en('nav-settings-network'),
     // Brief 36 (NS3b.1): System follows Network; Gateway left Settings (78 GN.4).
     en('nav-settings-system'),
-    en('nav-logs'),
     en('nav-about'),
   ])
 })

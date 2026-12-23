@@ -1073,7 +1073,7 @@ test('1c.46a: Tab goes the display name pencil, Start, Stop, Restart, the run Si
   const back = within(main).getByRole('link', { name: en('instance-back') })
   // 120 FU120.6: the Show log link is on the state line, before the run buttons.
   const showLog = within(main).getByRole('link', {
-    name: en('instance-show-log'),
+    name: `${en('instance-show-log')} ${en('logs-opens-window')}`,
   })
   const names = (expected: [string, HTMLElement][]) => {
     const map = new Map(expected.map(([n, el]) => [el as Element, n]))

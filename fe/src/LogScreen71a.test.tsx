@@ -1,6 +1,8 @@
 // fe/src/LogScreen71a.test.tsx
+// Amended by brief 129 (LogWindow129.test.tsx): the nav entry, the picker and
+// the bare route's rewrite to a log are gone.
 // Brief 71 (fe/briefs/71-log-screen.md), part A (LG.1 to LG.12): the route, the
-// nav entry, the picker, the tail and how a line looks. Part B (filter,
+// tail and how a line looks. Part B (filter,
 // Download) and part C (Follow) are other files. "LG.n" is the brief's
 // criterion n. The log routes have no option in the shared fake bff, so
 // `withLogs` answers `/api/logs/...` and hands every other path to the fake.
@@ -26,11 +28,13 @@ import {
   fakeBff,
   held,
   instanceName,
+  navigate,
   quiet,
   reply,
   startAt,
   type BffOptions,
 } from './test/bff.ts'
+import { fakeStream } from './test/stream.ts'
 
 beforeEach(() => startAt('#/'))
 
@@ -84,6 +88,10 @@ function withLogs(
           : String(input instanceof URL ? input.href : input)
       const path = url.replace(/^https?:\/\/[^/]+/, '')
       if (!path.startsWith('/api/logs/')) return inner(input, init)
+      // Follow is on at arrival (129 LW129.17): the stream opens and stays
+      // quiet, and is not one of the reads these tests count.
+      if (path.endsWith('/stream'))
+        return Promise.resolve(fakeStream().respond(init))
       logCalls.push(path)
       const rest = path.slice('/api/logs/'.length)
       const a =
@@ -99,13 +107,6 @@ function withLogs(
 }
 
 const main = () => screen.getByRole('main')
-const picker = () => screen.getByRole('navigation', { name: en('logs-picker') })
-const mainNav = () => screen.getByRole('navigation', { name: en('nav-label') })
-const pickerNames = () =>
-  within(picker())
-    .getAllByRole('link')
-    .map((a) => a.textContent?.trim() ?? '')
-
 /** Opens the app at `hash` and waits for the first answer of the log. */
 async function open(
   hash: string,
@@ -115,7 +116,7 @@ async function open(
   startAt(hash)
   const ctx = withLogs(answers, options)
   render(<App />)
-  await screen.findByRole('button', { name: en('session-sign-out') })
+  await waitFor(() => expect(document.querySelector('main h1')).not.toBeNull())
   return ctx
 }
 
@@ -145,79 +146,12 @@ test.each([
   expect(logCalls).toEqual([path])
 })
 
-test('LG.1: #/logs alone is rewritten in place to the first instance in the nav order, with no history entry', async () => {
-  const before = window.history.length
-  const { logCalls } = await open('#/logs')
-  await waitFor(() =>
-    expect(window.location.hash).toBe(`#/logs/instance/${INSTANCES[0]!.id}`),
-  )
-  expect(window.history.length, 'replaced, not pushed').toBe(before)
-  await waitFor(() => expect(box()).not.toBeNull())
-  expect(logCalls, 'only the final log is read').toEqual([
-    `/api/logs/instance/${INSTANCES[0]!.id}`,
-  ])
-})
-
-test('LG.1: #/logs with no instance in the nav goes to #/logs/manager', async () => {
-  const { logCalls } = await open('#/logs', ok(LINES), {
-    instances: () => reply(503, { key: 'client-unavailable', args: [] }),
-  })
-  await waitFor(() => expect(window.location.hash).toBe('#/logs/manager'))
-  await waitFor(() => expect(box()).not.toBeNull())
-  expect(logCalls).toEqual(['/api/logs/manager'])
-})
-
 test('LG.1: any other #/logs/... shows api-log-unknown and sends no request', async () => {
   const { bff, logCalls } = await open('#/logs/nonsense')
   expect(await within(main()).findByText(en('api-log-unknown'))).toBeTruthy()
   await quiet(bff)
   expect(logCalls).toEqual([])
   expect(box()).toBeNull()
-})
-
-// ── LG.2 Nav entry ──────────────────────────────────────────────────────
-
-test('LG.2: Logs is the first li of the last list, right before About, linking #/logs', async () => {
-  await open('#/')
-  const logs = await within(mainNav()).findByRole('link', {
-    name: en('nav-logs'),
-  })
-  const about = within(mainNav()).getByRole('link', { name: en('nav-about') })
-  expect(logs.getAttribute('href')).toBe('#/logs')
-  const ul = logs.closest('ul')!
-  expect(about.closest('ul'), 'one list with About').toBe(ul)
-  expect(ul.querySelector('li'), 'the first li').toBe(logs.closest('li'))
-  const names = Array.from(ul.querySelectorAll('li')).map((li) =>
-    li.textContent?.trim(),
-  )
-  expect(names).toEqual([en('nav-logs'), en('nav-about')])
-  expect(ul.getAttribute('aria-label'), 'the list is the unlabelled one').toBe(
-    null,
-  )
-})
-
-test.each(['#/logs/manager', '#/logs/instance/coder', '#/logs/web'])(
-  'LG.2: %s marks the Logs link aria-current="page"',
-  async (hash) => {
-    await open(hash)
-    const logs = await within(mainNav()).findByRole('link', {
-      name: en('nav-logs'),
-    })
-    expect(logs.getAttribute('aria-current')).toBe('page')
-    expect(
-      within(mainNav())
-        .getByRole('link', { name: en('nav-about') })
-        .getAttribute('aria-current'),
-    ).toBeNull()
-  },
-)
-
-test('LG.2: the Logs link is not current on another page', async () => {
-  await open('#/about')
-  const logs = await within(mainNav()).findByRole('link', {
-    name: en('nav-logs'),
-  })
-  expect(logs.getAttribute('aria-current')).toBeNull()
 })
 
 // ── LG.3 Heading and title ──────────────────────────────────────────────
@@ -272,138 +206,6 @@ test('LG.3: an id the nav list does not hold is named "Instance"; the route stil
   expect(logCalls).toEqual(['/api/logs/instance/zz99zz99'])
 })
 
-test('LG.3: p.intro under the h1 says logs-intro', async () => {
-  await open('#/logs/manager')
-  const h1 = await within(main()).findByRole('heading', { level: 1 })
-  const intro = main().querySelector('p.intro')
-  expect(intro?.textContent).toBe(en('logs-intro'))
-  expect(h1.compareDocumentPosition(intro!)).toBe(
-    Node.DOCUMENT_POSITION_FOLLOWING,
-  )
-})
-
-// ── LG.4 Picker ─────────────────────────────────────────────────────────
-
-test('LG.4: the picker is a nav of links: the instances, Gateway, Manager, Web service, in that order', async () => {
-  await open('#/logs/manager')
-  await screen.findByRole('navigation', { name: en('logs-picker') })
-  expect(picker().querySelectorAll('ul')).toHaveLength(1)
-  expect(pickerNames()).toEqual([
-    'default',
-    'coder',
-    en('logs-name-gateway'),
-    en('logs-name-manager'),
-    en('logs-name-web'),
-  ])
-  expect(
-    within(picker())
-      .getAllByRole('link')
-      .map((a) => a.getAttribute('href')),
-  ).toEqual([
-    '#/logs/instance/default',
-    '#/logs/instance/coder',
-    '#/logs/gateway',
-    '#/logs/manager',
-    '#/logs/web',
-  ])
-  expect(
-    screen.queryByRole('combobox'),
-    'navigation, never a select',
-  ).toBeNull()
-  const intro = main().querySelector('p.intro')!
-  expect(
-    intro.compareDocumentPosition(picker()) & Node.DOCUMENT_POSITION_FOLLOWING,
-    'after the intro',
-  ).toBeTruthy()
-})
-
-test('LG.4: the current log has aria-current="page", the others none', async () => {
-  await open('#/logs/instance/coder')
-  await screen.findByRole('navigation', { name: en('logs-picker') })
-  const current = within(picker())
-    .getAllByRole('link')
-    .filter((a) => a.getAttribute('aria-current') === 'page')
-  expect(current.map((a) => a.textContent)).toEqual(['coder'])
-})
-
-test('LG.4: Gateway is left out when the node has no gateway', async () => {
-  await open('#/logs/manager', ok(LINES), {
-    navGateway: () =>
-      reply(200, { installed: false, enabled: false, state: 'inactive' }),
-  })
-  await screen.findByRole('navigation', { name: en('logs-picker') })
-  await waitFor(() =>
-    expect(pickerNames()).toEqual([
-      'default',
-      'coder',
-      en('logs-name-manager'),
-      en('logs-name-web'),
-    ]),
-  )
-})
-
-test('LG.4: with the instance list failed, only the three framework links show', async () => {
-  await open('#/logs/manager', ok(LINES), {
-    instances: () => reply(503, { key: 'client-unavailable', args: [] }),
-  })
-  await screen.findByRole('navigation', { name: en('logs-picker') })
-  await waitFor(() =>
-    expect(pickerNames()).toEqual([
-      en('logs-name-gateway'),
-      en('logs-name-manager'),
-      en('logs-name-web'),
-    ]),
-  )
-})
-
-test('LG.4: an instance name too long for the pill keeps its whole text in the title', async () => {
-  const long =
-    'a-very-long-instance-label-that-the-pill-must-cut-with-an-ellipsis'
-  await open('#/logs/manager', ok(LINES), {
-    instances: [
-      { id: 'ab12cd34', engine: 'llama.cpp', state: 'active', label: long },
-    ],
-  })
-  const link = await within(
-    await screen.findByRole('navigation', { name: en('logs-picker') }),
-  ).findByRole('link', { name: long })
-  expect(link.getAttribute('title')).toBe(long)
-})
-
-test('LG.4: choosing another log is navigation: the hash changes and the new log is read', async () => {
-  const { logCalls } = await open('#/logs/manager')
-  await waitFor(() => expect(box()).not.toBeNull())
-  fireEvent.click(
-    within(picker()).getByRole('link', { name: en('logs-name-web') }),
-  )
-  await within(main()).findByRole('heading', {
-    level: 1,
-    name: en('logs-title', en('logs-name-web')),
-  })
-  expect(logCalls).toEqual(['/api/logs/manager', '/api/logs/web'])
-})
-
-// ── LG.5 Toolbar and status lines ───────────────────────────────────────
-
-test('LG.5: div.logs-tools, then p.logs-status (role status) and p.logs-alert (role alert), empty, always in the DOM', async () => {
-  await open('#/logs/manager')
-  await waitFor(() => expect(box()).not.toBeNull())
-  const tools = main().querySelector('div.logs-tools')!
-  const status = main().querySelector('p.logs-status')!
-  const alert = main().querySelector('p.logs-alert')!
-  expect(tools).not.toBeNull()
-  expect(status.getAttribute('role')).toBe('status')
-  expect(alert.getAttribute('role')).toBe('alert')
-  expect(status.textContent).toBe('')
-  expect(alert.textContent).toBe('')
-  const after = (a: Element, b: Element) =>
-    a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING
-  expect(after(picker(), tools), 'toolbar after the picker').toBeTruthy()
-  expect(after(tools, status), 'status after the toolbar').toBeTruthy()
-  expect(after(status, alert), 'alert after the status').toBeTruthy()
-  expect(after(alert, box()!), 'box after the alerts').toBeTruthy()
-})
-
 // ── LG.6 Loading ────────────────────────────────────────────────────────
 
 test('LG.6: while the tail is pending a role="status" says logs-loading; no box; a skeleton only after 300 ms', async () => {
@@ -440,21 +242,6 @@ test('LG.6: while the tail is pending a role="status" says logs-loading; no box;
   }
   expect(box()).not.toBeNull()
   expect(document.querySelector('.logs-skeleton')).toBeNull()
-})
-
-test('LG.6: each picker change reads the tail again, with the loading status', async () => {
-  const web = held()
-  await open('#/logs/manager', { manager: ok(LINES), web: web.answer })
-  await waitFor(() => expect(box()).not.toBeNull())
-  fireEvent.click(
-    within(picker()).getByRole('link', { name: en('logs-name-web') }),
-  )
-  expect(await screen.findByText(en('logs-loading'))).toBeTruthy()
-  expect(box(), 'the old lines are not shown for the new log').toBeNull()
-  await act(async () => {
-    web.resolve(reply(200, tail([{ time: null, text: 'a web line' }])))
-  })
-  expect(await within(main()).findByText('a web line')).toBeTruthy()
 })
 
 // ── LG.7 The box ────────────────────────────────────────────────────────
@@ -603,15 +390,13 @@ test('LG.10: an empty log shows only logs-empty in the box', async () => {
 const readAgain = () =>
   within(main()).queryByRole('button', { name: en('read-again') })
 
-test('LG.11: 404 log-unknown shows api-log-unknown alone: no box, no Read again, the picker stays', async () => {
+test('LG.11: 404 log-unknown shows api-log-unknown alone: no box, no Read again', async () => {
   await open('#/logs/manager', () =>
     reply(404, { key: 'log-unknown', args: [] }),
   )
   expect(await within(main()).findByText(en('api-log-unknown'))).toBeTruthy()
   expect(readAgain()).toBeNull()
   expect(box()).toBeNull()
-  expect(main().querySelector('div.logs-tools, p.logs-status')).toBeNull()
-  expect(picker()).toBeTruthy()
 })
 
 test('LG.11: 503 log-unavailable shows api-log-unavailable and Read again', async () => {
@@ -623,7 +408,6 @@ test('LG.11: 503 log-unavailable shows api-log-unavailable and Read again', asyn
   ).toBeTruthy()
   expect(readAgain()).not.toBeNull()
   expect(box()).toBeNull()
-  expect(picker()).toBeTruthy()
 })
 
 test.each<[string, Answer]>([
@@ -638,7 +422,6 @@ test.each<[string, Answer]>([
   expect(await within(main()).findByText(en('logs-failed'))).toBeTruthy()
   expect(readAgain()).not.toBeNull()
   expect(box()).toBeNull()
-  expect(picker()).toBeTruthy()
 })
 
 test('LG.11: a read pending past 15 s shows logs-failed and Read again', async () => {
@@ -711,7 +494,7 @@ test.each(['active', 'inactive', 'failed'])(
       instances: [{ ...INSTANCES[1]!, state }],
     })
     const link = await within(main()).findByRole('link', {
-      name: en('instance-show-log'),
+      name: `${en('instance-show-log')} ${en('logs-opens-window')}`,
     })
     expect(link.getAttribute('href')).toBe('#/logs/instance/coder')
     expect(link.querySelector('svg'), 'the scroll-text icon').not.toBeNull()
@@ -723,29 +506,7 @@ test.each(['active', 'inactive', 'failed'])(
   },
 )
 
-test('LG.12: following the instance page link opens that instance log', async () => {
-  const { logCalls } = await open('#/instances/coder')
-  fireEvent.click(
-    await within(main()).findByRole('link', { name: en('instance-show-log') }),
-  )
-  await within(main()).findByRole('heading', {
-    level: 1,
-    name: en('logs-title', 'coder'),
-  })
-  expect(logCalls).toEqual(['/api/logs/instance/coder'])
-})
-
 // ── LG.4 classes, stale answers, focus ──────────────────────────────────
-
-test('LG.4: the picker nav carries logs-picker and every link in it logs-pick (the classes index.css styles)', async () => {
-  await open('#/logs/manager')
-  await waitFor(() => expect(box()).not.toBeNull())
-  expect(picker().classList.contains('logs-picker')).toBe(true)
-  const links = within(picker()).getAllByRole('link')
-  expect(links.length).toBeGreaterThan(2)
-  for (const a of links)
-    expect(a.classList.contains('logs-pick'), a.textContent ?? '').toBe(true)
-})
 
 test('LG.6: a stale answer is dropped: the manager read answers after the web one and the web lines stay', async () => {
   const h = held()
@@ -754,10 +515,7 @@ test('LG.6: a stale answer is dropped: the manager read answers after the web on
     web: ok([{ time: null, text: 'web line only' }]),
   })
   await screen.findByText(en('logs-loading'))
-  await screen.findByRole('navigation', { name: en('logs-picker') })
-  fireEvent.click(
-    within(picker()).getByRole('link', { name: en('logs-name-web') }),
-  )
+  navigate('#/logs/web')
   expect(await within(main()).findByText('web line only')).toBeTruthy()
   await act(async () => {
     h.resolve(reply(200, tail([{ time: null, text: 'late manager line' }])))
@@ -781,10 +539,7 @@ test('LG.11: a Read again overtaken by a log change: its late answer does not sh
     await within(main()).findByRole('button', { name: en('read-again') }),
   )
   await screen.findByText(en('logs-loading'))
-  await screen.findByRole('navigation', { name: en('logs-picker') })
-  fireEvent.click(
-    within(picker()).getByRole('link', { name: en('logs-name-web') }),
-  )
+  navigate('#/logs/web')
   expect(await within(main()).findByText('web line only')).toBeTruthy()
   await act(async () => {
     h.resolve(reply(200, tail([{ time: null, text: 'late manager line' }])))
@@ -792,19 +547,4 @@ test('LG.11: a Read again overtaken by a log change: its late answer does not sh
   await act(async () => {})
   expect(within(main()).queryByText('late manager line')).toBeNull()
   expect(within(main()).getByText('web line only')).toBeTruthy()
-})
-
-test('LG.7: focus stays on the h1 after a picker change and its answer', async () => {
-  await open('#/logs/manager')
-  await waitFor(() => expect(box()).not.toBeNull())
-  fireEvent.click(
-    within(picker()).getByRole('link', { name: en('logs-name-web') }),
-  )
-  const h1 = await within(main()).findByRole('heading', {
-    level: 1,
-    name: en('logs-title', en('logs-name-web')),
-  })
-  await waitFor(() => expect(box()).not.toBeNull())
-  await act(async () => {})
-  expect(document.activeElement).toBe(h1)
 })

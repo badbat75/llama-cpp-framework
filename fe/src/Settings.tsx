@@ -184,9 +184,15 @@ export function SettingsPage<T>({
   title,
   check,
   onSignedOut,
+  failed,
+  after,
   children,
 }: {
   title: string
+  /** What stands under a failed read, on a line of its own. */
+  failed?: ReactNode
+  /** What follows the page's read, whatever it says. */
+  after?: ReactNode
   /** The page's body check: the body it shows, or null when a part it shows is
    * missing or malformed. */
   check: (body: unknown) => T | null
@@ -255,8 +261,10 @@ export function SettingsPage<T>({
               }}
             />
           </div>
+          {failed}
         </>
       )}
+      {after}
     </>
   )
 }

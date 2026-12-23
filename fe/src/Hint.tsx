@@ -123,7 +123,13 @@ export function HintTip({
   reason,
   side,
   onPlace,
+  id,
+  hidden,
 }: {
+  /** For a tip that describes its control: it stays in the page, `hidden`
+   *  while not shown (129 LW129.14). */
+  id?: string
+  hidden?: boolean
   tipRef: RefObject<HTMLSpanElement | null>
   anchorRef: RefObject<HTMLElement | null>
   reason: string
@@ -173,9 +179,15 @@ export function HintTip({
       window.removeEventListener('scroll', place, true)
       window.removeEventListener('resize', place)
     }
-  }, [tipRef, anchorRef, side, onPlace])
+  }, [tipRef, anchorRef, side, onPlace, hidden])
   return (
-    <span ref={tipRef} className="hint-tip" aria-hidden="true">
+    <span
+      ref={tipRef}
+      id={id}
+      className="hint-tip"
+      aria-hidden="true"
+      hidden={hidden}
+    >
       {reason}
     </span>
   )

@@ -71,6 +71,8 @@ export type IconName =
   | 'scroll-text'
   // 71 LG.17 (fe/briefs/71-log-screen.md): the log screen's Download log button.
   | 'download'
+  // Brief 129 (LW129.1): a link that opens a window of its own.
+  | 'external-link'
 
 /** The children of the svg, the shapes of the brief's list, in its order. */
 const SHAPES: Record<IconName, ReactNode> = {
@@ -294,6 +296,15 @@ const SHAPES: Record<IconName, ReactNode> = {
       <path d="M15 8h-5" />
       <path d="M19 17V5a2 2 0 0 0-2-2H4" />
       <path d="M8 21h12a2 2 0 0 0 2-2v-1a1 1 0 0 0-1-1H11a1 1 0 0 0-1 1v1a2 2 0 1 1-4 0V5a2 2 0 1 0-4 0v2a1 1 0 0 0 1 1h3" />
+    </>
+  ),
+  // lucide-static 1.74.0 icons/external-link.svg, in the order the package
+  // writes them.
+  'external-link': (
+    <>
+      <path d="M15 3h6v6" />
+      <path d="M10 14 21 3" />
+      <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
     </>
   ),
   // 71 LG.17: the log screen's Download log button. The path data is

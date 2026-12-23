@@ -537,9 +537,14 @@ STATE = {
     # one `lines` event and holds the stream open, `late` the same after 2 s
     # (time to scroll up first), `gap` a `gap` event before it, `held` the
     # heartbeat alone, `429` the 429 log-streams-full, `lost` closes the
-    # stream at once, every time.
+    # stream at once, every time, `lost503` closes the first one and answers
+    # 503 log-unavailable to every later one, `401` the 401 session-required.
+    # Every /__set carrying it restarts the count.
     "logstream": "lines",
 }
+
+# Brief 129: the stream requests since the last /__set of logstream.
+LOG_STREAMS = [0]
 
 # Brief 71 (LV7U): the lines GET /api/logs/ answers (`logs=lines` and
 # `logs=truncated`), the shapes of crates/bff/src/logs.rs `tail_answer`: `{time,
@@ -2273,12 +2278,18 @@ class Handler(SimpleHTTPRequestHandler):
         connection."""
         if mode == "429":
             return self.json(429, {"key": "log-streams-full", "args": []})
+        if mode == "401":
+            return self.json(401, {"key": "session-required", "args": []})
+        if mode == "lost503":
+            LOG_STREAMS[0] += 1
+            if LOG_STREAMS[0] > 1:
+                return self.json(503, {"key": "log-unavailable", "args": []})
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.end_headers()
         self.wfile.write(b": heartbeat\n\n")
         self.wfile.flush()
-        if mode == "lost":
+        if mode in ("lost", "lost503"):
             return
         if mode == "late":
             time.sleep(2)
@@ -2319,6 +2330,8 @@ class Handler(SimpleHTTPRequestHandler):
                     GW_KEYS_ADDED.clear()
                 if k == "stale":
                     STALE_READS.clear()
+                if k == "logstream":
+                    LOG_STREAMS[0] = 0
             return self.json(200, STATE)
         # The loading states of brief 17 U17a: `load=slow` holds every read of
         # the page, so the page is the skeleton of its first read;

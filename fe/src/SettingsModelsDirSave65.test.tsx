@@ -174,7 +174,7 @@ test('65 NS6c.1: a row whose default is a number fails the read as settings-fail
 
 // ── NS6c.2: the field as loaded ─────────────────────────────────────────
 
-test('65 NS6c.2: the page reads Models folder, then its intro, then one fieldset named Folder; no dl on the page; one h2', async () => {
+test('65 NS6c.2: the page reads Models folder, then its intro, then one fieldset named Folder; no dl on the page; then the Logs h2', async () => {
   const { main } = await loaded()
   const h2 = within(main).getByRole('heading', {
     level: 2,
@@ -189,7 +189,10 @@ test('65 NS6c.2: the page reads Models folder, then its intro, then one fieldset
   )
   expect(main.querySelectorAll('fieldset')).toHaveLength(1)
   expect(main.querySelector('dl'), 'no dl on the page').toBeNull()
-  expect(main.querySelectorAll('h2'), 'one h2').toHaveLength(1)
+  expect(
+    Array.from(main.querySelectorAll('h2'), (h) => h.textContent),
+    'the folder, then the Logs section (129 LW129.7)',
+  ).toEqual([en('settings-models-dir-title'), en('settings-logs-title')])
 })
 
 test('65 NS6c.2: the fieldset holds the default box then the mono input named Folder, in that order', async () => {
@@ -890,17 +893,28 @@ test('65 NS6c.8: a 502 shows request-failed in the section alert', async () => {
   await within(fieldOf(main)).findByText(en('request-failed'))
 })
 
+/** The Logs section's two links, the page's last stops (129 LW129.7). */
+const logLinks = (main: HTMLElement) =>
+  ['manager', 'web'].map((log) =>
+    main.querySelector<HTMLElement>(`a[href="#/logs/${log}"]`),
+  )
+
 // ── NS6c.10: keyboard and screen reader ─────────────────────────────────
 
 test('65 NS6c.10: the tab order is the box, the input when enabled, then Save; nothing else takes focus', async () => {
   const { main } = await loaded()
   // A null value loads ticked: the input is disabled, so the order is box, Save.
-  expect(focusables(main), 'ticked: box, Save').toEqual([box(), saveOf(main)])
+  expect(focusables(main), 'ticked: box, Save').toEqual([
+    box(),
+    saveOf(main),
+    ...logLinks(main),
+  ])
   fireEvent.click(box())
   expect(focusables(main), 'unticked: box, input, Save').toEqual([
     box(),
     input(),
     saveOf(main),
+    ...logLinks(main),
   ])
 })
 
@@ -921,6 +935,7 @@ test('65 NS6c.10: with a refusal the tab order holds Use this value after the in
     input(),
     use,
     saveOf(main),
+    ...logLinks(main),
   ])
   expect(focusables(main).includes(note())).toBe(false)
 })

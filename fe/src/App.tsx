@@ -131,11 +131,6 @@ export default function App() {
   // The Model profiles list's sort, kept for the tab's life as the filter is,
   // so it outlives the page (brief 17, U17c).
   const [sort, setSort] = useState<Sort | null>(null)
-  // The logs filter text, kept for the logs page's life (71 LG.16): the log
-  // screen is keyed by the address, so a picker change remounts it, and the
-  // text has to live above that remount; the effect below drops it when the
-  // page is left.
-  const [logsFilter, setLogsFilter] = useState('')
   // Raised on every page change: the new page's h1 takes the focus, without
   // scrolling when the page is restored to a kept position (17 U17d).
   const [focus, setFocus] = useState({ n: 0, keep: false })
@@ -213,24 +208,20 @@ export default function App() {
   // the bar moves.
   const at = session && hash === '#/sign-in' ? '#/' : hash
   const route = parseRoute(at)
+  // A log's window (129 LW129.8): main with the log and nothing else, so the
+  // shell's own reads are not made. Signed out it is the usual sign-in page.
+  const logWindow = route.page === 'logs' && session !== null && moved === null
   // The names of the profiles the lists show (28 V2a.1): read at sign-in and on
   // each page change. The moved web UI sends no request any more (brief 57
   // WA.8), so the read stops with the moved state.
   const names = useNamesStore(
-    session !== null && session !== undefined && moved === null,
+    session !== null && session !== undefined && moved === null && !logWindow,
     at,
   )
   // The engines the node runs (brief 98.1): read at sign-in, and by Read again.
   const engines = useEnginesStore(
-    session !== null && session !== undefined && moved === null,
+    session !== null && session !== undefined && moved === null && !logWindow,
   )
-
-  // The logs filter is dropped when the page is left (71 LG.16): a picker
-  // change keeps the page 'logs', so the text outlives that remount, and any
-  // other page drops it, so the next arrival at the logs starts empty. The
-  // adjustment is made during render, the derived-state pattern the log screen
-  // uses for its own tail state, and the empty guard lets it settle.
-  if (route.page !== 'logs' && logsFilter !== '') setLogsFilter('')
 
   // The address in the bar when the app opens: an old bookmark is rewritten
   // before any page reads (5b.8). The route already reads the rewritten one.
@@ -290,7 +281,7 @@ export default function App() {
       hostSeen.current = null
       return
     }
-    if (hostSeen.current === user) return
+    if (logWindow || hostSeen.current === user) return
     hostSeen.current = user
     readVersionInfo().then(({ info }) => {
       if (hostNow.current !== user) return
@@ -298,7 +289,7 @@ export default function App() {
         info === null || info.name === null ? null : { user, name: info.name },
       )
     })
-  }, [session])
+  }, [session, logWindow])
   const host = hostFor && session?.user === hostFor.user ? hostFor.name : null
 
   /**
@@ -328,17 +319,17 @@ export default function App() {
       gatewaySeen.current = null
       return
     }
-    if (gatewaySeen.current === user) return
+    if (logWindow || gatewaySeen.current === user) return
     gatewaySeen.current = user
     readGatewayInstalled().then((show) => {
       if (gatewayNow.current !== user) return
       setGatewayFor({ user, show })
     })
-  }, [session])
+  }, [session, logWindow])
   // The entry is in the nav once the read answered for the session on screen:
   // absent while the read is pending, and when it answered installed false.
-  // The answer as a page reads it (71 LG.4, the picker's Gateway link): null
-  // while the read is pending.
+  // The answer as a page reads it (brief 127, the instance page's requests):
+  // null while the read is pending.
   const gatewayAnswer: boolean | null =
     gatewayFor !== null && session?.user === gatewayFor.user
       ? gatewayFor.show
@@ -621,52 +612,58 @@ export default function App() {
 
   return (
     <FocusRequest.Provider value={focus}>
-      <a
-        className="skip-link"
-        href="#main"
-        onClick={(e) => {
-          e.preventDefault()
-          document.getElementById('main')?.focus()
-        }}
-      >
-        {t('skip-to-content')}
-      </a>
-      <header className="banner">
-        <a
-          className="app-name"
-          href="#/"
-          onClick={(e) => held(e, e.currentTarget)}
-        >
-          <Mark />
-          {t('app-name')}
-        </a>
-        <div className="banner-tools">
-          {/* The moved web UI (brief 57 WA.7): no Menu button, no session bar,
-              the panel is all there is to reach. */}
-          {session && moved === null && (
-            <button
-              id="menu-button"
-              type="button"
-              className="menu-button secondary"
-              aria-expanded={menuOpen}
-              aria-controls="nav"
-              onClick={() => setMenuOpen((o) => !o)}
-              onKeyDown={closeOnEscape}
+      {/* A log's window has no shell (129 LW129.8): only main, the same
+          node as in the shell, so a session's end keeps it. */}
+      {!logWindow && (
+        <>
+          <a
+            className="skip-link"
+            href="#main"
+            onClick={(e) => {
+              e.preventDefault()
+              document.getElementById('main')?.focus()
+            }}
+          >
+            {t('skip-to-content')}
+          </a>
+          <header className="banner">
+            <a
+              className="app-name"
+              href="#/"
+              onClick={(e) => held(e, e.currentTarget)}
             >
-              <Icon name="menu" />
-              {t('nav-menu')}
-            </button>
-          )}
-          <ThemeSwitch />
-          {moved === null && (
-            <SessionBar session={session} onSignOut={signOutClicked} />
-          )}
-        </div>
-      </header>
+              <Mark />
+              {t('app-name')}
+            </a>
+            <div className="banner-tools">
+              {/* The moved web UI (brief 57 WA.7): no Menu button, no session bar,
+              the panel is all there is to reach. */}
+              {session && moved === null && (
+                <button
+                  id="menu-button"
+                  type="button"
+                  className="menu-button secondary"
+                  aria-expanded={menuOpen}
+                  aria-controls="nav"
+                  onClick={() => setMenuOpen((o) => !o)}
+                  onKeyDown={closeOnEscape}
+                >
+                  <Icon name="menu" />
+                  {t('nav-menu')}
+                </button>
+              )}
+              <ThemeSwitch />
+              {moved === null && (
+                <SessionBar session={session} onSignOut={signOutClicked} />
+              )}
+            </div>
+          </header>
+        </>
+      )}
       <div className="layout">
         {/* The moved web UI (brief 57 WA.7): the nav is gone, main spans the
             row as when signed out (.layout > main:only-child). */}
-        {session && moved === null && (
+        {session && moved === null && !logWindow && (
           <nav
             id="nav"
             className={menuOpen ? 'nav open' : 'nav'}
@@ -790,21 +787,8 @@ export default function App() {
             </ul>
             {/* The nav's last entries, in a list of its own with no label of
                 its own: one place, not a group of many (13 N.6, 20 N.9: the
-                node page is reached from the Nodes group, About stays last).
-                The logs are the node's, not a profile's or a setting's, and
-                an administrator goes to them from anywhere (71 LG.2). */}
+                node page is reached from the Nodes group, About stays last). */}
             <ul>
-              <li>
-                {/* Each log is the Logs page, so every #/logs route makes this
-                    the current entry (71 LG.2). */}
-                <a
-                  href="#/logs"
-                  aria-current={route.page === 'logs' ? 'page' : undefined}
-                >
-                  <Icon name="scroll-text" />
-                  {t('nav-logs')}
-                </a>
-              </li>
               <li>
                 <a
                   href="#/about"
@@ -854,8 +838,6 @@ export default function App() {
                   onDirty={setDirty}
                   onMoved={onMoved}
                   gatewayInstalled={gatewayAnswer}
-                  logsFilterText={logsFilter}
-                  onLogsFilterText={setLogsFilter}
                 />
               </EnginesContext.Provider>
             </NamesContext.Provider>
@@ -1062,8 +1044,6 @@ function Page({
   onDirty,
   onMoved,
   gatewayInstalled,
-  logsFilterText,
-  onLogsFilterText,
 }: {
   route: Route
   store: InstancesStore
@@ -1086,13 +1066,9 @@ function Page({
   /** The web UI's address moved (brief 57 WA.7, 66b BW.4): the app shows the
    * moved panel with the answer's url and the way back, and takes the page. */
   onMoved: (url: string | null, command: MovedCommand | null) => void
-  /** The gateway's installed state from the shell's one read (71 LG.4): null
+  /** The gateway's installed state from the shell's one read (62 GE.1): null
    * while that read is pending. */
   gatewayInstalled: boolean | null
-  /** The logs filter text, kept for the logs page's life (71 LG.16): the log
-   * screen is keyed by the address, so a picker change remounts it. */
-  logsFilterText: string
-  onLogsFilterText: (text: string) => void
 }) {
   if (session === undefined) {
     // The boot skeleton (17a.4): the heading line and two cards, the shape of
@@ -1252,17 +1228,14 @@ function Page({
     )
   }
   if (route.page === 'logs') {
-    // The log screen (brief 71, LG.1 to LG.12): the route's rest is the log,
-    // null for the bare #/logs the screen rewrites in place. The tail's 401
-    // and 403 end the session as they do on every page (71 LG.11).
+    // The log's window (briefs 71 and 129): the route's rest is the log. The
+    // tail's 401 and 403 end the session as they do on every page (71 LG.11).
     return (
       <LogScreen
         log={route.log}
         store={store}
-        gatewayInstalled={gatewayInstalled}
-        filterText={logsFilterText}
-        onFilterText={onLogsFilterText}
         onSignedOut={onSignedOut}
+        onRenewed={onRenewed}
       />
     )
   }

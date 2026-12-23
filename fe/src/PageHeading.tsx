@@ -18,8 +18,11 @@ export const FocusRequest = createContext({ n: 0, keep: false })
 export default function PageHeading({
   text,
   actions,
+  title,
 }: {
   text: string
+  /** The heading's tooltip, for one that may be cut short (129 LW129.12). */
+  title?: string
   /** The control right after the heading, in its title row (16 17f2.1), for a
    * page whose heading is the thing a control changes: the instance page's
    * display name pencil. A page with none keeps the bare heading. */
@@ -39,7 +42,7 @@ export default function PageHeading({
   }, [request])
 
   const heading = (
-    <h1 id="page-heading" ref={ref} tabIndex={-1}>
+    <h1 id="page-heading" ref={ref} tabIndex={-1} title={title}>
       {text}
     </h1>
   )
