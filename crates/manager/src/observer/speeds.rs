@@ -22,7 +22,7 @@ const PICKUP: Duration = Duration::from_secs(1);
 /// The most series held, in a batch and in the store.
 pub const SERIES_MAX: usize = 128;
 /// The most characters of a served name.
-const NAME_MAX_CHARS: usize = 128;
+pub const NAME_MAX_CHARS: usize = 128;
 
 /// The journal read: the program is `journalctl` in the role; a test names
 /// another, `prefix` going before the argv.
@@ -368,11 +368,17 @@ fn add(all: &mut HashMap<(String, String), Series>, message: &str, end_us: u64, 
     }
     series.first_s = series.first_s.min(end_s);
     series.last_s = series.last_s.max(end_s);
+    fold_answer(&mut series.sums, &answer, now_s);
+}
+
+/// `answer` into `sums`, by (tier, start of the step): each tier's steps that
+/// are within its life at `now_s`.
+pub fn fold_answer(sums: &mut BTreeMap<(usize, u64), Sums>, answer: &Answer, now_s: u64) {
     for (tier, t) in TIERS.iter().enumerate() {
         let oldest = store::oldest_start(t, now_s);
-        for (start, sums) in spread(&answer, t.step_s) {
+        for (start, step) in spread(answer, t.step_s) {
             if start >= oldest {
-                *series.sums.entry((tier, start)).or_default() += sums;
+                *sums.entry((tier, start)).or_default() += step;
             }
         }
     }

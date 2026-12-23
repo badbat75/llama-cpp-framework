@@ -105,3 +105,8 @@ serde = "1"
 # The file-mode pins mask the process umask around one call:
 # `nix::sys::stat::umask`, the `fs` feature of the nix already in the lock.
 nix = { version = "0.31", features = ["fs"] }
+
+# SH9's one-time program; its tests run with `cargo test`.
+[[example]]
+name = "recover-speeds"
+test = true

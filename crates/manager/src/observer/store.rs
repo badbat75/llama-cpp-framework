@@ -10,8 +10,9 @@
 use super::sampler::Sampler;
 use super::speeds::{Batch, Feed, Position, Values, SERIES_MAX};
 use pai_core::node_sample::{Bucket, History, TIERS};
-use pai_core::speeds::{Step, TIERS as SPEED_TIERS};
+use pai_core::speeds::{Step, Sums, TIERS as SPEED_TIERS};
 use rusqlite::{params, Connection, ErrorCode, OpenFlags, OptionalExtension, Transaction};
+use std::collections::BTreeMap;
 use std::io;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
@@ -126,7 +127,7 @@ struct SpeedsCommit {
 }
 
 /// The oldest start a speeds' tier keeps at `now_s`.
-pub(super) fn oldest_start(tier: &Step, now_s: u64) -> u64 {
+pub fn oldest_start(tier: &Step, now_s: u64) -> u64 {
     (now_s / tier.step_s).saturating_sub(tier.steps - 1) * tier.step_s
 }
 
@@ -189,35 +190,7 @@ fn insert_speeds(tx: &Transaction, speeds: &SpeedsCommit) -> rusqlite::Result<Op
                 ],
                 |r| r.get(0),
             )?;
-            let mut stmt = tx.prepare_cached(
-                "INSERT INTO speeds VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12) \
-                 ON CONFLICT (series, tier, start) DO UPDATE SET \
-                 prompt_tokens = prompt_tokens + excluded.prompt_tokens, \
-                 prompt_s = prompt_s + excluded.prompt_s, \
-                 cached_tokens = cached_tokens + excluded.cached_tokens, \
-                 gen_tokens = gen_tokens + excluded.gen_tokens, \
-                 gen_s = gen_s + excluded.gen_s, \
-                 prompt_ctx = prompt_ctx + excluded.prompt_ctx, \
-                 gen_ctx = gen_ctx + excluded.gen_ctx, \
-                 answers = answers + excluded.answers, \
-                 untimed = untimed + excluded.untimed",
-            )?;
-            for ((tier, start), s) in &series.sums {
-                stmt.execute(params![
-                    id,
-                    *tier as i64,
-                    *start as i64,
-                    s.prompt_tokens,
-                    s.prompt_s,
-                    s.cached_tokens,
-                    s.gen_tokens,
-                    s.gen_s,
-                    s.prompt_ctx,
-                    s.gen_ctx,
-                    s.answers as i64,
-                    s.untimed as i64,
-                ])?;
-            }
+            add_sums(tx, id, &series.sums)?;
             insert_marks(tx, id, &series.values)?;
         }
         tx.execute(
@@ -259,6 +232,44 @@ fn insert_speeds(tx: &Transaction, speeds: &SpeedsCommit) -> rusqlite::Result<Op
         [],
     )?;
     position(tx)
+}
+
+/// Adds `sums` to the rows of the series `id`, by (tier, start of the step).
+pub fn add_sums(
+    conn: &Connection,
+    id: i64,
+    sums: &BTreeMap<(usize, u64), Sums>,
+) -> rusqlite::Result<()> {
+    let mut stmt = conn.prepare_cached(
+        "INSERT INTO speeds VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12) \
+         ON CONFLICT (series, tier, start) DO UPDATE SET \
+         prompt_tokens = prompt_tokens + excluded.prompt_tokens, \
+         prompt_s = prompt_s + excluded.prompt_s, \
+         cached_tokens = cached_tokens + excluded.cached_tokens, \
+         gen_tokens = gen_tokens + excluded.gen_tokens, \
+         gen_s = gen_s + excluded.gen_s, \
+         prompt_ctx = prompt_ctx + excluded.prompt_ctx, \
+         gen_ctx = gen_ctx + excluded.gen_ctx, \
+         answers = answers + excluded.answers, \
+         untimed = untimed + excluded.untimed",
+    )?;
+    for ((tier, start), s) in sums {
+        stmt.execute(params![
+            id,
+            *tier as i64,
+            *start as i64,
+            s.prompt_tokens,
+            s.prompt_s,
+            s.cached_tokens,
+            s.gen_tokens,
+            s.gen_s,
+            s.prompt_ctx,
+            s.gen_ctx,
+            s.answers as i64,
+            s.untimed as i64,
+        ])?;
+    }
+    Ok(())
 }
 
 /// The values of the series `id` that differ from the last stored, one row at
@@ -522,6 +533,15 @@ fn store_state(conn: &Connection, stats: &mut OpenStats) -> StoreState {
         Err(e) if is_bad_store(&e) => StoreState::Replace,
         Err(e) => StoreState::Failed(e),
     }
+}
+
+/// True when `conn` is a store of today's tables that passes its check; nothing
+/// is set aside.
+pub fn is_current(conn: &Connection) -> bool {
+    matches!(
+        store_state(conn, &mut OpenStats::default()),
+        StoreState::Good
+    )
 }
 
 /// Sets the store in `dir` aside: an older `.bad` gives way, the WAL files
