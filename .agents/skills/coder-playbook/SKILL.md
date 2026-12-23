@@ -166,3 +166,4 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills". The 
 - A new refusal inside a shared lookup or save also meets the writes that put a value back (a sweep's restore, `--restore-to`): list every caller first.
 - Moving code out of pai-app can leave a module with no reader: run `cargo test -p pai-app --lib mod_readers`.
 - fe strings keys may not hold a `mark`, `hearth`, `logo` or `emblem` segment (HearthMark H3.9). A read added before a write in the bff turns the "manager gone" fixtures that fail every call from 504 into 503.
+- A rewrite of an INI line picks the same occurrence as the reader: `instance_profiles::parse` takes the last of a repeated key, `ini::section_keys(..).find` the first.
