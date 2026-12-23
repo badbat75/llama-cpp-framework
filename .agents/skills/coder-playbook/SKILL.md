@@ -179,3 +179,8 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills". The 
 - While another slice's tester edits tests in the tree, prove no regression by running HEAD's tests against your production files in a worktree of your own.
 - A slice that removes a control greps the other pages' Tab-path pins for its name (`InstancePage.test.tsx` `TAB_PATH`), not only its own test file.
 - In `fe/ux/check.js` a state's `expect` is read before its `opens`; the name pins need the literal `name: '<state>',`, so a state helper takes an object.
+- A new manager refusal needs `checks.rs` and a `case` in the page's `RefusalTable`; `probe_tests.rs` pins `probe::listing`.
+- Whether an engine may be started on request is judged in three places that change together: `blocks()` in `switcher.rs`, `blocked` in the bff's `gateway_routes.rs`, `blockerOf` in `GatewayRoutes.tsx`.
+- xtask: a runtime package's name, version and licence folder come from `rocm_runtime::{package_of,version_of,licences}`. Trace a new `Obsoletes` or `Conflicts` through each command `install_commands` emits; a check in `xtask install`'s picking of `dist/` does not cover files named on the command line.
+- A derive that builds on Linux may come from feature unification: the Windows check catches it.
+- A bff SSE upstream reads through `logs::read_frames` and counts in `logs::StreamSlots`; a row rebuilt from a peer's JSON first checks the item is an object.

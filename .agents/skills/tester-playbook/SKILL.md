@@ -157,7 +157,6 @@ the isolated e2e phases, `PAI_TEST_ISOLATED_BOUND_MS`) is in `crates/README.md` 
 - Two agents briefed at once on tests and code lose the red: the tester then shows it with a mutant in a scratch worktree. A test that writes an executable and runs it holds one static Mutex from write to run (ETXTBSY).
 - A grep-bulk call-site amend for a signature change must skip the client-trait phases (`src/tests/dbus_client.rs`, `pipe_client.rs`): `crates/core/src/client.rs` carries same-named trait methods whose wire shape a later slice owns, and amending them reds clippy.
 - An fe fixture whose server profile holds no name in the explicit NAMES store trips the page's names-unread state and suppresses the sub-reads the test waits on: name every referenced profile in NAMES.
-- An `opencode run` has `CARGO_TARGET_DIR` unset: export `build/linux/cargo-target` before any cargo command when it is unset, never the repo-root `target/` (ntfs3, bulk writes stall).
 - A refusal test that sorts `r.values` before comparing does not pin the values order the design names (`[from, model]`): compare in order, the bff mapper marks fields by position.
 - A sibling assertion on a `Check` input is always null (`Check` renders the input first inside `label.check`): pin the LABEL's `previousElementSibling` for a lead-in, and when a layout wrapper (a bare `div`) sits around the `Check` the lead-in is the wrapper's (`closest('label')?.parentElement?.previousElementSibling`), not the label's; grep the test files for `previousElementSibling`/`nextElementSibling` before wrapping anything for layout.
 - A multi-transport phase sharing one data root: a create that lands in one transport's block collides with a same-named create in the next block on the name-uniqueness check, so each block's create needs its own name.
@@ -200,3 +199,9 @@ the isolated e2e phases, `PAI_TEST_ISOLATED_BOUND_MS`) is in `crates/README.md` 
 - In a jsdom scroll test, set `scrollTop` without firing the event to pin what the page does when lines arrive before the reader's scroll event.
 - `fakeBff`'s history answer never sees the query: wrap it with `historyBff` (`fe/src/test/metrics.ts`) to answer by `series` and `range`, and give a window fixture the range's own `step`.
 - A `-p <crate>` run lacks serde_json's `preserve_order` (from `pai-app`), which workspace and packaged builds have: compare JSON key sets sorted, and add `-p pai-app` to reproduce an order red.
+- pai-gateway: a test needing injected `Limits` and the live traffic is in-crate (`src/admin_tests.rs`): `serve_set` takes no `Limits` and `admin` is private. One that needs a timer knob adds a `serve_set_*` entry point; admin-socket behaviour is reached through `run::serve_set` with `Net.admin_path` and `bff_uid`; a `oneshot` to a startable row hangs.
+- To prove a bff stream keeps only the newest frame, pad the fake's frames to 64 KiB, else the socket's buffer keeps them all.
+- A test that picks a free port watches the server task and tries another port when the bind fails.
+- A "nothing secret" test uses ids that are no part of any name in the output. After a scripted edit of a large test file compare its `#[test]` names with HEAD's.
+- A killed grandchild answers `kill -0` until it is reaped; a switcher test syncs once more after the close begins; a client round-trip fixture needs `instance-profiles.ini` and `server@<id>.ini`.
+- A UX-check `wait` waits for a visible element: never on an empty live region. A broad test filter picks up a parallel slice's reds.

@@ -14,8 +14,8 @@ Rules are in `AGENTS.md` and the role in `.opencode/agents/designer.md`. Format 
   inline (the project's "No user-visible text in the code"); numbers, units, acronyms and paths stay out
   of the strings. No em-dashes in briefs, `fe/DESIGN.md` and proposed texts. `fe/DESIGN.md` bullet
   continuations indent two spaces, not three (the read tool's line prefix makes three look right).
-- Split a big slice: the tester and coder run on a small local model and a slice of more than ~12
-  criteria fails. The first sub-slice settles every shared rule, the rest are field tables (key, label
+- Split a big slice: more than ~12
+  criteria is too many for one tester and coder. The first sub-slice settles every shared rule, the rest are field tables (key, label
   key with toml line, hint, control, absent value, enable rule), each in its own brief file so the
   tester reads only that (`fe/briefs/02e-model-profile-cards.md`).
 - A brief that says "join the read in flight" must name which reads may not join.
@@ -208,3 +208,7 @@ Rules are in `AGENTS.md` and the role in `.opencode/agents/designer.md`. Format 
 - Test a stick-to-end box with steps smaller than its slack (10 px wheel, ArrowUp) in all 3 browsers: one big wheel step hides a snap-back.
 - Test "On again at the end" with a filter that hides the new lines while old ones are dropped: scroll anchoring looks like the reader scrolling down.
 - The stub keeps no On request write, so the next list read undoes it: to review a change, switch `turns=` through `/__set` when the PUT goes out.
+- A new select option or page state goes in `fe/ux/check.js` with the slice.
+- Before briefing a row for a Strata flag, read what the program does with it.
+- `default-words-fit` misses a unit pushed away from its words, and the UX check's 200 % text does not trigger rem or em media queries (`--blink-settings=defaultFontSize=32` does).
+- Draw a sketch with this node's real name lengths, and time its layout with 20 models.

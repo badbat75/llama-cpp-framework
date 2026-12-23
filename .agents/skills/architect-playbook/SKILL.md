@@ -110,3 +110,8 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
 - An answer that never ends (SSE) blocks axum's graceful shutdown: a new long-lived route needs the per-socket stop flag. The observer's 16 connections are shared by streams, tails, downloads and metrics.
 - A periodic read of an amdgpu sensor restarts the card's 5 s runtime autosuspend: check `power/runtime_status` and `runtime_usage` before polling.
 - A rule judged from `power/runtime_usage` also counts our own read in flight: check that a slow read cannot make the card look held.
+- When a figure comes from periodic readings, write the delay before the first one shows (two periods at worst), or the page's brief guesses it.
+- Before a design polls a route of llama.cpp's router, check whether it is proxied to the child: each GET is a log line, and `/slots` wakes a sleeping model.
+- Test package relations with stand-in debs on a scratch root; before moving a version file grep `versions::installed`.
+- Per-request counts belong in the gateway's `RequestLine`; a long-lived admin-socket read needs its own places.
+- A new value rule on an existing Strata key is checked at the save only on the keys that change. A limit on an engine's stop exceeds both units' worst case. New instance fields go in `InstanceStates` (serde tuples stop at 16).
