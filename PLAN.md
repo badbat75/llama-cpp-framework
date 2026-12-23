@@ -445,8 +445,9 @@ record: `git log`). Its open items were rechecked against the code on 2026-12-23
 Waiting for a start, a measurement or upstream:
 
 - **NemoChonk's graph reallocations** (user, 2026-12-23; 42725 log lines in two days): the patch is written, proven on CPU with a tiny
-  random model and reviewed, in `patches/llama.cpp/next/` because v1.2.0 has no `nemochonk`. Left: the run on the real model against the
-  unpatched build (user's go-ahead): no `sched_graph_realloc` line across 2048 tokens, with an image and with the draft; the same greedy
+  random model and reviewed, in `patches/llama.cpp/next/` because v1.2.0 has no `nemochonk`. The user approved the run on the real model on
+  2026-12-23, installing it only if nothing gets worse. Left: that run against the
+  unpatched build: no `sched_graph_realloc` line across 2048 tokens, with an image and with the draft; the same greedy
   answers; decode, short-prompt prefill, splits per draft decode and VRAM. Then into this node's build, and out of `next/` at the first
   release that has `nemochonk`.
 - **At the next llama.cpp release, patch 0006 needs one context line refreshed** (`hparams.n_embd_out()` is `n_embd_nextn()` upstream, seen at
@@ -632,14 +633,15 @@ without a request that uses it (`IDLE` in `crates/bff/src/session.rs`), the only
   The charts are per configuration (user, 2026-12-23: "i grafici sono per configurazione"): each has its own prefill and generation.
 - Designed 2026-12-23: ARCHITECTURE.md "The history of the engines' speeds, and the live charts", slices SH1 to SH9. SH1 and SH2 (the
   gateway writes each answer's timings with its configuration) go first: the record starts at their install. SH6 (its cost on the GPUs)
-  needs the user's go-ahead; SH9 (the past from the journals) is his choice, asked 2026-12-23.
+  needs the user's go-ahead; SH9 (the past from the journals) was approved by the user on 2026-12-23.
 - Settled (user, 2026-12-23): the speeds reach the observer through the gateway's journal lines, read once a minute, and the live 5 minutes
   stay in the gateway's memory alone, empty after its restart; no direct channel between the two services.
 - Built and reviewed 2026-12-23: SH1 to SH5, SH7, SH8a and SH8b. Installed 21:37 from
   81468c95 with the engines left running; the first 28 real answers of NemoChonk are in metrics.db with the journal's own sums. Left: the user
   sees them in the live charts and in the history window; at an engine's next start, that its `applied` has a `version` line (its account must be able to read the engine's
   version); in Firefox the axis top breaks as "tokens/" and "s" (the unit in a `white-space: nowrap` span, `SpeedChart`); SH6, SH9.
-- Proposed by the designer, asked 2026-12-23: beside each change, the average speed and conversation length before and after it.
+- SH10 (approved by the user, 2026-12-23), after SH9: beside each change in the list, the average speed and conversation length before and
+  after it (the observer's sums, the bff's route, then the page: architect, then designer).
 - The designer's brief for where it is shown (the charts most likely in the live traffic window, since
   Settings > Gateway keeps only its link) is brief 136; its page, SH8, after the traffic window (step 49).
 - Done when: after a gateway restart, the web UI still shows the prefill and generation speed of the last days for a chosen
