@@ -197,9 +197,28 @@ two R9700, only `libllama` replaced; two passes without the patch and two with i
 | Decode, image requests (t/s) | 95.8-95.9 | 89.5-90.0 |
 | VRAM used at the end, second card (MiB; the first unchanged) | 31374-31433 | 31316-31345 |
 
-**Not in use:** decode was slower, so it was taken off this node again.
+**Variant C2, not this file** (same day, model and terms; two passes a build, raw results outside the repo).
+It always builds the indexer's mask but does not compute the indexer up to 2048 cells, and a never computed
+`ggml_get_rows` keeps each GPU's mask copy alive. Against the installed build: the same tokens and draft counts
+on 57 of 57 requests, 0 re-plans against 2064 a pass, no new warning, free VRAM within 7 MiB. Prefill at 98.8k
+tokens 1590-1610 t/s against 1070-1098, first token after 61-62 s against 90-92. Decode slower, outside the
+spread (t/s):
 
-**Not measured.** Which of the two changes costs the decode and which gives the prefill.
+| Decode | Installed | C2 |
+| --- | --- | --- |
+| Below 2048 cells | 115.5-118.2 | 113.2-113.5 |
+| Growing conversation | 136.0-136.3 | 132.0-132.1 |
+| Long answers | 69.7-69.8 | 66.6 |
+| Short answers | 87.3-87.8 | 83.6-83.7 |
+| Image requests | 94.3-95.7 | 91.4-91.5 |
+| At 98.8k, then follow-ups | 61.3, 69.2-70.1 | 59.6, 68.5-68.7 |
+
+An earlier variant C was wrong on GPUs (it freed the mask's copy before its last reader): do not use it.
+
+**Not in use.** Decode was slower both times: this file was taken off the node again, and C2 was not installed
+(the rule: only if nothing gets worse).
+
+**Not known.** Why decode is slower, and which of this file's two changes costs it and which gives the prefill.
 
 **Confirming it is live.** After the load, requests from an empty context past 2048 tokens log no
 `sched_graph_realloc` line. That line is silent when the backend assignments changed, so also compare the splits.
