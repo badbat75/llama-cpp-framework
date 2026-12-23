@@ -220,3 +220,5 @@ Rules are in `AGENTS.md` and the role in `.opencode/agents/designer.md`. Format 
 - Measure how much of the content below stays in sight with this node's real names before setting a column's width; a name with its external-link icon wraps sooner than the name alone.
 - Review a history chart with a record a few hours old at its longest range, and with two marks a few pixels apart: an even stub series hides both.
 - A wide row in a table that may scroll at 320 px and 200 % text needs its content held to `100cqi` and `position: sticky`, or its words are cut.
+- The UX stub keeps every `/__set` value until it is changed: a fresh stub, or every key set, for each picture.
+- Check a container query's threshold against the real tile width at 1280 px.

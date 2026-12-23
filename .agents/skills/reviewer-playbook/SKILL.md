@@ -55,3 +55,4 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
 - When a reader learns a new input form (a BOM), look at every hand-rolled loop over the same text: a check left blind lets a value through. Where a field rounds its file value, the 409 rebase uses the same dirty predicate as Save.
 - llama.cpp: `ggml_set_output` on a host graph input does not protect its per-GPU copy when `n_copies` = 1, and a CPU-only proof cannot show it: prove a graph patch on a backend with its own buffers, and compare the draft's accepted counts, since equal tokens hide a corrupted draft.
 - A reader of `journalctl -o json` needs `--all`: without it a `MESSAGE` past 4096 bytes is `null`, and a fake journal never shows it.
+- A new poll on a page with unsaved fields is checked against `fe/DESIGN.md`'s list of the reads that sign out, not only against the brief.

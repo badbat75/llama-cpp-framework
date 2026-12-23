@@ -225,3 +225,7 @@ the isolated e2e phases, `PAI_TEST_ISOLATED_BOUND_MS`) is in `crates/README.md` 
 - A date-only axis end over UTC day steps is tested with the last step still filling.
 - Tests in `examples/x.rs` need `[[example]] test = true`, else `xtask test` skips them; the test file goes in `examples/x/`, or cargo builds it as another example.
 - An observer `Node` commits nothing while `node.now` is under `NOW`: set it to at least `NOW` before `minute()`.
+- Mutants run in a scratch copy, never in the shared tree: another agent reads or commits it meanwhile (a `500_000` was seen there, 2026-12-24).
+- Observer journal fixtures need times that never go back: a gateway line at the saved time is skipped by design.
+- Under Vitest's fake timers `findBy*` never resolves: flush, then `getBy*`.
+- A new focusable control in the instance page's header moves the Tab pins of Boot 1c.46a, InstancePage and InstanceTagChips.
