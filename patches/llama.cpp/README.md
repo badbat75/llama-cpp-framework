@@ -13,7 +13,7 @@ it. Refresh with `git apply --3way` on a clean checkout of the tag, and update i
 | `0005-qwen35-mtp-graph-realloc-pr31415` | Stops draft reallocations after an image on `qwen35` | PR #31415, open |
 | `0006-qwen4exp-mtp-graph-realloc` | The same fix on `qwen4exp` (Qwen3.8-Flash-Next) | Our port, not published |
 | `0007-hf-oauth-token` | Accepts Hugging Face OAuth access tokens (`hf_oauth_`) in `is_valid_hf_token` | No equivalent |
-| `0008-hip-staged-upload-multirow-pr35322` | Groups the HIP staged upload's small rows into ~1 MiB chunks, so a split-mode tensor load does not hang | Upstream PR #35322, in review |
+| `0008-hip-staged-upload-multirow-pr35322` | Groups the HIP staged upload's small rows into ~1 MiB chunks, so a split-mode tensor load does not hang | Upstream PR #35322, merged 2026-12-22 |
 
 `0002`, `0003` and `0004` were dropped to reduce upkeep, and performance has dropped since. Whether to bring
 them back is open: see "Decide whether to bring back patches 0002 to 0004" in
@@ -159,5 +159,4 @@ Without any fix the load never finished (the issue).
 `gdb` backtrace of `llama-server` no longer shows `memcpy_host_to_device_staged` spinning
 under `load_all_data`.
 
-**Drop it** when upstream merges #35322 (in review at the swap date), or when a newer bundled
-release fixes #34919 another way.
+**Drop it** at the first bundled release that contains #35322 (merged upstream 2026-12-22, after v1.2.0).
