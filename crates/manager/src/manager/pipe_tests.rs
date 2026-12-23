@@ -1815,7 +1815,7 @@ fn a_field_the_manager_does_not_know_is_still_ignored() {
         replies,
         vec![
             json!({"ok": "active"}),
-            json!({"ok": {"version": env!("CARGO_PKG_VERSION"), "protocol": 28}}),
+            json!({"ok": {"version": env!("CARGO_PKG_VERSION"), "protocol": 29}}),
             error("InvalidId", "InvalidId"),
             error("BadFileName", "BadFileName"),
         ]
@@ -1901,7 +1901,7 @@ fn version_answers_the_framework_version_and_the_protocol() {
                 json!({"method": "Status", "id": "default"}),
             ]),
         );
-        let version = json!({"ok": {"version": env!("CARGO_PKG_VERSION"), "protocol": 28}});
+        let version = json!({"ok": {"version": env!("CARGO_PKG_VERSION"), "protocol": 29}});
         assert!(result.is_ok(), "{caller:?}: {result:?}");
         assert_eq!(
             replies,
@@ -1977,7 +1977,7 @@ fn an_acting_client_round_trips_over_a_socket_pair() {
         client.version(),
         Ok(Some(ManagerVersion {
             version: env!("CARGO_PKG_VERSION").to_string(),
-            protocol: 28,
+            protocol: 29,
         })),
         "the version this manager answers"
     );
@@ -3601,7 +3601,7 @@ fn sd1_the_pipe_leaves_the_run_out_when_there_is_none() {
 /// STEP 35b superseded pin: the protocol is sixteen (`s35b_protocol_is_16`).
 #[test]
 fn s20b2_the_protocol_is_19() {
-    assert_eq!(super::PROTOCOL, 28);
+    assert_eq!(super::PROTOCOL, 29);
 }
 
 /// M7: the pipe's `NodeInfo` reply has no `memory_read_at` and a row no
@@ -3663,7 +3663,7 @@ fn sh2b_the_retired_add_verbs_are_unknown_methods() {
 fn sh2h_protocol_is_15() {
     assert_eq!(
         super::PROTOCOL,
-        28,
+        29,
         "STEP 31 (h): the protocol the Shadows bump"
     );
 }
@@ -3702,7 +3702,7 @@ fn s35b_the_shadow_switch_is_a_pipe_verb_gated_by_tune() {
 fn s35b_protocol_is_16() {
     assert_eq!(
         super::PROTOCOL,
-        28,
+        29,
         "35b 10: the protocol the Shadow switch bumps"
     );
 }
@@ -3743,7 +3743,7 @@ fn s35b_the_shadow_switch_refuses_a_string_enabled() {
 /// protocol of its own slice; S6c's pin is superseded by this one and dropped.
 #[test]
 fn s7m2_protocol_is_19_for_the_strata_file_names() {
-    assert_eq!(super::PROTOCOL, 28);
+    assert_eq!(super::PROTOCOL, 29);
 }
 
 // ── S7m4: the model profile create in a named engine, on the stream ───────
@@ -3864,5 +3864,29 @@ fn nb6_model_info_of_as_form_acts_for_the_principal() {
 /// `sh2h`/`s35b` pins) are superseded by this one when the coder moves it.
 #[test]
 fn m36a_2_protocol_is_24_for_the_shadow_name_of_the_download_row() {
-    assert_eq!(super::PROTOCOL, 28);
+    assert_eq!(super::PROTOCOL, 29);
+}
+
+/// GW6c: `EngineSync` over the pipe: the report travels as its JSON text in `report`, the
+/// gateway is answered the object, anyone else is refused.
+#[test]
+fn gw6c_1_engine_sync_is_answered_to_the_gateway_alone_over_the_pipe() {
+    pai_core::isolated::isolated(
+        "manager::pipe::tests::gw6c_1_engine_sync_is_answered_to_the_gateway_alone_over_the_pipe",
+        || {
+            let dir = tempfile::tempdir().expect("tempdir");
+            crate::paths::redirect_for_tests(dir.path());
+            let report = json!({"session": "g", "epoch": 0, "wanted": [], "in_flight": {}});
+            let request =
+                requests(&[json!({"method": "EngineSync", "report": report.to_string()})]);
+            let (result, replies) = serve(&gateway_core(), gateway(), request.clone());
+            assert!(result.is_ok(), "{result:?}");
+            let answer = &replies[0]["ok"];
+            assert!(answer["epoch"].is_u64(), "{replies:?}");
+            assert_eq!(answer["closed"], json!([]), "{replies:?}");
+            assert_eq!(answer["verdicts"], json!([]), "{replies:?}");
+            let (_, replies) = serve(&gateway_core(), bff(), request);
+            assert_eq!(replies, vec![error("NotAuthorized", "NotAuthorized")]);
+        },
+    );
 }

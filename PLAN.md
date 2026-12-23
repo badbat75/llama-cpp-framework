@@ -522,7 +522,9 @@ option B) are built. Rulings (user, 2026-12-03 unless noted):
   **When requests for models of two engines contend, the switch happens only when the current engine is idle**
   (user, 2026-12-23, in place of closing it to new requests for up to 300 s): it keeps serving every new request
   while another engine is wanted; idle is the moment no answer is running, with no further wait; a request for the
-  other engine waits at most 15 min, then 503. The least stay (120 s) stays. The manager always decides and
+  other engine waits at most 15 min, then 503. The least stay (120 s) stays. An engine that loses its turn is never lost:
+  the next request for it waits and brings it back the same way (user, 2026-12-23), so a switch stops only instances marked
+  `GatewayStart`; an unmarked one running in the group is never stopped by a request. The manager always decides and
   restarts the engine or blocks the request; the gateway only asks.
 - It exposes an endpoint with metrics (t/s of prefill and generation, others to be found later; `GET
   /metrics` built as GW4m).
@@ -536,9 +538,9 @@ Open work (rechecked 2026-12-23; GW1 to GW5, the metrics, the keepalive and the 
 
 - A Strata server that also serves an image model would still list it with its text engine dead, and read as up; no key of ours
   renders one today. The dead-engine fallback was tested against a stub, not a real crash.
-- GW6c (`EngineSync`, the thread, the action record), GW6d (the switch at idle, above), GW10a (the manager's and the bff's side of the
+- GW6d (the switch at idle, above; only marked instances stopped), GW10a (the manager's and the bff's side of the
   page), GW7a1 (the gateway's sync), GW7a2 (hold and codes), GW7b1 (the stream's keep-alive), GW7b2 (log and metrics), then GW10b
-  and GW10c (the page, brief `fe/briefs/127-engine-switching.md`, never before GW7a2); GW6a and GW6b built 2026-12-23. The
+  and GW10c (the page, brief `fe/briefs/127-engine-switching.md`, never before GW7a2); GW6a to GW6c built 2026-12-23. The
   real run on this node, with `llm` and a second LLM in one group, needs the
   user's go-ahead. GW8 (Windows: service, file log, MSI, the pipe's SDDL, the keepalive), GW9 (trusted proxies, `tag:<tag>`). The slices' Done-whens are in ARCHITECTURE.md.
 - Accepted: at the affinity's 4096 cap the oldest inserted key goes, and an evicted held entry can cost one stickiness miss.

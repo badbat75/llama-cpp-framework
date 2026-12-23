@@ -91,6 +91,7 @@ impl Endpoint {
             path,
             body,
             Bound::Silence(idle),
+            usize::MAX,
         )
     }
 }
@@ -133,11 +134,32 @@ pub fn request_host(
         path,
         body,
         Bound::Deadline(Instant::now() + timeout),
+        usize::MAX,
     )
     .map_err(|f| match f {
         Failure::TimedOut => strings::t("request-timed-out"),
         Failure::Other(e) => e,
     })
+}
+
+/// A `GET` on `address` under one deadline that reads at most `max` bytes of reply; `None`
+/// for any failure and for a longer reply. For a server whose answer is not trusted.
+pub fn get_capped(
+    address: std::net::SocketAddr,
+    path: &str,
+    timeout: Duration,
+    max: usize,
+) -> Option<Response> {
+    exchange(
+        &address.ip().to_string(),
+        address.port(),
+        "GET",
+        path,
+        None,
+        Bound::Deadline(Instant::now() + timeout),
+        max,
+    )
+    .ok()
 }
 
 /// The one exchange both bounds share: connect, write, read the reply to its
@@ -149,6 +171,7 @@ fn exchange(
     path: &str,
     body: Option<&str>,
     bound: Bound,
+    max: usize,
 ) -> Result<Response, Failure> {
     let connect = CONNECT_TIMEOUT.min(bound.left().ok_or(Failure::TimedOut)?);
     let mut stream = connect_host(host, port, connect)
@@ -192,7 +215,8 @@ fn exchange(
             // The server has answered all it has: `Connection: close` means its
             // side ends the body.
             Ok(0) => break,
-            Ok(n) => raw.extend_from_slice(&buf[..n]),
+            Ok(n) if raw.len() + n <= max => raw.extend_from_slice(&buf[..n]),
+            Ok(_) => return Err(Failure::Other(strings::t("truncated-response"))),
             Err(e) => match read_error_step(e.kind()) {
                 // The read was cut short by something that is not the deadline;
                 // the timeout set above still bounds the loop.

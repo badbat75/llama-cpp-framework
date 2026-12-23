@@ -1386,7 +1386,7 @@ pub struct Manager<S: ServiceControl, A: Authority, R: Resolver> {
     components: std::sync::Arc<dyn ComponentControl + Send + Sync>,
     /// Records every guarded call, done or refused, through [`ActionLog`]. An
     /// `Arc`, for the restart record of the thread above.
-    action_log: std::sync::Arc<dyn ActionLog + Send + Sync>,
+    pub(super) action_log: std::sync::Arc<dyn ActionLog + Send + Sync>,
     /// NS5a: how long the manager waits after a `web.listen` write before it
     /// restarts the web service ([`COMPONENT_GRACE`], a test lowers it with
     /// [`Self::with_component_grace`]).
@@ -1411,6 +1411,8 @@ pub struct Manager<S: ServiceControl, A: Authority, R: Resolver> {
     /// The sink of the notices a read writes (a refused `[Node] ModelsDir`),
     /// the stderr sink [`StderrNotes`] unless [`Self::with_notes`] names another.
     pub(super) notes: Box<dyn ActionLog + Send + Sync>,
+    /// The engine switcher and its clock ([`super::engine_sync`]).
+    pub(super) switching: super::engine_sync::Switching,
     /// What the gateway's configuration reads have logged (GW2b2).
     pub(super) gateway_notes: std::sync::Mutex<super::gateway::Notes>,
     /// How many entries the models-folder listing visits before it stops and
@@ -1552,6 +1554,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             not_converged: std::sync::Mutex::new(Vec::new()),
             failure_cache: std::sync::Mutex::new(std::collections::HashMap::new()),
             gateway_notes: std::sync::Mutex::new(super::gateway::Notes::default()),
+            switching: super::engine_sync::Switching::default(),
             #[cfg(not(windows))]
             download_child: None,
             #[cfg(test)]
@@ -2096,30 +2099,36 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             // adoption was about to move. It never refuses the start.
             #[cfg(not(windows))]
             self.adopt_cache();
-            // The re-key check and the job are one step under `writing`: a
-            // re-key writing its intent takes the lock too, so it cannot land
-            // between them. The job only queues on Linux; on Windows it is the
-            // SCM's start (no wait for the service to run), not a stop's wait.
-            let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
-            self.rekeying_check(id)?;
-            let engine = self.instance_engine(id)?;
-            match engine {
-                Engine::LlamaCpp => {
-                    existing_id(id)?;
-                    has_profiles(id)?;
-                }
-                Engine::Strata => {
-                    known_engine(engine.name())?;
-                    strata_judge_start(id)?;
-                }
-            }
-            self.service
-                .start(engine, id)
-                .map_err(ManagerError::Service)
+            self.start_unit(id)
         };
         let answer = run();
         self.record_action("start", id, Some(&who), &answer);
         answer
+    }
+
+    /// The checks of a start and the job, with no authorization and no cache adoption:
+    /// [`Self::start`]'s, and the switcher's own.
+    pub(super) fn start_unit(&self, id: &str) -> Result<(), ManagerError> {
+        // The re-key check and the job are one step under `writing`: a
+        // re-key writing its intent takes the lock too, so it cannot land
+        // between them. The job only queues on Linux; on Windows it is the
+        // SCM's start (no wait for the service to run), not a stop's wait.
+        let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
+        self.rekeying_check(id)?;
+        let engine = self.instance_engine(id)?;
+        match engine {
+            Engine::LlamaCpp => {
+                existing_id(id)?;
+                has_profiles(id)?;
+            }
+            Engine::Strata => {
+                known_engine(engine.name())?;
+                strata_judge_start(id)?;
+            }
+        }
+        self.service
+            .start(engine, id)
+            .map_err(ManagerError::Service)
     }
 
     pub fn stop<W: AsRequester>(&self, who: &W, id: &str) -> Result<(), ManagerError> {
@@ -2128,6 +2137,8 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             self.authorize_as(&who, Action::Control)?;
             valid_id(id)?;
             let engine = self.instance_engine(id)?;
+            // Before the service is asked, so the switcher starts nothing against it.
+            self.person_stopped(engine, id);
             self.service.stop(engine, id).map_err(ManagerError::Service)
         };
         let answer = run();

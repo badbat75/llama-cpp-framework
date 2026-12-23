@@ -5239,7 +5239,7 @@ fn version_answers_the_framework_version_and_the_protocol_over_dbus() {
         );
         assert_eq!(
             body::<(String, u32)>(&reply),
-            (env!("CARGO_PKG_VERSION").to_string(), 28),
+            (env!("CARGO_PKG_VERSION").to_string(), 29),
             "{sender:?}: the framework version and the protocol"
         );
         assert!(
@@ -6761,5 +6761,57 @@ pub(crate) fn sh2b_bus_shadow_add_e2e() {
     assert_eq!(
         retired.0, "org.freedesktop.DBus.Error.UnknownMethod",
         "STEP 31 (b): the retired add is no method on the bus: {retired:?}"
+    );
+}
+
+/// GW6c: `EngineSync(s) -> s` over D-Bus: the gateway's sender is answered the JSON text, any
+/// other is refused.
+#[test]
+fn gw6c_1_engine_sync_is_answered_to_the_gateway_alone_over_dbus() {
+    pai_core::isolated::isolated(
+        "manager::dbus::tests::gw6c_1_engine_sync_is_answered_to_the_gateway_alone_over_dbus",
+        || {
+            use super::super::service::fakes::{
+                FakeAuthority, FakeGroup, FakePasswords, FakeResolver, FakeService,
+            };
+            let dir = tempfile::tempdir().expect("tempdir");
+            crate::paths::redirect_for_tests(dir.path());
+            let core = Arc::new(
+                Manager::new(
+                    FakeService::new(),
+                    FakeAuthority::new(true).gateway(&Caller(":1.77".into())),
+                    FakeResolver::lan(),
+                )
+                .with_group(FakeGroup::new())
+                .with_passwords(FakePasswords::new()),
+            );
+            let report = r#"{"session":"g","epoch":0,"wanted":[],"in_flight":{}}"#;
+            let (_server, client) = auth_connect(&core, Some(":1.77"));
+            let reply = client
+                .call_method(
+                    None::<&str>,
+                    OBJECT_PATH,
+                    Some(INTERFACE),
+                    "EngineSync",
+                    &(report,),
+                )
+                .expect("the gateway is answered");
+            let text: String = reply.body().deserialize().expect("a JSON text");
+            let answer: serde_json::Value = serde_json::from_str(&text).expect("JSON");
+            assert!(answer["epoch"].is_u64(), "{answer}");
+            assert_eq!(answer["closed"], serde_json::json!([]), "{answer}");
+            drop(client);
+            let (_server, other) = auth_connect(&core, Some(":1.42"));
+            assert_eq!(
+                error_name(other.call_method(
+                    None::<&str>,
+                    OBJECT_PATH,
+                    Some(INTERFACE),
+                    "EngineSync",
+                    &(report,),
+                )),
+                format!("{PREFIX}NotAuthorized")
+            );
+        },
     );
 }

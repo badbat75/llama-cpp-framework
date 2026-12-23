@@ -13,6 +13,8 @@
 //! - a restore ends the switch when the target, once seen down, is started by hand;
 //! - an unreadable node starts, stops and ends nothing;
 //! - a session past [`MAX_SESSIONS`] live ones is answered and not remembered.
+//!
+//! It writes no log: it queues [`Record`]s, which its caller takes once unlocked.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
@@ -81,6 +83,8 @@ const START_LIMIT: Duration = Duration::from_secs(670);
 const COOLING: Duration = Duration::from_secs(600);
 const SESSION_SILENCE: Duration = Duration::from_secs(15);
 const MAX_SESSIONS: usize = 16;
+/// The key ids one want keeps: a gateway's invented ones take no more memory.
+const MAX_KEYS: usize = 1024;
 /// The `Retry-After` of a refusal that no timer ends.
 const RETRY_AFTER: u64 = 30;
 
@@ -128,8 +132,18 @@ struct Session {
     in_flight: BTreeMap<String, u64>,
 }
 
+/// One line of the action log about a switch, by backend names.
+pub struct Record {
+    pub target: String,
+    /// The key ids of the target's wants, `-` for a request with no key.
+    pub keys: BTreeSet<String>,
+    pub stopped: Vec<String>,
+    pub outcome: &'static str,
+}
+
 struct Wanted {
     since: Duration,
+    keys: BTreeSet<String>,
     /// Set: this want starts nothing more.
     refused: Option<&'static str>,
 }
@@ -140,6 +154,8 @@ struct Switch {
     profiles: Vec<String>,
     group: Option<String>,
     members: Vec<String>,
+    /// The key ids of the first record.
+    keys: BTreeSet<String>,
     /// Those whose stop was asked and that are not started again yet.
     asked: Vec<String>,
     /// Members a person stopped meanwhile.
@@ -187,6 +203,7 @@ pub struct Switcher {
     cooling: BTreeMap<String, Duration>,
     /// Groups not to be drained before an instant.
     held: BTreeMap<String, Duration>,
+    records: Vec<Record>,
 }
 
 impl Switcher {
@@ -207,9 +224,11 @@ impl Switcher {
             Phase::Draining(switch, _) | Phase::Stopping(switch, _) => switch.members.clone(),
             _ => Vec::new(),
         };
+        let mut answered = BTreeSet::new();
         let verdicts = report
             .wanted
             .iter()
+            .filter(|w| answered.insert(w.profile.as_str()))
             .map(|w| {
                 let verdict = match &members {
                     Some(members) => self.verdict(now, &w.profile, members, &closed),
@@ -248,11 +267,16 @@ impl Switcher {
             .filter(|(name, _)| members.is_none_or(|m| find(m, name).is_some()))
             .map(|(name, count)| (name.clone(), *count))
             .collect();
-        for profile in &wanted {
-            self.wants.entry(profile.clone()).or_insert(Wanted {
+        for w in report.wanted.iter().filter(|w| wanted.contains(&w.profile)) {
+            let want = self.wants.entry(w.profile.clone()).or_insert(Wanted {
                 since: now,
+                keys: BTreeSet::new(),
                 refused: None,
             });
+            if want.keys.len() < MAX_KEYS {
+                let key = w.key_id.clone().unwrap_or_else(|| "-".to_string());
+                want.keys.insert(key);
+            }
         }
         let session = Session {
             heard: now,
@@ -323,6 +347,82 @@ impl Switcher {
             }
             None => Verdict::Wait,
         }
+    }
+
+    /// Whether a profile is wanted or a switch is under way.
+    pub fn is_busy(&self) -> bool {
+        !self.wants.is_empty() || !self.is_idle()
+    }
+
+    /// Whether no switch is under way.
+    pub fn is_idle(&self) -> bool {
+        matches!(self.phase, Phase::Idle)
+    }
+
+    /// The members whose `/slots` the next [`Self::step`] would look at.
+    pub fn probes(&self, now: Duration, members: &[Member]) -> Vec<String> {
+        let Phase::Draining(switch, _) = &self.phase else {
+            return Vec::new();
+        };
+        let Some(target) = find(members, &switch.target) else {
+            return Vec::new();
+        };
+        self.confirmed(now, members, target)
+            .into_iter()
+            .flatten()
+            .map(|m| m.name.clone())
+            .collect()
+    }
+
+    /// The members a drain to `target` has to stop, once all are active and every live
+    /// session has confirmed the drain with none in flight there.
+    fn confirmed<'a>(
+        &self,
+        now: Duration,
+        members: &'a [Member],
+        target: &'a Member,
+    ) -> Option<Vec<&'a Member>> {
+        let others: Vec<&Member> = others_up(members, target).collect();
+        let drained = others.iter().all(|m| m.state == UnitState::Active)
+            && self
+                .sessions
+                .values()
+                .filter(|s| now.saturating_sub(s.heard) < SESSION_SILENCE)
+                .all(|s| {
+                    s.epoch == self.epoch
+                        && others
+                            .iter()
+                            .all(|m| s.in_flight.get(&m.name).is_none_or(|n| *n == 0))
+                });
+        drained.then_some(others)
+    }
+
+    /// The records queued since the last take.
+    pub fn take_records(&mut self) -> Vec<Record> {
+        std::mem::take(&mut self.records)
+    }
+
+    fn keys_of(&self, profiles: &[String]) -> BTreeSet<String> {
+        profiles
+            .iter()
+            .filter_map(|p| self.wants.get(p))
+            .flat_map(|w| w.keys.iter().cloned())
+            .collect()
+    }
+
+    fn log(&mut self, switch: &Switch, outcome: &'static str) {
+        self.records.push(Record {
+            target: switch.target.clone(),
+            keys: switch.keys.clone(),
+            stopped: switch.members.clone(),
+            outcome,
+        });
+    }
+
+    /// The first line of a switch: its first stop or, with none, its start is asked.
+    fn log_asked(&mut self, switch: &mut Switch) {
+        switch.keys = self.keys_of(&switch.profiles);
+        self.log(switch, "asked");
     }
 
     /// The thread's second.
@@ -401,7 +501,8 @@ impl Switcher {
         let Some(target) = target else {
             return Phase::Idle;
         };
-        let switch = Switch {
+        let mut switch = Switch {
+            keys: BTreeSet::new(),
             target: target.name.clone(),
             profiles: target.profiles.clone(),
             group: target.group.clone(),
@@ -410,6 +511,7 @@ impl Switcher {
             by_hand: BTreeSet::new(),
         };
         if switch.members.is_empty() {
+            self.log_asked(&mut switch);
             return self.start_target(now, node, switch);
         }
         self.epoch = self.epoch.saturating_add(1);
@@ -437,32 +539,28 @@ impl Switcher {
         if !wanted || !target.may_start() || !target.is_down() || switch.joined(members) {
             return Phase::Idle;
         }
-        let active: Vec<&Member> = others_up(members, target)
-            .filter(|m| m.state == UnitState::Active)
-            .collect();
-        let drained = active.len() == others_up(members, target).count()
-            && self.sessions.values().all(|s| {
-                s.epoch == self.epoch
-                    && active
-                        .iter()
-                        .all(|m| s.in_flight.get(&m.name).is_none_or(|n| *n == 0))
-            })
-            && !active.iter().any(|m| slots.is_processing(&m.name));
-        if drained {
-            for m in active {
-                if node.stop(&m.name).is_err() {
+        let drained = self
+            .confirmed(now, members, target)
+            .filter(|active| !active.iter().any(|m| slots.is_processing(&m.name)));
+        if let Some(active) = drained {
+            switch.members = active.iter().map(|m| m.name.clone()).collect();
+            self.log_asked(&mut switch);
+            for name in &switch.members {
+                if node.stop(name).is_err() {
                     self.fail_stop(now, &switch);
                     return restore(switch, false, now);
                 }
-                switch.asked.push(m.name.clone());
+                switch.asked.push(name.clone());
             }
-            switch.members = switch.asked.clone();
             return Phase::Stopping(switch, now);
         }
         if now.saturating_sub(since) >= DRAIN_LIMIT {
-            if let Some(group) = switch.group {
-                self.held.insert(group, now + DRAIN_HOLD);
+            if let Some(group) = &switch.group {
+                self.held.insert(group.clone(), now + DRAIN_HOLD);
             }
+            switch.keys = self.keys_of(&switch.profiles);
+            switch.members.clear();
+            self.log(&switch, "busy");
             return Phase::Idle;
         }
         Phase::Draining(switch, since)
@@ -477,12 +575,14 @@ impl Switcher {
         since: Duration,
     ) -> Phase {
         if switch.joined(members) {
+            self.log(&switch, "abandoned");
             return Phase::Idle;
         }
         if all_down(members, &switch.asked) {
             if find(members, &switch.target).is_some_and(Member::may_start) {
                 return self.start_target(now, node, switch);
             }
+            self.log(&switch, "abandoned");
             return restore(switch, false, now);
         }
         if now.saturating_sub(since) < STOP_LIMIT {
@@ -493,6 +593,7 @@ impl Switcher {
     }
 
     fn fail_stop(&mut self, now: Duration, switch: &Switch) {
+        self.log(switch, "failed");
         self.refuse(&switch.profiles, FAILED);
         self.cooling.insert(switch.target.clone(), now + COOLING);
     }
@@ -502,7 +603,7 @@ impl Switcher {
             return Phase::Starting(switch, now);
         }
         // Nothing came up, so the restore waits for nothing.
-        self.fail_start(now, node, &switch.target);
+        self.fail_start(now, node, &switch);
         restore(switch, false, now)
     }
 
@@ -515,9 +616,13 @@ impl Switcher {
         since: Duration,
     ) -> Phase {
         match find(members, &switch.target).map(|m| m.state) {
-            Some(UnitState::Active) => return Phase::Idle,
+            Some(UnitState::Active) => {
+                self.log(&switch, "ok");
+                return Phase::Idle;
+            }
             // A load that fails reads `failed`: this is a person's stop.
             Some(UnitState::Inactive) => {
+                self.log(&switch, "person");
                 self.refuse(&switch.profiles, NOT_STARTABLE);
                 return Phase::Idle;
             }
@@ -525,14 +630,15 @@ impl Switcher {
             _ if now.saturating_sub(since) < START_LIMIT => return Phase::Starting(switch, since),
             _ => {}
         }
-        self.fail_start(now, node, &switch.target);
+        self.fail_start(now, node, &switch);
         restore(switch, true, now)
     }
 
-    fn fail_start(&mut self, now: Duration, node: &mut dyn Node, target: &str) {
+    fn fail_start(&mut self, now: Duration, node: &mut dyn Node, switch: &Switch) {
+        self.log(switch, "failed");
         // A stop that cannot be asked leaves the cooling to hold the target.
-        let _ = node.stop(target);
-        self.cooling.insert(target.to_string(), now + COOLING);
+        let _ = node.stop(&switch.target);
+        self.cooling.insert(switch.target.clone(), now + COOLING);
     }
 
     fn refuse(&mut self, profiles: &[String], key: &'static str) {
@@ -545,23 +651,26 @@ impl Switcher {
 
     /// A person asked to stop this instance.
     pub fn person_stopped(&mut self, name: &str) {
-        match &mut self.phase {
+        match std::mem::take(&mut self.phase) {
             Phase::Idle => {}
-            Phase::Draining(switch, _)
-            | Phase::Stopping(switch, _)
-            | Phase::Starting(switch, _)
-                if switch.target == name =>
-            {
-                let profiles = std::mem::take(&mut switch.profiles);
-                self.phase = Phase::Idle;
-                self.refuse(&profiles, NOT_STARTABLE);
+            // A drain has written no line yet, so it ends with none.
+            Phase::Draining(switch, _) if switch.target == name => {
+                self.refuse(&switch.profiles, NOT_STARTABLE);
+            }
+            Phase::Stopping(switch, _) | Phase::Starting(switch, _) if switch.target == name => {
+                self.log(&switch, "person");
+                self.refuse(&switch.profiles, NOT_STARTABLE);
             }
             // A restore has given its target up: its members are still brought back.
-            Phase::Draining(switch, _)
-            | Phase::Stopping(switch, _)
-            | Phase::Starting(switch, _)
-            | Phase::Restoring { switch, .. } => {
-                switch.by_hand.insert(name.to_string());
+            mut phase => {
+                if let Phase::Draining(switch, _)
+                | Phase::Stopping(switch, _)
+                | Phase::Starting(switch, _)
+                | Phase::Restoring { switch, .. } = &mut phase
+                {
+                    switch.by_hand.insert(name.to_string());
+                }
+                self.phase = phase;
             }
         }
     }

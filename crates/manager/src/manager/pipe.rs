@@ -140,7 +140,9 @@ pub use pai_core::client::pipe::BAD_REQUEST;
 /// 28 carries the GW6a verbs (ARCHITECTURE.md "Switching engines"): `SetInstanceGroup(As)`
 /// (`instance`, `group`) and `SetInstanceGatewayStart(As)` (`instance`, `on`); no reply changes
 /// its shape.
-pub const PROTOCOL: u32 = 28;
+/// 29 carries the GW6c verb `EngineSync` (`report`: the gateway's JSON text; answers the JSON of
+/// the switcher's answer, to the gateway's account alone); no other reply changes its shape.
+pub const PROTOCOL: u32 = 29;
 
 /// The suffix of the `As` form of a guarded method, the one that carries a
 /// `principal`.
@@ -345,6 +347,8 @@ enum Request {
     RefreshHfToken(String, String),
     /// The gateway's configuration, answered to the gateway's account alone (GW2b2).
     GatewayConfig,
+    /// `report`: the gateway's state of the engine switching (GW6c), answered to it alone.
+    EngineSync(String),
     /// The framework's own settings (NS2): no right asked, the gateway refused.
     NodeSettings,
     /// The machine's interfaces with their classed addresses (BL2): no right
@@ -1016,6 +1020,7 @@ impl Request {
             "HfCredentials" => Request::HfCredentials,
             "RefreshHfToken" => Request::RefreshHfToken(arg("expected")?, arg("record")?),
             "GatewayConfig" => Request::GatewayConfig,
+            "EngineSync" => Request::EngineSync(arg("report")?),
             "NodeSettings" => Request::NodeSettings,
             // The machine's interfaces (BL2): a plain read, as `NodeSettings`
             // is, so no `As` form and no principal.
@@ -1805,6 +1810,12 @@ where
         Request::GatewayConfig => requester(caller, None)
             .and_then(|who| manager.gateway_config(&who))
             .map(|cfg| pai_core::client::gateway_config_json(&cfg)),
+        Request::EngineSync(report) => requester(caller, None)
+            .and_then(|who| manager.engine_sync(&who, &report))
+            .and_then(|answer| {
+                serde_json::from_str(&answer)
+                    .map_err(|_| ManagerError::Io(std::io::ErrorKind::InvalidData))
+            }),
         Request::NodeSettings => manager
             .node_settings(caller)
             .map(|reply| pai_core::client::node_settings_json(&reply)),

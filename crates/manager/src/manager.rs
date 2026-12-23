@@ -16,6 +16,8 @@ pub mod action_log;
 pub mod api_keys;
 #[cfg(target_os = "linux")]
 pub mod dbus;
+// GW6c: `EngineSync`, the switcher's round and the manager as its node.
+pub mod engine_sync;
 mod gateway;
 pub mod listener;
 pub mod models_dir_probe;

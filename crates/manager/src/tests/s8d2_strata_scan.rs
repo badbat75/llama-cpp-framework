@@ -758,12 +758,18 @@ pub(crate) fn s8d2_29_pipe_a_grandchild_is_killed_within_the_bound() {
         started.elapsed()
     );
     let pid = std::fs::read_to_string(fx.rec().join("grandchild")).expect("the grandchild's pid");
-    let alive = Command::new("kill")
-        .args(["-0", pid.trim()])
-        .status()
-        .map(|status| status.success())
-        .unwrap_or(false);
-    assert!(!alive, "the grandchild is gone");
+    // The kill is delivered, and the orphan reaped by its new parent, after the scan answers.
+    let alive = || {
+        Command::new("kill")
+            .args(["-0", pid.trim()])
+            .status()
+            .is_ok_and(|status| status.success())
+    };
+    let deadline = Instant::now() + BOUND;
+    while alive() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(!alive(), "the grandchild is gone");
 }
 
 /// S8d2.30 (failure): an answer past the 1 MiB cap is refused with the reason `strata-scan-why-cap`.
@@ -910,5 +916,5 @@ pub(crate) fn s8d2_13_dbus_a_non_member_is_not_authorized() {
 /// S8d2.14: the protocol is nineteen, the number the scan verb adds (PROTOCOL 18 is S7m2's).
 #[test]
 fn s8d2_14_protocol_is_19_for_the_scan_verb() {
-    assert_eq!(crate::manager::pipe::PROTOCOL, 28);
+    assert_eq!(crate::manager::pipe::PROTOCOL, 29);
 }

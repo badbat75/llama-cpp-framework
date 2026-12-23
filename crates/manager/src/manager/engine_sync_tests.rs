@@ -1,0 +1,1037 @@
+//! GW6c (ARCHITECTURE.md "The `Switcher` in the manager"): `EngineSync`, the thread's round and
+//! the manager as the switcher's node. The interface these tests need:
+//! - `Manager::engine_sync(who, text) -> Result<text>`: report `{session, epoch, wanted:
+//!   [{profile, key_id}], in_flight}`, answer `{epoch, closed, verdicts: [{profile, verdict, key,
+//!   retry_after}]}`; `key_id` is null for a request with no key.
+//! - `Manager::with_switch_clock(fn() -> Duration)`: the clock of the verb and the round.
+//! - `Manager::switch_round(&dyn Slots)`: one round of the thread, its records written before it
+//!   returns.
+//! - `Manager::switch_node() -> impl Node`: the manager's own members, start and stop.
+//! - `slots_busy(address) -> bool`: the engine's own `/slots`.
+//!
+//! Every phase redirects the data root, so each runs through `isolated`. No real unit is asked.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::io::{Read, Write};
+use std::net::TcpListener;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{mpsc, Arc, Mutex, OnceLock};
+use std::time::Duration;
+
+use pai_core::engine::Engine;
+use serde_json::{json, Value};
+
+use super::super::service::fakes::{FakeAuthority, FakeGroup, FakePasswords, FakeResolver};
+use super::super::service::{
+    ActionLog, Caller, Manager, ManagerError, Principal, Requester, ServiceControl, ServiceError,
+    UnitState,
+};
+use super::super::switcher::{Node, Slots};
+use super::slots_busy;
+
+const GATEWAY: &str = ":1.77";
+const DESKTOP: &str = ":1.42";
+
+/// Instances: `A` serves `SMALL`, `B` serves `BIG`, `C` and `D` serve `THIRD`.
+const A: &str = "0a1b2c3d";
+const B: &str = "5e6f7a8b";
+const C: &str = "7a7a7a7a";
+const D: &str = "9d9d9d9d";
+const SMALL: &str = "20000001";
+const BIG: &str = "20000002";
+const THIRD: &str = "20000003";
+const SERVER: &str = "2e3d4c5b";
+
+const MARKED: &str = "ExclusiveGroup = llms\nGatewayStart = true\n";
+const GROUPED: &str = "ExclusiveGroup = llms\n";
+
+/// The bound of a wait for something that must happen.
+const BOUND: Duration = Duration::from_secs(10);
+/// The manager's start on the test clock.
+const T0: u64 = 5000;
+
+fn isolated(name: &str, phase: fn()) {
+    pai_core::isolated::isolated(&format!("manager::engine_sync::tests::{name}"), phase);
+}
+
+// ── Fixture ─────────────────────────────────────────────────────────
+
+/// A service manager whose units a test sets; a start reads activating, a stop deactivating.
+#[derive(Default)]
+struct Units {
+    states: Mutex<BTreeMap<String, UnitState>>,
+    /// The starts and stops asked, `"start <id>"`.
+    calls: Mutex<Vec<String>>,
+    failing: Mutex<BTreeSet<String>>,
+}
+
+impl Units {
+    fn set(&self, id: &str, state: UnitState) {
+        self.states.lock().unwrap().insert(id.to_string(), state);
+    }
+    fn calls(&self) -> Vec<String> {
+        self.calls.lock().unwrap().clone()
+    }
+    fn ask(&self, verb: &str, id: &str, state: UnitState) -> Result<(), ServiceError> {
+        let call = format!("{verb} {id}");
+        self.calls.lock().unwrap().push(call.clone());
+        if self.failing.lock().unwrap().contains(&call) {
+            return Err(ServiceError(call));
+        }
+        self.set(id, state);
+        Ok(())
+    }
+}
+
+impl ServiceControl for Units {
+    fn start(&self, _engine: Engine, id: &str) -> Result<(), ServiceError> {
+        self.ask("start", id, UnitState::Activating)
+    }
+    fn stop(&self, _engine: Engine, id: &str) -> Result<(), ServiceError> {
+        self.ask("stop", id, UnitState::Deactivating)
+    }
+    fn restart(&self, _engine: Engine, id: &str) -> Result<(), ServiceError> {
+        self.ask("restart", id, UnitState::Activating)
+    }
+    fn status(&self, _engine: Engine, id: &str) -> Result<UnitState, ServiceError> {
+        let states = self.states.lock().unwrap();
+        Ok(states.get(id).copied().unwrap_or(UnitState::Inactive))
+    }
+    fn boot_enabled(&self, _engine: Engine, _id: &str) -> Result<bool, ServiceError> {
+        Ok(false)
+    }
+    fn set_boot_enabled(&self, _: Engine, _: &str, _: bool) -> Result<(), ServiceError> {
+        Ok(())
+    }
+    fn failure(
+        &self,
+        _: Engine,
+        _: &str,
+    ) -> Result<Option<pai_core::unit_failure::FailureReason>, ServiceError> {
+        Ok(None)
+    }
+    fn invocation(&self, _: Engine, _: &str) -> Result<Option<String>, ServiceError> {
+        Ok(None)
+    }
+    fn remove(&self, _: Engine, _: &str) -> Result<(), ServiceError> {
+        Ok(())
+    }
+}
+
+type Hook = Arc<OnceLock<Box<dyn Fn(&str) + Send + Sync>>>;
+
+#[derive(Default)]
+struct Log {
+    lines: Arc<Mutex<Vec<String>>>,
+    hook: Hook,
+}
+
+impl ActionLog for Log {
+    fn record(&self, line: &str) {
+        self.lines.lock().unwrap().push(line.to_string());
+        if let Some(hook) = self.hook.get() {
+            hook(line);
+        }
+    }
+}
+
+/// Answers idle but for `busy`, and keeps who was asked.
+#[derive(Default)]
+struct Asked {
+    names: Mutex<Vec<String>>,
+    busy: BTreeSet<String>,
+}
+
+impl Slots for Asked {
+    fn is_processing(&self, name: &str) -> bool {
+        self.names.lock().unwrap().push(name.to_string());
+        self.busy.contains(name)
+    }
+}
+
+impl Asked {
+    fn take(&self) -> BTreeSet<String> {
+        std::mem::take(&mut *self.names.lock().unwrap())
+            .into_iter()
+            .collect()
+    }
+}
+
+/// Runs its closure at the first probe.
+struct During<F: Fn()>(F);
+
+impl<F: Fn()> Slots for During<F> {
+    fn is_processing(&self, _name: &str) -> bool {
+        (self.0)();
+        false
+    }
+}
+
+fn name(id: &str) -> String {
+    format!("llama.cpp-{id}")
+}
+
+fn write(dir: std::path::PathBuf, file: &str, text: &str) {
+    std::fs::create_dir_all(&dir).expect("a config folder");
+    std::fs::write(dir.join(file), text).expect("seed a file");
+}
+
+fn engine_file(file: &str, text: &str) {
+    write(crate::paths::engine_config_dir(), file, text);
+}
+
+/// The record, the pool, the instance profiles and each instance's render; `marks` gives each
+/// instance of the record its extra lines.
+fn seed(marks: &[(&str, &str)]) {
+    let profiles = [
+        (A, "aaaa0001", SMALL),
+        (B, "aaaa0002", BIG),
+        (C, "aaaa0003", THIRD),
+        (D, "aaaa0004", THIRD),
+    ];
+    let pool: String = [(SMALL, "small"), (BIG, "big"), (THIRD, "third")]
+        .iter()
+        .map(|(id, n)| format!("[{id}]\nmodel = /models/{n}.gguf\ndisplay-name = {n}\n"))
+        .collect();
+    let entries: String = profiles
+        .iter()
+        .map(|(_, p, m)| format!("[{p}]\nServerProfile = {SERVER}\n[{p}/{m}]\nsame-as = {m}\n"))
+        .collect();
+    engine_file("models.ini", &pool);
+    engine_file("instance-profiles.ini", &entries);
+    engine_file(
+        &format!("server@{SERVER}.ini"),
+        "[Server]\nHostname = 127.0.0.1\n",
+    );
+    let mut record = String::new();
+    for (port, (id, extra)) in marks.iter().enumerate() {
+        let profile = profiles.iter().find(|p| p.0 == *id).expect("known").1;
+        record.push_str(&format!(
+            "[{id}]\nInstanceProfile = {profile}\nPort = {}\n{extra}",
+            8580 + port
+        ));
+        engine_file(
+            &format!("models@{id}.ini"),
+            &pai_core::assign::render_profile(&pool, &entries, profile),
+        );
+    }
+    engine_file("instances.ini", &record);
+}
+
+fn root() -> tempfile::TempDir {
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    dir
+}
+
+fn requester(caller: &str) -> Requester {
+    Requester {
+        caller: Caller(caller.into()),
+        principal: None,
+    }
+}
+
+type Core = Manager<Units, FakeAuthority, FakeResolver>;
+
+struct Rig {
+    m: Arc<Core>,
+    clock: Arc<AtomicU64>,
+    lines: Arc<Mutex<Vec<String>>>,
+    hook: Hook,
+    epoch: AtomicU64,
+}
+
+/// A manager over the seeded files with `running` active and the rest stopped.
+fn rig_with(running: &[&str], allow: bool) -> Rig {
+    let units = Units::default();
+    for id in running {
+        units.set(id, UnitState::Active);
+    }
+    let clock = Arc::new(AtomicU64::new(T0));
+    let seen = clock.clone();
+    let log = Log::default();
+    let (lines, hook) = (log.lines.clone(), log.hook.clone());
+    let authority = FakeAuthority::new(allow).gateway(&Caller(GATEWAY.into()));
+    let m = Manager::new(units, authority, FakeResolver::lan())
+        .with_group(FakeGroup::new())
+        .with_passwords(FakePasswords::new())
+        .with_log(log)
+        .with_switch_clock(move || Duration::from_secs(seen.load(Ordering::SeqCst)));
+    Rig {
+        m: Arc::new(m),
+        clock,
+        lines,
+        hook,
+        epoch: AtomicU64::new(0),
+    }
+}
+
+fn rig(running: &[&str]) -> Rig {
+    rig_with(running, true)
+}
+
+fn report(session: &str, epoch: u64, wanted: &[(&str, Option<&str>)], flying: Value) -> String {
+    let wanted: Vec<Value> = wanted
+        .iter()
+        .map(|(profile, key)| json!({"profile": profile, "key_id": key}))
+        .collect();
+    json!({"session": session, "epoch": epoch, "wanted": wanted, "in_flight": flying}).to_string()
+}
+
+impl Rig {
+    fn send(&self, text: &str) -> Result<Value, ManagerError> {
+        let answer = self.m.engine_sync(&requester(GATEWAY), text)?;
+        Ok(serde_json::from_str(&answer).expect("the answer is JSON"))
+    }
+
+    /// The gateway's sync, confirming the epoch last answered.
+    fn sync_keys(&self, wanted: &[(&str, Option<&str>)], flying: Value) -> Value {
+        let epoch = self.epoch.load(Ordering::SeqCst);
+        let answer = self
+            .send(&report("g", epoch, wanted, flying))
+            .expect("a good report is answered");
+        let epoch = answer["epoch"].as_u64().expect("an epoch");
+        self.epoch.store(epoch, Ordering::SeqCst);
+        answer
+    }
+
+    fn sync(&self, wanted: &[&str]) -> Value {
+        let wanted: Vec<_> = wanted.iter().map(|p| (*p, None)).collect();
+        self.sync_keys(&wanted, json!({}))
+    }
+
+    fn round(&self) {
+        self.m.switch_round(&Asked::default());
+    }
+
+    fn advance(&self, secs: u64) {
+        self.clock.fetch_add(secs, Ordering::SeqCst);
+    }
+
+    fn set(&self, id: &str, state: UnitState) {
+        self.m.service.set(id, state);
+    }
+
+    fn calls(&self) -> Vec<String> {
+        self.m.service.calls()
+    }
+
+    /// The stay passed, `BIG` wanted, the drain begun and confirmed.
+    fn draining(&self) {
+        self.round();
+        self.advance(120);
+        self.sync(&[BIG]);
+        self.round();
+        let answer = self.sync(&[BIG]);
+        assert!(
+            answer["closed"]
+                .as_array()
+                .is_some_and(|c| c.contains(&json!(name(A)))),
+            "the drain closes the running member: {answer}"
+        );
+        // That answer taught the session the epoch; this report confirms it.
+        self.sync(&[BIG]);
+    }
+
+    /// The switch's own records.
+    fn switches(&self) -> Vec<String> {
+        self.lines
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|l| l.starts_with("action=\"switch\""))
+            .cloned()
+            .collect()
+    }
+}
+
+/// The text of `key="..."`, or of `key=word` at the end of a line.
+fn field(line: &str, key: &str) -> String {
+    let rest = line
+        .split_once(&format!("{key}="))
+        .unwrap_or_else(|| panic!("no {key} in {line}"))
+        .1;
+    match rest.strip_prefix('"') {
+        Some(quoted) => quoted.split('"').next().unwrap_or_default().to_string(),
+        None => rest.split(' ').next().unwrap_or_default().to_string(),
+    }
+}
+
+fn outcomes(lines: &[String]) -> Vec<String> {
+    lines.iter().map(|l| field(l, "outcome")).collect()
+}
+
+fn pair() -> Rig {
+    seed(&[(A, GROUPED), (B, MARKED)]);
+    rig(&[A])
+}
+
+// ── The verb ────────────────────────────────────────────────────────
+
+#[test]
+fn gw6c_1_the_verb_answers_the_gateway_alone_with_the_switchers_answer() {
+    isolated(
+        "gw6c_1_the_verb_answers_the_gateway_alone_with_the_switchers_answer",
+        || {
+            let _root = root();
+            let r = pair();
+            let mut principal = requester(GATEWAY);
+            principal.principal = Some(Principal("alice".into()));
+            let good = report(
+                "g",
+                0,
+                &[(SMALL, None), (BIG, None), ("ffffffff", None)],
+                json!({}),
+            );
+            for (who, what) in [
+                (requester(DESKTOP), "a desktop caller"),
+                (principal, "a principal"),
+            ] {
+                for text in [good.as_str(), "not a report"] {
+                    assert_eq!(
+                        r.m.engine_sync(&who, text),
+                        Err(ManagerError::NotAuthorized),
+                        "{what}"
+                    );
+                }
+            }
+            let answer = r.send(&good).expect("the gateway is answered");
+            assert!(answer["epoch"].is_u64(), "{answer}");
+            assert_eq!(answer["closed"], json!([]), "{answer}");
+            let verdicts = answer["verdicts"].as_array().expect("verdicts");
+            let of = |p: &str| {
+                verdicts
+                    .iter()
+                    .find(|v| v["profile"] == p)
+                    .unwrap_or_else(|| panic!("no verdict for {p}: {answer}"))
+            };
+            assert_eq!(of(SMALL)["verdict"], "ready", "{answer}");
+            assert_eq!(of(BIG)["verdict"], "wait", "{answer}");
+            assert_eq!(of("ffffffff")["verdict"], "refused", "{answer}");
+            assert_eq!(of("ffffffff")["key"], "engine-not-startable", "{answer}");
+            assert!(of("ffffffff")["retry_after"].is_u64(), "{answer}");
+        },
+    );
+}
+
+/// `B` is marked and in no group: the round after a remembered want starts it at once.
+#[test]
+fn gw6c_1_a_bad_report_is_refused_whole_and_changes_nothing() {
+    isolated(
+        "gw6c_1_a_bad_report_is_refused_whole_and_changes_nothing",
+        || {
+            let _root = root();
+            seed(&[(B, "GatewayStart = true\n")]);
+            let r = rig(&[]);
+            let good = report("g", 0, &[(BIG, None)], json!({}));
+            let padded = |len: usize| format!("{good}{}", " ".repeat(len - good.len()));
+            let with_key =
+                |key: &str| report("g", 0, &[(BIG, None), (SMALL, Some(key))], json!({}));
+            let with_session = |s: &str| report(s, 0, &[(BIG, None)], json!({}));
+            let bad = [
+                ("not JSON", "wanted".to_string()),
+                ("65537 bytes", padded(65537)),
+                ("a key id of 7 digits", with_key("0a1b2c3")),
+                ("a key id of 9 digits", with_key("0a1b2c3d4")),
+                ("a key id not hex", with_key("0a1b2c3g")),
+                ("a session of 65", with_session(&"s".repeat(65))),
+                ("a session with a newline", with_session("a\nb")),
+                ("a session not ASCII", with_session("s\u{e9}")),
+            ];
+            for (what, text) in &bad {
+                let answer = r.m.engine_sync(&requester(GATEWAY), text);
+                assert!(
+                    !matches!(answer, Ok(_) | Err(ManagerError::NotAuthorized)),
+                    "{what} is refused: {answer:?}"
+                );
+                r.round();
+                assert_eq!(r.calls(), Vec::<String>::new(), "{what} changes nothing");
+            }
+            // The control: the same want at each limit is taken, and starts `B`.
+            r.send(&padded(65536)).expect("65536 bytes is allowed");
+            r.send(&with_session(&"s".repeat(64)))
+                .expect("64 characters are allowed");
+            r.round();
+            assert_eq!(r.calls(), [format!("start {B}")]);
+        },
+    );
+}
+
+// ── The round ───────────────────────────────────────────────────────
+
+#[test]
+fn gw6c_6_with_nothing_marked_or_grouped_a_round_starts_and_stops_nothing() {
+    isolated(
+        "gw6c_6_with_nothing_marked_or_grouped_a_round_starts_and_stops_nothing",
+        || {
+            let _root = root();
+            seed(&[(A, ""), (B, "")]);
+            let r = rig(&[A]);
+            for _ in 0..4 {
+                r.sync(&[BIG]);
+                r.round();
+                r.advance(120);
+            }
+            assert_eq!(r.calls(), Vec::<String>::new());
+            assert_eq!(r.switches(), Vec::<String>::new());
+            seed(&[(A, ""), (B, "GatewayStart = true\n")]);
+            r.sync(&[BIG]);
+            r.round();
+            assert_eq!(
+                r.calls(),
+                [format!("start {B}")],
+                "the control: marked, it starts"
+            );
+        },
+    );
+}
+
+#[test]
+fn gw6c_2_slots_is_asked_only_of_the_members_the_switcher_names() {
+    isolated(
+        "gw6c_2_slots_is_asked_only_of_the_members_the_switcher_names",
+        || {
+            let _root = root();
+            seed(&[(A, GROUPED), (B, MARKED), (D, "")]);
+            let r = rig(&[A, D]);
+            let slots = Asked::default();
+            r.round();
+            r.advance(120);
+            r.sync(&[BIG]);
+            r.m.switch_round(&slots);
+            // Not confirmed yet: the session's epoch is the one before the drain.
+            r.m.switch_round(&slots);
+            assert_eq!(slots.take(), BTreeSet::new(), "before the sessions confirm");
+            r.sync(&[BIG]);
+            r.sync_keys(&[(BIG, None)], json!({ name(A): 1 }));
+            r.m.switch_round(&slots);
+            assert_eq!(slots.take(), BTreeSet::new(), "with a request in flight");
+            r.sync(&[BIG]);
+            r.m.switch_round(&slots);
+            assert_eq!(slots.take(), BTreeSet::from([name(A)]));
+            assert_eq!(r.calls(), [format!("stop {A}")]);
+        },
+    );
+}
+
+#[test]
+fn gw6c_2_a_member_not_probed_counts_as_busy_and_is_not_stopped() {
+    isolated(
+        "gw6c_2_a_member_not_probed_counts_as_busy_and_is_not_stopped",
+        || {
+            let _root = root();
+            seed(&[(A, GROUPED), (B, MARKED), (C, GROUPED)]);
+            let r = rig(&[A, C]);
+            r.draining();
+            // `C` reads stopped when the members to probe are chosen, and runs again at the step.
+            r.set(C, UnitState::Inactive);
+            r.m.switch_round(&During(|| r.set(C, UnitState::Active)));
+            assert_eq!(r.calls(), Vec::<String>::new(), "`C` was not probed");
+            r.sync(&[BIG]);
+            r.round();
+            let calls: BTreeSet<String> = r.calls().into_iter().collect();
+            assert_eq!(
+                calls,
+                BTreeSet::from([format!("stop {A}"), format!("stop {C}")]),
+                "the control: both probed idle, both stopped"
+            );
+        },
+    );
+}
+
+#[test]
+fn gw6c_2_a_hung_probe_holds_up_neither_a_report_nor_a_write() {
+    isolated(
+        "gw6c_2_a_hung_probe_holds_up_neither_a_report_nor_a_write",
+        || {
+            let _root = root();
+            seed(&[(A, GROUPED), (B, MARKED), (D, "")]);
+            let r = rig(&[A]);
+            r.draining();
+            let (entered_tx, entered) = mpsc::channel();
+            let (release, held) = mpsc::channel::<()>();
+            std::thread::scope(|scope| {
+                let r = &r;
+                scope.spawn(move || {
+                    r.m.switch_round(&During(move || {
+                        let _ = entered_tx.send(());
+                        let _ = held.recv_timeout(BOUND * 3);
+                    }));
+                });
+                let hung = entered.recv_timeout(BOUND);
+                let (done_tx, done) = mpsc::channel();
+                scope.spawn(move || {
+                    let answer = r.sync(&[BIG]);
+                    let _ = done_tx.send(answer["closed"].clone());
+                    let write = r.m.set_instance_group(&requester(DESKTOP), D, "other");
+                    let _ = done_tx.send(json!(write.is_ok()));
+                });
+                let answered = done.recv_timeout(BOUND);
+                let written = done.recv_timeout(BOUND);
+                let _ = release.send(());
+                assert!(hung.is_ok(), "the round probes `/slots`");
+                assert_eq!(answered, Ok(json!([name(A)])), "the report is answered");
+                assert_eq!(written, Ok(json!(true)), "the write is not blocked");
+            });
+        },
+    );
+}
+
+// ── The manager as the node ─────────────────────────────────────────
+
+#[test]
+fn gw6c_3_the_members_are_the_record_with_its_profiles_and_unit_states() {
+    isolated(
+        "gw6c_3_the_members_are_the_record_with_its_profiles_and_unit_states",
+        || {
+            let _root = root();
+            seed(&[
+                (A, GROUPED),
+                (B, "GatewayStart = true\nRekeyTo = 1a2b3c4d\n"),
+            ]);
+            write(
+                crate::paths::engine_config_dir_of(Engine::Strata),
+                "instances.ini",
+                &format!("[{C}]\nBind = localhost\nPort = 8590\nExclusiveGroup = llms\n"),
+            );
+            let r = rig(&[A]);
+            r.set(B, UnitState::Activating);
+            let mut members = r.m.switch_node().members().expect("the members");
+            members.sort_by(|a, b| a.name.cmp(&b.name));
+            let names: Vec<&str> = members.iter().map(|m| m.name.as_str()).collect();
+            assert_eq!(names, [name(A), name(B), format!("strata-{C}")]);
+            let mut backends: Vec<String> =
+                r.m.gateway_config(&requester(GATEWAY))
+                    .expect("the gateway's rows")
+                    .backends
+                    .into_iter()
+                    .map(|b| b.name)
+                    .collect();
+            backends.sort();
+            assert_eq!(names, backends, "the gateway's own names");
+            let [a, b, c] = &members[..] else {
+                unreachable!("three members")
+            };
+            assert_eq!(a.group.as_deref(), Some("llms"));
+            assert!(!a.gateway_start && !a.rekeying);
+            assert_eq!(a.profiles, [SMALL]);
+            assert_eq!(a.state, UnitState::Active);
+            assert_eq!(b.group, None);
+            assert!(b.gateway_start && b.rekeying);
+            assert_eq!(b.profiles, [BIG]);
+            assert_eq!(b.state, UnitState::Activating);
+            assert_eq!(c.group.as_deref(), Some("llms"));
+            assert_eq!(c.state, UnitState::Inactive);
+        },
+    );
+}
+
+#[test]
+fn gw6c_3_an_unreadable_record_gives_no_member_and_a_round_does_nothing() {
+    isolated(
+        "gw6c_3_an_unreadable_record_gives_no_member_and_a_round_does_nothing",
+        || {
+            let _root = root();
+            seed(&[(B, "GatewayStart = true\n")]);
+            let r = rig(&[]);
+            r.sync(&[BIG]);
+            let record = crate::paths::instances_ini();
+            let text = std::fs::read_to_string(&record).expect("the record");
+            std::fs::remove_file(&record).expect("remove");
+            std::fs::create_dir(&record).expect("a folder in its place");
+            assert!(r.m.switch_node().members().map_or(true, |m| m.is_empty()));
+            r.round();
+            assert_eq!(r.calls(), Vec::<String>::new());
+            std::fs::remove_dir(&record).expect("remove the folder");
+            std::fs::write(&record, text).expect("restore");
+            r.sync(&[BIG]);
+            r.round();
+            assert_eq!(
+                r.calls(),
+                [format!("start {B}")],
+                "the control: readable, it starts"
+            );
+        },
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn gw6c_3_the_switchs_start_asks_no_authority_and_adopts_no_cache() {
+    use super::super::adopt::{AdoptChild, AdoptRefusal, RepoPlan};
+    struct Seen(Arc<AtomicU64>);
+    impl AdoptChild for Seen {
+        fn run(
+            &self,
+            models_dir: &std::path::Path,
+            repo_dir: &std::path::Path,
+        ) -> Result<RepoPlan, AdoptRefusal> {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            super::super::adopt::plan_repo(models_dir, repo_dir)
+        }
+    }
+    isolated(
+        "gw6c_3_the_switchs_start_asks_no_authority_and_adopts_no_cache",
+        || {
+            let _root = root();
+            seed(&[(B, MARKED)]);
+            let adoptions = Arc::new(AtomicU64::new(0));
+            let repo = crate::paths::default_models_dir().join("models--org--repo");
+            std::fs::create_dir_all(&repo).expect("a cache folder");
+            let m = Manager::new(
+                Units::default(),
+                FakeAuthority::new(true),
+                FakeResolver::lan(),
+            )
+            .with_group(FakeGroup::new())
+            .with_adopt_child(Seen(adoptions.clone()));
+            m.switch_node()
+                .start(&name(B))
+                .expect("the switch starts it");
+            assert_eq!(m.service.calls(), [format!("start {B}")]);
+            assert_eq!(m.authority().asked.lock().unwrap().len(), 0, "no authority");
+            assert_eq!(adoptions.load(Ordering::SeqCst), 0, "no adoption");
+            m.start(&requester(DESKTOP), B).expect("a person's Start");
+            assert_eq!(
+                adoptions.load(Ordering::SeqCst),
+                1,
+                "the control: a person's adopts"
+            );
+        },
+    );
+}
+
+/// The switch's own stop read as a person's would leave `A` down after the failed start.
+#[test]
+fn gw6c_3_a_failed_switch_starts_again_what_it_stopped_and_logs_two_lines() {
+    isolated(
+        "gw6c_3_a_failed_switch_starts_again_what_it_stopped_and_logs_two_lines",
+        || {
+            let _root = root();
+            let r = pair();
+            r.draining();
+            r.round();
+            r.set(A, UnitState::Inactive);
+            r.round();
+            r.set(B, UnitState::Failed);
+            r.round();
+            r.set(B, UnitState::Inactive);
+            r.round();
+            assert_eq!(
+                r.calls(),
+                [
+                    format!("stop {A}"),
+                    format!("start {B}"),
+                    format!("stop {B}"),
+                    format!("start {A}")
+                ]
+            );
+            let lines = r.switches();
+            assert_eq!(outcomes(&lines), ["asked", "failed"], "{lines:?}");
+        },
+    );
+}
+
+#[test]
+fn gw6c_4_a_persons_stop_is_told_to_the_switcher_before_the_service() {
+    isolated(
+        "gw6c_4_a_persons_stop_is_told_to_the_switcher_before_the_service",
+        || {
+            let _root = root();
+            let r = pair();
+            r.draining();
+            r.round();
+            r.m.service
+                .failing
+                .lock()
+                .unwrap()
+                .insert(format!("stop {B}"));
+            assert!(
+                r.m.stop(&requester(DESKTOP), B).is_err(),
+                "the service refuses"
+            );
+            let answer = r.sync(&[BIG]);
+            assert_eq!(answer["closed"], json!([]), "{answer}");
+            assert_eq!(
+                answer["verdicts"][0]["key"], "engine-not-startable",
+                "{answer}"
+            );
+            r.set(A, UnitState::Inactive);
+            r.round();
+            assert!(
+                !r.calls().contains(&format!("start {B}")),
+                "{:?}",
+                r.calls()
+            );
+            assert_eq!(outcomes(&r.switches()), ["asked", "person"]);
+        },
+    );
+}
+
+#[test]
+fn gw6c_4_a_refused_stop_tells_the_switcher_nothing() {
+    isolated("gw6c_4_a_refused_stop_tells_the_switcher_nothing", || {
+        let _root = root();
+        seed(&[(A, GROUPED), (B, MARKED)]);
+        let r = rig_with(&[A], false);
+        r.draining();
+        assert_eq!(
+            r.m.stop(&requester(DESKTOP), B),
+            Err(ManagerError::NotAuthorized)
+        );
+        let answer = r.sync(&[BIG]);
+        assert_eq!(
+            answer["closed"],
+            json!([name(A)]),
+            "the switch goes on: {answer}"
+        );
+    });
+}
+
+// ── The action log ──────────────────────────────────────────────────
+
+/// The switch of `pair` to its end with these wants; the lines it wrote.
+fn switched(wanted: &[(&str, Option<&str>)]) -> Vec<String> {
+    let r = pair();
+    r.round();
+    r.advance(120);
+    r.sync_keys(wanted, json!({}));
+    r.round();
+    // The first learns the drain's epoch, the second confirms it.
+    r.sync_keys(wanted, json!({}));
+    r.sync_keys(wanted, json!({}));
+    r.round();
+    r.set(A, UnitState::Inactive);
+    r.round();
+    r.set(B, UnitState::Active);
+    r.round();
+    r.round();
+    r.switches()
+}
+
+#[test]
+fn gw6c_5_a_switch_logs_asked_then_ok_with_target_stopped_and_sorted_key_ids() {
+    isolated(
+        "gw6c_5_a_switch_logs_asked_then_ok_with_target_stopped_and_sorted_key_ids",
+        || {
+            let _root = root();
+            let lines = switched(&[(BIG, Some("bbbbbbbb")), (BIG, Some("aaaaaaaa"))]);
+            assert_eq!(outcomes(&lines), ["asked", "ok"], "{lines:?}");
+            for line in &lines {
+                assert!(field(line, "target").ends_with(B), "{line}");
+                assert!(field(line, "stopped").ends_with(A), "{line}");
+                let keys = field(line, "keys");
+                let (a, b) = (keys.find("aaaaaaaa"), keys.find("bbbbbbbb"));
+                assert!(a.is_some() && a < b, "sorted: {line}");
+            }
+        },
+    );
+}
+
+#[test]
+fn gw6c_5_a_switch_logs_at_most_16_key_ids_and_a_dash_for_none() {
+    isolated(
+        "gw6c_5_a_switch_logs_at_most_16_key_ids_and_a_dash_for_none",
+        || {
+            let _root = root();
+            let ids: Vec<String> = (1..=18).map(|i| format!("000000{i:02}")).collect();
+            let wanted: Vec<_> = ids.iter().map(|k| (BIG, Some(k.as_str()))).collect();
+            let lines = switched(&wanted);
+            let keys = field(lines.first().expect("a line"), "keys");
+            assert!(keys.ends_with("+2"), "{keys}");
+            assert!(
+                keys.contains("00000016") && !keys.contains("00000017"),
+                "{keys}"
+            );
+            let lines = switched(&[(BIG, None)]);
+            assert_eq!(
+                field(lines.first().expect("a line"), "keys"),
+                "-",
+                "{lines:?}"
+            );
+        },
+    );
+}
+
+#[test]
+fn gw6c_5_a_member_up_by_hand_logs_abandoned() {
+    isolated("gw6c_5_a_member_up_by_hand_logs_abandoned", || {
+        let _root = root();
+        seed(&[(A, GROUPED), (B, MARKED), (C, GROUPED)]);
+        let r = rig(&[A]);
+        r.draining();
+        r.round();
+        r.set(C, UnitState::Active);
+        r.round();
+        assert_eq!(outcomes(&r.switches()), ["asked", "abandoned"]);
+    });
+}
+
+#[test]
+fn gw6c_5_a_drain_that_gives_up_logs_busy_alone_and_a_reopened_one_nothing() {
+    isolated(
+        "gw6c_5_a_drain_that_gives_up_logs_busy_alone_and_a_reopened_one_nothing",
+        || {
+            let _root = root();
+            let r = pair();
+            r.draining();
+            // No one wants it any more: reopened, no line.
+            r.sync(&[]);
+            r.round();
+            assert_eq!(r.sync(&[])["closed"], json!([]));
+            assert_eq!(r.switches(), Vec::<String>::new());
+            r.sync(&[BIG]);
+            r.round();
+            for _ in 0..31 {
+                r.advance(10);
+                r.sync_keys(&[(BIG, None)], json!({ name(A): 1 }));
+                r.round();
+            }
+            let lines = r.switches();
+            assert_eq!(outcomes(&lines), ["busy"], "{lines:?}");
+            assert!(field(&lines[0], "target").ends_with(B), "{lines:?}");
+            assert_eq!(r.calls(), Vec::<String>::new());
+        },
+    );
+}
+
+#[test]
+fn gw6c_5_the_records_are_written_after_unlocking() {
+    isolated("gw6c_5_the_records_are_written_after_unlocking", || {
+        let _root = root();
+        let r = pair();
+        let (tx, rx) = mpsc::channel();
+        let tx = Mutex::new(tx);
+        let m = Arc::downgrade(&r.m);
+        let _ = r.hook.set(Box::new(move |line| {
+            if !line.starts_with("action=\"switch\"") {
+                return;
+            }
+            let Some(m) = m.upgrade() else { return };
+            let (done_tx, done) = mpsc::channel();
+            std::thread::spawn(move || {
+                let text = report("g", 0, &[], json!({}));
+                let _ = done_tx.send(m.engine_sync(&requester(GATEWAY), &text).is_ok());
+            });
+            let answered = done.recv_timeout(BOUND) == Ok(true);
+            let _ = tx.lock().unwrap().send(answered);
+        }));
+        r.draining();
+        r.round();
+        assert_eq!(
+            rx.recv_timeout(BOUND),
+            Ok(true),
+            "the sink can ask the switcher"
+        );
+    });
+}
+
+// ── The engine's `/slots` ───────────────────────────────────────────
+
+/// A loopback engine listing `models` as `(id, status)`, answering `slots` to every
+/// `/slots` (empty: it never answers them); the request targets it was asked.
+fn engine(
+    models: &[(&str, &str)],
+    slots: &'static str,
+) -> (std::net::SocketAddr, Arc<Mutex<Vec<String>>>) {
+    let data: Vec<Value> = models
+        .iter()
+        .map(|(id, status)| json!({"id": id, "status": {"value": status}}))
+        .collect();
+    let listing = json!({"data": data}).to_string();
+    let listener = TcpListener::bind("127.0.0.1:0").expect("a loopback port");
+    let address = listener.local_addr().expect("its address");
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let seen = asked.clone();
+    std::thread::spawn(move || {
+        let mut held = Vec::new();
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { return };
+            let _ = stream.set_read_timeout(Some(BOUND));
+            let mut request = Vec::new();
+            let mut buf = [0u8; 1024];
+            while !request.windows(4).any(|w| w == b"\r\n\r\n") {
+                match stream.read(&mut buf) {
+                    Ok(n) if n > 0 => request.extend_from_slice(&buf[..n]),
+                    _ => break,
+                }
+            }
+            let request = String::from_utf8_lossy(&request);
+            let target = request.split_whitespace().nth(1).unwrap_or_default();
+            seen.lock().unwrap().push(target.to_string());
+            let body = if target.starts_with("/slots") {
+                slots
+            } else {
+                &listing
+            };
+            if body.is_empty() {
+                held.push(stream);
+                continue;
+            }
+            let _ = write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\
+                 Connection: close\r\n\r\n{body}",
+                body.len()
+            );
+        }
+    });
+    (address, asked)
+}
+
+#[test]
+fn gw6c_2_slots_of_the_loaded_models_say_whether_the_engine_is_busy() {
+    let (address, asked) = engine(
+        &[("m1", "loaded"), ("m2", "unloaded")],
+        r#"[{"id":0,"is_processing":false},{"id":1,"is_processing":true}]"#,
+    );
+    assert!(slots_busy(address), "one slot is processing");
+    assert_eq!(
+        *asked.lock().unwrap(),
+        ["/v1/models", "/slots?model=m1&autoload=false"],
+        "the loaded model alone, never loading one"
+    );
+    let (address, _) = engine(&[("m1", "loaded")], r#"[{"id":0,"is_processing":false}]"#);
+    assert!(!slots_busy(address), "idle");
+}
+
+/// A wedged engine must not block a switch: only a member not probed counts as busy.
+#[test]
+fn gw6c_2_an_answer_that_cannot_be_read_counts_as_idle() {
+    let (address, asked) = engine(&[("m1", "loaded")], "<html>");
+    assert!(!slots_busy(address));
+    assert_eq!(asked.lock().unwrap().len(), 2, "`/slots` was asked");
+}
+
+/// An instance bound to an interface's address is asked there. The IPv4-mapped loopback is no
+/// loopback address to the standard library and still reaches the stub, so no real interface is
+/// needed; Linux only, where an IPv6 socket reaches IPv4 by default.
+#[cfg(target_os = "linux")]
+#[test]
+fn gw6c_2_an_engine_at_an_address_that_is_not_loopback_is_asked_too() {
+    let (address, _) = engine(&[("m1", "loaded")], r#"[{"id":0,"is_processing":true}]"#);
+    let mapped: std::net::SocketAddr = format!("[::ffff:127.0.0.1]:{}", address.port())
+        .parse()
+        .expect("an address");
+    assert!(!mapped.ip().is_loopback(), "the fixture's premise");
+    assert!(slots_busy(mapped));
+}
+
+/// One deadline for the whole probe of an engine, not one for each loaded model.
+#[test]
+fn gw6c_2_the_whole_probe_of_an_engine_has_one_deadline() {
+    let models = [
+        ("m1", "loaded"),
+        ("m2", "loaded"),
+        ("m3", "loaded"),
+        ("m4", "loaded"),
+    ];
+    let (address, _) = engine(&models, "");
+    let started = std::time::Instant::now();
+    assert!(!slots_busy(address), "no answer counts as idle");
+    let took = started.elapsed();
+    assert!(
+        took < Duration::from_secs(5),
+        "four silent models took {took:?}"
+    );
+}

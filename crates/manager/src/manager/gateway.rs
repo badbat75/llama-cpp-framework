@@ -45,7 +45,7 @@ fn state_name(state: UnitState) -> &'static str {
 
 /// A row's `group` and `startable` from the instance's record section: startable is a
 /// marked, stopped instance with models that is not being re-keyed.
-fn switching(
+pub(super) fn switching(
     record: &str,
     id: &str,
     state: UnitState,
@@ -131,7 +131,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     /// binds it. A pending restart instance that is running answers the launched
     /// address its `applied` record holds beside the digest, any miss the
     /// record's address (13f, [`Self::launched_address`]).
-    fn gateway_backends(&self) -> Result<Vec<GatewayBackend>, ManagerError> {
+    pub(super) fn gateway_backends(&self) -> Result<Vec<GatewayBackend>, ManagerError> {
         let io = |e: std::io::Error| ManagerError::Io(e.kind());
         let record = read_record(&crate::paths::instances_ini()).map_err(io)?;
         let models = super::service::models_view(
@@ -360,7 +360,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
 /// each for its own original, so an instance is matched within its own profile.
 /// The first Shadow of a name in a profile wins. Built once per read, so each
 /// instance's render is matched against it without a re-scan of the pool.
-fn served_profiles(profiles: &str, models: &str) -> BTreeMap<(String, String), String> {
+pub(super) fn served_profiles(profiles: &str, models: &str) -> BTreeMap<(String, String), String> {
     let mut served = BTreeMap::new();
     for profile in pai_core::instance_profiles::parse(profiles) {
         for entry in profile.entries {
@@ -381,7 +381,7 @@ fn served_profiles(profiles: &str, models: &str) -> BTreeMap<(String, String), S
 
 /// The one model of the Strata instance `id` of `record` (the record's text), served as
 /// `strata_serving` names it under the original's profile id. Nothing when its files do not gather.
-fn strata_models(config: &std::path::Path, record: &str, id: &str) -> Vec<GatewayModel> {
+pub(super) fn strata_models(config: &std::path::Path, record: &str, id: &str) -> Vec<GatewayModel> {
     let profile = record_key(record, id, "InstanceProfile").unwrap_or_default();
     match crate::manager::strata_serving(config, id, &profile) {
         Ok(serving) => vec![GatewayModel {
@@ -397,7 +397,7 @@ fn strata_models(config: &std::path::Path, record: &str, id: &str) -> Vec<Gatewa
 /// pool holds a profile served under that name. The row names the served name and
 /// carries the pool's profile id. `[*]` is no model. A render that cannot be read
 /// is no models.
-fn gateway_models(
+pub(super) fn gateway_models(
     id: &str,
     profile: &str,
     served: &BTreeMap<(String, String), String>,

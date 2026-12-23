@@ -1375,6 +1375,17 @@ where
         Ok(pai_core::client::gateway_config_json(&cfg).to_string())
     }
 
+    /// `EngineSync`: the gateway's report and the switcher's answer, both `s`: JSON text,
+    /// answered to the gateway's account alone (GW6c).
+    async fn engine_sync(
+        &self,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+        report: String,
+    ) -> Result<String, Error> {
+        let who = requester_of(&header)?;
+        Ok(self.core(move |m| m.engine_sync(&who, &report)).await?)
+    }
+
     /// `NodeSettings`: the framework's own settings, `s`: their JSON text; no
     /// right asked, the gateway's account refused (NS2).
     async fn node_settings(
@@ -3585,6 +3596,9 @@ pub fn serve() -> zbus::Result<Connection> {
             rekey.rekey_instances();
         });
     }
+    // The engine switcher's thread, which nothing joins: what it holds is in memory only.
+    let switching = core.clone();
+    std::thread::spawn(move || switching.run_switcher());
     Ok(connection)
 }
 

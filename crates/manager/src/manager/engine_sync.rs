@@ -1,0 +1,416 @@
+//! The switcher in the manager (ARCHITECTURE.md "The `Switcher` in the manager"): `EngineSync`,
+//! the thread's round, and the manager as the switcher's node. Lock order: the switcher's mutex,
+//! then `writing`; the switcher's mutex is held for no HTTP call and no record.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::net::SocketAddr;
+use std::sync::Mutex;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use pai_core::engine::Engine;
+use pai_core::gateway_cfg::{row_name, row_of};
+use serde_json::{json, Value};
+
+use super::gateway::{gateway_models, served_profiles, strata_models, switching};
+use super::service::{
+    models_view, read_record, record_key, rekeying_refusal, AsRequester, Authority, Manager,
+    ManagerError, Resolver, ServiceControl, ServiceError,
+};
+use super::switcher::{Answer, Member, Node, Record, Report, Slots, Switcher, Verdict, Want};
+
+/// The bytes of one report.
+const REPORT_MAX_BYTES: usize = 64 * 1024;
+const SESSION_MAX_CHARS: usize = 64;
+/// The key ids one record names.
+const RECORD_KEYS: usize = 16;
+/// The thread's pace with nothing wanted and no switch under way, in seconds.
+const IDLE_PACE: u32 = 5;
+const SLOTS_TIMEOUT: Duration = Duration::from_secs(2);
+const SLOTS_MAX_BYTES: usize = 1024 * 1024;
+
+/// The node's one switcher, in memory only, and its clock.
+pub(super) struct Switching {
+    clock: Box<dyn Fn() -> Duration + Send + Sync>,
+    /// Made at the first use, so that its epoch starts at the clock in place then.
+    state: Mutex<Option<Switcher>>,
+}
+
+impl Default for Switching {
+    /// The wall clock read once plus the monotonic time since.
+    fn default() -> Self {
+        let wall = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default();
+        let started = Instant::now();
+        Switching {
+            clock: Box::new(move || wall + started.elapsed()),
+            state: Mutex::new(None),
+        }
+    }
+}
+
+/// The switcher's `Node` over the manager.
+pub struct ManagerNode<'a, S: ServiceControl, A: Authority, R: Resolver>(&'a Manager<S, A, R>);
+
+impl<S: ServiceControl, A: Authority, R: Resolver> Node for ManagerNode<'_, S, A, R> {
+    fn members(&self) -> Result<Vec<Member>, ServiceError> {
+        self.0.switch_members()
+    }
+    fn start(&mut self, name: &str) -> Result<(), ServiceError> {
+        let (_, id) = row_of(name).ok_or_else(|| ServiceError(name.to_string()))?;
+        self.0
+            .start_unit(id)
+            .map_err(|e| ServiceError(format!("{e:?}")))
+    }
+    fn stop(&mut self, name: &str) -> Result<(), ServiceError> {
+        let (engine, id) = row_of(name).ok_or_else(|| ServiceError(name.to_string()))?;
+        self.0.service.stop(engine, id)
+    }
+}
+
+/// The members already read, so that nothing is read under the switcher's mutex but by a start.
+struct Snapshot<'a, S: ServiceControl, A: Authority, R: Resolver> {
+    members: Result<Vec<Member>, ServiceError>,
+    node: ManagerNode<'a, S, A, R>,
+}
+
+impl<S: ServiceControl, A: Authority, R: Resolver> Node for Snapshot<'_, S, A, R> {
+    fn members(&self) -> Result<Vec<Member>, ServiceError> {
+        self.members.clone()
+    }
+    fn start(&mut self, name: &str) -> Result<(), ServiceError> {
+        self.node.start(name)
+    }
+    fn stop(&mut self, name: &str) -> Result<(), ServiceError> {
+        self.node.stop(name)
+    }
+}
+
+/// The `/slots` answers of one round; a member not probed counts as processing.
+struct Probed(BTreeMap<String, bool>);
+
+impl Slots for Probed {
+    fn is_processing(&self, name: &str) -> bool {
+        self.0.get(name).copied().unwrap_or(true)
+    }
+}
+
+/// The engines' own `/slots`, at the address of the gateway's row.
+struct EngineSlots<'a, S: ServiceControl, A: Authority, R: Resolver>(&'a Manager<S, A, R>);
+
+impl<S: ServiceControl, A: Authority, R: Resolver> Slots for EngineSlots<'_, S, A, R> {
+    fn is_processing(&self, name: &str) -> bool {
+        self.0
+            .gateway_backends()
+            .ok()
+            .and_then(|rows| rows.into_iter().find(|row| row.name == name))
+            .and_then(|row| row.address.parse().ok())
+            .is_some_and(slots_busy)
+    }
+}
+
+impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
+    /// `EngineSync`: the report's JSON text in, the answer's JSON text out.
+    pub fn engine_sync<W: AsRequester>(
+        &self,
+        who: &W,
+        report: &str,
+    ) -> Result<String, ManagerError> {
+        let who = who.as_requester();
+        if who.principal.is_some() || !self.authority.is_gateway(&who.caller) {
+            return Err(ManagerError::NotAuthorized);
+        }
+        let report =
+            parse_report(report).ok_or(ManagerError::Io(std::io::ErrorKind::InvalidData))?;
+        let node = Snapshot {
+            members: self.switch_members(),
+            node: self.switch_node(),
+        };
+        let answer = self.switcher(|now, s| s.report(now, &report, &node));
+        Ok(answer_json(&answer).to_string())
+    }
+
+    /// The switcher's clock, in place of the wall clock at the start plus the monotonic time.
+    pub fn with_switch_clock(
+        mut self,
+        clock: impl Fn() -> Duration + Send + Sync + 'static,
+    ) -> Self {
+        self.switching.clock = Box::new(clock);
+        self
+    }
+
+    /// `f` on the switcher, under its mutex, at the clock's instant.
+    fn switcher<T>(&self, f: impl FnOnce(Duration, &mut Switcher) -> T) -> T {
+        let mut state = self
+            .switching
+            .state
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let now = (self.switching.clock)();
+        f(now, state.get_or_insert_with(|| Switcher::new(now)))
+    }
+
+    /// Tells the switcher that a person asked to stop the instance.
+    pub(super) fn person_stopped(&self, engine: Engine, id: &str) {
+        self.switcher(|_, s| s.person_stopped(&row_name(engine, id)));
+    }
+
+    /// One round of the switcher's thread.
+    pub fn switch_round(&self, slots: &dyn Slots) {
+        let read = || {
+            // With no switch under way and nothing marked there is nothing to start.
+            if self.switcher(|_, s| s.is_idle()) && !any_marked() {
+                Ok(Vec::new())
+            } else {
+                self.switch_members()
+            }
+        };
+        let Ok(mut members) = read() else {
+            return;
+        };
+        let probes = self.switcher(|now, s| s.probes(now, &members));
+        let mut probed = BTreeMap::new();
+        if !probes.is_empty() {
+            for name in probes {
+                let busy = slots.is_processing(&name);
+                probed.insert(name, busy);
+            }
+            let Ok(again) = read() else {
+                return;
+            };
+            members = again;
+        }
+        let mut node = Snapshot {
+            members: Ok(members),
+            node: self.switch_node(),
+        };
+        let records = self.switcher(|now, s| {
+            s.step(now, &mut node, &Probed(probed));
+            s.take_records()
+        });
+        for record in records {
+            self.action_log.record(&record_line(&record));
+        }
+    }
+
+    /// The switcher's thread: a round each second while a profile is wanted or a switch is
+    /// under way, else each [`IDLE_PACE`]. A round that panics is logged, and the next runs.
+    pub fn run_switcher(&self) {
+        let slots = EngineSlots(self);
+        let mut waited = IDLE_PACE;
+        loop {
+            std::thread::sleep(Duration::from_secs(1));
+            waited = waited.saturating_add(1);
+            if waited < IDLE_PACE && !self.switcher(|_, s| s.is_busy()) {
+                continue;
+            }
+            waited = 0;
+            let round = std::panic::AssertUnwindSafe(|| self.switch_round(&slots));
+            if std::panic::catch_unwind(round).is_err() {
+                self.notes
+                    .record(&crate::strings::t("switcher-round-panicked"));
+            }
+        }
+    }
+
+    pub fn switch_node(&self) -> ManagerNode<'_, S, A, R> {
+        ManagerNode(self)
+    }
+
+    /// Every instance of both records. One record or unit state that cannot be read fails
+    /// the whole read: a member left out would not be stopped.
+    fn switch_members(&self) -> Result<Vec<Member>, ServiceError> {
+        let read = |path: std::path::PathBuf| {
+            read_record(&path).map_err(|e| ServiceError(format!("{}: {e}", path.display())))
+        };
+        let mut members = Vec::new();
+        for engine in [Engine::LlamaCpp, Engine::Strata] {
+            let config = crate::paths::engine_config_dir_of(engine);
+            let record = read(config.join("instances.ini"))?;
+            let ids = instance_ids(&record);
+            if ids.is_empty() {
+                continue;
+            }
+            let served = match engine {
+                Engine::LlamaCpp => served_profiles(
+                    &read(crate::paths::instance_profiles_ini())?,
+                    &models_view(engine, &read(config.join("models.ini"))?),
+                ),
+                Engine::Strata => BTreeMap::new(),
+            };
+            for id in ids {
+                let state = self.service.status(engine, &id)?;
+                let models = match engine {
+                    Engine::LlamaCpp => {
+                        let profile =
+                            record_key(&record, &id, "InstanceProfile").unwrap_or_default();
+                        gateway_models(&id, &profile, &served)
+                    }
+                    Engine::Strata => strata_models(&config, &record, &id),
+                };
+                let (group, _) = switching(&record, &id, state, &models);
+                members.push(Member {
+                    name: row_name(engine, &id),
+                    group,
+                    gateway_start: record_key(&record, &id, "GatewayStart").as_deref()
+                        == Some("true"),
+                    rekeying: rekeying_refusal(&record, &id).is_some(),
+                    profiles: models.into_iter().map(|m| m.profile).collect(),
+                    state,
+                });
+            }
+        }
+        Ok(members)
+    }
+}
+
+fn instance_ids(record: &str) -> BTreeSet<String> {
+    pai_core::ini::parse_sections(record)
+        .into_iter()
+        .map(|section| section.id)
+        .filter(|id| crate::paths::valid_instance_id(id))
+        .collect()
+}
+
+/// Whether a record marks an instance a request may start; a record that cannot be read
+/// counts as marked, for the full read to fail on it.
+fn any_marked() -> bool {
+    [Engine::LlamaCpp, Engine::Strata]
+        .into_iter()
+        .any(|engine| {
+            let path = crate::paths::engine_config_dir_of(engine).join("instances.ini");
+            read_record(&path).map_or(true, |record| {
+                instance_ids(&record)
+                    .iter()
+                    .any(|id| record_key(&record, id, "GatewayStart").as_deref() == Some("true"))
+            })
+        })
+}
+
+/// The report, or `None` for one over its bounds or of another shape: refused whole.
+fn parse_report(text: &str) -> Option<Report> {
+    if text.len() > REPORT_MAX_BYTES {
+        return None;
+    }
+    let value: Value = serde_json::from_str(text).ok()?;
+    let session = value["session"].as_str()?;
+    if session.len() > SESSION_MAX_CHARS || !session.bytes().all(|b| (0x20..0x7f).contains(&b)) {
+        return None;
+    }
+    let wanted = value["wanted"].as_array()?.iter().map(|want| {
+        let key_id = match &want["key_id"] {
+            Value::Null => None,
+            key => {
+                let key = key.as_str()?;
+                if key.len() != 8 || !key.bytes().all(|b| b.is_ascii_hexdigit()) {
+                    return None;
+                }
+                Some(key.to_string())
+            }
+        };
+        Some(Want {
+            profile: want["profile"].as_str()?.to_string(),
+            key_id,
+        })
+    });
+    let in_flight = value["in_flight"]
+        .as_object()?
+        .iter()
+        .map(|(name, count)| Some((name.clone(), count.as_u64()?)));
+    Some(Report {
+        session: session.to_string(),
+        epoch: value["epoch"].as_u64()?,
+        wanted: wanted.collect::<Option<_>>()?,
+        in_flight: in_flight.collect::<Option<_>>()?,
+    })
+}
+
+fn answer_json(answer: &Answer) -> Value {
+    let verdicts: Vec<Value> = answer
+        .verdicts
+        .iter()
+        .map(|(profile, verdict)| {
+            let (word, key, retry_after) = match verdict {
+                Verdict::Ready => ("ready", None, None),
+                Verdict::Wait => ("wait", None, None),
+                Verdict::Refused { key, retry_after } => {
+                    ("refused", Some(*key), Some(*retry_after))
+                }
+            };
+            json!({"profile": profile, "verdict": word, "key": key, "retry_after": retry_after})
+        })
+        .collect();
+    json!({"epoch": answer.epoch, "closed": answer.closed, "verdicts": verdicts})
+}
+
+/// The action log's line of a switch, literal text like every record of it.
+fn record_line(record: &Record) -> String {
+    let id = |name: &str| row_of(name).map_or(name, |(_, id)| id).to_string();
+    let mut keys: Vec<String> = record.keys.iter().take(RECORD_KEYS).cloned().collect();
+    if record.keys.len() > RECORD_KEYS {
+        keys.push(format!("+{}", record.keys.len() - RECORD_KEYS));
+    }
+    let mut stopped: Vec<String> = record.stopped.iter().map(|name| id(name)).collect();
+    for list in [&mut keys, &mut stopped] {
+        if list.is_empty() {
+            list.push("-".to_string());
+        }
+    }
+    format!(
+        "action=\"switch\" target=\"{}\" keys=\"{}\" stopped=\"{}\" outcome={}",
+        id(&record.target),
+        keys.join(","),
+        stopped.join(","),
+        record.outcome
+    )
+}
+
+/// Whether the engine at `address` is processing a request: `/v1/models`, then `/slots` of the
+/// loaded models, all under one deadline. No usable answer counts as idle.
+pub fn slots_busy(address: SocketAddr) -> bool {
+    let deadline = Instant::now() + SLOTS_TIMEOUT;
+    let get = |path: &str| -> Option<Value> {
+        let left = deadline.checked_duration_since(Instant::now())?;
+        let answer = pai_core::http::get_capped(address, path, left, SLOTS_MAX_BYTES)?;
+        (answer.status == 200)
+            .then(|| serde_json::from_str(&answer.body).ok())
+            .flatten()
+    };
+    let Some(listing) = get("/v1/models") else {
+        return false;
+    };
+    let loaded = listing["data"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|model| model["status"]["value"] == "loaded")
+        .filter_map(|model| model["id"].as_str());
+    for model in loaded {
+        let slots = get(&format!("/slots?model={}&autoload=false", encoded(model)));
+        let busy = slots
+            .as_ref()
+            .and_then(Value::as_array)
+            .is_some_and(|slots| slots.iter().any(|slot| slot["is_processing"] == true));
+        if busy {
+            return true;
+        }
+    }
+    false
+}
+
+/// A query value, percent-encoded: the id is the engine's own word.
+fn encoded(value: &str) -> String {
+    value
+        .bytes()
+        .map(|b| match b {
+            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => {
+                char::from(b).to_string()
+            }
+            _ => format!("%{b:02X}"),
+        })
+        .collect()
+}
+
+#[cfg(test)]
+#[path = "engine_sync_tests.rs"]
+mod tests;
