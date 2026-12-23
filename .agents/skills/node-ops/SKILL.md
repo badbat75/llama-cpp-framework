@@ -182,3 +182,4 @@ does not hold, stop and report rather than widening the scope or guessing a valu
 - Stopping `private-ai-observer.service` leaves its socket active, so a client starts it again: check `is-active` after each run that needs it stopped.
 - `sudo -u <account> -g <group>` is refused on this node: read as a service account with `sudo setpriv --reuid .. --regid .. --groups ..`.
 - To try a patched libllama on one instance: a runtime drop-in (`/run/systemd/system/<unit>.d/`) with LD_LIBRARY_PATH to a root-owned copy; check the child's /proc maps (libggml* must stay in /usr/lib/private-ai). A restart loses the instance's cached conversations (SaveStateOnShutdown off): say so before asking for one.
+- A libllama A/B at temperature 0 in a fixed request order repeats exactly on one build: compare tokens AND draft counts request by request before any speed.

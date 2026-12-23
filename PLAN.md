@@ -450,8 +450,9 @@ Waiting for a start, a measurement or upstream:
   6 %; the 3 % past it is unexplained. Candidate: `variant-C/0009-candidate.patch` beside the raw results, the indexer built but not computed up
   to `top_k`, the same answers and no re-plan on CPU; but its review found that
   on a GPU the mask's copy could be freed before its last reader (wrong answers, reproduced on two rpc-server devices). `variant-C2` corrects it
-  (same tokens, probabilities and draft counts there, 0 re-plans) and passed the review. Left: a second live run of about 3 minutes a side,
-  first below and across 2048 cells with the draft's counts compared (user's go-ahead; it empties NemoChonk's cached conversations). Into this node's build only then, and out of `next/` at the first release that has `nemochonk`.
+  and ran live on 2026-12-23 (23:06 to 23:34): same tokens and draft counts in 57 of 57 requests, 0 re-plans, prefill at 98.8k 47% faster,
+  but decode 1.5 to 4.5% slower, cause unknown, so by the user's rule (nothing worse) it is not installed. Left: the user says whether to
+  stop here or look for the cause (`patches/llama.cpp/README.md`, `next/0009`).
 - **At the next llama.cpp release, patch 0006 needs one context line refreshed** (`hparams.n_embd_out()` is `n_embd_nextn()` upstream, seen at
   b13550 on 2026-12-23): it was left out of this node's `+pai5+b13550` build for that (user), and is back, refreshed, in `+pai6+b13550`.
 - **At the next llama.cpp or Strata release, first the newest SDKs** (user, 2026-12-23; not in 2.99.8): seen that day CUDA 13.5.1 (here
@@ -645,6 +646,9 @@ without a request that uses it (`IDLE` in `crates/bff/src/session.rs`), the only
   potrebbe essere su un altro host": the speeds belong to the instance and are collected on the instance's own node, by the observer,
   whether or not a request came through a gateway and wherever the gateway runs. It replaces the settled point above. The architect redesigns the source
   (SH11); what is built stays in use until then.
+- SH11 designed 2026-12-23 (ARCHITECTURE.md, the same section, (11)): the observer reads the engines' own journals. Slices: SH11a the launch
+  line and SH11b llama.cpp's history (installed together); SH11c the notice of a changed format; SH11d Strata's patch, parser and package;
+  SH11e the live charts from the observer; SH11f the gateway's live points removed; SH11g the page's texts. SH6 is dropped with SH11f. Waits for the user's yes.
 - Built and reviewed 2026-12-23: SH1 to SH5, SH7, SH8a and SH8b. Installed 21:37 from
   81468c95 with the engines left running; the first 28 real answers of NemoChonk are in metrics.db with the journal's own sums. Left: the user
   sees them in the live charts and in the history window; at an engine's next start, that its `applied` has a `version` line (its account must be able to read the engine's
