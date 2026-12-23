@@ -119,11 +119,12 @@ The row carries no default: the page holds them beside its bounds, as it does th
 - **133.25 The wait is too short**: after field 3, while fields 1 to 3 are readable and the running time or the quiet time is **longer**
   than the wait (compared in seconds; equal is not), a Notice says `settings-gateway-switch-short-wait` with the labels concerned joined by
   a comma. It follows typing, is no live region, is in the `aria-describedby` of fields 1, 2 and 3 while it shows, and blocks nothing.
-- **133.26 The rest of the section is unchanged**, the public address confirm included.
+- **133.26 The rest of the section is unchanged**, but for the public address confirm (66 BC.8): on every Save of the page it asks only when
+  the address (Bind or Port) itself changed. A Save of figures alone never asks.
 - **133.27 Layout, 1280 px**: the group's fields sit in the section's columns, inside the `details` too; the Notice and the exact line start
   at the control column, also when both follow field 3 (today's rule reaches only the first line after a fieldset). The `h3` has `--space-5`
   above it (its margin is 0 today), the `summary` `--space-4`.
-- **133.28 Layout, 320 px and 200 % text**: no sideways scroll; `default (16 requests)` stays beside its box or wraps under its own first
+- **133.28 Layout, 320 px and 200 % text**: no sideways scroll; `default (16)` (a count, no unit) stays beside its box or wraps under its own first
   word, never under the box; the `summary` is a target of at least 24 px.
 - **133.29 The intro of the section** names switching (changed text below).
 - **133.30 Three texts elsewhere stop saying "2 minutes" and "15 minutes"**, which this slice can make false: the keys marked *changed*.

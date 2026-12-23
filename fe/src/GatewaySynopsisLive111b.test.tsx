@@ -56,10 +56,12 @@ type Inst = {
   health: string
   listed: boolean
   routed: boolean
+  endpoints: string[]
 }
 type Model = { name: string; available: boolean; instances: Inst[] }
 
-const ENDPOINTS = ['/v1/chat/completions', '/v1/models']
+// One endpoint, so a model and instance is one row (brief 132 LT132.4).
+const ENDPOINTS = ['/v1/chat/completions']
 
 const inst = (over: Partial<Inst> = {}): Inst => ({
   id: '0f902a3d',
@@ -70,6 +72,7 @@ const inst = (over: Partial<Inst> = {}): Inst => ({
   health: 'up',
   listed: true,
   routed: true,
+  endpoints: ENDPOINTS,
   ...over,
 })
 const model = (
@@ -196,12 +199,13 @@ const statusOf = (): HTMLElement =>
 const staleOf = (): HTMLElement | null =>
   sectionOf().querySelector<HTMLElement>('div.stale-state')
 const items = (): HTMLElement[] =>
-  Array.from(
-    sectionOf().querySelectorAll<HTMLElement>('ul.gateway-routes > li'),
-  )
+  Array.from(sectionOf().querySelectorAll<HTMLElement>('li.gateway-leaf'))
 const itemOf = (name: string): HTMLElement =>
-  items().find((li) => li.querySelector('.mono')?.textContent === name)!
-const names = () => items().map((li) => li.querySelector('.mono')?.textContent)
+  items().find(
+    (li) => li.querySelector('.gateway-leaf-name')?.textContent === name,
+  )!
+const names = () =>
+  items().map((li) => li.querySelector('.gateway-leaf-name')?.textContent)
 const text = (el: Element | null | undefined) =>
   el?.textContent?.replace(/\s+/g, ' ').trim() ?? ''
 
@@ -401,12 +405,12 @@ test('111b GS111.13a: active with a list, inactive, active again with the read h
     sectionOf().querySelector('#gateway-routes-message')?.textContent,
     'the off Message',
   ).toBe(en('gateway-routes-off'))
-  expect(sectionOf().querySelector('ul.gateway-routes')).toBeNull()
+  expect(sectionOf().querySelector('.gateway-board')).toBeNull()
   expect(liveOf()).toBeNull()
   await step(5000)
   expect(reads(bff)).toBeGreaterThanOrEqual(3)
   expect(
-    sectionOf().querySelector('ul.gateway-routes'),
+    sectionOf().querySelector('.gateway-board'),
     'not the old list',
   ).toBeNull()
   expect(
@@ -424,32 +428,6 @@ test('111b GS111.13a: active with a list, inactive, active again with the read h
 })
 
 // ── GS111.13b: one id per page ──────────────────────────────────────────
-
-test('111b GS111.13b: several empty paths: no element has id gateway-routes-message; each Message is .gateway-routes-empty inside its path block with the link', async () => {
-  await open({
-    gatewayRoutes: routesSeq(
-      routes(
-        pathOf([], '/v1'),
-        pathOf([], '/v1beta'),
-        pathOf([model(SWIFT)], '/x'),
-      ),
-    ),
-  })
-  expect(document.querySelectorAll('#gateway-routes-message')).toHaveLength(0)
-  const empties = sectionOf().querySelectorAll<HTMLElement>(
-    '.gateway-routes-empty',
-  )
-  expect(empties).toHaveLength(2)
-  for (const e of empties) {
-    expect(e.id).toBe('')
-    expect(text(e)).toContain(en('gateway-routes-empty'))
-    expect(
-      within(e)
-        .getByRole('link', { name: en('gateway-routes-empty-link') })
-        .getAttribute('href'),
-    ).toBe('#/profiles/instance')
-  }
-})
 
 test('111b GS111.13b: a Message in place of the whole list (no path, first-read error) keeps the one id', async () => {
   await open({ gatewayRoutes: routesSeq(routes()) })
@@ -574,21 +552,21 @@ test('111b GS111.16: an item and a line whose data did not change keep their DOM
     ),
   })
   const swiftItem = itemOf(SWIFT)
-  const swiftLine = swiftItem.querySelector('ul li')!
+  const swiftLine = swiftItem.querySelector('a')!
   expect(names()).toEqual([EMBED, SWIFT])
   await step(5000)
   expect(reads(bff)).toBe(2)
   expect(names()).toEqual(['Alpha-New', SWIFT, ZED])
   expect(swiftItem.isConnected, 'the unchanged item').toBe(true)
   expect(itemOf(SWIFT)).toBe(swiftItem)
-  expect(swiftItem.querySelector('ul li')).toBe(swiftLine)
+  expect(swiftItem.querySelector('a')).toBe(swiftLine)
   expect(sectionOf().textContent).not.toContain(EMBED)
 })
 
 test('111b GS111.16: a good answer replaces the list with the empty Message, and an error Message with the list', async () => {
   await open({ gatewayRoutes: routesSeq(TWO, routes()) })
   await step(5000)
-  expect(sectionOf().querySelector('ul.gateway-routes')).toBeNull()
+  expect(sectionOf().querySelector('.gateway-board')).toBeNull()
   expect(text(sectionOf().querySelector('#gateway-routes-message'))).toContain(
     en('gateway-routes-empty'),
   )
@@ -596,7 +574,7 @@ test('111b GS111.16: a good answer replaces the list with the empty Message, and
 
 test('111b GS111.16: a first-read error Message gives way to the list once a read answers', async () => {
   await open({ gatewayRoutes: routesSeq('unreachable', TWO) })
-  expect(sectionOf().querySelector('ul.gateway-routes')).toBeNull()
+  expect(sectionOf().querySelector('.gateway-board')).toBeNull()
   await step(5000)
   expect(names()).toEqual([EMBED, SWIFT])
   expect(sectionOf().querySelector('#gateway-routes-message')).toBeNull()
@@ -714,13 +692,16 @@ test('111b GS111.18: when the unit leaves active the section shows the off Messa
 
 // ── GS111.19: what is said ──────────────────────────────────────────────
 
-test('111b GS111.19: div#gateway-routes-status role status sits right after the stale line, empty at arrival', async () => {
+test('111b GS111.19: div#gateway-routes-status role status sits after the stale line and the traffic note (132 LT132.16), empty at arrival', async () => {
   await open({ gatewayRoutes: routesSeq(TWO) })
   const s = statusOf()
   expect(s, '#gateway-routes-status').not.toBeNull()
   expect(s.tagName).toBe('DIV')
   expect(s.getAttribute('role')).toBe('status')
-  expect(staleOf()!.nextElementSibling).toBe(s)
+  // 132 LT132.16 puts the traffic note between the two.
+  const note = staleOf()!.nextElementSibling!
+  expect(note.id).toBe('gateway-traffic-note')
+  expect(note.nextElementSibling).toBe(s)
   expect(s.textContent).toBe('')
 })
 

@@ -45,13 +45,39 @@ export type StreamHandlers = {
   chunk: () => void
 }
 
+/** What the reader of server-sent events raises. */
+export type EventHandlers = Pick<StreamHandlers, 'open' | 'chunk'> & {
+  /** An event with data: its name, data and id, null when it carries none. */
+  event: (name: string, data: string, id: string | null) => void
+}
+
 /** Follows one log after `cursor` until the stream ends or `signal` aborts.
  * Nothing is raised once `signal` is aborted. */
-export async function followLog(
+export function followLog(
   log: string,
   cursor: string | null,
   signal: AbortSignal,
   on: StreamHandlers,
+): Promise<StreamEnd> {
+  return followStream(
+    `/api/logs/${log}/stream`,
+    cursor === null ? {} : { 'Last-Event-ID': cursor },
+    signal,
+    {
+      open: on.open,
+      chunk: on.chunk,
+      event: (name, data, id) => dispatch(name, data, id, on),
+    },
+  )
+}
+
+/** Reads one stream of server-sent events until it ends or `signal` aborts.
+ * Nothing is raised once `signal` is aborted. */
+export async function followStream(
+  url: string,
+  headers: Record<string, string>,
+  signal: AbortSignal,
+  on: EventHandlers,
 ): Promise<StreamEnd> {
   const controller = new AbortController()
   const abort = () => controller.abort()
@@ -62,10 +88,7 @@ export async function followLog(
   )
   let opened = false
   try {
-    const reply = await fetch(`/api/logs/${log}/stream`, {
-      headers: cursor === null ? {} : { 'Last-Event-ID': cursor },
-      signal: controller.signal,
-    })
+    const reply = await fetch(url, { headers, signal: controller.signal })
     if (reply.status !== 200 || reply.body === null) {
       let body: unknown
       try {
@@ -98,7 +121,7 @@ export async function followLog(
 async function readEvents(
   body: ReadableStream<Uint8Array>,
   controller: AbortController,
-  on: StreamHandlers,
+  on: EventHandlers,
 ): Promise<void> {
   const { signal } = controller
   const reader = body.getReader()
@@ -124,7 +147,7 @@ async function readEvents(
     pending = rows.pop() ?? ''
     for (const row of rows) {
       if (row === '') {
-        if (data.length > 0) dispatch(event, data.join('\n'), id, on)
+        if (data.length > 0) on.event(event, data.join('\n'), id)
         event = ''
         data = []
         id = null

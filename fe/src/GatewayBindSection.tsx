@@ -6,9 +6,11 @@
 // the gateway listens and how many requests it takes on, saved by one Save
 // through PUT /api/settings/gateway with the members that changed ({value:
 // {bind, port?, inFlight?, queueLength?, queueWait?, bodySize?, affinityTtl?,
-// keepalive?, keepaliveIdle?, keepaliveInterval?, keepaliveCount?}, expected:
-// the gateway row's revision}).
-// A save whose choice includes a public address asks first
+// keepalive?, keepaliveIdle?, keepaliveInterval?, keepaliveCount?, switch*?},
+// expected: the gateway row's revision}). The nine switching figures
+// (fe/briefs/133-switching-figures-and-session-timeout.md, slice 133b) are
+// one table, SWITCH; a Save of them alone restarts nothing.
+// A save that changes the Bind or the Port to a public choice asks first
 // (decision 5): the confirm group names the public addresses and its verb sends.
 // After a 204 the section reads the settings again and says the gateway is
 // restarting or not running (BC.9, GQ.7). A 422 refusal lands under the field
@@ -17,7 +19,7 @@
 // Use this value (BC.10, GQ.9). The web UI's section keeps SaveSection and the
 // shared helpers below; this is the gateway's own (DESIGN.md 5.2 "Section
 // save").
-import { useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import {
   apiError,
@@ -42,7 +44,7 @@ import {
 import { Check, DefaultBoxField, GroupField } from './Field.tsx'
 import { Icon } from './Icon.tsx'
 import { useDirtyReport, useWarnOnLeave } from './SaveBar.tsx'
-import { Notice } from './Settings.tsx'
+import { defaultIs, Notice } from './Settings.tsx'
 import type { Session, SignedOut } from './session.ts'
 import { SignInDialog, useSignInDialog } from './SignIn.tsx'
 import { t } from './strings.ts'
@@ -273,6 +275,148 @@ export type Figures = {
   keepaliveIdle: Figure
   keepaliveInterval: Figure
   keepaliveCount: Figure
+} & Record<SwitchName, Figure>
+
+type SwitchName =
+  | 'switchStay'
+  | 'switchIdle'
+  | 'switchWait'
+  | 'switchHeld'
+  | 'switchCooling'
+  | 'switchClose'
+  | 'switchStop'
+  | 'switchStart'
+  | 'switchRetryAfter'
+
+/** One switching figure (brief 133 section 3). `min`, `max` and `def` are in
+ * the field's unit; the file and the API carry a `min` field in whole seconds.
+ * `folded` ones are in the closed `details`. The row carries no default: the
+ * page holds them beside the bounds. */
+type SwitchFigure = {
+  id: string
+  unit: 'min' | 's' | 'requests'
+  min: number
+  max: number
+  def: number
+  folded: boolean
+  label: () => string
+  hint: () => string
+}
+
+/** The switching figures, in the order the section shows and checks them. */
+const SWITCH: Record<SwitchName, SwitchFigure> = {
+  switchStay: {
+    id: 'switch-stay',
+    unit: 'min',
+    min: 0,
+    max: 1440,
+    def: 2,
+    folded: false,
+    label: () => t('settings-gateway-switch-stay'),
+    hint: () => t('settings-gateway-switch-stay-hint'),
+  },
+  switchIdle: {
+    id: 'switch-idle',
+    unit: 's',
+    min: 0,
+    max: 3600,
+    def: 0,
+    folded: false,
+    label: () => t('settings-gateway-switch-idle'),
+    hint: () => t('settings-gateway-switch-idle-hint'),
+  },
+  switchWait: {
+    id: 'switch-wait',
+    unit: 'min',
+    min: 1,
+    max: 60,
+    def: 15,
+    folded: false,
+    label: () => t('settings-gateway-switch-wait'),
+    hint: () => t('settings-gateway-switch-wait-hint'),
+  },
+  switchHeld: {
+    id: 'switch-held',
+    unit: 'requests',
+    min: 1,
+    max: 256,
+    def: 16,
+    folded: false,
+    label: () => t('settings-gateway-switch-held'),
+    hint: () => t('settings-gateway-switch-held-hint'),
+  },
+  switchCooling: {
+    id: 'switch-cooling',
+    unit: 'min',
+    min: 1,
+    max: 1440,
+    def: 10,
+    folded: true,
+    label: () => t('settings-gateway-switch-cooling'),
+    hint: () => t('settings-gateway-switch-cooling-hint'),
+  },
+  switchClose: {
+    id: 'switch-close',
+    unit: 's',
+    min: 5,
+    max: 60,
+    def: 5,
+    folded: true,
+    label: () => t('settings-gateway-switch-close'),
+    hint: () => t('settings-gateway-switch-close-hint'),
+  },
+  switchStop: {
+    id: 'switch-stop',
+    unit: 's',
+    min: 340,
+    max: 510,
+    def: 340,
+    folded: true,
+    label: () => t('settings-gateway-switch-stop'),
+    hint: () => t('settings-gateway-switch-stop-hint'),
+  },
+  switchStart: {
+    id: 'switch-start',
+    unit: 's',
+    min: 60,
+    max: 670,
+    def: 670,
+    folded: true,
+    label: () => t('settings-gateway-switch-start'),
+    hint: () => t('settings-gateway-switch-start-hint'),
+  },
+  switchRetryAfter: {
+    id: 'switch-retry-after',
+    unit: 's',
+    min: 1,
+    max: 3600,
+    def: 30,
+    folded: true,
+    label: () => t('settings-gateway-switch-retry-after'),
+    hint: () => t('settings-gateway-switch-retry-after-hint'),
+  },
+}
+
+const SWITCH_NAMES = Object.keys(SWITCH) as SwitchName[]
+
+/** The fields the short-wait Notice compares and is described on (133.25). */
+const SHORT_WAIT: SwitchName[] = ['switchStay', 'switchIdle', 'switchWait']
+
+function isSwitch(name: string): name is SwitchName {
+  return Object.hasOwn(SWITCH, name)
+}
+
+/** One value per switching figure. */
+function ofSwitch<T>(
+  one: (s: SwitchFigure, name: SwitchName) => T,
+): Record<SwitchName, T> {
+  return Object.fromEntries(
+    SWITCH_NAMES.map((name) => [name, one(SWITCH[name], name)]),
+  ) as Record<SwitchName, T>
+}
+
+function switchUnit({ unit }: SwitchFigure): string {
+  return unit === 'requests' ? t('settings-gateway-unit-requests') : unit
 }
 
 /** The keepalive switch of the `gateway` row (77 KA.2): the file's line
@@ -334,7 +478,10 @@ export function figuresOf(v: unknown): Figures | null {
     keepaliveCount === null
   )
     return null
+  const switching = ofSwitch((_, name) => one(v[name]))
+  if (Object.values(switching).includes(null)) return null
   return {
+    ...(switching as Record<SwitchName, Figure>),
     inFlight,
     queueLength,
     queueWait,
@@ -359,6 +506,7 @@ type FigureName =
   | 'keepaliveIdle'
   | 'keepaliveInterval'
   | 'keepaliveCount'
+  | SwitchName
 
 /** One limit's control state: the Default box ticked (the input disabled,
  * showing the figure in use) or not (the input holds the typed text). */
@@ -380,6 +528,7 @@ const FIGURE_IDS: Record<FigureName, string> = {
   keepaliveIdle: 'keepalive-idle',
   keepaliveInterval: 'keepalive-interval',
   keepaliveCount: 'keepalive-count',
+  ...ofSwitch((s) => s.id),
 }
 
 /** Each limit's bounds and default, the page's constants from the architecture's
@@ -396,6 +545,7 @@ const FIGURE_BOUNDS: Record<FigureName, { min: number; max: number }> = {
   keepaliveIdle: { min: 10, max: 7200 },
   keepaliveInterval: { min: 1, max: 300 },
   keepaliveCount: { min: 1, max: 127 },
+  ...ofSwitch(({ min, max }) => ({ min, max })),
 }
 
 /** The limits and the keepalive figures in the order the section shows them
@@ -410,6 +560,7 @@ const FIGURE_NAMES: FigureName[] = [
   'keepaliveIdle',
   'keepaliveInterval',
   'keepaliveCount',
+  ...SWITCH_NAMES,
 ]
 
 /** The three keepalive figures the switch enables (77 KA.5, KA.7): the marks
@@ -438,6 +589,7 @@ const FIGURE_LABEL: Record<FigureName, () => string> = {
   keepaliveIdle: () => t('settings-gateway-keepalive-idle'),
   keepaliveInterval: () => t('settings-gateway-keepalive-interval'),
   keepaliveCount: () => t('settings-gateway-keepalive-count'),
+  ...ofSwitch((s) => s.label),
 }
 
 /** Each limit's unit, for the clash line's value with its unit (GQ.9). A
@@ -453,6 +605,7 @@ const FIGURE_UNIT: Record<FigureName, () => string> = {
   keepaliveIdle: () => 's',
   keepaliveInterval: () => 's',
   keepaliveCount: () => t('settings-gateway-unit-probes'),
+  ...ofSwitch((s) => () => switchUnit(s)),
 }
 
 /** The area an error or a clash line lands in (GQ.6, GQ.9, 77 KA.7, KA.8,
@@ -506,28 +659,40 @@ const FIGURE_REFUSAL: Record<
   },
 }
 
-/** The minutes the stickiness field shows for a figure in whole seconds (75
- * section 1, AT.3, AT.4): the seconds rounded to the nearest minute, never
- * below the bound's 1. The other four limits read the file's own unit and do
- * not convert. */
-function figMinutes(seconds: number): number {
-  return Math.max(1, Math.round(seconds / 60))
+/** True of a field that reads minutes while the file and the API carry whole
+ * seconds: the stickiness (75 section 1) and some switching figures. */
+function inMinutes(name: FigureName): boolean {
+  return (
+    name === 'affinityTtl' || (isSwitch(name) && SWITCH[name].unit === 'min')
+  )
+}
+
+/** The seconds (or the count) one unit of the field stands for. */
+function scale(name: FigureName): number {
+  return inMinutes(name) ? 60 : 1
+}
+
+/** The field's text for a figure of the file or in use. A minutes field rounds
+ * to the nearest minute, never below 1 (75 AT.3, AT.4), save for a 0 where the
+ * field takes one (133.18). */
+function figText(name: FigureName, value: number): string {
+  if (!inMinutes(name)) return String(value)
+  if (value === 0 && FIGURE_BOUNDS[name].min === 0) return '0'
+  return String(Math.max(1, Math.round(value / 60)))
 }
 
 /** The text the input shows while the Default box ticks: the figure in use
- * (GQ.2), rounded to minutes for the stickiness (75 AT.3). */
+ * (GQ.2), for a switching figure its default (133.14). */
 function figShown(name: FigureName, f: Figure): string {
-  return name === 'affinityTtl'
-    ? String(figMinutes(f.effective))
-    : String(f.effective)
+  return isSwitch(name) ? String(SWITCH[name].def) : figText(name, f.effective)
 }
 
 /** The clash line's value words of one limit (GQ.9): the fresh figure with
- * its unit. The stickiness reads the field's own unit (75 AT.8): whole minutes
- * as minutes, else the file's seconds. A line held as written (77 KA.1) reads
- * as written, the stickiness's seconds with it. */
+ * its unit. A minutes field reads its own unit (75 AT.8): whole minutes as
+ * minutes, else the file's seconds. A line held as written (77 KA.1) reads as
+ * written, a minutes field's seconds with it. */
 function clashWords(name: FigureName, value: number | string): string {
-  if (name === 'affinityTtl')
+  if (inMinutes(name))
     return typeof value === 'number' && value % 60 === 0
       ? `${value / 60} min`
       : `${value} s`
@@ -535,21 +700,18 @@ function clashWords(name: FigureName, value: number | string): string {
 }
 
 /** The control state a loaded figure reads: the box ticked and the input
- * showing the figure in use when the file holds no line, else the box unticked
- * and the input filled with the line (GQ.2). The stickiness's figures are whole
- * seconds and its field reads minutes (75 section 1): the text is the figure
- * rounded to minutes, the exact seconds a line under the field names while the
- * field stays clean (75 AT.4). */
+ * showing what a tick shows when the file holds no line, else the box unticked
+ * and the input filled with the line (GQ.2). A minutes field shows the line
+ * rounded, the exact seconds a line under the field names while the field
+ * stays clean (75 AT.4, 133.18). */
 function figState(name: FigureName, f: Figure): FigureState {
   // A string value is a line the manager refuses, held as written
   // (77 KA.1): the field loads it unticked, as written, the save's
   // checks the one that says so.
   if (typeof f.value === 'string') return { ticked: false, text: f.value }
-  const shown = f.value === null ? f.effective : f.value
-  return {
-    ticked: f.value === null,
-    text: name === 'affinityTtl' ? String(figMinutes(shown)) : String(shown),
-  }
+  return f.value === null
+    ? { ticked: true, text: figShown(name, f) }
+    : { ticked: false, text: figText(name, f.value) }
 }
 
 /** One limit dirty over a loaded control state (GQ.5): the box's tick
@@ -705,6 +867,7 @@ export function GatewayBindSection({
         initialFigures.keepaliveInterval,
       ),
       keepaliveCount: figState('keepaliveCount', initialFigures.keepaliveCount),
+      ...ofSwitch((_, name) => figState(name, initialFigures[name])),
     }),
   )
   // The keepalive switch's control state (77 KA.4): the Default box ticked or
@@ -715,14 +878,21 @@ export function GatewayBindSection({
   const [ka, setKa] = useState<KeepaliveControl>(() =>
     loadKa(initialFigures.keepalive),
   )
-  // The stickiness field's own edit flag (75 GW5f, narrowed by GW5g): the
+  // The minutes fields' own edit flags (75 GW5f, narrowed by GW5g): such a
   // field reads minutes while the file may hold a line that is not a whole
   // number of minutes, so over such a line typing in the field is an edit
   // even when the typed number is the one the field showed, while ticking
   // and unticking the Default box is none. Set by typing alone (onFigText)
   // and dropped when a read becomes the base (applyBase, the 409 rebase):
   // the fresh line then reads as loaded.
-  const [ttlEdited, setTtlEdited] = useState(false)
+  const [typed, setTyped] = useState<Partial<Record<FigureName, boolean>>>({})
+  // The fold opens at arrival when one of its figures has a line (133.15);
+  // after that the page only opens it (openFold), the person closes it.
+  const [foldAtArrival] = useState(() =>
+    SWITCH_NAMES.some(
+      (name) => SWITCH[name].folded && initialFigures[name].value !== null,
+    ),
+  )
   const [mode, setMode] = useState<BindMode>(() => initialMode(initial.bind))
   const [checked, setChecked] = useState<string[]>(() => names(initial.bind))
   const [portText, setPortText] = useState(() =>
@@ -784,8 +954,16 @@ export function GatewayBindSection({
   // differs from the state it loaded in.
   const addressDirty =
     canonical !== (saved.bind ?? '') || portText !== String(saved.port ?? '')
+  /** A minutes field's line that is not a whole number of minutes, else
+   * null. */
+  const oddSeconds = (name: FigureName, f = figures[name]): number | null => {
+    const line = f.value
+    return inMinutes(name) && typeof line === 'number' && line % 60 !== 0
+      ? line
+      : null
+  }
   /** One limit dirty: its box or its input differs from the loaded figure's
-   * control state (GQ.5). The stickiness carries one more way (75 GW5f): over
+   * control state (GQ.5). A minutes field carries one more way (75 GW5f): over
    * a line that is not a whole number of minutes, an edit of the field stays
    * dirty even when the typed number is the one the field showed, the user
    * setting that many minutes rather than restoring the loaded state. The one
@@ -793,18 +971,19 @@ export function GatewayBindSection({
   const figDirty = (name: FigureName): boolean => {
     const edited = figIsDirty(figStates[name], figState(name, figures[name]))
     if (edited) return true
-    return (
-      name === 'affinityTtl' &&
-      ttlEdited &&
-      typeof figures.affinityTtl.value === 'number' &&
-      figures.affinityTtl.value % 60 !== 0
-    )
+    return typed[name] === true && oddSeconds(name) !== null
   }
   /** The switch dirty (77 KA.6): its box or, unticked, "On" differs from the
    * loaded switch's control state. The one place the send's value consults as
    * well (submit). */
   const kaDirty = (): boolean => kaIsDirty(ka, loadKa(figures.keepalive))
   const dirty = addressDirty || kaDirty() || FIGURE_NAMES.some(figDirty)
+  // Only switching figures dirty: the Save restarts nothing (133.21).
+  const switchOnly =
+    dirty &&
+    !addressDirty &&
+    !kaDirty() &&
+    !FIGURE_NAMES.some((name) => !isSwitch(name) && figDirty(name))
   // The unsaved-changes guard (GQ.5): closing the tab asks while any control
   // of the section differs from its loaded state, and the app holds a nav
   // click behind its discard dialog (useDirtyReport, 55 NS4c.3).
@@ -942,7 +1121,8 @@ export function GatewayBindSection({
 
   /** Ticking a limit's Default box shows the figure in use and disables the
    * input; unticking it enables the input over the text it held (GQ.2). The
-   * stickiness shows the figure in use in minutes (75 AT.3). */
+   * stickiness shows the figure in use in minutes (75 AT.3), a switching
+   * figure its default (133.14). */
   const onFigTick = (name: FigureName, ticked: boolean) => {
     editFig(name)
     setFigStates((prev) => ({
@@ -955,7 +1135,7 @@ export function GatewayBindSection({
 
   const onFigText = (name: FigureName, text: string) => {
     editFig(name)
-    if (name === 'affinityTtl') setTtlEdited(true)
+    setTyped((prev) => ({ ...prev, [name]: true }))
     setFigStates((prev) => ({ ...prev, [name]: { ticked: false, text } }))
   }
 
@@ -1020,18 +1200,31 @@ export function GatewayBindSection({
       ? { inFlight: inFlightFigure, bodySize: bodySizeFigure, ram: ramMib }
       : null
 
-  // The stickiness's exact line (75 AT.4): the file's seconds while its line is
-  // not a whole number of minutes and the control is at the loaded state, the
-  // minutes the field shows rounding it. Null when the line is whole minutes or
-  // absent, or the field is dirty: a Save of other fields then keeps the file's
-  // seconds and the line stays away while the edit stands.
-  const ttlSeconds = figures.affinityTtl.value
-  const ttlExact =
-    typeof ttlSeconds === 'number' &&
-    ttlSeconds % 60 !== 0 &&
-    !figDirty('affinityTtl')
-      ? ttlSeconds
-      : null
+  // A minutes field's exact line (75 AT.4, 133.18): the file's seconds while
+  // its line is not a whole number of minutes and the control is at the loaded
+  // state, the minutes the field shows rounding it. Null when the line is
+  // whole minutes or absent, or the field is dirty: a Save of other fields
+  // then keeps the file's seconds and the line stays away while the edit
+  // stands.
+  const exactSeconds = (name: FigureName): number | null =>
+    figDirty(name) ? null : oddSeconds(name)
+  const ttlExact = exactSeconds('affinityTtl')
+
+  // The short-wait Notice (133.25), in seconds: what a Save of the fields as
+  // they stand would leave in use, a ticked box being the default.
+  const switchSeconds = (name: SwitchName): number | null => {
+    const st = figStates[name]
+    if (st.ticked) return SWITCH[name].def * scale(name)
+    const line = figures[name].value
+    if (typeof line === 'number' && !figDirty(name)) return line
+    const n = figValue(figures[name], st, FIGURE_BOUNDS[name])
+    return n === null ? null : n * scale(name)
+  }
+  const [stay, idle, wait] = SHORT_WAIT.map(switchSeconds)
+  const longer =
+    stay == null || idle == null || wait == null
+      ? []
+      : SHORT_WAIT.filter((_, i) => [stay, idle][i]! > wait)
 
   // The GQ.4 restart note and the Save's verb follow the unit's state.
   const running =
@@ -1116,6 +1309,14 @@ export function GatewayBindSection({
       ka.ticked ? `${id}-keepalive-box` : `${id}-keepalive-control`,
     )
 
+  /** Opens the fold when one of `names` is in it, before a focus moves to a
+   * field (133.16). */
+  const openFold = (names: string[]) => {
+    if (!names.some((name) => isSwitch(name) && SWITCH[name].folded)) return
+    const fold = document.getElementById(`${id}-switch-more`)
+    if (fold !== null) (fold as HTMLDetailsElement).open = true
+  }
+
   /** A read's rows become the base: the listen row, the `gateway` row's
    * revision and the five limits, without touching the controls (55 NS4c.8's
    * read again: the values the user typed stay on screen). */
@@ -1129,9 +1330,9 @@ export function GatewayBindSection({
     })
     setGatewayRevision(fresh.gatewayRevision)
     setFigures(fresh.figures)
-    // The read becomes the base: the stickiness's edit flag drops with it,
+    // The read becomes the base: the minutes fields' edit flags drop with it,
     // the fresh line reading as loaded (75 GW5f).
-    setTtlEdited(false)
+    setTyped({})
   }
 
   /** A read after a 204 becomes the base and the controls (GQ.7: the section
@@ -1185,11 +1386,10 @@ export function GatewayBindSection({
       if (member === null)
         out[name] = {
           value: null,
-          // The control's text, in the file's unit: the stickiness reads
-          // minutes and the file holds seconds (75 section 1).
+          // The control's text, in the file's unit: a minutes field's file
+          // holds seconds (75 section 1).
           effective:
-            Number(figStatesLive.current[name].text.trim()) *
-            (name === 'affinityTtl' ? 60 : 1),
+            Number(figStatesLive.current[name].text.trim()) * scale(name),
         }
       else if (typeof member === 'number')
         out[name] = { value: member, effective: member }
@@ -1268,27 +1468,28 @@ export function GatewayBindSection({
       const clashFigures: FigureName[] = []
       const live = figStatesLive.current
       const nextFigStates = { ...live }
+      const standing: FigureName[] = []
       for (const name of FIGURE_NAMES) {
         const st = figStates[name]
         const now = live[name]
-        const base = figState(name, figures[name])
-        const editedAtSend = figIsDirty(st, base)
+        const editedAtSend = figDirty(name)
         if (!editedAtSend && !figIsDirty(now, st)) {
           // The field kept the send's state and was not typed into during
           // the PUT: it takes the fresh value silently (GQ.9).
           nextFigStates[name] = figState(name, landed.figures[name])
           continue
         }
+        standing.push(name)
         // The user's state stands, the send's edit or a value typed into the
         // PUT. Edited at the send, it clashes when the fresh line differs
         // from both the old line and the user's figure (GQ.9). The user's
-        // figure joins the comparison in the file's unit: the stickiness reads
-        // minutes and the lines are seconds (75 section 1).
+        // figure joins the comparison in the file's unit: a minutes field's
+        // lines are seconds (75 section 1).
         if (editedAtSend) {
           const freshLine = landed.figures[name].value
           const userLine = now.ticked
             ? null
-            : Number(now.text.trim()) * (name === 'affinityTtl' ? 60 : 1)
+            : Number(now.text.trim()) * scale(name)
           if (freshLine !== figures[name].value && freshLine !== userLine)
             clashFigures.push(name)
         }
@@ -1333,9 +1534,12 @@ export function GatewayBindSection({
       })
       setGatewayRevision(landed.gatewayRevision)
       setFigures(landed.figures)
-      // The fresh figures are the base: the stickiness's edit flag drops with
-      // them, the fresh line reading as loaded (75 GW5f).
-      setTtlEdited(false)
+      // The fresh figures are the base: a minutes field that took one drops
+      // its edit flag, the fresh line reading as loaded (75 GW5f); one whose
+      // typed state stands keeps it (133.18, .24).
+      setTyped((prev) =>
+        Object.fromEntries(standing.map((name) => [name, prev[name]])),
+      )
       setFigStates(nextFigStates)
       setKa(nextKa)
       if (clashAddress || clashKa || clashFigures.length > 0) {
@@ -1360,6 +1564,7 @@ export function GatewayBindSection({
         if (clashAddress) {
           document.getElementById(`${id}-mode-all`)?.focus()
         } else if (clashFigures.length > 0) {
+          openFold(clashFigures)
           document
             .getElementById(`${id}-${FIGURE_IDS[clashFigures[0]!]}-control`)
             ?.focus()
@@ -1380,6 +1585,11 @@ export function GatewayBindSection({
               nextFigStates[name]!,
               figState(name, landed.figures[name]),
             ),
+          ) ||
+          standing.some(
+            (name) =>
+              typed[name] === true &&
+              oddSeconds(name, landed.figures[name]) !== null,
           )
         // Nothing clashes: the user's kept edits decide whether anything is
         // left to save (55 NS4c.9's clean line).
@@ -1416,6 +1626,39 @@ export function GatewayBindSection({
           }),
         )
         kaMark()?.focus()
+        endSave()
+        return
+      }
+      // A switching figure's refusal (133.23): `[member, lowest, highest,
+      // given]`, said in the server's seconds, under the member's field; a
+      // member the page does not know is the section's alert.
+      if (key === 'gateway-switch-invalid') {
+        const [member = '', ...figuresSaid] = args
+        if (!isSwitch(member)) {
+          setAlert({
+            text: t('api-other', key),
+            signIn: false,
+            error: true,
+          })
+          focusSave()
+          endSave()
+          return
+        }
+        const unit =
+          SWITCH[member].unit === 'requests' ? switchUnit(SWITCH[member]) : 's'
+        flushSync(() =>
+          setErrors({
+            [member]: {
+              text: t(
+                'api-gateway-switch-invalid',
+                ...figuresSaid.map((one) => `${one} ${unit}`),
+              ),
+              invalid: '',
+            },
+          }),
+        )
+        openFold([member])
+        document.getElementById(`${id}-${SWITCH[member].id}-control`)?.focus()
         endSave()
         return
       }
@@ -1462,6 +1705,7 @@ export function GatewayBindSection({
           [name]: { text: t('api-other', key), invalid: '' },
         }
         flushSync(() => setErrors(next))
+        openFold([name])
         document.getElementById(`${id}-${FIGURE_IDS[name]}-control`)?.focus()
         endSave()
         return
@@ -1542,11 +1786,11 @@ export function GatewayBindSection({
       const line = figures[name].value
       if (st.ticked) {
         if (line !== null) out[name] = null
-      } else if (name === 'affinityTtl') {
+      } else if (inMinutes(name)) {
         // The input reads minutes, the file holds seconds (75 section 1): the
         // numbers of the two never compare, so the figure goes only when the
-        // control is dirty (figDirty, which carries the stickiness's own edit
-        // way over a line that is not whole minutes, 75 GW5f), as seconds.
+        // control is dirty (figDirty, which carries the minutes fields' own
+        // edit way over a line that is not whole minutes, 75 GW5f), as seconds.
         if (figDirty(name)) out[name] = Number(st.text.trim()) * 60
       } else {
         const n = Number(st.text.trim())
@@ -1635,7 +1879,9 @@ export function GatewayBindSection({
         landed.state === 'active' ||
           landed.state === 'activating' ||
           landed.state === 'reloading'
-          ? t('settings-gateway-settings-saved-restarting')
+          ? Object.keys(value).every(isSwitch)
+            ? t('settings-gateway-switch-saved')
+            : t('settings-gateway-settings-saved-restarting')
           : t('settings-gateway-settings-saved-stopped'),
       )
     }
@@ -1695,6 +1941,7 @@ export function GatewayBindSection({
         setErrors(next)
         setAlert({ text: t('save-invalid'), signIn: false, error: true })
       })
+      openFold(failed)
       // The focus goes to the first failing control in page order (GQ.6): the
       // checks ran in that order, so the first key is the first. A keepalive
       // figure disabled by keepalive off keeps its marks on the input and
@@ -1718,7 +1965,8 @@ export function GatewayBindSection({
       interfaces.read === 'ok'
         ? publicAddresses(mode, checked, interfaces.list)
         : []
-    if (pubs.length > 0) {
+    // Only a changed Bind or Port asks (133.26).
+    if (addressDirty && pubs.length > 0) {
       setAskOpen(true)
       return
     }
@@ -1757,6 +2005,7 @@ export function GatewayBindSection({
         ...prev,
         [name]: figState(name, figures[name]),
       }))
+      setTyped((prev) => ({ ...prev, [name]: false }))
       setClash((c) =>
         c === null ? c : { ...c, figures: { ...c.figures, [name]: false } },
       )
@@ -1850,6 +2099,60 @@ export function GatewayBindSection({
           {t('field-use-elsewhere')}
         </button>
       </>
+    )
+  }
+
+  /** One switching figure's field with its exact line, and after the wait's
+   * the short-wait Notice (133.13, .18, .25). */
+  const switchField = (name: SwitchName) => {
+    const s = SWITCH[name]
+    const fieldId = `${id}-${s.id}`
+    const exact = exactSeconds(name)
+    const notes = [
+      ...(exact === null ? [] : [`${fieldId}-exact`]),
+      ...(longer.length > 0 && SHORT_WAIT.includes(name)
+        ? [`${id}-switch-short`]
+        : []),
+    ].join(' ')
+    return (
+      <Fragment key={name}>
+        <DefaultBoxField
+          id={fieldId}
+          label={s.label()}
+          hint={s.hint()}
+          box={
+            // A count's default says no unit (133.13).
+            s.unit === 'requests'
+              ? t('settings-default-is', String(s.def))
+              : defaultIs(String(s.def), s.unit)
+          }
+          ticked={figStates[name].ticked}
+          text={figStates[name].text}
+          numeric
+          unit={switchUnit(s)}
+          error={errors[name]?.text}
+          after={figureClash(name)}
+          sectionNoteId={notes === '' ? undefined : notes}
+          onTick={(ticked) => onFigTick(name, ticked)}
+          onText={(text) => onFigText(name, text)}
+        />
+        {exact !== null && (
+          <p className="intro" id={`${fieldId}-exact`}>
+            {t('settings-gateway-affinity-ttl-exact', String(exact))}
+          </p>
+        )}
+        {name === 'switchWait' && longer.length > 0 && (
+          <p className="notice" id={`${id}-switch-short`}>
+            <Icon name="triangle-alert" />
+            <span>
+              {t(
+                'settings-gateway-switch-short-wait',
+                longer.map((one) => SWITCH[one].label()).join(', '),
+              )}
+            </span>
+          </p>
+        )}
+      </Fragment>
     )
   }
 
@@ -2155,12 +2458,23 @@ export function GatewayBindSection({
       <p className="intro" id={`${id}-keepalive-time`}>
         {kaTimeText}
       </p>
+      {/* Switching between instances (133.13): four figures in sight, five
+          folded. */}
+      <h3 className="subgroup">{t('settings-gateway-switch-title')}</h3>
+      <p className="intro">{t('settings-gateway-switch-intro')}</p>
+      {SWITCH_NAMES.filter((name) => !SWITCH[name].folded).map(switchField)}
+      <details id={`${id}-switch-more`} open={foldAtArrival}>
+        <summary>{t('settings-gateway-switch-more')}</summary>
+        {SWITCH_NAMES.filter((name) => SWITCH[name].folded).map(switchField)}
+      </details>
       {/* The section's end, in the control column from 45em (123 SL123.11). */}
       <div className="section-end">
         {/* The GQ.4 restart note, right before the Save, in its description. */}
         {running && (
           <p className="intro" id={`${id}-restart-note`}>
-            {t('settings-gateway-restart-note')}
+            {switchOnly
+              ? t('settings-gateway-switch-save-note')
+              : t('settings-gateway-restart-note')}
           </p>
         )}
         <button
@@ -2171,7 +2485,7 @@ export function GatewayBindSection({
           aria-describedby={running ? `${id}-restart-note` : undefined}
           onClick={save}
         >
-          {running
+          {running && !switchOnly
             ? t('settings-gateway-settings-save-restart')
             : t('settings-gateway-settings-save')}
         </button>

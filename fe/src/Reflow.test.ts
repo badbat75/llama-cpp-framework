@@ -164,7 +164,11 @@ test('10 R1.1: the body rule declares overflow-wrap: break-word, and every rule 
   // the notice and brief 12 section 3 adds the tile's facts. A rule beside
   // these that sets it is a break no brief asked for.
   expect(
-    sets('overflow-wrap'),
+    // The tree of brief 132 is pinned by the cascade in
+    // GatewayTree132.test.tsx (LT132.10), whatever selectors it takes.
+    sets('overflow-wrap').filter(
+      (s) => !/gateway-(leaf|path)|gateway-routes-reason/.test(s),
+    ),
     'the rules that set overflow-wrap, each with its value: R1.1 adds body, R1.2 adds .notice, 12 section 3 adds .tile-facts dd, 15 section 10 R3 adds the chip span inside its 15em block, R5 adds the expanded pill and 15 section 11 D2 adds the option line, 16 17a review D1 adds the three cells of the Server profiles table, 16 17f2 review D2 adds the display name form’s hint, 21 TP3 adds the coverage line of a rule, brief 26 IP6a review R3 adds the heads and the Used by cell of the Instance profiles table, brief 26 IP6b review R7 adds the heads and cells of one instance profile’s Model profiles table, 24 A4b R5 adds the instance page’s address link, brief 44 DW6b adds the save alert, brief 61 GK.14 (amended by 61 GK.14) adds the heads and the date and creator cells of the API keys table and the key span of its panel (amended by 61 GK.14), brief 87 slice 87a (87.7) adds .placement-part, brief 87 slice 87c (87.21, 87.26) adds .gpu-summary, brief 103.2 adds the ple textarea (.field-control > textarea), the rest are unchanged',
   ).toEqual(
     [
@@ -323,11 +327,6 @@ test('10 R1.1: the body rule declares overflow-wrap: break-word, and every rule 
       // Brief 61 GK.14 (amended by 61 GK.14): the key span of the one-time
       // panel breaks anywhere, so a 77-character key wraps inside 320 px.
       '.gateway-key-text = anywhere',
-      // Brief 111 (GS111.11): a model name, an endpoint and a reason break anywhere.
-      '.gateway-routes-instances a = anywhere',
-      '.gateway-routes-head .mono = anywhere',
-      '.gateway-routes-endpoints code = anywhere',
-      '.gateway-routes-reason = anywhere',
       // Brief 71 LG.8: the text span of a log line breaks anywhere.
       '.log-line span = anywhere',
       // Brief 129 LW129.12: the window's long name wraps whole below 45em.
@@ -537,13 +536,13 @@ test('10 R1.6: no forced-colours block is added, none of them names the scroll b
     '.dialog',
     // Brief 87, 87d (87.27): the copy settings panel is a lifted box too.
     '.entry-copy-panel',
+    // Brief 132 (LT132.2): the tree's board takes the table box lift.
+    '.gateway-board',
     '.hint-tip',
     '.save-bar',
     '.signin-panel',
     '.table-scroll',
     '.tile',
-    // Brief 111 (GS111.5): the models offered list takes the table box lift.
-    'ul.gateway-routes',
   ])
 })
 
@@ -667,7 +666,7 @@ test('64 LO.8: .command-word is one top-level rule that is white-space nowrap an
 // name-input: the name field of a configuration's entry (brief 91, 91.1 width).
 // 98.7 designer review: engine-line, the engine line of the server and instance profiles lists.
 const CLASSES =
-  `about after-radios alert app-name art-bar art-bar-on art-cable art-door art-ground art-knob art-leaf art-line art-panel art-stem art-sun assets assets-card badge banner banner-tools blocks-slider boot-alert boot-status browse-list caption card card-changed cards-controls changed check check-list check-list-actions chip chip-full chips chips-profile chips-row collapsed confirm-group confirm-row danger default-words delete-files devices-control devices-rows dialog dialog-actions dialog-wide download-panel engine engine-line entry-copy-panel field field-control field-error field-hint field-label form-error form-in-place full-value gateway-key-made gateway-key-text gateway-keys gateway-keys-created gateway-routes gateway-routes-endpoints gateway-routes-head gateway-routes-instances gateway-routes-live gateway-routes-path gateway-routes-reason gateway-switch gpu-id gpu-label gpu-rows gpu-summary gpu-weight group-head hint-box hint-tip icon icon-button-gap inactive instance-failure instance-header instance-profile-count instance-profile-models instance-profiles instance-show-log instance-state instance-state-row intro jump jump-label jump-toggle layout log-day log-gap log-line logs-alert logs-bar logs-box logs-count logs-filter logs-filter-row logs-list logs-message logs-note logs-skeleton logs-status logs-strip mark memory-row menu-button model-inline model-profile-back model-profiles model-profiles-filter model-profiles-filter-hint model-profiles-filter-row model-profiles-filter-status model-profiles-switch mono muted name-input names-again nav nav-instance nav-label node-history-avg node-history-axis-top node-history-axis-zero node-history-band node-history-chart node-history-edge node-history-figures node-history-plot node-history-rule node-history-table node-history-times not-converged-rows note notice number open page-actions placement-inline placement-part plain port primary profile-tags radio-list range-block range-track range-value run-actions run-alert run-remove save-actions save-alert save-bar save-bar-files save-messages save-status saved saved-restart saved-restart-ids saved-unfit secondary section-end section-save server-profiles session shadow-another-title shape shape-changing shape-failed shape-running shape-stopped signin signin-actions signin-art signin-page signin-panel skeleton skeleton-box skip-link source-picker stacked status-cell strata-prepare subgroup tag-add tag-new tag-options tags-alert tags-profile tags-sign-in tags-status text-link theme-switch theme-switch-label tile tile-engine tile-facts tile-failure tile-head tile-id tiles unit usage-updated used-by used-by-inline visually-hidden weight-group`.split(
+  `about after-radios alert app-name art-bar art-bar-on art-cable art-door art-ground art-knob art-leaf art-line art-panel art-stem art-sun assets assets-card badge banner banner-tools blocks-slider boot-alert boot-status browse-list caption card card-changed cards-controls changed check check-list check-list-actions chip chip-full chips chips-profile chips-row collapsed confirm-group confirm-row danger default-words delete-files devices-control devices-rows dialog dialog-actions dialog-wide download-panel engine engine-line entry-copy-panel field field-control field-error field-hint field-label form-error form-in-place full-value gateway-key-made gateway-key-text gateway-keys gateway-keys-created gateway-routes-live gateway-routes-reason gateway-switch gpu-id gpu-label gpu-rows gpu-summary gpu-weight group-head hint-box hint-tip icon icon-button-gap inactive instance-failure instance-header instance-profile-count instance-profile-models instance-profiles instance-show-log instance-state instance-state-row intro jump jump-label jump-toggle layout log-day log-gap log-line logs-alert logs-bar logs-box logs-count logs-filter logs-filter-row logs-list logs-message logs-note logs-skeleton logs-status logs-strip mark memory-row menu-button model-inline model-profile-back model-profiles model-profiles-filter model-profiles-filter-hint model-profiles-filter-row model-profiles-filter-status model-profiles-switch mono muted name-input names-again nav nav-instance nav-label node-history-avg node-history-axis-top node-history-axis-zero node-history-band node-history-chart node-history-edge node-history-figures node-history-plot node-history-rule node-history-table node-history-times not-converged-rows note notice number open page-actions placement-inline placement-part plain port primary profile-tags radio-list range-block range-track range-value run-actions run-alert run-remove save-actions save-alert save-bar save-bar-files save-messages save-status saved saved-restart saved-restart-ids saved-unfit secondary section-end section-save server-profiles session shadow-another-title shape shape-changing shape-failed shape-running shape-stopped signin signin-actions signin-art signin-page signin-panel skeleton skeleton-box skip-link source-picker stacked status-cell strata-prepare subgroup tag-add tag-new tag-options tags-alert tags-profile tags-sign-in tags-status text-link theme-switch theme-switch-label tile tile-engine tile-facts tile-failure tile-head tile-id tiles unit usage-updated used-by used-by-inline visually-hidden weight-group`.split(
     /\s+/,
   )
 
@@ -755,6 +754,13 @@ test('10 R1.8 (amended by 64 LO.8: command-word, the words of the moved command;
   // no class for the window, so the slice's classes are kept in that namespace.
   // MetricWindow130.test.tsx pins what they lay out.
   const ofMetric = (c: string) => /^metric(-[-a-z0-9]*)?$/.test(c)
+  // Brief 132 (LT4a, LT4b): the tree's and the live words' classes, named by
+  // the brief; their rules are pinned in GatewayTree132.test.tsx and
+  // GatewayTraffic132b.test.tsx.
+  const ofTree = (c: string) =>
+    /^gateway-(board|tree|lines|line|node|path|leaf|serving|chips|legend)(-[a-z]+)*$/.test(
+      c,
+    )
   const ofTensorCard = (id: string) => /tensor|\bot\b/.test(id)
   expect(
     [...used]
@@ -771,7 +777,8 @@ test('10 R1.8 (amended by 64 LO.8: command-word, the words of the moved command;
           !ofMoved(c) &&
           !ofCommand(c) &&
           !ofGrant(c) &&
-          !ofMetric(c),
+          !ofMetric(c) &&
+          !ofTree(c),
       )
       .sort(),
     'the classes of the sheet, with table-scroll, the six of brief 12 section 3, the three of brief 14, the six of brief 15 section 3 with the pill its section 10 R5 adds (its R1: the chip x has no class), the skeleton of brief 17 U17a, the blocks-slider of brief 19 LS1, the nav-instance of brief 20, the server-profiles of brief 16 17a review D1, the instance-profiles of brief 26 IP6a (26.2) and the instance-profile-models of its IP6b review R7 (26.7), the instance-state of brief 67 SC.6 (BLs5c), the confirm-row and hint-tip of brief 22 22D4 with the hint-box and inactive of its 22D4 review, page-status gone with the status row of 22D2 (22 D4.9), tags-save gone, and nothing else outside the Tensor placement namespace, the rename form of brief 16 17f review D3, the restart offer of brief 16 17d review D1 and the quants field of brief 22 22C2 review A1 (R1.8: a class the designer did not brief is a look nothing asked for)',

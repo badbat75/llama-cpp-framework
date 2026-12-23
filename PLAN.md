@@ -113,6 +113,7 @@ Open work, by area (each small; take them as one slice per area, a designer brie
 - **sccache and nvcc** (seen 2026-12-23): rebuilding llama.cpp v1.2.0, already built on 2026-12-20, hit the cache for HIP and most C++, but
   at least 144 of the 172 CUDA files were compiled again (up to 42 s each, `.ninja_log`). To find: what changes in nvcc's key (build
   twice in a row and compare sccache's debug log).
+- `crates/gateway/src/lib.rs` takes the most requests held by position (`SWITCH_KEYS[7]`): look it up by name, as `sync.rs` does.
 - **"Default" ticked on the older Gateway fields** shows the figure in use, not the default (designer, 2026-12-23; moves pins of briefs 68, 75, 77).
 
 Done when each category's keys are read and saved from its page, each save checked as `pai` checks it, and the web UI's own move ends on the new address.
@@ -561,9 +562,9 @@ restart of the node, in step 42's order.
   on the gateway); the clients one single node, with no names, keys or
   addresses (user, 2026-12-23: not that much detail on the client); the same facts in words
   beside the drawing, and still lines under `prefers-reduced-motion`; the animation costs nothing with the window hidden.
-- Designed (ARCHITECTURE.md "The live traffic of each path (LT)"). LT1, the gateway's counting and stream, built 2026-12-23. Left: LT1b
-  (tokens per second in the gateway), LT2 (paths and service names), LT3 (the bff's stream), then the page (brief 132) as LT4a (the still
-  tree), LT4b (the stream, words and speeds) and LT4c (the waves), after brief 131 is committed.
+- Designed (ARCHITECTURE.md "The live traffic of each path (LT)"), brief 132. Built 2026-12-23: the gateway's counting and speeds, the paths
+  and service names, the bff's stream, and the page's tree with its live words and tokens per second (LT1 to LT4b). Left: LT4c, the waves
+  and the Animation switch.
 - The look chosen by the user on the animated sketch (2026-12-23): the tree by path with wave lines, in place of the "Models offered"
   list (brief 132).
 - Added by the user (2026-12-23): in the box also the tokens per second of each engine (the concurrent sessions are the sketch's "N serving").
@@ -584,6 +585,7 @@ configurabili nei settaggi del gateway". Today they are constants (`crates/manag
   not asked by the user: dropped if he says so); SW5 `pai node set gateway` and the docs; SW6 the page
   (`fe/briefs/133-switching-figures-and-session-timeout.md`, 133b). SW2 and SW3 need
   SW1, SW4 needs SW2.
+- Built 2026-12-23, all six slices, architect's review without deviation. Left: the live check below.
 - Done when: each figure the design makes a setting is read and changed in Settings > Gateway and from `pai`, a wrong value is refused with
   a clear text, and a changed stay is seen to rule a switch on this node.
 
@@ -595,6 +597,7 @@ without a request that uses it (`IDLE` in `crates/bff/src/session.rs`), the only
 - Designed 2026-12-23 (ARCHITECTURE.md "The session's idle limit as a setting (ST)"): `bff.ini` `[Bff] SessionIdle`, minutes, 30 by
   default, 15 to 1440 (no "never"), read live, nobody signed out by a change but the sessions already idle past it. Settings > System and
   `pai node set session-idle`. Slices: ST1 the bff obeys the key; ST2 the manager, the route and `pai` (after SW1); ST3 the page (brief 133, 133a).
+- Built 2026-12-23, all three slices, architect's review without deviation. Left: the live check below.
 - Done when: the timeout is read and changed in the Settings menu and from `pai`, a wrong value is refused with a clear text, and a
   shortened one is seen to end an idle session on this node.
 

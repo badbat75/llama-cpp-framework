@@ -6168,6 +6168,141 @@ const STATES = [
     ],
   },
   {
+    // Brief 133 133.1, 133.11: the session timeout as loaded: the box
+    // ticked, the input disabled at the default with its unit.
+    name: 'settings-system-session',
+    set: 'session=admin&settings=ok',
+    hash: '#/settings/system',
+    expect: [
+      { selector: 'main h2', text: S['settings-session-title'] || '133: no title' },
+      { selector: '#settings-session-box:checked' },
+      { selector: '#settings-session-control:disabled' },
+      { selector: '#settings-session-unit', text: 'min' },
+      { selector: '#settings-session-save[aria-disabled="true"]' },
+    ],
+  },
+  {
+    // 133.8, 133.11: above 60, the Notice on its own line of the field.
+    name: 'settings-system-session-long',
+    set: 'session=admin&settings=ok',
+    hash: '#/settings/system',
+    probe: 'notice-spacing',
+    expect: [{ selector: '#settings-session-box' }],
+    opens: [
+      { click: '#settings-session-box', then: '#settings-session-control:enabled' },
+      { fill: '#settings-session-control', value: '480', then: 'fieldset:has(#settings-session-control) .notice svg.icon' },
+    ],
+  },
+  {
+    // 133.3: the page's check: the error under the field, the focus back.
+    name: 'settings-system-session-check',
+    set: 'session=admin&settings=ok',
+    hash: '#/settings/system',
+    expect: [{ selector: '#settings-session-box' }],
+    opens: [
+      { click: '#settings-session-box', then: '#settings-session-control:enabled' },
+      { fill: '#settings-session-control', value: '5', then: '#settings-session-save:not([aria-disabled])' },
+      { click: '#settings-session-save', then: '#settings-session-error' },
+      { wait: '#settings-session-control:focus' },
+    ],
+  },
+  {
+    // 133.6: the line changed elsewhere: the clash line and the alert.
+    name: 'settings-system-session-clash',
+    set: 'session=admin&settings=ok&settingsput=conflict',
+    hash: '#/settings/system',
+    expect: [{ selector: '#settings-session-box' }],
+    opens: [
+      { click: '#settings-session-box', then: '#settings-session-control:enabled' },
+      { fill: '#settings-session-control', value: '45', then: '#settings-session-save:not([aria-disabled])' },
+      { click: '#settings-session-save', then: '#settings-session-elsewhere' },
+      { wait: `fieldset:has(#settings-session-save) [role="alert"]:has-text("${S['settings-rebased'].slice(0, 20)}")` },
+    ],
+  },
+  {
+    // 133.7: a refused line in bff.ini: the Notice inside the field.
+    name: 'settings-system-session-refused',
+    set: 'session=admin&settings=sessionrefused',
+    hash: '#/settings/system',
+    probe: 'notice-spacing',
+    expect: [
+      { selector: 'fieldset:has(#settings-session-control) .notice svg.icon', count: 1 },
+      { selector: '#settings-session-control:enabled[value="5"]', count: 1 },
+    ],
+  },
+  {
+    // 133.13, .15, .27, .28: the switching figures at their defaults.
+    name: 'settings-gateway-switching',
+    set: 'session=admin&settings=ok',
+    hash: '#/settings/gateway',
+    probe: ['gateway-switching', 'gateway-section-end'],
+    expect: [
+      { selector: 'main h3', text: S['settings-gateway-switch-title'] || '133: no title' },
+      { selector: '#gateway-settings-switch-more:not([open])', count: 1 },
+      { selector: '#gateway-settings-switch-more summary', text: S['settings-gateway-switch-more'] || '133: no summary' },
+      { selector: '#gateway-settings-switch-stay-control:disabled[value="2"]', count: 1 },
+      { selector: '#gateway-settings-switch-held-box:checked', count: 1 },
+    ],
+  },
+  {
+    // 133.15, .18, .25: a 90 s line, a short wait and a folded line.
+    name: 'settings-gateway-switching-set',
+    set: 'session=admin&settings=ok&gwrow=switch',
+    hash: '#/settings/gateway',
+    probe: ['gateway-switching', 'notice-spacing'],
+    expect: [
+      { selector: '#gateway-settings-switch-more[open]', count: 1 },
+      { selector: '#gateway-settings-switch-stay-control:enabled[value="2"]', count: 1 },
+      { selector: 'main', text: (S['settings-gateway-affinity-ttl-exact'] || '').replace('{0}', '90') },
+      { selector: 'main .notice', text: (S['settings-gateway-switch-short-wait'] || '133: no notice').replace('{0}', S['settings-gateway-switch-stay']) },
+    ],
+  },
+  {
+    // 133.21, .22: a running gateway, switching figures alone.
+    name: 'settings-gateway-switching-live',
+    set: 'session=admin&settings=gwactive&gqput=ok',
+    hash: '#/settings/gateway',
+    probe: 'gateway-switching',
+    expect: [{ selector: '#gateway-settings-switch-stay-box', count: 1 }],
+    opens: [
+      { click: '#gateway-settings-switch-stay-box', then: '#gateway-settings-switch-stay-control:enabled' },
+      { fill: '#gateway-settings-switch-stay-control', value: '5', then: `#gateway-settings-restart-note:has-text("${S['settings-gateway-switch-save-note'] || '133: no note'}")` },
+      { wait: `#gateway-settings-save:has-text("${S['settings-gateway-settings-save']}")` },
+      { click: '#gateway-settings-save', then: `main p[role="status"]:has-text("${S['settings-gateway-switch-saved'] || '133: no status'}")` },
+    ],
+  },
+  {
+    // 133.16, .19: a bad figure in the closed fold: Save opens it.
+    name: 'settings-gateway-switching-check',
+    set: 'session=admin&settings=ok',
+    hash: '#/settings/gateway',
+    probe: 'gateway-switching',
+    expect: [{ selector: '#gateway-settings-switch-more', count: 1 }],
+    opens: [
+      { click: '#gateway-settings-switch-more summary', then: '#gateway-settings-switch-start-box' },
+      { click: '#gateway-settings-switch-start-box', then: '#gateway-settings-switch-start-control:enabled' },
+      { fill: '#gateway-settings-switch-start-control', value: '59', then: '#gateway-settings-save:not([aria-disabled])' },
+      { click: '#gateway-settings-switch-more summary', then: '#gateway-settings-switch-more:not([open])' },
+      { click: '#gateway-settings-save', then: '#gateway-settings-switch-start-error' },
+      { wait: '#gateway-settings-switch-more[open]' },
+      { wait: '#gateway-settings-switch-start-control:focus' },
+    ],
+  },
+  {
+    // 133.23: the server's refusal, in seconds under a minutes field.
+    name: 'settings-gateway-switching-refused',
+    set: 'session=admin&settings=ok&gqput=switch',
+    hash: '#/settings/gateway',
+    probe: 'gateway-switching',
+    expect: [{ selector: '#gateway-settings-switch-stay-box', count: 1 }],
+    opens: [
+      { click: '#gateway-settings-switch-stay-box', then: '#gateway-settings-switch-stay-control:enabled' },
+      { fill: '#gateway-settings-switch-stay-control', value: '5', then: '#gateway-settings-save:not([aria-disabled])' },
+      { click: '#gateway-settings-save', then: '#gateway-settings-switch-stay-error' },
+      { wait: '#gateway-settings-switch-stay-control:focus' },
+    ],
+  },
+  {
     // Brief 129 LW129.6: the gateway log's link in the Switch row.
     name: 'settings-gateway-log',
     set: 'session=admin&settings=ok',
@@ -6366,7 +6501,7 @@ const STATES = [
       { selector: '#settings-gateway-client-url-copy', count: 1 },
       { selector: '#settings-gateway-note', absent: true },
       { selector: '#gateway-routes-message', text: S['gateway-routes-off'] },
-      { selector: '#gateway-routes ul.gateway-routes', absent: true },
+      { selector: '#gateway-routes .gateway-board', absent: true },
       { selector: 'main h2', text: S['gateway-keys-title'], count: 1 },
       { selector: '#gateway-keys table.gateway-keys tbody tr', count: 2 },
       { selector: '#gateway-keys tbody td', text: 'ID 3f2a9c01' },
@@ -6388,21 +6523,22 @@ const STATES = [
     // 111 GS111.1, GS111.4 to GS111.7: two models, both Available, one instance each.
     set: 'session=admin&settings=gwactive&gwkeys=empty&gwroutes=two',
     hash: '#/settings/gateway',
-    probe: 'gateway-routes',
-    opens: [{ wait: '#gateway-routes ul.gateway-routes > li' }],
+    probe: 'gateway-tree',
+    opens: [{ wait: '#gateway-routes li.gateway-leaf' }],
     expect: [
       // 111b GS111.12: the live line, the Switch checked at the first arrival, the time of the answer.
       { selector: '#gateway-routes #gateway-routes-live:checked', count: 1 },
       { selector: '#gateway-routes .gateway-routes-live time[datetime]', count: 1 },
       { selector: '#gateway-routes-title', text: S['gateway-routes-title'], count: 1 },
-      { selector: '#gateway-routes h3', text: '/v1', count: 1 },
-      { selector: '#gateway-routes .gateway-routes-endpoints code', count: 6 },
-      // 124 GS124.2: each model's instances list is named, with no visible label.
-      { selector: '#gateway-routes ul.gateway-routes-instances[aria-label]', count: 2 },
-      { selector: '#gateway-routes .gateway-routes-by', absent: true },
-      { selector: '#gateway-routes ul.gateway-routes > li', count: 2 },
-      { selector: '#gateway-routes .gateway-routes-available', text: S['gateway-routes-available'], count: 2 },
-      { selector: '#gateway-routes a[href="#/instances/0f902a3d"]', count: 1 },
+      // 132 LT132.2 to .7: the tree, one row per model and path it answers.
+      { selector: '#gateway-routes .gateway-tree > .gateway-path', count: 6 },
+      { selector: '#gateway-routes .gateway-tree h3 code', text: '/chat/completions', count: 1 },
+      { selector: '#gateway-routes li.gateway-leaf', count: 4 },
+      { selector: '#gateway-routes li.gateway-leaf .gateway-leaf-state', text: S['instance-state-active'], count: 4 },
+      { selector: '#gateway-routes .gateway-leaf-who .mono', text: 'strata@0f902a3d', count: 3 },
+      { selector: '#gateway-routes a[href="#/instances/39740683"]', count: 1 },
+      { selector: '#gateway-routes .gateway-tree li', text: S['gateway-traffic-self'], count: 1 },
+      { selector: '#gateway-routes .gateway-tree li', text: S['gateway-traffic-none'], count: 1 },
       { selector: '#gateway-routes .gateway-routes-reason', absent: true },
     ],
   },
@@ -6411,12 +6547,12 @@ const STATES = [
     // 124 GS124.7b: a gateway.ini the manager cannot read: the Notice in the place of Address and limits, the rest of the page as it is.
     set: 'session=admin&settings=gwunreadable&gwkeys=empty&gwroutes=two',
     hash: '#/settings/gateway',
-    probe: 'gateway-routes',
-    opens: [{ wait: '#gateway-routes ul.gateway-routes > li' }],
+    probe: 'gateway-tree',
+    opens: [{ wait: '#gateway-routes li.gateway-leaf' }],
     expect: [
       { selector: '#settings-gateway-file-unreadable', text: S['settings-gateway-file-unreadable'].replace('{0}', 'gateway.ini') },
       { selector: '#settings-gateway-switch', count: 1 },
-      { selector: '#gateway-routes ul.gateway-routes', count: 1 },
+      { selector: '#gateway-routes .gateway-board', count: 1 },
       { selector: '#gateway-settings-save', absent: true },
       { selector: '#settings-gateway-client-url', absent: true },
     ],
@@ -6426,12 +6562,10 @@ const STATES = [
     // 111 GS111.2, GS111.6: Swift's instance failed: Not available, Failed, no reason line.
     set: 'session=admin&settings=gwactive&gwkeys=empty&gwroutes=down',
     hash: '#/settings/gateway',
-    probe: 'gateway-routes',
-    opens: [{ wait: '#gateway-routes ul.gateway-routes > li' }],
+    probe: 'gateway-tree',
+    opens: [{ wait: '#gateway-routes li.gateway-leaf' }],
     expect: [
-      { selector: '#gateway-routes .gateway-routes-available', text: S['gateway-routes-unavailable'], count: 1 },
-      { selector: '#gateway-routes .gateway-routes-available', text: S['gateway-routes-available'], count: 1 },
-      { selector: '#gateway-routes ul.gateway-routes', text: S['instance-state-failed'] },
+      { selector: '#gateway-routes .gateway-leaf-state', text: S['instance-state-failed'], count: 3 },
       { selector: '#gateway-routes .gateway-routes-reason', absent: true },
     ],
   },
@@ -6440,19 +6574,19 @@ const STATES = [
     // 111 GS111.7, GS111.8: two instances on the embedder (the spare labelled and stopped), Swift running but not listed (the rename case), a third model.
     set: 'session=admin&settings=gwactive&gwkeys=empty&gwroutes=multi',
     hash: '#/settings/gateway',
-    probe: 'gateway-routes',
-    opens: [{ wait: '#gateway-routes ul.gateway-routes > li' }],
+    probe: 'gateway-tree',
+    opens: [{ wait: '#gateway-routes li.gateway-leaf' }],
     expect: [
-      { selector: '#gateway-routes ul.gateway-routes > li', count: 3 },
+      // 132 LT132.4: one model on two instances is two rows.
       { selector: '#gateway-routes a[href="#/instances/5b1e09aa"]', text: 'Embedder spare', count: 1 },
-      { selector: '#gateway-routes .gateway-routes-reason', text: S['gateway-routes-not-listed'], count: 2 },
-      { selector: '#gateway-routes .gateway-routes-available', text: S['gateway-routes-unavailable'], count: 2 },
+      { selector: '#gateway-routes a[href="#/instances/39740683"]', count: 1 },
+      { selector: '#gateway-routes .gateway-routes-reason', text: S['gateway-routes-not-listed'] },
     ],
   },
   // Brief 127 (GW10.23, slice GW10c): a startable model, a blocked one and a
   // switch in each phase, the names from the instance list (`turns=`).
   ...[
-    ['settings-gateway-routes-on-request', 'set', 'onrequest', '', S['gateway-routes-startable']],
+    ['settings-gateway-routes-on-request', 'set', 'onrequest', '', null],
     ['settings-gateway-routes-blocked', 'blocked', 'blocked', '', S['gateway-routes-blocked']],
     ['settings-gateway-routes-wait', 'wait', 'wait', '', S['switching-waits']],
     ['settings-gateway-routes-stop', 'stop', 'stop', '', S['switching-stops']],
@@ -6462,11 +6596,13 @@ const STATES = [
     name,
     set: `session=admin&settings=gwactive&gwkeys=empty&turns=${turns}&gwroutes=${routes}${extra}`,
     hash: '#/settings/gateway',
-    probe: 'gateway-routes',
-    opens: [{ wait: '#gateway-routes ul.gateway-routes > li' }],
+    probe: 'gateway-tree',
+    opens: [{ wait: '#gateway-routes li.gateway-leaf' }],
     expect: [
       { selector: '#gateway-routes-on-request-hint', text: S['gateway-routes-on-request-hint'] },
-      { selector: '#gateway-routes .gateway-routes-reason', text: reason.split('{0}')[0] },
+      reason === null
+        ? { selector: '#gateway-routes .gateway-leaf-state', text: S['gateway-routes-on-request'] }
+        : { selector: '#gateway-routes .gateway-routes-reason', text: reason.split('{0}')[0] },
     ],
   })),
   {
@@ -6474,14 +6610,14 @@ const STATES = [
     // 111 GS111.9: a path with no model: the sentence and the link to the instance profiles.
     set: 'session=admin&settings=gwactive&gwkeys=empty&gwroutes=empty',
     hash: '#/settings/gateway',
-    probe: 'gateway-routes',
+    probe: 'gateway-tree',
     opens: [{ wait: '#gateway-routes .gateway-routes-empty' }],
     expect: [
       // 111b GS111.13b: the empty path's Message is a class, not the one id of the page.
       { selector: '#gateway-routes .gateway-routes-empty', text: S['gateway-routes-empty'] },
-      { selector: '#gateway-routes .gateway-routes-empty[id]', absent: true },
+      { selector: '#gateway-routes #gateway-routes-message', count: 1 },
       { selector: '#gateway-routes a[href="#/profiles/instance"]', text: S['gateway-routes-empty-link'], count: 1 },
-      { selector: '#gateway-routes ul.gateway-routes', absent: true },
+      { selector: '#gateway-routes .gateway-board', absent: true },
     ],
   },
   {
@@ -6492,9 +6628,9 @@ const STATES = [
     set: 'session=admin&settings=gwactive&gwkeys=empty&gwroutes=flip',
     hash: '#/settings/gateway',
     clock: true,
-    probe: 'gateway-routes',
+    probe: 'gateway-tree',
     opens: [
-      { wait: '#gateway-routes ul.gateway-routes > li' },
+      { wait: '#gateway-routes li.gateway-leaf' },
       {
         forward: 5000,
         response: '/api/gateway/routes',
@@ -6502,10 +6638,10 @@ const STATES = [
         max: 6,
       },
       { wait: `#gateway-routes-status[role="status"]:has-text("${S['gateway-routes-now-unavailable'].replace('{0}', 'Swift-Qwen4-35B-A3B-Q8_K_XL')}")` },
-      { wait: '#gateway-routes ul.gateway-routes > li .gateway-routes-available:has-text("' + S['gateway-routes-unavailable'] + '")' },
+      { wait: '#gateway-routes li.gateway-leaf .gateway-leaf-state:has-text("' + S['instance-state-failed'] + '") >> nth=0' },
     ],
     expect: [
-      { selector: '#gateway-routes ul.gateway-routes > li', count: 2 },
+      { selector: '#gateway-routes li.gateway-leaf', count: 4 },
       { selector: '#gateway-routes #gateway-routes-live:checked', count: 1 },
     ],
   },
@@ -6517,9 +6653,9 @@ const STATES = [
     set: 'session=admin&settings=gwactive&gwkeys=empty&gwroutes=two&stale=on',
     hash: '#/settings/gateway',
     clock: true,
-    probe: 'gateway-routes',
+    probe: 'gateway-tree',
     opens: [
-      { wait: '#gateway-routes ul.gateway-routes > li' },
+      { wait: '#gateway-routes li.gateway-leaf' },
       {
         forward: 5000,
         response: '/api/gateway/routes',
@@ -6529,7 +6665,7 @@ const STATES = [
       { wait: `#gateway-routes div.stale-state p.notice:has-text("${S['stale-state'].split('{0}')[0]}") time[datetime]` },
     ],
     expect: [
-      { selector: '#gateway-routes ul.gateway-routes > li', count: 2 },
+      { selector: '#gateway-routes li.gateway-leaf', count: 4 },
       { selector: '#gateway-routes-message', absent: true },
     ],
   },
@@ -6538,11 +6674,11 @@ const STATES = [
     // 111 GS111.10: 503 gateway-unreachable: one sentence, no list, no button.
     set: 'session=admin&settings=gwactive&gwkeys=empty&gwroutes=unreachable',
     hash: '#/settings/gateway',
-    probe: 'gateway-routes',
+    probe: 'gateway-tree',
     opens: [{ wait: '#gateway-routes-message' }],
     expect: [
       { selector: '#gateway-routes-message', text: S['api-gateway-unreachable'] },
-      { selector: '#gateway-routes ul.gateway-routes', absent: true },
+      { selector: '#gateway-routes .gateway-board', absent: true },
       { selector: '#gateway-routes button', absent: true },
     ],
   },
@@ -6551,13 +6687,91 @@ const STATES = [
     // 111 GS111.11: a 64-character model name and a 48-character label wrap inside the box.
     set: 'session=admin&settings=gwactive&gwkeys=empty&gwroutes=long',
     hash: '#/settings/gateway',
-    probe: 'gateway-routes',
-    opens: [{ wait: '#gateway-routes ul.gateway-routes > li' }],
+    probe: 'gateway-tree',
+    opens: [{ wait: '#gateway-routes li.gateway-leaf' }],
     expect: [
-      { selector: '#gateway-routes ul.gateway-routes > li', count: 1 },
-      { selector: '#gateway-routes a[href="#/instances/0f902a3d"]', count: 1 },
+      { selector: '#gateway-routes li.gateway-leaf', count: 3 },
+      { selector: '#gateway-routes a[href="#/instances/0f902a3d"]', count: 3 },
     ],
   },
+  {
+    name: 'settings-gateway-routes-many',
+    // 132 section 7: 20 text models, 60 rows, no sideways scroll.
+    set: 'session=admin&settings=gwactive&gwkeys=empty&gwroutes=many',
+    hash: '#/settings/gateway',
+    probe: 'gateway-tree',
+    opens: [{ wait: '#gateway-routes li.gateway-leaf >> nth=59' }],
+    expect: [{ selector: '#gateway-routes li.gateway-leaf', count: 60 }],
+  },
+  {
+    name: 'settings-gateway-routes-unknown',
+    // 132 LT132.5: an older gateway says no paths: every model under Paths not known.
+    set: 'session=admin&settings=gwactive&gwkeys=empty&gwroutes=old&traffic=old',
+    hash: '#/settings/gateway',
+    probe: 'gateway-tree',
+    opens: [
+      { wait: '#gateway-routes li.gateway-leaf' },
+      // 132 LT132.16: the older gateway's sentence.
+      { wait: `#gateway-traffic-note:has-text("${S['api-gateway-traffic-unsupported']}")` },
+    ],
+    expect: [
+      { selector: '#gateway-routes .gateway-path h3', text: S['gateway-traffic-unknown-paths'], count: 1 },
+      { selector: '#gateway-routes p.muted', text: S['gateway-traffic-unknown-paths-hint'], count: 1 },
+      { selector: '#gateway-routes li.gateway-leaf', count: 2 },
+      { selector: '#gateway-routes .gateway-serving', absent: true },
+      // Design review A2: no legend and no speed note against an older gateway.
+      { selector: '#gateway-routes .gateway-legend', absent: true },
+      { selector: '#gateway-routes p:has-text("Tokens per second are")', absent: true },
+    ],
+  },
+  {
+    name: 'settings-gateway-traffic-mix',
+    // 132 LT132.17 to .22: in, out, working, waiting and both live speeds at once.
+    set: 'session=admin&settings=gwactive&gwkeys=empty&gwroutes=two&traffic=mix',
+    hash: '#/settings/gateway',
+    probe: 'gateway-tree',
+    opens: [
+      { wait: '#gateway-routes .gateway-chips >> nth=0' },
+      { wait: `#gateway-routes .gateway-leaf-speed:has-text("${fillS('gateway-traffic-speed-answering', '41.7')}") >> nth=0` },
+    ],
+    expect: [
+      { selector: '#gateway-routes ul.gateway-legend li', count: 4 },
+      { selector: '#gateway-routes .gateway-board .gateway-serving', count: 7 },
+    ],
+  },
+  {
+    name: 'settings-gateway-traffic-wait',
+    // 132 section 1: one held on its row, one on the path's node (two stopped instances).
+    set: 'session=admin&settings=gwactive&gwkeys=empty&gwroutes=twostopped&traffic=wait',
+    hash: '#/settings/gateway',
+    probe: 'gateway-tree',
+    opens: [{ wait: '#gateway-routes li.gateway-leaf[data-state="waiting"]' }],
+    expect: [
+      { selector: '#gateway-routes li.gateway-leaf[data-state="waiting"]', count: 1 },
+      { selector: '#gateway-routes .gateway-path > .gateway-node .gateway-chips', count: 1 },
+    ],
+  },
+  {
+    name: 'settings-gateway-traffic-last',
+    // 132 LT132.20: nothing served, the last answer's speed.
+    set: 'session=admin&settings=gwactive&gwkeys=empty&gwroutes=two&traffic=last',
+    hash: '#/settings/gateway',
+    probe: 'gateway-tree',
+    opens: [{ wait: `#gateway-routes .gateway-leaf-speed:has-text("${fillS('gateway-traffic-speed-last', '812', '44.0')}") >> nth=0` }],
+    expect: [{ selector: '#gateway-routes .gateway-chips > span', absent: true }],
+  },
+  ...[
+    ['settings-gateway-traffic-lost', 'lost', S['gateway-traffic-lost']],
+    ['settings-gateway-traffic-full', 'full', S['api-gateway-traffic-full']],
+  ].map(([name, traffic, sentence]) => ({
+    name,
+    // 132 LT132.16: the sentence, no number.
+    set: `session=admin&settings=gwactive&gwkeys=empty&gwroutes=two&traffic=${traffic}`,
+    hash: '#/settings/gateway',
+    probe: 'gateway-tree',
+    opens: [{ wait: `#gateway-traffic-note:has-text("${sentence}")` }],
+    expect: [{ selector: '#gateway-routes .gateway-serving', absent: true }],
+  })),
   {
     name: 'settings-gateway-keys-empty',
     // 61 GK.3, GK.6: no key: the empty sentence, then the +.
@@ -9500,8 +9714,13 @@ async function draftQuants(page, width) {
 async function noticeSpacing(page) {
   return page.evaluate(() => {
     const found = []
+    // A hidden sibling (a closed About hint) draws no box to measure from.
+    const shown = (e, step) => {
+      while (e !== null && !e.checkVisibility()) e = e[step]
+      return e
+    }
     for (const notice of document.querySelectorAll('main .notice')) {
-      const prev = notice.previousElementSibling
+      const prev = shown(notice.previousElementSibling, 'previousElementSibling')
       if (!prev) continue
       const field = notice.closest('fieldset.field')
       if (field !== null) {
@@ -9514,7 +9733,7 @@ async function noticeSpacing(page) {
         // 65 NS6d.5: the Notice and the next item of its section field are
         // 8 px apart (--space-2). 12 px before the section's Save (its
         // --space-1 margin on top of the same 8 px), per the NS6d designer review.
-        const next = notice.nextElementSibling
+        const next = shown(notice.nextElementSibling, 'nextElementSibling')
         if (next !== null) {
           const below = next.getBoundingClientRect().top - notice.getBoundingClientRect().bottom
           const wanted = next.classList.contains('section-save') ? 12 : 8
@@ -10282,6 +10501,57 @@ async function gatewaySectionEnd(page, width) {
   }, width)
 }
 
+/** Brief 133 133.27, .28: the switching group's margins, the summary's target,
+ *  each default's text beside or under its own first word, never under the
+ *  box, and from 45em the lines after a field in the control column. */
+async function gatewaySwitching(page, width) {
+  return page.evaluate((w) => {
+    const found = []
+    const more = document.getElementById('gateway-settings-switch-more')
+    const port = document.getElementById('gateway-settings-port-control')
+    const summary = more?.querySelector('summary')
+    const stay = document.getElementById('gateway-settings-switch-stay-box')
+    const title = [...document.querySelectorAll('main h3')].find(
+      (h) => stay && h.compareDocumentPosition(stay) & Node.DOCUMENT_POSITION_FOLLOWING && h.parentElement.contains(stay),
+    )
+    if (!more || !port || !summary || !title) return ['gateway-switching: the group is missing (133.13)']
+    const token = (name) => {
+      const probe = document.createElement('div')
+      probe.style.marginTop = `var(${name})`
+      title.parentElement.append(probe)
+      const px = getComputedStyle(probe).marginTop
+      probe.remove()
+      return px
+    }
+    for (const [e, name] of [[title, '--space-5'], [summary, '--space-4']])
+      if (getComputedStyle(e).marginTop !== token(name))
+        found.push(`gateway-switching: the ${e.tagName} has ${getComputedStyle(e).marginTop} above it, not ${name} (133.27)`)
+    // 133 review M6: the closed fold leaves --space-4 above the section's end.
+    const end = document.getElementById('gateway-settings-save')?.parentElement
+    if (!more.open && end && getComputedStyle(end).marginTop !== token('--space-4'))
+      found.push(`gateway-switching: the section end has ${getComputedStyle(end).marginTop} above it under the closed fold, not --space-4 (133.27)`)
+    if (summary.getBoundingClientRect().height < 24)
+      found.push(`gateway-switching: the summary is ${summary.getBoundingClientRect().height} px high at ${w} px (133.28)`)
+    for (const box of document.querySelectorAll('input[id^="gateway-settings-switch-"][id$="-box"]')) {
+      if (!box.checkVisibility()) continue
+      const range = document.createRange()
+      range.selectNodeContents(box.closest('label'))
+      range.setStartAfter(box)
+      const right = box.getBoundingClientRect().right
+      if ([...range.getClientRects()].some((r) => r.width > 0 && r.left < right - 1))
+        found.push(`gateway-switching: the text of ${box.id} goes under its box at ${w} px (133.28)`)
+    }
+    if (w >= 720)
+      for (const p of title.parentElement.querySelectorAll('fieldset.field ~ p.intro, fieldset.field ~ p.notice')) {
+        if (!(title.compareDocumentPosition(p) & Node.DOCUMENT_POSITION_FOLLOWING) || p === title.nextElementSibling) continue
+        if (p.closest('.section-end') || !p.checkVisibility()) continue
+        if (Math.abs(p.getBoundingClientRect().left - port.getBoundingClientRect().left) > 1)
+          found.push(`gateway-switching: "${p.textContent.slice(0, 30)}" is not in the control column at ${w} px (133.27)`)
+      }
+    return found
+  }, width)
+}
+
 /** Brief 123 SL123.13: at 320 px the client base URL's port is on one line. */
 async function gatewayUrlPort(page, width) {
   if (width > 320) return []
@@ -10312,47 +10582,59 @@ async function gatewayUrlPort(page, width) {
  *  an open confirm row spanning the table with its question wrapping inside
  *  the box. At 1280 px: the columns shown, the created line hidden, the date
  *  and the account name each on one line. */
-async function gatewayRoutes(page) {
-  return page.evaluate(() => {
+async function gatewayTree(page, width) {
+  return page.evaluate((w) => {
     const found = []
-    // 111 GS111.11 (pitfall 86c): the list box and the section never scroll sideways.
+    // Brief 132 section 7 (LT4a): the tree of Settings > Gateway.
     const section = document.querySelector('#gateway-routes')
-    if (section === null) return ['gateway-routes: no section#gateway-routes']
-    for (const box of section.querySelectorAll('ul.gateway-routes')) {
-      if (box.scrollWidth > box.clientWidth)
-        found.push(`gateway-routes: the list is ${box.scrollWidth} px, its box ${box.clientWidth} px (111 GS111.11)`)
+    if (section === null) return ['gateway-tree: no section#gateway-routes']
+    const tree = section.querySelector('.gateway-tree')
+    for (const box of [section, tree, ...section.querySelectorAll('li.gateway-leaf')]) {
+      if (box !== null && box.scrollWidth > box.clientWidth)
+        found.push(`gateway-tree: ${box.className || box.id} is ${box.scrollWidth} px, its box ${box.clientWidth} px (132 LT132.10)`)
     }
-    if (section.scrollWidth > section.clientWidth)
-      found.push(`gateway-routes: the section is ${section.scrollWidth} px, its box ${section.clientWidth} px (111 GS111.11)`)
-    for (const head of section.querySelectorAll('.gateway-routes-head')) {
-      const name = head.querySelector('.mono')
-      const word = head.querySelector('.gateway-routes-available')
-      if (name === null || word === null) continue
-      const a = name.getBoundingClientRect()
-      const b = word.getBoundingClientRect()
-      const oneLine = b.top < a.bottom && a.top < b.bottom
-      if (oneLine && Math.abs(a.top + a.height / 2 - (b.top + b.height / 2)) > 1)
-        found.push('gateway-routes: the name and the word are not centred on their line (111 GS111.11)')
-    }
-    // 111 GS111.7: each instance link is at least 24 by 24 px (2.5.8).
-    for (const a of section.querySelectorAll('ul.gateway-routes a')) {
+    for (const a of section.querySelectorAll('.gateway-tree a')) {
       const r = a.getBoundingClientRect()
       if (r.height < 24 || r.width < 24)
-        found.push(`gateway-routes: a link is ${Math.round(r.width)} x ${Math.round(r.height)} px (111 GS111.7)`)
+        found.push(`gateway-tree: a link is ${Math.round(r.width)} x ${Math.round(r.height)} px (132 LT132.10)`)
     }
-    // 124 GS124.3: 24 px from the live line to the first path heading, while
-    // neither region between them holds a line.
-    const live = section.querySelector('.gateway-routes-live')
-    const h3 = section.querySelector('h3')
-    const quiet = [...section.querySelectorAll('.stale-state, #gateway-routes-status')]
-      .every((el) => el.textContent === '')
-    if (live !== null && h3 !== null && quiet) {
-      const gap = h3.getBoundingClientRect().top - live.getBoundingClientRect().bottom
-      if (Math.abs(gap - 24) > 1)
-        found.push(`gateway-routes: ${Math.round(gap)} px above the path heading, not 24 (124 GS124.3)`)
+    if (tree === null) return found
+    const rights = [...tree.querySelectorAll('li.gateway-leaf .gateway-serving')].map((e) => e.getBoundingClientRect().right)
+    if (w >= 1280 && rights.length > 0 && Math.max(...rights) - Math.min(...rights) > 1)
+      found.push('gateway-tree: the right edges of the numbers differ (132 section 7)')
+    const svg = tree.querySelector('svg.gateway-lines')
+    const origin = svg.getBoundingClientRect()
+    const ends = [...svg.querySelectorAll('path.gateway-line')]
+      .filter((p) => p.getAttribute('d'))
+      .map((p) => {
+        const end = p.getPointAtLength(p.getTotalLength())
+        return [origin.left + end.x, origin.top + end.y]
+      })
+    for (const leaf of tree.querySelectorAll('li.gateway-leaf')) {
+      const r = leaf.getBoundingClientRect()
+      const mid = r.top + r.height / 2
+      if (!ends.some(([x, y]) => Math.abs(x - r.left) <= 1 && Math.abs(y - mid) <= 1))
+        found.push('gateway-tree: no line ends at the left edge of a row, at half its height (132 LT132.9)')
+      if (w < 1280) continue
+      // 64 px only with the name on one line (the long names wrap).
+      const named = leaf.querySelector('.gateway-leaf-name')
+      const oneLine = named !== null && named.getBoundingClientRect().height < 2 * parseFloat(getComputedStyle(named).fontSize)
+      if (oneLine && leaf.querySelector('.gateway-routes-reason') === null && Math.abs(r.height - 64) > 2)
+        found.push(`gateway-tree: a row with no reason is ${Math.round(r.height)} px high, not 64 (132 LT132.10)`)
+      const middle = (e) => {
+        const b = e.getBoundingClientRect()
+        return b.top + b.height / 2
+      }
+      const name = leaf.querySelector('.gateway-leaf-name')
+      const state = leaf.querySelector('.gateway-leaf-state')
+      if (name !== null && state !== null && Math.abs(middle(name) - middle(state)) > 1)
+        found.push('gateway-tree: the name and the state are not centred on one line (132 section 7)')
+      for (const part of leaf.querySelectorAll('.gateway-chips, .gateway-serving'))
+        if (name !== null && part.textContent !== '' && Math.abs(middle(name) - middle(part)) > 1)
+          found.push(`gateway-tree: ${part.className} is not centred on the name's line (132 section 7)`)
     }
     return found
-  })
+  }, width)
 }
 
 async function gatewayKeysTable(page, width) {
@@ -12021,8 +12303,9 @@ const PROBES = {
   'gateway-key-panel': gatewayKeyPanel,
   'gateway-keys-table': gatewayKeysTable,
   'gateway-section-end': gatewaySectionEnd,
+  'gateway-switching': gatewaySwitching,
   'gateway-url-port': gatewayUrlPort,
-  'gateway-routes': gatewayRoutes,
+  'gateway-tree': gatewayTree,
   'draft-rows': draftRows,
   'ngram': ngramCard,
   'draft-quants': draftQuants,
@@ -12115,7 +12398,7 @@ async function load(page, state, base) {
   const wanted = size && size.width === 320 && state.narrowHeight ? state.narrowHeight : HEIGHT
   if (size && size.height !== wanted) await page.setViewportSize({ width: size.width, height: wanted })
   for (const q of [
-    'session=admin&list=one&tags=few&load=fast&node=ok&hf=none&hffiles=ok&hfsearch=ok&files=few&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&edevice=keep&failure=none&settings=ok&settingsput=none&ifaces=ok&gatewayput=none&names=ok&pname=short&unfitname=short&conflict=0&moved=0&main=file&projector=rows&draft=file&ple=0&mtp=0&draftput=none&draftlist=none&spec=default&specput=0&allreduce=default&ifname=none&downloads=none&linked=none&origin=none&dlpost=accept&dlread=none&restart2=0&gwkeys=two&gwroutes=two&gwlive=none&stale=off&gwopen=no&gwrow=default&ram=ok&metrics=live&gqput=none&logs=lines&logstream=lines&history=ok&sensors=ok&shadows=none&ename=ok&rfail=0&strataactive=0&copygone=0&inst=active&iprofile=default&key=withheld&pool=short&placement=default&removable=0&unfit=0&disabled=none&enable=ok&engines=one&instengine=llama.cpp&strpack=set&stratacfg=none&stratasplit=none&stratashape=none&scan=ready&arch=known&modelpool=rows&discard=ok&copy=none&sharedfile=none&stratamodels=none&strbuilds=one&twoforms=off&dput=off&turns=none&siblings=0&pickread=ok&same=ok',
+    'session=admin&list=one&tags=few&load=fast&node=ok&hf=none&hffiles=ok&hfsearch=ok&files=few&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&edevice=keep&failure=none&settings=ok&settingsput=none&ifaces=ok&gatewayput=none&names=ok&pname=short&unfitname=short&conflict=0&moved=0&main=file&projector=rows&draft=file&ple=0&mtp=0&draftput=none&draftlist=none&spec=default&specput=0&allreduce=default&ifname=none&downloads=none&linked=none&origin=none&dlpost=accept&dlread=none&restart2=0&gwkeys=two&gwroutes=two&traffic=idle&gwlive=none&stale=off&gwopen=no&gwrow=default&ram=ok&metrics=live&gqput=none&logs=lines&logstream=lines&history=ok&sensors=ok&shadows=none&ename=ok&rfail=0&strataactive=0&copygone=0&inst=active&iprofile=default&key=withheld&pool=short&placement=default&removable=0&unfit=0&disabled=none&enable=ok&engines=one&instengine=llama.cpp&strpack=set&stratacfg=none&stratasplit=none&stratashape=none&scan=ready&arch=known&modelpool=rows&discard=ok&copy=none&sharedfile=none&stratamodels=none&strbuilds=one&twoforms=off&dput=off&turns=none&siblings=0&pickread=ok&same=ok',
     state.set,
   ]) {
     const res = await fetch(`${base}/__set?${q}`)
@@ -12142,10 +12425,37 @@ async function load(page, state, base) {
   // A `hold` state: the stub keeps its reads open for seconds, so the network
   // never goes idle and 'networkidle' would only end at the navigation timeout.
   // The page is at rest once it is parsed: its skeleton is the state to read.
-  await page.goto(`${pageBase(base, state)}${state.hash}`, {
-    waitUntil: state.hold === true ? 'domcontentloaded' : 'networkidle',
-  })
+  const url = `${pageBase(base, state)}${state.hash}`
+  if (state.hold !== true && state.hash.startsWith('#/settings/gateway')) await gotoBesideStream(page, url)
+  else await page.goto(url, { waitUntil: state.hold === true ? 'domcontentloaded' : 'networkidle' })
   return found
+}
+
+/** 'networkidle' for the Gateway page, whose live stream (brief 132) stays
+ *  open: 500 ms with no other request under way. */
+async function gotoBesideStream(page, url) {
+  const open = new Set()
+  const started = (r) => {
+    if (!r.url().endsWith('/api/gateway/traffic')) open.add(r)
+  }
+  const ended = (r) => open.delete(r)
+  page.on('request', started)
+  page.on('requestfinished', ended)
+  page.on('requestfailed', ended)
+  try {
+    await page.goto(url, { waitUntil: 'load' })
+    const end = Date.now() + 30_000
+    let quiet = Date.now()
+    while (Date.now() - quiet < 500) {
+      if (open.size > 0) quiet = Date.now()
+      if (Date.now() > end) throw new Error(`${url}: requests still open after 30 s`)
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    }
+  } finally {
+    page.off('request', started)
+    page.off('requestfinished', ended)
+    page.off('requestfailed', ended)
+  }
 }
 
 /** A state with `host` opens under pai.test, a name that resolves nowhere: the

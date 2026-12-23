@@ -252,7 +252,9 @@ Client base URL follows the row's `urls`.
   group (question `bind-public-question`, verbs `bind-confirm-save` and `confirm-cancel`, focus on
   Cancel) with the Notice `bind-public-gateway` naming `2001:db8::7`; nothing is sent until the verb;
   Cancel or Escape closes it and returns the focus to Save. Choosing All on that machine asks the
-  same. A choice of localhost alone or of a private-only interface saves at once.
+  same. A choice of localhost alone or of a private-only interface saves at once. Only a changed
+  Bind or Port asks (brief 133, 133.26): a Save that leaves the address alone sends at once, even on
+  a public address.
 - **BC.9** After a 204 the section reads `/api/settings` again and says
   `settings-gateway-bind-saved-restarting` (unit `active`, `activating` or `reloading`) or
   `settings-gateway-bind-saved-stopped`, args port and choice words, in its `role="status"` line.

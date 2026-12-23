@@ -303,7 +303,7 @@ intro and its other sections unchanged.
   Error); the section's alert says `save-invalid`; nothing is sent
   ([3.3.1](https://www.w3.org/TR/WCAG22/#error-identification),
   [3.3.3](https://www.w3.org/TR/WCAG22/#error-suggestion)). Then the public-address confirm of 66a
-  when the choice includes one (its verb `settings-gateway-confirm-save`), else the send.
+  when the choice includes one and the address changed (133.26; its verb `settings-gateway-confirm-save`), else the send.
 - **68 GQ.7, saving and saved.** While the PUT runs: status `save-saving`, Save `aria-disabled`, the
   controls editable, the page's poll paused (an action of the page, 59 GL.3). A 204: the page reads
   `GET /api/settings` once; the read's row and revision become the base (the section turns clean), the

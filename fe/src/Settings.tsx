@@ -77,6 +77,13 @@ const REASONS: Record<string, (args: string[]) => string> = {
   'node-file-unreadable': (args) => t('api-node-file-unreadable', ...args),
   'node-models-dir-refused': (args) =>
     t('api-node-models-dir-refused', ...args),
+  'session-idle-invalid': (args) => t('settings-session-refused', ...args),
+}
+
+/** A default box's label that says the default (brief 133): the figure and its
+ * unit, `default (15 min)`. */
+export function defaultIs(figure: string, unit: string): string {
+  return t('settings-default-is', `${figure} ${unit}`)
 }
 
 function reasonText({ key, args }: { key: string; args: string[] }): string {

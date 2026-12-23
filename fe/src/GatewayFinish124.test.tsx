@@ -1,11 +1,10 @@
 // fe/src/GatewayFinish124.test.tsx
 // Brief 124 (fe/briefs/124-gateway-synopsis-finish.md): the gateway page
 // finished. "124 GS124.n" is the brief's criterion n. The rest of the brief is
-// pinned by the tests it amends: GS124.1, .2 and .4 in
-// GatewaySynopsis111.test.tsx, GS124.5 in the *Stale63 tests; GS124.8 is Rust.
+// pinned by the tests it amends: GS124.4 in GatewaySynopsis111.test.tsx,
+// GS124.5 in the *Stale63 tests; GS124.8 is Rust. GS124.1 to .3 went with the
+// list (brief 132 LT4a).
 // Geometry, contrast and the wrap (section 7) are the UX check's.
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
 import {
   act,
   cleanup,
@@ -46,7 +45,7 @@ const ROUTES_BODY = {
   paths: [
     {
       path: '/v1',
-      endpoints: ['/v1/models'],
+      endpoints: ['/v1/chat/completions'],
       models: [
         {
           name: 'Swift',
@@ -61,6 +60,7 @@ const ROUTES_BODY = {
               health: 'up',
               listed: true,
               routed: true,
+              endpoints: ['/v1/chat/completions'],
             },
           ],
         },
@@ -156,7 +156,7 @@ test('124 GS124.7b: an unreadable gateway.ini keeps the page: Switch, state, Mod
   }) as HTMLInputElement
   expect(sw.checked).toBe(true)
   expect(main.querySelector('#settings-gateway-state')).not.toBeNull()
-  expect(main.querySelector('#gateway-routes ul.gateway-routes')).not.toBeNull()
+  expect(main.querySelector('#gateway-routes .gateway-board')).not.toBeNull()
   expect(
     within(main).getByRole('heading', {
       level: 2,
@@ -337,62 +337,5 @@ test('124 GS124.6: On again and the read fails: the line comes then, with the mo
   await settle()
   expect(staleOf().querySelector('time')?.getAttribute('datetime')).toBe(
     answered,
-  )
-})
-
-// ── GS124.1 to GS124.3: the sheet, as text ──────────────────────────────
-
-/** The declarations of every rule whose selector list holds `selector`. */
-function declarations(selector: string): string {
-  const css = readFileSync(
-    join(import.meta.dirname, 'index.css'),
-    'utf8',
-  ).replace(/\/\*[\s\S]*?\*\//g, '')
-  return Array.from(css.matchAll(/([^{}]+)\{([^{}]*)\}/g))
-    .filter((m) =>
-      m[1]!
-        .split(',')
-        .map((s) => s.trim())
-        .includes(selector),
-    )
-    .map((m) => m[2]!)
-    .join('\n')
-}
-
-test('124 GS124.1: the endpoints paragraph is small and muted, its code too', () => {
-  const p = declarations('.gateway-routes-endpoints')
-  expect(p).toMatch(/font-size:\s*var\(--fs-sm\)/)
-  expect(p).toMatch(/(^|[\s;])color:\s*var\(--muted\)/)
-  const code = declarations('.gateway-routes-endpoints code')
-  expect(code).not.toMatch(/font-size:(?!\s*(inherit|var\(--fs-sm\)))/)
-  expect(code).not.toMatch(/(^|[\s;])color:(?!\s*(inherit|var\(--muted\)))/)
-})
-
-test('124 GS124.2: the instances list has the class rules: space above, no markers, its lines as before', () => {
-  const list = '.gateway-routes-instances'
-  const ul = declarations(list) + declarations(`ul${list}`)
-  expect(ul).toMatch(
-    /margin-top:\s*var\(--space-1\)|margin:\s*var\(--space-1\) 0 0/,
-  )
-  expect(ul).toMatch(/list-style:\s*none/)
-  expect(ul).toMatch(/padding:\s*0/)
-  expect(declarations(`${list} > li`)).toMatch(/display:\s*flex/)
-  expect(declarations(`${list} > li + li`)).toMatch(
-    /margin-top:\s*var\(--space-1\)/,
-  )
-  expect(declarations(`${list} a`)).toMatch(/min-height:\s*24px/)
-  const css = readFileSync(join(import.meta.dirname, 'index.css'), 'utf8')
-  expect(css).not.toContain('.gateway-routes-by')
-})
-
-test('124 GS124.3: 24 px above each path heading, by the class its h3 carries', async () => {
-  const { main } = await arrive({
-    settings: ON,
-    gatewayRoutes: () => reply(200, ROUTES_BODY),
-  })
-  const h3 = await within(main).findByRole('heading', { level: 3 })
-  expect(h3.classList.contains('gateway-routes-path')).toBe(true)
-  expect(declarations('.gateway-routes-path')).toMatch(
-    /margin-top:\s*var\(--space-5\)|margin:\s*var\(--space-5\) /,
   )
 })

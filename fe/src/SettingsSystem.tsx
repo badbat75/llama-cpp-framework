@@ -5,7 +5,9 @@
 // own through PUT /api/settings/node.models-dir; the section reports its
 // unsaved changes and its sign-in dialog renews the session (65 NS6c.3). On
 // Windows the read's row carries `windows: true` (brief 125): the texts differ
-// and a refusal for the services' read access adds a command to copy.
+// and a refusal for the services' read access adds a command to copy. Beside
+// it, when the read has the row, the session's idle limit (`web.session-idle`,
+// fe/briefs/133, slice 133a).
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { call, isRecord } from './api.ts'
@@ -14,19 +16,42 @@ import { useNames } from './names.ts'
 import { modelProfileHref } from './route.ts'
 import { useDirtyReport, useWarnOnLeave } from './SaveBar.tsx'
 import { SaveSection } from './SaveSection.tsx'
-import { settingIn, SettingsPage, type Setting } from './Settings.tsx'
+import {
+  defaultIs,
+  settingIn,
+  SettingsPage,
+  type Setting,
+} from './Settings.tsx'
 import type { Session, SignedOut } from './session.ts'
 import { t } from './strings.ts'
 import { LogLink } from './WindowLink.tsx'
 
-type System = { modelsDir: Setting }
+/** `session` is null when the read has no row (an older manager). */
+type System = { modelsDir: Setting; session: Setting | null }
 
 /** `settings` read into the page's shape, null when `node.models-dir` is
- * missing or malformed (the other settings are not shown here). */
+ * missing or malformed, or `web.session-idle` is there and malformed (the other
+ * settings are not shown here). */
 function systemIn(body: unknown): System | null {
   if (!isRecord(body) || !isRecord(body.settings)) return null
   const modelsDir = settingIn(body.settings['node.models-dir'])
-  return modelsDir === null ? null : { modelsDir }
+  const idle = body.settings['web.session-idle']
+  const session = idle === undefined ? null : settingIn(idle)
+  if (idle !== undefined && session === null) return null
+  return modelsDir === null ? null : { modelsDir, session }
+}
+
+/** The bounds of the session's idle limit, and the length above which the page
+ * warns, in minutes (brief 133.3, 133.8). */
+const IDLE_MIN = 15
+const IDLE_MAX = 1440
+const IDLE_LONG = 60
+
+/** `text` as a number of minutes within the bounds, null when it is not one. */
+function idleMinutes(text: string): number | null {
+  const s = text.trim()
+  const n = Number(s)
+  return /^\d+$/.test(s) && n >= IDLE_MIN && n <= IDLE_MAX ? n : null
 }
 
 /** A sentence of the strings file with one or more of its placeholders shown
@@ -248,6 +273,51 @@ function GrantCommand({ folder }: { folder: string }) {
   )
 }
 
+/** The session's idle limit (brief 133, slice 133a). */
+function SessionTimeout({
+  setting,
+  onSignedOut,
+  onRenewed,
+  onDirtyChange,
+}: {
+  setting: Setting
+  onSignedOut: (reason: SignedOut) => void
+  onRenewed: (session: Session) => boolean
+  onDirtyChange: (dirty: boolean) => void
+}) {
+  return (
+    <SaveSection
+      id="settings-session"
+      setting={setting}
+      title={t('settings-session-title')}
+      intro={t('settings-session-intro')}
+      label={t('settings-session-label')}
+      hint={t('settings-session-hint')}
+      unit="min"
+      box={defaultIs(setting.default ?? '', 'min')}
+      check={(value) =>
+        idleMinutes(value) === null
+          ? t('field-error-number', `${IDLE_MIN}`, `${IDLE_MAX}`)
+          : null
+      }
+      warning={(text) =>
+        (idleMinutes(text) ?? 0) > IDLE_LONG ? t('settings-session-long') : null
+      }
+      save={t('settings-session-save')}
+      name="web.session-idle"
+      saved={(effective) => t('settings-session-saved', effective)}
+      refusals={(key, args) =>
+        key === 'session-idle-invalid'
+          ? t('api-session-idle-invalid', ...args)
+          : t('api-other', key)
+      }
+      onSignedOut={onSignedOut}
+      onRenewed={onRenewed}
+      onDirtyChange={onDirtyChange}
+    />
+  )
+}
+
 /** The manager's and the web service's logs (brief 129, LW129.7). */
 function Logs() {
   return (
@@ -277,20 +347,24 @@ export default function SettingsSystem({
   /** The section's sign-in dialog: the app's answer, false for another user
    * (65 NS6c.8). */
   onRenewed: (session: Session) => boolean
-  /** The section's unsaved changes, said to the app (65 NS6c.3). */
+  /** The sections' unsaved changes, said to the app (65 NS6c.3). */
   onDirty: (dirty: boolean) => void
 }) {
-  const [dirty, setDirty] = useState(false)
+  const [folderDirty, setFolderDirty] = useState(false)
+  const [sessionDirty, setSessionDirty] = useState(false)
+  // One guard for the two sections (brief 133.9).
+  const dirty = folderDirty || sessionDirty
   // A section signed in as another user: the page reads again for the new one
-  // (65 NS6c.8), the key remounting the read. The section's unsaved changes go
-  // with the old page, so the flag resets here.
+  // (65 NS6c.8), the key remounting the read. The sections' unsaved changes go
+  // with the old page, so the flags reset here.
   const [reads, setReads] = useState(0)
   useWarnOnLeave(dirty)
   useDirtyReport(dirty, onDirty)
   const renewed = (session: Session): boolean => {
     const kept = onRenewed(session)
     if (!kept) {
-      setDirty(false)
+      setFolderDirty(false)
+      setSessionDirty(false)
       setReads((n) => n + 1)
     }
     return kept
@@ -306,67 +380,77 @@ export default function SettingsSystem({
       {(system) => {
         const windows = system.modelsDir.windows === true
         return (
-          <SaveSection
-            id="settings-models-dir"
-            setting={system.modelsDir}
-            title={t('settings-models-dir-title')}
-            intro={
-              windows
-                ? t('settings-models-dir-intro-windows')
-                : t('settings-models-dir-intro')
-            }
-            label={t('settings-folder')}
-            save={t('settings-models-dir-save')}
-            name="node.models-dir"
-            note={
-              windows
-                ? t('settings-models-dir-note-windows')
-                : t('settings-models-dir-note')
-            }
-            saved={(effective) => (
-              <Filled
-                template={
-                  windows
-                    ? t('settings-models-dir-saved-windows', '{0}')
-                    : t('settings-models-dir-saved', '{0}')
-                }
-                args={[effective]}
-                mono={[0]}
+          <>
+            <SaveSection
+              id="settings-models-dir"
+              setting={system.modelsDir}
+              title={t('settings-models-dir-title')}
+              intro={
+                windows
+                  ? t('settings-models-dir-intro-windows')
+                  : t('settings-models-dir-intro')
+              }
+              label={t('settings-folder')}
+              save={t('settings-models-dir-save')}
+              name="node.models-dir"
+              note={
+                windows
+                  ? t('settings-models-dir-note-windows')
+                  : t('settings-models-dir-note')
+              }
+              saved={(effective) => (
+                <Filled
+                  template={
+                    windows
+                      ? t('settings-models-dir-saved-windows', '{0}')
+                      : t('settings-models-dir-saved', '{0}')
+                  }
+                  args={[effective]}
+                  mono={[0]}
+                />
+              )}
+              refusals={(key, args) => modelsDirRefusal(windows, key, args)}
+              afterError={(key, args) =>
+                key === 'node-models-dir-services-no-read' ? (
+                  <GrantCommand folder={args[0] ?? ''} />
+                ) : null
+              }
+              busy409={{
+                key: 'node-models-dir-busy',
+                // A new tab: the typed folder is unsaved and the page stays
+                // (brief 123a).
+                text: (
+                  <Filled
+                    template={t('api-node-models-dir-busy', '{0}')}
+                    args={[
+                      <a
+                        href="#/profiles/model"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        {t('nav-model-profiles')}
+                      </a>,
+                    ]}
+                    mono={[]}
+                  />
+                ),
+              }}
+              below={(effective) => (
+                <OutsideLine folder={effective} windows={windows} />
+              )}
+              onSignedOut={onSignedOut}
+              onRenewed={renewed}
+              onDirtyChange={setFolderDirty}
+            />
+            {system.session !== null && (
+              <SessionTimeout
+                setting={system.session}
+                onSignedOut={onSignedOut}
+                onRenewed={renewed}
+                onDirtyChange={setSessionDirty}
               />
             )}
-            refusals={(key, args) => modelsDirRefusal(windows, key, args)}
-            afterError={(key, args) =>
-              key === 'node-models-dir-services-no-read' ? (
-                <GrantCommand folder={args[0] ?? ''} />
-              ) : null
-            }
-            busy409={{
-              key: 'node-models-dir-busy',
-              // A new tab: the typed folder is unsaved and the page stays
-              // (brief 123a).
-              text: (
-                <Filled
-                  template={t('api-node-models-dir-busy', '{0}')}
-                  args={[
-                    <a
-                      href="#/profiles/model"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                    >
-                      {t('nav-model-profiles')}
-                    </a>,
-                  ]}
-                  mono={[]}
-                />
-              ),
-            }}
-            below={(effective) => (
-              <OutsideLine folder={effective} windows={windows} />
-            )}
-            onSignedOut={onSignedOut}
-            onRenewed={renewed}
-            onDirtyChange={setDirty}
-          />
+          </>
         )
       }}
     </SettingsPage>

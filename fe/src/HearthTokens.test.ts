@@ -792,6 +792,11 @@ test('H1a.12 guard: the sizes that moved are the controls, and H2a draws with th
     ).toBeGreaterThanOrEqual(24)
   const rest = sizes.filter(
     (s) =>
+      // Brief 132: the tree's sizes are pinned by the cascade
+      // (GatewayTree132.test.tsx, LT132.10).
+      !/\.gateway-(board|tree|node|path|leaf)|\.gateway-routes-reason/.test(
+        s,
+      ) &&
       !/\bblocks\b/.test(s) &&
       !/^input\[type='checkbox'\]: /.test(s) &&
       !/\.ot-|tensor|placement/.test(s) &&
@@ -1018,10 +1023,6 @@ test('H1a.12 guard: the sizes that moved are the controls, and H2a draws with th
     '.node-history-figures > summary: min-height: 24px',
     // Brief 107a (107.2): the switch hint of the prepare card shrinks to its row.
     '.strata-prepare .field-control > p: min-width: 0',
-    // Brief 111 (GS111.6, GS111.7): the model name and the reason shrink to the row, the instance link keeps 24px.
-    '.gateway-routes-head .mono: min-width: 0',
-    '.gateway-routes-instances a: min-height: 24px',
-    '.gateway-routes-reason: min-width: 0',
     // Brief 16, slice 17e (17e.4, the 17e check) reserved a line for the
     // section's status so the table under it would not jump; the 17e amendment
     // 17e.12 moved that status AFTER the table and took the `min-height` away,

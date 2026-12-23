@@ -529,6 +529,11 @@ test('1a strings: en_US.json holds the English the brief gives (section 5.5)', (
   // RowDelete.tsx for every list (the Server page's model list, which showed
   // the On/Off word, left with brief 26.13).
   const removed = [
+    // Brief 132 (LT4a): the Models offered list's words.
+    'gateway-routes-endpoints',
+    'gateway-routes-available',
+    'gateway-routes-unavailable',
+    'gateway-routes-served-by',
     // Brief 129: the Logs menu, its picker, the filter's hint and the two
     // words of a Follow that gave up.
     'nav-logs',

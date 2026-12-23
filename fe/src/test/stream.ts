@@ -12,6 +12,11 @@ export function linesEvent(
   return `event: lines\n${head}data: ${JSON.stringify({ lines })}\n\n`
 }
 
+/** The wire of one `traffic` event of the gateway's live traffic (brief 132). */
+export function trafficEvent(frame: unknown): string {
+  return `event: traffic\ndata: ${JSON.stringify(frame)}\n\n`
+}
+
 export const GAP_EVENT = 'event: gap\ndata: {}\n\n'
 export const HEARTBEAT = ': heartbeat\n\n'
 export const RESTARTED_EVENT = 'event: restarted\ndata: {}\n\n'

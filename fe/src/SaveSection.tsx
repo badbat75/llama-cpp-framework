@@ -5,13 +5,16 @@
 // What the models folder's save needs the range's does not is optional, so the
 // range renders and behaves as today: a note after the field's notes (65
 // decision 2), the saved sentence (65 NS6c.4), the refusal texts of one key set
-// (NS6c.5) and the busy 409 that is not the clash (65 decision 5). The web UI's
+// (NS6c.5) and the busy 409 that is not the clash (65 decision 5). So is what
+// the System page's session timeout needs (brief 133): the hint, a numeric input
+// with its unit, the box's text, the page's own check and a warning. The web UI's
 // section was a default box field until brief 66 (slice 66b) gave it the Bind
 // choice; it is WebBindSection's own now.
 import { useEffect, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { apiError, call, isRecord, sessionRevoked, type Reply } from './api.ts'
 import { DefaultBoxField } from './Field.tsx'
+import { Icon } from './Icon.tsx'
 import { Notes, settingIn, type Setting } from './Settings.tsx'
 import type { Session, SignedOut } from './session.ts'
 import { SignInDialog, useSignInDialog } from './SignIn.tsx'
@@ -80,6 +83,11 @@ export function SaveSection({
   title,
   intro,
   label,
+  hint,
+  unit,
+  box,
+  check,
+  warning,
   save,
   name,
   note,
@@ -99,6 +107,18 @@ export function SaveSection({
   title: string
   intro: string
   label: string
+  /** The field's About hint. */
+  hint?: string
+  /** The unit of a number: the input takes the numeric keyboard with it. */
+  unit?: string
+  /** The default box's text. Absent: `default`. */
+  box?: string
+  /** The page's check of a typed value, after the empty one: the error text,
+   * or null when the value is sent (brief 133.3). */
+  check?: (value: string) => string | null
+  /** A warning about the value the input shows, null for none: a Notice under
+   * the field that blocks nothing (brief 133.8). */
+  warning?: (text: string) => string | null
   /** The Save button's text. */
   save: string
   /** The setting's name, the PUT's last part and the read's row key. */
@@ -314,14 +334,22 @@ export function SaveSection({
     ask.close(`${id}-save`)
   }
 
+  const text = ticked ? (row.default ?? '') : held
+  const warned = warning?.(text) ?? null
+
   const saveNow = async () => {
     if (busy || !dirty) return
     const value = ticked ? '' : held.trim()
     // Ticked, the empty string is the value to send (the manager removes the
     // line); only an unticked empty text is the page's one check (NS4c.4).
-    if (!ticked && value === '') {
+    const invalid = ticked
+      ? null
+      : value === ''
+        ? t('settings-error-empty')
+        : (check?.(value) ?? null)
+    if (invalid !== null) {
       // The words are in the DOM, and mark the input, before the focus lands.
-      flushSync(() => setError(t('settings-error-empty')))
+      flushSync(() => setError(invalid))
       document.getElementById(`${id}-control`)?.focus()
       return
     }
@@ -385,11 +413,14 @@ export function SaveSection({
       <DefaultBoxField
         id={id}
         label={label}
+        hint={hint}
+        unit={unit}
+        numeric={unit !== undefined}
         error={error ?? undefined}
         errorAlert
-        box={t('field-default')}
+        box={box ?? t('field-default')}
         ticked={ticked}
-        text={ticked ? (row.default ?? '') : held}
+        text={text}
         elsewhere={
           clash !== null && dirty
             ? {
@@ -401,11 +432,23 @@ export function SaveSection({
         }
         onTick={(ticked) => edit({ ticked })}
         onText={(text) => edit({ text })}
-        sectionNoteId={note !== undefined ? `${id}-note` : undefined}
+        sectionNoteId={
+          note !== undefined
+            ? `${id}-note`
+            : warned !== null
+              ? `${id}-warning`
+              : undefined
+        }
         after={
           <>
             {extra}
             <Notes setting={row} dirty={dirty} />
+            {warned !== null && (
+              <p className="notice" id={`${id}-warning`}>
+                <Icon name="triangle-alert" />
+                <span>{warned}</span>
+              </p>
+            )}
             {note !== undefined && (
               <p className="intro" id={`${id}-note`}>
                 {note}

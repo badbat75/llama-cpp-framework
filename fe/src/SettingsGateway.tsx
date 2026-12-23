@@ -333,7 +333,7 @@ function GatewayBody({
   // The write or its follow-up runs: the Switch is aria-disabled meanwhile.
   const [busy, setBusy] = useState(false)
   // Whether an action of the page holds the poll (the Switch write, the
-  // keys card, the section's save): the Models offered section sends no read
+  // keys card, the section's save): the Live traffic section sends no read
   // meanwhile and reads at once when it ends (111b GS111.13).
   const [hold, setHold] = useState(false)
   const [status, setStatus] = useState('')
@@ -1220,7 +1220,7 @@ export default function SettingsGateway({
   onRenewed,
   onDirty,
 }: {
-  /** The app's instance list, for Models offered (brief 127). */
+  /** The app's instance list, for Live traffic (brief 127). */
   store: InstancesStore
   /** Raised when the read answers 401, the session being gone, or 403, the
    * manager refusing its user. */

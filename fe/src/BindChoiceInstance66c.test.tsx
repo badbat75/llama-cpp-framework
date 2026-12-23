@@ -712,7 +712,10 @@ test('66c BI.12: Read again reads the list and puts the focus on the first enabl
   await address.findByText(en('bind-read-failed'))
   press(address.getByRole('button', { name: en('bind-read-again') }))
   await waitFor(() => expect(descOf(box('eno1'))).toBe('192.168.50.210'))
-  expect(document.activeElement, 'focus').toBe(box('localhost'))
+  // The page focuses in an effect of that render, which drops the button first.
+  await waitFor(() =>
+    expect(document.activeElement, 'focus').toBe(box('localhost')),
+  )
 })
 
 // ── BI.11: the address links ────────────────────────────────────────────

@@ -1841,6 +1841,16 @@ table.used-by {
     background: CanvasText;
   }
 
+  /* The tree's lines (brief 132 LT132.10): an svg stroke keeps its author
+     colour here. */
+  .gateway-tree .gateway-lines .gateway-line {
+    stroke: CanvasText;
+  }
+  .gateway-chips [data-kind] > svg,
+  .gateway-legend [data-kind] > svg {
+    color: CanvasText;
+  }
+
   /* The search icon's --muted tint (08-hearth-h8-icons.md H8b.4): the tint is a
      colour of its own, so an svg keeps it there (the UA's preserve-parent-color,
      brief 07 section 0) and the icon reads as a smudge over the system field.
@@ -2275,6 +2285,15 @@ fieldset.field > .notice + .section-save {
   margin-top: var(--space-1);
 }
 
+/* The fold of a form's rarely changed fields (brief 133.27). */
+details:has(> fieldset.field) > summary {
+  margin-top: var(--space-4);
+}
+
+details:has(> fieldset.field) + .section-end {
+  margin-top: var(--space-4);
+}
+
 /* The instance page's address link (23 A4.1, 24 A4b R5): a URL has no break
    point, so the link breaks inside the row at 320 px (1.4.10), and the row
    centers it on the 40 px Copy button beside it. */
@@ -2482,6 +2501,7 @@ fieldset.field > .notice + .section-save {
      they end where the other blocks end (123 SL123.12). */
   fieldset.field + p.intro,
   fieldset.field + p.notice,
+  fieldset.field + p.intro + p.notice,
   .section-end {
     margin-inline-start: calc(min(15.5rem, 45%) + var(--space-4));
     max-width: calc(880px - min(15.5rem, 45%) - var(--space-4));
@@ -6079,7 +6099,7 @@ main:has(> .metric-bar) {
   overflow-wrap: anywhere;
 }
 
-/* The live line of the Models offered section (brief 111b GS111.12): the
+/* The live line of the Live traffic section (brief 111b GS111.12): the
    Updated paragraph and the Live updates Switch, one wrapping flex row. */
 .gateway-routes-live {
   display: flex;
@@ -6093,37 +6113,251 @@ main:has(> .metric-bar) {
   margin: 0;
 }
 
-/* The Models offered section of Settings > Gateway (brief 111 GS111.5 to
-   GS111.7, GS111.11): the list box takes the table box's lift; the head wraps
-   so at 320 px the availability drops under the name; names, endpoints and
-   reasons break instead of scrolling sideways. */
-ul.gateway-routes {
-  list-style: none;
-  margin: var(--space-3) 0 0;
-  padding: 0;
+/* The tree of Live traffic (brief 132 LT132.10): the board is the box the
+   narrow layout asks its width of, with the table box's lift. The nodes and
+   rows cover the lines, which the svg draws behind them. */
+.gateway-board {
+  container-type: inline-size;
+  margin-top: var(--space-3);
   background: var(--bg);
   border-radius: var(--radius-card);
   box-shadow: var(--shadow);
   border: 1px solid transparent;
 }
 
-ul.gateway-routes > li {
-  padding: var(--space-3) var(--space-4);
+.gateway-tree {
+  position: relative;
+  padding: var(--space-5);
 }
 
-ul.gateway-routes > li + li {
-  border-top: 1px solid var(--line);
+.gateway-lines {
+  position: absolute;
+  left: 0;
+  top: 0;
+  overflow: visible;
+  pointer-events: none;
 }
 
-.gateway-routes-head {
+.gateway-line {
+  fill: none;
+  stroke: var(--control);
+  stroke-width: var(--border-w);
+}
+
+.gateway-node,
+.gateway-tree li {
+  position: relative;
+  z-index: 1;
+  background: var(--bg);
+  border: var(--border-w) solid var(--control);
+  border-radius: var(--radius);
+}
+
+.gateway-tree > .gateway-node {
   display: flex;
   flex-wrap: wrap;
-  justify-content: space-between;
   align-items: center;
-  gap: var(--space-1) var(--space-3);
+  gap: 0 14px;
+  width: max-content;
+  max-width: 100%;
+  min-height: 44px;
+  padding: 6px var(--space-3);
 }
 
-.gateway-routes-head .mono {
+.gateway-tree > .gateway-node + .gateway-node {
+  margin-top: 44px;
+}
+
+.gateway-tree > .gateway-path {
+  margin: 22px 0 0 52px;
+}
+
+.gateway-tree > .gateway-node + .gateway-path {
+  margin-top: 28px;
+}
+
+.gateway-path > .gateway-node {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 14px;
+  max-width: 100%;
+  min-height: 38px;
+  padding: 3px var(--space-3);
+  background: var(--surface);
+}
+
+.gateway-path h3,
+.gateway-path p {
+  margin: 0;
+  font-size: var(--fs-md);
+}
+
+.gateway-path > ul {
+  list-style: none;
+  display: grid;
+  gap: var(--space-2);
+  margin: var(--space-2) 0 0 52px;
+  padding: 0;
+}
+
+.gateway-tree li {
+  padding: 7px var(--space-3);
+}
+
+/* Name, state, then from LT4b the chips and the number; who on the second
+   line, which keeps its height. */
+.gateway-tree .gateway-leaf {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 6rem 11.25rem 4.75rem;
+  align-content: center;
+  align-items: center;
+  gap: 0 10px;
+  min-height: 4rem;
+  padding: 5px var(--space-3);
+}
+
+.gateway-tree code {
+  font-weight: 400;
+}
+
+/* A path nothing answers says so in plain text. */
+.gateway-tree li.muted {
+  border: 0;
+  background: none;
+}
+
+.gateway-leaf-name {
+  font-size: var(--fs-md);
+}
+
+.gateway-leaf-state {
+  font-size: var(--fs-sm);
+}
+
+.gateway-leaf-who {
+  grid-column: 1;
+  min-width: 0;
+  min-height: 24px;
+  font-size: var(--fs-sm);
+}
+
+.gateway-leaf-who a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  margin-right: 6px;
+}
+
+/* The words and figures of a frame (brief 132 LT132.17 to LT132.22). */
+.gateway-serving {
+  font-size: var(--fs-sm);
+  white-space: nowrap;
+}
+
+.gateway-serving strong {
+  font-size: var(--fs-md);
+}
+
+.gateway-chips {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) 10px;
+  font-size: var(--fs-sm);
+}
+
+.gateway-chips > span {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-weight: 700;
+}
+
+.gateway-chips > .muted {
+  font-weight: 400;
+}
+
+[data-kind='in'] > svg,
+[data-kind='working'] > svg {
+  color: var(--accent);
+}
+
+[data-kind='out'] > svg {
+  color: var(--success);
+}
+
+[data-kind='waiting'] > svg {
+  color: var(--warning);
+}
+
+.gateway-legend {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  margin: var(--space-2) 0;
+  padding: 0;
+  font-size: var(--fs-sm);
+  color: var(--muted);
+}
+
+.gateway-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.gateway-legend + p {
+  font-size: var(--fs-sm);
+}
+
+.gateway-tree .gateway-leaf > .gateway-chips {
+  grid-column: 3;
+}
+
+.gateway-tree .gateway-leaf > .gateway-serving {
+  grid-column: 4;
+  justify-self: end;
+}
+
+.gateway-leaf-speed {
+  grid-column: 2 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 14px;
+  min-height: 1.55em;
+  font-size: var(--fs-sm);
+}
+
+.gateway-leaf-speed strong {
+  font-variant-numeric: tabular-nums;
+}
+
+/* The still lines that say something (LT132.21). */
+.gateway-tree > .gateway-node[data-state='waiting'],
+.gateway-tree .gateway-leaf[data-state='waiting'] {
+  border-style: dashed;
+  border-color: var(--warning);
+}
+
+.gateway-tree .gateway-leaf[data-state='working'] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.gateway-line[data-state='waiting'] {
+  stroke: var(--warning);
+  stroke-dasharray: 7 6;
+}
+
+.gateway-line[data-state='working'] {
+  stroke-width: 4px;
+}
+
+.gateway-leaf-name,
+.gateway-leaf-who a,
+.gateway-leaf-who .mono,
+.gateway-path h3 code {
   overflow-wrap: anywhere;
   min-width: 0;
 }
@@ -6134,44 +6368,69 @@ ul.gateway-routes > li + li {
   --muted: var(--success);
 }
 
-.gateway-routes-path {
-  margin-top: var(--space-5);
-}
-
-.gateway-routes-instances {
-  list-style: none;
-  margin: var(--space-1) 0 0;
-  padding: 0;
-}
-
-.gateway-routes-instances > li {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-1) var(--space-3);
-}
-
-.gateway-routes-instances > li + li {
-  margin-top: var(--space-1);
-}
-
-.gateway-routes-instances a {
-  display: inline-flex;
-  align-items: center;
-  min-height: 24px;
-  overflow-wrap: anywhere;
-}
-
-.gateway-routes-endpoints {
-  font-size: var(--fs-sm);
-  color: var(--muted);
-}
-
-.gateway-routes-endpoints code {
-  overflow-wrap: anywhere;
-}
-
 .gateway-routes-reason {
+  grid-column: 1 / -1;
   overflow-wrap: anywhere;
   min-width: 0;
+}
+
+/* The board's own width, not the window's: narrow, the row is a wrapping
+   line, each fact on its own. */
+@container (width < 45rem) {
+  .gateway-tree {
+    padding: var(--space-4) 10px;
+  }
+
+  .gateway-tree > .gateway-path {
+    margin-left: 26px;
+  }
+
+  .gateway-path > ul {
+    margin-left: 24px;
+  }
+
+  .gateway-tree .gateway-leaf {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 var(--space-2);
+    padding: 6px 10px;
+  }
+
+  .gateway-leaf-name {
+    order: 1;
+    flex: 1 1 50%;
+  }
+
+  .gateway-leaf-who {
+    order: 3;
+    flex: 1 1 100%;
+  }
+
+  .gateway-leaf-state {
+    order: 4;
+    flex: 1 1 auto;
+  }
+
+  .gateway-tree .gateway-leaf > .gateway-serving {
+    order: 2;
+    align-self: flex-start;
+  }
+
+  .gateway-leaf > .gateway-chips {
+    order: 5;
+  }
+
+  .gateway-leaf-speed {
+    order: 6;
+    flex: 1 1 100%;
+  }
+
+  .gateway-leaf:has(> .gateway-routes-reason) > .gateway-leaf-speed:empty {
+    display: none;
+  }
+
+  .gateway-routes-reason {
+    order: 7;
+    flex: 1 1 100%;
+  }
 }

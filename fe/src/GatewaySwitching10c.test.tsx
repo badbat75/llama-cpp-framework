@@ -1,8 +1,7 @@
 // Brief 127 (fe/briefs/127-engine-switching.md), slice GW10c: the gateway
-// page's Models offered, GW10.19 to GW10.22 and GW10.26. The page runs on a
+// page's Live traffic (brief 132 LT4a: rows of the tree; GW10.19 is LT132.7,
+// pinned in GatewayTree132.test.tsx), GW10.20 to GW10.22 and GW10.26. The page runs on a
 // fake clock installed after the sign-in, as GatewaySynopsisLive111b.test.tsx.
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
 import { act, cleanup, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import App from './App.tsx'
@@ -19,7 +18,6 @@ import {
   type Instance,
   type SettingsBody,
 } from './test/bff.ts'
-import { parts, rulesOf } from './test/css.ts'
 
 beforeEach(() => startAt('#/'))
 
@@ -43,6 +41,7 @@ type Inst = {
   routed: boolean
   startable?: unknown
   switching?: unknown
+  endpoints?: string[]
 }
 
 const inst = (over: Partial<Inst> = {}): Inst => ({
@@ -56,6 +55,7 @@ const inst = (over: Partial<Inst> = {}): Inst => ({
   routed: true,
   startable: false,
   switching: null,
+  endpoints: ['/v1/chat/completions'],
   ...over,
 })
 /** A stopped instance the gateway lists. */
@@ -69,7 +69,7 @@ const model = (name: string, instances: Inst[], available = true): Model => ({
   instances,
 })
 const routes = (...models: Model[]) => ({
-  paths: [{ path: '/v1', endpoints: ['/v1/models'], models }],
+  paths: [{ path: '/v1', endpoints: ['/v1/chat/completions'], models }],
 })
 
 const sw = (phase: string, target: string, stopping: string[]) => ({
@@ -154,15 +154,15 @@ async function open(seq: unknown[], options: BffOptions = {}) {
 }
 
 const section = () => document.querySelector('section#gateway-routes')!
-const itemOf = (name: string): Element =>
-  Array.from(section().querySelectorAll('ul.gateway-routes > li')).find(
-    (li) => li.querySelector('.mono')?.textContent === name,
-  )!
+const rowsOf = (name: string): Element[] =>
+  Array.from(section().querySelectorAll('li.gateway-leaf')).filter(
+    (li) => li.querySelector('.gateway-leaf-name')?.textContent === name,
+  )
 const word = (name: string) =>
-  itemOf(name).querySelector('.gateway-routes-available')!.textContent
-/** The reason of each instance line, by the instance's link text. */
+  rowsOf(name)[0]!.querySelector('.gateway-leaf-state')!.textContent
+/** The reason of each row, by the instance's link text. */
 const reasons = (name: string): Array<[string, string | null]> =>
-  Array.from(itemOf(name).querySelectorAll('ul li')).map((li) => [
+  rowsOf(name).map((li) => [
     li.querySelector('a')!.textContent ?? '',
     li.querySelector('span.gateway-routes-reason')?.textContent ?? null,
   ])
@@ -170,69 +170,13 @@ const said = () =>
   section().querySelector('#gateway-routes-status')!.textContent
 const hint = () => section().querySelector('#gateway-routes-on-request-hint')
 
-// ── GW10.19: a model's word ─────────────────────────────────────────────
-
-test.each<[string, Model, string]>([
-  [
-    'not listed, though startable',
-    model('m', [off({ startable: true })], false),
-    'gateway-routes-unavailable',
-  ],
-  [
-    'routed by one, another startable',
-    model('m', [inst(), off({ id: 'b2', startable: true })]),
-    'gateway-routes-available',
-  ],
-  [
-    'none routed, one startable',
-    model('m', [off({ startable: true })]),
-    'gateway-routes-on-request',
-  ],
-  [
-    'none routed, one in a switch',
-    model('m', [off({ switching: sw('starting', 'a1', []) })]),
-    'gateway-routes-on-request',
-  ],
-  ['blocked', model('m', [off()]), 'gateway-routes-unavailable'],
-  [
-    'started by hand, not ready',
-    model('m', [inst({ routed: false, health: 'down' })]),
-    'gateway-routes-unavailable',
-  ],
-])('GW10.19: %s', async (_, m, key) => {
-  await open([routes(m)])
-  expect(word('m')).toBe(en(key))
-})
-
-test('GW10.19: On request is drawn with a hollow circle in --success', async () => {
-  await open([routes(model('m', [off({ startable: true })]))])
-  expect(word('m')).toBe(en('gateway-routes-on-request'))
-  const span = itemOf('m').querySelector('.gateway-routes-available')!
-  const shape = span.querySelector('.shape')!
-  expect(shape.getAttribute('aria-hidden')).toBe('true')
-  for (const filled of ['shape-running', 'shape-changing', 'shape-failed'])
-    expect(shape.classList.contains(filled)).toBe(false)
-  const css = readFileSync(join(import.meta.dirname, 'index.css'), 'utf8')
-  const green = rulesOf(css).filter(
-    (r) => !r.inAt && r.body.includes('var(--success)'),
-  )
-  expect(
-    green.some((r) =>
-      parts(r.selector).some(
-        (p) => !p.includes('::') && (shape.matches(p) || span.matches(p)),
-      ),
-    ),
-    'a --success rule reaching the shape or its word',
-  ).toBe(true)
-})
-
 // ── GW10.20: an instance line ───────────────────────────────────────────
 
 test.each<[string, Model, string | null]>([
   [
-    'startable and stopped',
+    'startable and stopped: the word already says it (132 LT132.8)',
     model('m', [off({ startable: true })]),
-    'gateway-routes-startable',
+    null,
   ],
   [
     'startable and failed',
@@ -386,7 +330,7 @@ test('GW10.20: of two on one model, a startable one does not make the other bloc
     },
   )
   expect(reasons('m')).toEqual([
-    ['Alpha', en('gateway-routes-startable')],
+    ['Alpha', null],
     ['Bravo', null],
   ])
 })
@@ -416,6 +360,8 @@ test.each([
     await open([routes(model('m', [off({ startable: true, switching: s })]))], {
       instances: (init?: RequestInit) => list.answer(init),
     })
+    // Stopped and startable during a switch reads Stopped (132 LT132.7), so
+    // the reason is still said.
     expect(reasons('m')).toEqual([['Alpha', en('gateway-routes-startable')]])
   },
 )
@@ -456,8 +402,8 @@ test('GW10.21: a switch between Available and On request says nothing', async ()
   ])
   for (const key of [
     'gateway-routes-on-request',
-    'gateway-routes-on-request',
-    'gateway-routes-available',
+    'instance-state-inactive',
+    'instance-state-active',
   ]) {
     await step(5000)
     expect(word('m')).toBe(en(key))
@@ -483,13 +429,15 @@ const old = (over: Partial<Inst> = {}): Inst => {
   const i = off(over)
   delete i.startable
   delete i.switching
+  delete i.endpoints
   return i
 }
 
 test('GW10.22: an answer with no startable is read by available and routed alone', async () => {
   await open([routes(model('m', [old()]), model('n', [old()], false))])
-  expect(word('m')).toBe(en('gateway-routes-available'))
-  expect(word('n')).toBe(en('gateway-routes-unavailable'))
+  // An old answer has no endpoints either: the rows are under Paths not known.
+  expect(word('m')).toBe(en('instance-state-inactive'))
+  expect(word('n')).toBe(en('instance-state-inactive'))
   expect(reasons('m')).toEqual([['Alpha', null]])
 })
 
@@ -502,10 +450,12 @@ test('GW10.22: with startable on some, an instance without it is not startable, 
       ]),
     ),
   ])
-  expect(word('m')).toBe(en('gateway-routes-unavailable'))
+  expect(word('m')).toBe(en('instance-state-inactive'))
+  // Alpha's old row says no endpoints: it is under Paths not known, the last
+  // block (132 LT132.5), so Bravo's row comes first.
   expect(reasons('m')).toEqual([
-    ['Alpha', en('gateway-routes-blocked', 'Zulu')],
     ['Bravo', en('gateway-routes-blocked', 'Zulu')],
+    ['Alpha', en('gateway-routes-blocked', 'Zulu')],
   ])
 })
 

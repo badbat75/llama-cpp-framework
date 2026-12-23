@@ -846,7 +846,7 @@ test('68 GQ5c: the section intro names the five settings and no file section (75
     readFileSync(join(import.meta.dirname, 'strings/en_US.json'), 'utf8'),
   ) as Record<string, string>
   expect(file['settings-gateway-settings-intro']).toBe(
-    'Where the gateway listens, how many requests it takes on, how long it keeps a conversation on one instance and how it keeps idle connections alive. One Save writes them together.',
+    'Where the gateway listens, how many requests it takes on, how long it keeps a conversation on one instance, how it keeps idle connections alive and how it switches between instances. One Save writes them together.',
   )
 })
 

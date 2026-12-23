@@ -504,8 +504,13 @@ STATE = {
     # a second Swift name not available), `empty` (the path with no model),
     # `unreachable` (503 gateway-unreachable) or `long` (a 64-character model
     # name served by an instance labelled with 48 characters) or `flip` (brief
-    # 111b: the first read answers `two`, every later one `down`).
+    # 111b: the first read answers `two`, every later one `down`), `many` (20
+    # text models, 60 rows) or `old` (no instance says its paths, 132 LT4a).
     "gwroutes": "two",
+    # Brief 132 (LT4b) section 7: `traffic=` shapes the gateway's live stream:
+    # `idle` (one frame, zeros), `mix`, `wait` (with gwroutes=twostopped),
+    # `last`, `lost` (503), `full` (429) or `old` (422, an older gateway).
+    "traffic": "idle",
     # Brief 68 section 8.2: `gwopen=` sets the gateway's `open` word in
     # GET /api/settings and in the GET and the PUT 200 of
     # /api/gateway/enabled: `no`, `loopback` or `network` (68 NK2). `gwrow=set`
@@ -585,16 +590,23 @@ GW_KEYS_ADDED = []
 GW_ENDPOINTS = ["/v1/chat/completions", "/v1/completions", "/v1/responses", "/v1/embeddings", "/v1/rerank", "/v1/models"]
 
 
-def gw_inst(iid, engine, port, label=None, state="active", health="up", listed=True, routed=True):
+# Brief 132 (LT4a): an instance also says the paths it answers and its service.
+GW_TEXT_ENDPOINTS = GW_ENDPOINTS[:3]
+
+
+def gw_inst(iid, engine, port, label=None, state="active", health="up", listed=True, routed=True,
+            endpoints=GW_TEXT_ENDPOINTS):
     return {"id": iid, "engine": engine, "label": label, "port": port, "state": state,
-            "health": health, "listed": listed, "routed": routed}
+            "health": health, "listed": listed, "routed": routed, "endpoints": list(endpoints),
+            "service": ("strata@" if engine == "strata" else "llama.cpp@") + iid}
 
 
 def gw_routes(mode):
     swift = "Swift-Qwen4-35B-A3B-Q8_K_XL"
     embed = "Qwen3-Embedding-0.6B-Q8_0"
     models = [
-        {"name": embed, "available": True, "instances": [gw_inst("39740683", "llama.cpp", 23621)]},
+        {"name": embed, "available": True, "instances": [
+            gw_inst("39740683", "llama.cpp", 23621, endpoints=["/v1/embeddings"])]},
         {"name": swift, "available": True, "instances": [gw_inst("0f902a3d", "strata", 23622)]},
     ]
     if mode == "down":
@@ -603,13 +615,25 @@ def gw_routes(mode):
     elif mode == "multi":
         models[0]["instances"].append(gw_inst(
             "5b1e09aa", "llama.cpp", 23623, label="Embedder spare", state="inactive",
-            health="down", listed=False, routed=False))
+            health="down", listed=False, routed=False, endpoints=["/v1/embeddings"]))
         models[1] = {"name": swift, "available": False, "instances": [
             gw_inst("0f902a3d", "strata", 23622, listed=False, routed=False)]}
         models.append({"name": swift + "-long-context-64k", "available": False, "instances": [
             gw_inst("0f902a3d", "strata", 23622, listed=False, routed=False)]})
     elif mode == "empty":
         models = []
+    elif mode == "many":
+        models = [{"name": "Text-Model-%02d-27B-Instruct-Q8_K_XL" % n, "available": True, "instances": [
+            gw_inst("%08x" % n, "llama.cpp", 23700 + n)]} for n in range(20)]
+    elif mode == "old":
+        for m in models:
+            for i in m["instances"]:
+                i["endpoints"] = None
+    elif mode == "twostopped":
+        def stopped(iid, port):
+            return dict(gw_inst(iid, "strata", port, state="inactive", health="unknown", routed=False),
+                        startable=True, switching=None)
+        models[1]["instances"] = [stopped("0f902a3d", 23622), stopped("5b1e09aa", 23624)]
     elif mode == "long":
         models = [{"name": "Swift-Qwen4-35B-A3B-Q8_K_XL-" + "x" * 36, "available": True, "instances": [
             gw_inst("0f902a3d", "strata", 23622, label="L" * 48)]}]
@@ -632,7 +656,40 @@ def gw_routes(mode):
         models[1]["instances"] = [dict(gw_inst("0f902a3d", "strata", 8580, label="NemoChonk Strata",
                                                state="activating" if phase == "starting" else "inactive",
                                                health="unknown", routed=False), startable=False, switching=switch)]
-    return {"paths": [{"path": "/v1", "endpoints": GW_ENDPOINTS, "models": models}]}
+    return {"paths": [{"path": "/v1", "endpoints": GW_ENDPOINTS, "answeredByGateway": ["/v1/models"],
+                       "models": models}]}
+
+
+def gw_traffic(mode):
+    """The one frame of the live stream (brief 132), for the models of
+    gw_routes."""
+    swift = ("strata", "0f902a3d", "Swift-Qwen4-35B-A3B-Q8_K_XL")
+    embed = ("llama.cpp", "39740683", "Qwen3-Embedding-0.6B-Q8_0")
+
+    def row(path, who, **counts):
+        engine, iid, model = who
+        out = dict.fromkeys(("queued", "receiving", "held", "reading", "working", "answering", "sent", "answered"), 0)
+        out.update(counts)
+        return {"path": path, "model": model, "engine": engine, "id": iid, **out}
+
+    def speed(who, **rates):
+        engine, iid, model = who
+        out = dict.fromkeys(("readingRate", "answeringRate", "lastReadingRate", "lastAnsweringRate"))
+        out.update(rates)
+        return {"engine": engine, "id": iid, "model": model, **out}
+
+    traffic, engines = [], []
+    if mode == "mix":
+        traffic = [row("/v1/chat/completions", swift, reading=1, answering=2),
+                   row("/v1/responses", swift, working=1),
+                   row("/v1/embeddings", embed, working=1, held=1)]
+        engines = [speed(swift, readingRate=1240.4, answeringRate=41.7, lastAnsweringRate=44.0)]
+    elif mode == "wait":
+        traffic = [row("/v1/embeddings", embed, held=1),
+                   row("/v1/chat/completions", (None, None, swift[2]), held=1)]
+    elif mode == "last":
+        engines = [speed(swift, lastReadingRate=812.4, lastAnsweringRate=44.0)]
+    return {"traffic": traffic, "engines": engines}
 
 
 # Brief 63: the routes `stale=on` breaks after their first read, and the reads
@@ -651,6 +708,7 @@ SETTINGS_STORED = {}
 CONFLICT_STORED = {
     "gateway.listen": "0.0.0.0:23650",
     "node.models-dir": "/srv/models-shared",
+    "web.session-idle": "120",
 }
 # The gateway unit a PUT /api/gateway/enabled left (brief 58), over the read's.
 GATEWAY_STORED = {}
@@ -669,6 +727,7 @@ SETTINGS_DEFAULTS = {
     "gateway.listen": "127.0.0.1:23600",
     "node.engine-ports": "23620-23699",
     "node.models-dir": "/var/lib/private-ai/models",
+    "web.session-idle": "30",
 }
 
 
@@ -678,6 +737,7 @@ def settings_shaped(mode):
         "nogateway": SETTINGS_NO_GATEWAY,
         "refused": SETTINGS_REFUSED,
         "modelsdir": SETTINGS_MODELS_DIR,
+        "sessionrefused": SETTINGS_SESSION_REFUSED,
         "gwactive": SETTINGS_GATEWAY_ACTIVE,
         "gwunreadable": SETTINGS_GATEWAY_UNREADABLE,
         "gwlocal": SETTINGS_GATEWAY_LOCAL_ACTIVE,
@@ -783,6 +843,11 @@ def settings_read(body):
                 if isinstance(fig, dict):
                     fig["value"] = line
                     fig["effective"] = int(line)
+        # Brief 133: `gwrow=switch` gives a stay line of no whole minutes, a
+        # wait shorter than it and a line in the folded group.
+        if STATE["gwrow"] == "switch":
+            for name, number in (("switchStay", 90), ("switchWait", 60), ("switchRetryAfter", 60)):
+                figs[name] = {"value": number, "effective": number}
         for name, number in GATEWAY_CONFLICT_STORED.items():
             fig = figs.get(name)
             if isinstance(fig, dict):
@@ -1805,6 +1870,8 @@ SETTINGS = {
         "gateway.listen": {"value": "127.0.0.1:23600", "effective": "127.0.0.1:23600", "reason": None},
         "node.engine-ports": {"value": None, "effective": "23620-23699", "reason": None},
         "node.models-dir": {"value": None, "effective": "/var/lib/private-ai/models", "reason": None},
+        # Brief 133 (133.1): the session's idle limit in minutes, no line.
+        "web.session-idle": {"value": None, "effective": "30", "reason": None},
         # Brief 68 GQ.2, 75 AT.2, 77 KA.2: the gateway's five limits and the
         # four keepalive members, every line absent (the defaults in use,
         # keepalive on); a PUT /api/settings/gateway stores the file's lines
@@ -1819,6 +1886,16 @@ SETTINGS = {
             "keepaliveIdle": {"effective": 30},
             "keepaliveInterval": {"effective": 10},
             "keepaliveCount": {"effective": 3},
+            # Brief 133 (133.12): the nine switching figures, no line.
+            "switchStay": {"value": None, "effective": 120},
+            "switchIdle": {"value": None, "effective": 0},
+            "switchWait": {"value": None, "effective": 900},
+            "switchHeld": {"value": None, "effective": 16},
+            "switchCooling": {"value": None, "effective": 600},
+            "switchClose": {"value": None, "effective": 5},
+            "switchStop": {"value": None, "effective": 340},
+            "switchStart": {"value": None, "effective": 670},
+            "switchRetryAfter": {"value": None, "effective": 30},
             "revision": "g1",
             "reason": None,
         },
@@ -1850,6 +1927,19 @@ SETTINGS_GATEWAY_ACTIVE = {
     **SETTINGS,
     "settings": {**SETTINGS["settings"], "gateway.listen": {"value": "0.0.0.0:23600", "effective": "0.0.0.0:23600", "reason": None}},
     "gateway": {"installed": True, "enabled": True, "state": "active"},
+}
+# Brief 133 133.7 (`settings=sessionrefused`): a line in bff.ini below the
+# range, so the default is in use.
+SETTINGS_SESSION_REFUSED = {
+    **SETTINGS,
+    "settings": {
+        **SETTINGS["settings"],
+        "web.session-idle": {
+            "value": "5",
+            "effective": "30",
+            "reason": {"key": "session-idle-invalid", "args": ["5", "15", "1440"]},
+        },
+    },
 }
 # Brief 124 GS124.7b: a gateway.ini the manager cannot read: the listen row
 # says why, with every field null, and there is no `gateway` row.
@@ -2401,6 +2491,30 @@ class Handler(SimpleHTTPRequestHandler):
         self.wfile.flush()
         time.sleep(HOLD_S)
 
+    def traffic_stream(self, mode):
+        """The gateway's live stream (crates/bff/src/gateway_routes.rs): one
+        frame, then heartbeats until the page lets go. Its own thread
+        (ThreadingHTTPServer), so no other request waits for it."""
+        refused = {"lost": (503, "gateway-unreachable"), "full": (429, "gateway-traffic-full"),
+                   "old": (422, "gateway-traffic-unsupported")}
+        if mode in refused:
+            code, key = refused[mode]
+            return self.json(code, {"key": key, "args": []})
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.end_headers()
+        try:
+            self.wfile.write(f"event: traffic\ndata: {json.dumps(gw_traffic(mode))}\n\n".encode())
+            self.wfile.flush()
+            # Longer than any state: a stream that ended would be tried again
+            # and, after 3 s, take the numbers away.
+            for _ in range(60):
+                time.sleep(10)
+                self.wfile.write(b": heartbeat\n\n")
+                self.wfile.flush()
+        except OSError:
+            pass
+
     def do_GET(self):
         url = urlparse(self.path)
         p = url.path
@@ -2476,6 +2590,9 @@ class Handler(SimpleHTTPRequestHandler):
             base = GW_KEYS[:1] if STATE["gwkeys"] == "one" else GW_KEYS
             listed = base + GW_KEYS_ADDED
             return self.json(200, {"keys": [k for k in listed if k["id"] not in GW_KEYS_DELETED]})
+        # Brief 132 (LT4b): the live stream, shaped by `traffic=`.
+        if p == "/api/gateway/traffic":
+            return self.traffic_stream(STATE["traffic"])
         # Brief 111: the Models offered section's read, shaped by `gwroutes=`.
         if p == "/api/gateway/routes":
             if STATE["gwroutes"] == "unreachable":
@@ -3324,6 +3441,8 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.json(422, {"key": "gateway-affinity-ttl-invalid", "args": ["60000"], "field": "affinityTtl"})
             if mode == "kaidle":
                 return self.json(422, {"key": "gateway-keepalive-idle-invalid", "args": ["9"], "field": "keepaliveIdle"})
+            if mode == "switch":
+                return self.json(422, {"key": "gateway-switch-invalid", "args": ["switchStay", "0", "86400", "90000"], "field": "switchStay"})
             if mode == "clash" and "queueLength" not in GATEWAY_CONFLICT_STORED:
                 GATEWAY_CONFLICT_STORED["queueLength"] = 512
                 return self.json(409, {"key": "node-setting-changed", "args": []})
@@ -3333,7 +3452,8 @@ class Handler(SimpleHTTPRequestHandler):
                 value = {}
             if not isinstance(value, dict):
                 value = {}
-            for name in ("inFlight", "queueLength", "queueWait", "bodySize", "affinityTtl", "keepalive", "keepaliveIdle", "keepaliveInterval", "keepaliveCount"):
+            for name in ("inFlight", "queueLength", "queueWait", "bodySize", "affinityTtl", "keepalive", "keepaliveIdle", "keepaliveInterval", "keepaliveCount",
+                         "switchStay", "switchIdle", "switchWait", "switchHeld", "switchCooling", "switchClose", "switchStop", "switchStart", "switchRetryAfter"):
                 if name in value:
                     GATEWAY_FIGS_STORED[name] = value[name]
             GATEWAY_REV[0] = "g2"
@@ -3369,7 +3489,8 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.json(409, {"key": "node-setting-changed", "args": []})
             if isinstance(value.get("bind"), str) and isinstance(value.get("port"), int):
                 SETTINGS_STORED["gateway.listen"] = {"bind": value["bind"], "port": value["port"]}
-            for name in ("inFlight", "queueLength", "queueWait", "bodySize", "affinityTtl", "keepalive", "keepaliveIdle", "keepaliveInterval", "keepaliveCount"):
+            for name in ("inFlight", "queueLength", "queueWait", "bodySize", "affinityTtl", "keepalive", "keepaliveIdle", "keepaliveInterval", "keepaliveCount",
+                         "switchStay", "switchIdle", "switchWait", "switchHeld", "switchCooling", "switchClose", "switchStop", "switchStart", "switchRetryAfter"):
                 if name in value:
                     GATEWAY_FIGS_STORED[name] = value[name]
             GATEWAY_REV[0] = "g2"
@@ -3401,6 +3522,9 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.json(422, {"key": "node-listen-unavailable", "args": [sent], "field": setting})
             # Brief 65 NS6c.12: the models folder's own save refusals, shaped by
             # `settingsput=`; the 422s name the field, the busy 409 names none.
+            # Brief 133 133.6: the session timeout refused by the server.
+            if mode == "sessionbad":
+                return self.json(422, {"key": "session-idle-invalid", "args": [sent, "15", "1440"], "field": "web.session-idle"})
             if mode == "dirmissing":
                 return self.json(422, {"key": "node-models-dir-missing", "args": [sent], "field": "node.models-dir"})
             if mode == "dirnoaccess":

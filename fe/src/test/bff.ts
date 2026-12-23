@@ -3,6 +3,7 @@
 // The shapes are those of fe/briefs/api-contract.md.
 import { expect, test, vi } from 'vitest'
 import { waitFor, within } from '@testing-library/react'
+import { fakeStream, trafficEvent } from './stream.ts'
 
 /**
  * The English of the strings keys the tests read, as the design brief gives
@@ -1012,7 +1013,7 @@ export const EN: Record<string, string> = {
   'on-request-start-hint':
     'Clients ask the gateway for a model by its name. With this ticked, a request for a model that no running instance serves can start this instance, if it has that model. The client waits while it starts.\nThe tick also lets requests stop this instance, but only to make room for one it takes turns with. Its next request starts it again.\nUnticked, no request starts or stops it, and no new turns can be set below. Start, Stop and Start at boot stay yours.\nIn pai: "pai instance gateway-start".',
   'on-request-turns-hint':
-    'Tick the instances that do not fit in the GPUs together with this one: requests then run only one of them at a time. Leave out those that can run beside it.\nWhen a client asks for a model of a stopped one, the server stops the running one and starts the other in its place. The running one is not cut off: it runs for at least 2 minutes, and goes on serving its own clients until it has nothing left to answer. The new request waits at most 15 minutes, then its client is told to try again later.\nThe one that stopped is not lost: the next request for one of its models brings it back, in the same way.\nA tick counts in both directions, so it shows on the other instance\'s page too, and all the ticked ones take turns with each other.\nTurns alone start and stop nothing, so a box can be ticked only with Start on request on, and the other instances need it on too. An instance without it is never stopped by a request, and while it runs no request can start the others. Turning it off here keeps the saved turns for that reason; untick them and save to end it.\nIn pai: "pai instance group".',
+    'Tick the instances that do not fit in the GPUs together with this one: requests then run only one of them at a time. Leave out those that can run beside it.\nWhen a client asks for a model of a stopped one, the server stops the running one and starts the other in its place. The running one is not cut off: it runs for at least the time set in Settings > Gateway (2 minutes by default), and goes on serving its own clients until it has nothing left to answer. The new request waits for a limited time, set there too (15 minutes by default), then its client is told to try again later.\nThe one that stopped is not lost: the next request for one of its models brings it back, in the same way.\nA tick counts in both directions, so it shows on the other instance\'s page too, and all the ticked ones take turns with each other.\nTurns alone start and stop nothing, so a box can be ticked only with Start on request on, and the other instances need it on too. An instance without it is never stopped by a request, and while it runs no request can start the others. Turning it off here keeps the saved turns for that reason; untick them and save to end it.\nIn pai: "pai instance group".',
   'on-request-load-failed':
     'Whether requests start this instance could not be read.',
   'on-request-start-label': 'Start on request',
@@ -1055,14 +1056,14 @@ export const EN: Record<string, string> = {
   'on-request-effect-blocked':
     'While one of them runs, no request can start this instance.',
   'on-request-effect-wait':
-    'The running instance first finishes what it is answering, and runs for at least 2 minutes. A request for another waits up to 15 minutes, then the client is told to try again later; steady use can cause that.',
+    'The running instance first finishes what it is answering, and runs for a minimum time. A request for another waits for a limited time, then the client is told to try again later; steady use can cause that. Both times are set in Settings > Gateway.',
   'on-request-effect-rest': 'These still take turns with each other: {0}.',
   'on-request-effect-moves': '{0} no longer takes turns with {1}.',
   // Brief 127, GW10c (GW10.17, GW10.19, GW10.20, GW10.26).
   'switching-waits': 'A client asked for it: it starts when {0} has stopped.',
   'switching-starting': 'A client asked for it.',
   'switching-when-idle':
-    'A client asked for {0}: this instance stops when it has finished answering, after running for at least 2 minutes.',
+    'A client asked for {0}: this instance stops once it has finished answering, after the times set in Settings > Gateway.',
   'switching-stops': 'Making room for {0}, which a client asked for.',
   'gateway-routes-on-request': 'On request',
   'gateway-routes-startable': 'A request starts it.',
@@ -1969,14 +1970,41 @@ export const EN: Record<string, string> = {
     'Where this web UI listens (Bind and Port in the [Bff] section of bff.ini).',
   'settings-gateway-title': 'Gateway',
   // Brief 111 (GS111a): the synopsis of paths, models and instances.
-  'gateway-routes-title': 'Models offered',
+  'gateway-routes-title': 'Live traffic',
   'gateway-routes-intro':
-    'What clients reach at each path of the client base URL, and which instance serves each model.',
+    'Who answers each path, and what each one is serving now.',
+  // Brief 132 (LT4a): the still tree.
+  'gateway-traffic-clients': 'Clients',
+  'gateway-traffic-self': 'The gateway itself',
+  'gateway-traffic-none': 'No model answers here.',
+  'gateway-traffic-unknown-paths': 'Paths not known',
+  'gateway-traffic-unknown-paths-hint':
+    'The gateway does not say which paths these models answer.',
+  // Brief 132 (LT4b): the stream, the words and the tokens per second.
+  'gateway-traffic-serving': '{0} serving',
+  'gateway-traffic-in': '{0} in',
+  'gateway-traffic-working': '{0} working',
+  'gateway-traffic-out': '{0} out',
+  'gateway-traffic-waiting': '{0} waiting',
+  'gateway-traffic-answered': '{0} answered',
+  'gateway-traffic-legend-in': 'In: to the engine, no answer yet',
+  'gateway-traffic-legend-out': 'Out: the answer, on its way back',
+  'gateway-traffic-legend-working': 'Working: no direction known',
+  'gateway-traffic-legend-waiting': 'Waiting: not sent yet',
+  'gateway-traffic-speed-reading': 'Reading {0} tokens/s',
+  'gateway-traffic-speed-answering': 'Answering {0} tokens/s',
+  'gateway-traffic-speed-last': 'Last answer: read {0}, answered {1} tokens/s',
+  'gateway-traffic-speed-last-read': 'Last answer: read {0} tokens/s',
+  'gateway-traffic-speed-last-answered': 'Last answer: answered {0} tokens/s',
+  'gateway-traffic-note-speed':
+    "Tokens per second are the engine's for that model, all paths together. Requests sent straight to an instance's own port are not drawn.",
+  'gateway-traffic-lost':
+    'The live numbers are not arriving. The page keeps trying.',
+  'api-gateway-traffic-full':
+    'Too many live pages are open at once. Close another one: the numbers then start here by themselves.',
+  'api-gateway-traffic-unsupported':
+    'The gateway running now does not say what it is serving, so no numbers are shown.',
   'gateway-routes-loading': 'Loading the models the gateway offers…',
-  'gateway-routes-endpoints': 'Endpoints',
-  'gateway-routes-available': 'Available',
-  'gateway-routes-unavailable': 'Not available',
-  'gateway-routes-served-by': 'Served by',
   'gateway-routes-checking': 'Not checked by the gateway yet.',
   'gateway-routes-not-answering': 'Not answering the gateway.',
   'gateway-routes-not-listed':
@@ -2211,7 +2239,7 @@ export const EN: Record<string, string> = {
   // settings-gateway-network, which no code reads after GQ5a1.
   'settings-gateway-settings-title': 'Address and limits',
   'settings-gateway-settings-intro':
-    'Where the gateway listens, how many requests it takes on, how long it keeps a conversation on one instance and how it keeps idle connections alive. One Save writes them together.',
+    'Where the gateway listens, how many requests it takes on, how long it keeps a conversation on one instance, how it keeps idle connections alive and how it switches between instances. One Save writes them together.',
   'settings-gateway-in-flight': 'Requests in flight',
   'settings-gateway-in-flight-hint':
     'How many requests the gateway relays to the instances at once. The next ones wait in the queue.\nDefault: 32. From 1 to 1024.',
@@ -2512,9 +2540,66 @@ export const EN: Record<string, string> = {
     'This node keeps {0} keys at most: delete one, then create the new key.',
   'api-api-key-no-random':
     "The server's random source gave no bytes, so no key was made. Try again.",
+  // Brief 133 slice 133b: Settings > Gateway, switching between instances.
+  'settings-gateway-switch-title': 'Switching between instances',
+  'settings-gateway-switch-intro':
+    "When the gateway may stop one instance to start another that a client asked for, and how long clients wait. It concerns only the instances that take turns or start on request (On request, on an instance's page). Changing these restarts nothing: they count within 5 seconds, also for requests already waiting.",
+  'settings-gateway-switch-stay': 'Minimum running time',
+  'settings-gateway-switch-stay-hint':
+    'How long an instance runs, once started, before a request for another may stop it. A longer time means fewer switches and longer waits; with 0 it can be stopped as soon as it has nothing to answer.\nDefault: 2 min. From 0 to 1440 min (24 hours).',
+  'settings-gateway-switch-idle': 'Quiet time after the last answer',
+  'settings-gateway-switch-idle-hint':
+    'How long an instance must have had nothing to answer before it is stopped for another. Raise it if conversations with short pauses lose their instance; the other clients then wait that much longer.\nDefault: 0 s, stopped as soon as it has finished. From 0 to 3600 s (1 hour).',
+  'settings-gateway-switch-wait': 'Longest wait for an instance',
+  'settings-gateway-switch-wait-hint':
+    'How long a request waits for its instance, from its arrival: until the running one has finished, has stopped, and the other has loaded its model. Then its client is told to try again later (503).\nDefault: 15 min. From 1 to 60 min.',
+  'settings-gateway-switch-held': 'Requests waiting for an instance',
+  'settings-gateway-switch-held-hint':
+    'How many requests may wait for an instance to start. One more is refused at once (429). Each keeps its whole body in memory, up to the Body size limit, on top of the memory shown above.\nDefault: 16. From 1 to 256.',
+  'settings-gateway-switch-more': 'Rarely changed: failures and time limits',
+  'settings-gateway-switch-cooling': 'Pause after a failed start',
+  'settings-gateway-switch-cooling-hint':
+    'After an instance failed to start for a request, how long before a request may try it again. Until then its clients are refused at once. You can still start it yourself.\nDefault: 10 min. From 1 to 1440 min (24 hours).',
+  'settings-gateway-switch-close': 'Last check before a stop',
+  'settings-gateway-switch-close-hint':
+    'Before an instance is stopped, new requests for it are held while the server checks that it has really finished. If that is not sure within this time, it is not stopped and the server tries again later.\nDefault: 5 s, enough for most. From 5 to 60 s.',
+  'settings-gateway-switch-stop': 'Time limit to stop',
+  'settings-gateway-switch-stop-hint':
+    'How long to wait for the running instance to stop before the switch counts as failed. A stop can take minutes when the instance saves its conversations.\nDefault: 340 s (5 min 40 s). From 340 to 510 s (8 min 30 s).',
+  'settings-gateway-switch-start': 'Time limit to start',
+  'settings-gateway-switch-start-hint':
+    'How long the new instance may take to load its model. Past it the load is stopped and the previous instance starts again, so a model that loads more slowly can never be started by a request.\nDefault: 670 s (11 min 10 s), the longest. From 60 s.',
+  'settings-gateway-switch-retry-after': 'Retry advice to clients',
+  'settings-gateway-switch-retry-after-hint':
+    'When a request is turned away and the server cannot tell when to come back, the client is advised to try again after this time (the Retry-After header). Not every client follows it.\nDefault: 30 s. From 1 to 3600 s (1 hour).',
+  'settings-gateway-switch-short-wait':
+    'Longer than the longest wait: {0}. A request can then be turned away before its instance starts, and its client has to ask again.',
+  'settings-gateway-switch-save-note':
+    'Only switching settings changed: saving does not restart the gateway.',
+  'settings-gateway-switch-saved':
+    'Saved: in use within 5 seconds. Nothing was restarted.',
+  'api-gateway-switch-invalid':
+    'The server accepts from {0} to {1} ({2} was refused).',
   // Brief 129: the log in a window of its own.
   'logs-opens-window': '(opens in a new window)',
   'settings-logs-title': 'Logs',
+  // Brief 133 slice 133a: Settings > System, the session timeout.
+  'settings-session-title': 'Session timeout',
+  'settings-session-intro':
+    'How long a browser stays signed in without being used. A page left open that only updates itself does not count as use; a log window that follows does. A change counts at once, for everyone signed in: a shorter time signs out only the browsers already unused for longer.',
+  'settings-session-label': 'Sign out after',
+  'settings-session-hint':
+    'The time starts again at each action in the web UI. When it is over, the next action asks for the password; changes typed in a form are kept while you sign in.\nDefault: 30 min. From 15 to 1440 min (24 hours).\nIn pai: "pai node set session-idle".',
+  'settings-default-is': 'default ({0})',
+  'settings-session-save': 'Save session timeout',
+  'settings-session-saved':
+    'Saved: a browser is now signed out after {0} minutes without use.',
+  'settings-session-long':
+    'More than 60 minutes is for a network you trust: anyone who finds this browser open, or has copied its session, can manage the node for that long.',
+  'settings-session-refused':
+    'The session timeout in bff.ini ({0}) is not a whole number of minutes from {1} to {2}, so the default is used.',
+  'api-session-idle-invalid':
+    'Enter a whole number of minutes from {1} to {2} ({0} was refused).',
   'settings-logs-manager': 'Show manager log',
   'settings-logs-web': 'Show web service log',
   'logs-window-unknown': 'Log',
@@ -4285,6 +4370,15 @@ export type GatewayRow = {
   keepaliveIdle: GatewayFigure
   keepaliveInterval: GatewayFigure
   keepaliveCount: GatewayFigure
+  switchStay: GatewayFigure
+  switchIdle: GatewayFigure
+  switchWait: GatewayFigure
+  switchHeld: GatewayFigure
+  switchCooling: GatewayFigure
+  switchClose: GatewayFigure
+  switchStop: GatewayFigure
+  switchStart: GatewayFigure
+  switchRetryAfter: GatewayFigure
   revision: string
   reason: { key: string; args: string[] } | null
 }
@@ -4303,6 +4397,16 @@ export function gatewayRow(over: Partial<GatewayRow> = {}): SettingRow {
     keepaliveIdle: { effective: 30 },
     keepaliveInterval: { effective: 10 },
     keepaliveCount: { effective: 3 },
+    // 133.12: the nine switching figures, no line, the defaults in use.
+    switchStay: { value: null, effective: 120 },
+    switchIdle: { value: null, effective: 0 },
+    switchWait: { value: null, effective: 900 },
+    switchHeld: { value: null, effective: 16 },
+    switchCooling: { value: null, effective: 600 },
+    switchClose: { value: null, effective: 5 },
+    switchStop: { value: null, effective: 340 },
+    switchStart: { value: null, effective: 670 },
+    switchRetryAfter: { value: null, effective: 30 },
     revision: 'g1',
     reason: null,
     ...over,
@@ -4417,6 +4521,12 @@ export type BffOptions = {
    * unknown one does, so the section shows its read-failed line.
    */
   gatewayRoutes?: Answer
+  /**
+   * GET /api/gateway/traffic (brief 132 LT4b): the reply to every try, a
+   * stream of `fakeStream().respond(init)` or a refusal. Default: a stream
+   * with one empty frame, left open.
+   */
+  gatewayTraffic?: Answer
   /**
    * DELETE /api/gateway/keys/{id} (brief 61 GK.4, 61a): the reply to every
    * delete, or a function of the request's init. Where it names none the route
@@ -5399,6 +5509,14 @@ export function fakeBff(options: BffOptions = {}) {
       if (k === undefined)
         return Promise.reject(new TypeError(`unexpected ${route}`))
       return answer(k, init)
+    }
+    if (route === 'GET /api/gateway/traffic') {
+      if (options.gatewayTraffic !== undefined)
+        return answer(options.gatewayTraffic, init)
+      const s = fakeStream()
+      const r = s.respond(init)
+      s.send(trafficEvent({ traffic: [], engines: [] }))
+      return Promise.resolve(r)
     }
     if (route === 'GET /api/gateway/routes') {
       const r = options.gatewayRoutes

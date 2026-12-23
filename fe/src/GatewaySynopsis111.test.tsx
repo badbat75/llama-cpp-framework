@@ -2,11 +2,8 @@
 // Brief 111 (fe/briefs/111-gateway-synopsis.md), slice GS111a: the Models offered
 // section of Settings > Gateway, one read of GET /api/gateway/routes. "111 GS111.n"
 // is the brief's criterion n. GS111b (the live part) is not tested here.
-// Not turned into tests, as jsdom draws no boxes and applies no sheet: the
-// geometry of GS111.11 (320 px, 200 % text, no sideways scroll, the head's
-// centring within 1 px) and forced colours (section 5) are the UX check's; the
-// sheet rules are pinned as text where they can be (GS111.11, GS111.5). The
-// "unsaved edit stops the read" half of GS111.10 is the UX check's too.
+// Brief 132 (LT4a) replaces GS111.4 to .8 and .11 with the tree: see
+// GatewayTree132.test.tsx.
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
@@ -55,6 +52,7 @@ type Inst = {
   health: string
   listed: boolean
   routed: boolean
+  endpoints: string[]
 }
 type Model = { name: string; available: boolean; instances: Inst[] }
 type Path = { path: string; endpoints: string[]; models: Model[] }
@@ -77,6 +75,7 @@ const inst = (over: Partial<Inst> = {}): Inst => ({
   health: 'up',
   listed: true,
   routed: true,
+  endpoints: ENDPOINTS,
   ...over,
 })
 const model = (
@@ -124,20 +123,15 @@ async function open(options: BffOptions = {}) {
 /** The page with the route answering `body`, once the first path is drawn. */
 async function loaded(body: unknown = TWO, options: BffOptions = {}) {
   const r = await open({ gatewayRoutes: () => reply(200, body), ...options })
-  await within(r.main).findAllByRole('heading', { level: 3 })
+  // An h3 of the section: the page's other cards have their own.
+  await waitFor(() =>
+    expect(r.main.querySelector('section#gateway-routes h3')).not.toBeNull(),
+  )
   return r
 }
 
 const sectionOf = (main: HTMLElement): HTMLElement =>
   main.querySelector<HTMLElement>('section#gateway-routes')!
-const items = (main: HTMLElement): HTMLElement[] =>
-  Array.from(
-    sectionOf(main).querySelectorAll<HTMLElement>('ul.gateway-routes > li'),
-  )
-const itemOf = (main: HTMLElement, name: string): HTMLElement =>
-  items(main).find((li) => li.querySelector('.mono')?.textContent === name)!
-const lines = (li: HTMLElement): HTMLElement[] =>
-  Array.from(li.querySelectorAll<HTMLElement>('ul li'))
 const text = (el: Element | null | undefined) =>
   el?.textContent?.replace(/\s+/g, ' ').trim() ?? ''
 const message = (main: HTMLElement) =>
@@ -183,7 +177,7 @@ test('111 GS111.1: heading order h1, h2, h3: the path is an h3 inside the sectio
     (h) => h.tagName,
   )
   expect(levels.slice(0, 3)).toEqual(['H1', 'H2', 'H3'])
-  expect(sectionOf(main).querySelectorAll('h3')).toHaveLength(1)
+  expect(sectionOf(main).querySelectorAll('h3')).toHaveLength(ENDPOINTS.length)
 })
 
 test('111 GS111.1: with the gateway not installed there is no section (the not-installed view is unchanged)', async () => {
@@ -280,7 +274,7 @@ test('111 GS111.2: when the unit becomes active (the 5 s poll), one read at once
   expect(text(message(main))).toBe(en('gateway-routes-starting'))
   await settle(5000)
   expect(reads(bff), 'one read once it is active').toBe(1)
-  expect(main.querySelector('h3')?.textContent).toBe('/v1')
+  expect(main.querySelector('h3')?.textContent).toBe('/chat/completions')
   expect(message(main)).toBeNull()
 })
 
@@ -312,327 +306,12 @@ test('111 GS111.3: while the first read is pending: a visually hidden status par
     }),
   ).toBeTruthy()
   h.resolve(reply(200, TWO))
-  await within(main).findByRole('heading', { level: 3 })
+  await within(main).findAllByRole('heading', { level: 3 })
   expect(within(section).queryByText(en('gateway-routes-loading'))).toBeNull()
   expect(section.querySelector('.skeleton, .skeleton-box')).toBeNull()
 })
 
-// ── GS111.4: a path ─────────────────────────────────────────────────────
-
-test('111 GS111.4, 124 GS124.1: an h3 with the path in span.mono, then p.gateway-routes-endpoints: the word, then each endpoint without the path of its heading in a code, joined by ", "', async () => {
-  const { main } = await loaded()
-  const h3 = main.querySelector('h3')!
-  expect(h3.querySelector('span.mono')?.textContent).toBe('/v1')
-  expect(text(h3)).toBe('/v1')
-  const p = h3.nextElementSibling!
-  expect(p.tagName).toBe('P')
-  expect(p.classList.contains('gateway-routes-endpoints')).toBe(true)
-  const relative = [
-    '/chat/completions',
-    '/completions',
-    '/responses',
-    '/embeddings',
-    '/rerank',
-    '/models',
-  ]
-  expect(text(p)).toBe(
-    `${en('gateway-routes-endpoints')} ${relative.join(', ')}`,
-  )
-  expect(
-    Array.from(p.querySelectorAll('code')).map((c) => c.textContent),
-  ).toEqual(relative)
-})
-
-test('111 GS111.4, 124 GS124.1: the paths are drawn in the answer order, each with its own endpoints; an entry not under the path is shown whole', async () => {
-  const { main } = await loaded(
-    routes(
-      {
-        ...path([model(SWIFT)], '/zeta'),
-        endpoints: ['/zeta/a', '/zetaother', '/other/b'],
-      },
-      {
-        ...path([model(EMBED, [embedder()])], '/alpha'),
-        endpoints: ['/alpha/b'],
-      },
-    ),
-  )
-  expect(
-    Array.from(main.querySelectorAll('h3')).map((h) => h.textContent),
-  ).toEqual(['/zeta', '/alpha'])
-  const ps = main.querySelectorAll('p.gateway-routes-endpoints')
-  expect(Array.from(ps).map((p) => text(p))).toEqual([
-    `${en('gateway-routes-endpoints')} /a, /zetaother, /other/b`,
-    `${en('gateway-routes-endpoints')} /b`,
-  ])
-})
-
-// ── GS111.5: the model list ─────────────────────────────────────────────
-
-test('111 GS111.5: ul.gateway-routes with role list, one li per model, sorted by name (case-blind, numbers by value)', async () => {
-  const names = ['model-10', 'Model-2', 'alpha', 'Zed', 'model-1']
-  const { main } = await loaded(routes(path(names.map((n) => model(n)))))
-  const ul = sectionOf(main).querySelector('ul.gateway-routes')!
-  expect(ul.getAttribute('role')).toBe('list')
-  expect(
-    items(main).map((li) => li.querySelector('.mono')?.textContent),
-  ).toEqual(['alpha', 'model-1', 'Model-2', 'model-10', 'Zed'])
-})
-
-test('111 GS111.5: the list box takes the table box lift and a hairline between items, and a gap under the endpoints line (the sheet, as text)', () => {
-  const css = readFileSync(join(import.meta.dirname, 'index.css'), 'utf8')
-  const rule = (sel: string): string => {
-    const m = new RegExp(
-      `(^|\\n)${sel.replace(/[.]/g, '\\.')}\\s*\\{([^}]*)\\}`,
-    ).exec(css)
-    return m?.[2] ?? ''
-  }
-  const box = rule('ul.gateway-routes') || rule('.gateway-routes')
-  expect(box, 'a rule for the list box').not.toBe('')
-  expect(box).toMatch(/box-shadow:\s*var\(--shadow\)/)
-  expect(box).toMatch(/border-radius:\s*var\(--radius-card\)/)
-  expect(box).toMatch(/background:\s*var\(--bg\)/)
-})
-
-// ── GS111.6: a model item ───────────────────────────────────────────────
-
-test('111 GS111.6, 124 GS124.2: the head holds the name in span.mono and the availability; below it the instances ul, named Served by, with no visible label', async () => {
-  const { main } = await loaded()
-  const li = itemOf(main, SWIFT)
-  const head = li.querySelector('div.gateway-routes-head')!
-  expect(head, 'div.gateway-routes-head').not.toBeNull()
-  expect(head.parentElement).toBe(li)
-  expect(head.querySelector('span.mono')?.textContent).toBe(SWIFT)
-  expect(li.querySelector('p.gateway-routes-by')).toBeNull()
-  const ul = head.nextElementSibling!
-  expect(ul.tagName).toBe('UL')
-  expect(ul.classList.contains('gateway-routes-instances')).toBe(true)
-  expect(ul.getAttribute('role')).toBe('list')
-  expect(ul.getAttribute('aria-label')).toBe(en('gateway-routes-served-by'))
-  expect(li.textContent).not.toContain(en('gateway-routes-served-by'))
-})
-
-test('111 GS111.6: Available is a filled shape (shape-running, aria-hidden) with the word; Not available the hollow one (shape-stopped)', async () => {
-  const { main } = await loaded(
-    routes(
-      path([
-        model(SWIFT),
-        model(
-          EMBED,
-          [
-            embedder({
-              state: 'inactive',
-              health: 'down',
-              routed: false,
-              listed: false,
-            }),
-          ],
-          false,
-        ),
-      ]),
-    ),
-  )
-  const yes = itemOf(main, SWIFT).querySelector(
-    'span.gateway-routes-available',
-  )!
-  expect(text(yes)).toBe(en('gateway-routes-available'))
-  const yesShape = yes.querySelector('.shape')!
-  expect(yesShape.classList.contains('shape-running')).toBe(true)
-  expect(yesShape.getAttribute('aria-hidden')).toBe('true')
-  const no = itemOf(main, EMBED).querySelector('span.gateway-routes-available')!
-  expect(text(no)).toBe(en('gateway-routes-unavailable'))
-  const noShape = no.querySelector('.shape')!
-  expect(noShape.classList.contains('shape-stopped')).toBe(true)
-  expect(noShape.getAttribute('aria-hidden')).toBe('true')
-})
-
-test('111 GS111.6: the page derives nothing: a model with a routed instance but available false reads Not available, and the reverse', async () => {
-  const { main } = await loaded(
-    routes(
-      path([
-        model('liar-no', [inst({ routed: true })], false),
-        model('liar-yes', [inst({ id: 'aa000001', routed: false })], true),
-      ]),
-    ),
-  )
-  expect(
-    text(itemOf(main, 'liar-no').querySelector('.gateway-routes-available')),
-  ).toBe(en('gateway-routes-unavailable'))
-  expect(
-    text(itemOf(main, 'liar-yes').querySelector('.gateway-routes-available')),
-  ).toBe(en('gateway-routes-available'))
-})
-
-// ── GS111.7: an instance line ───────────────────────────────────────────
-
-test('111 GS111.7: a line links to #/instances/<id> named by instanceName (engine :port when unlabelled), with the State badge, and no engine word', async () => {
-  const { main } = await loaded()
-  const line = lines(itemOf(main, SWIFT))[0]!
-  const link = line.querySelector('a')!
-  expect(link.getAttribute('href')).toBe('#/instances/0f902a3d')
-  expect(link.textContent).toBe(en('instance-name-auto', 'strata', '23622'))
-  expect(text(line)).toBe(
-    `${en('instance-name-auto', 'strata', '23622')} ${en('instance-state-active')}`,
-  )
-  const shape = line.querySelector('.shape')!
-  expect(shape.classList.contains('shape-running')).toBe(true)
-  expect(shape.getAttribute('aria-hidden')).toBe('true')
-})
-
-test('111 GS111.7: a labelled instance shows its label as the link and its engine name after it', async () => {
-  const { main } = await loaded(
-    routes(
-      path([
-        model(SWIFT, [inst({ label: 'Coding assistant' })]),
-        model(EMBED, [embedder({ label: 'Embedder' })]),
-      ]),
-    ),
-  )
-  const a = lines(itemOf(main, SWIFT))[0]!
-  expect(a.querySelector('a')!.textContent).toBe('Coding assistant')
-  expect(text(a)).toBe(
-    `Coding assistant ${en('engine-name-strata')} ${en('instance-state-active')}`,
-  )
-  const b = lines(itemOf(main, EMBED))[0]!
-  expect(text(b)).toBe(
-    `Embedder ${en('engine-name-llama.cpp')} ${en('instance-state-active')}`,
-  )
-})
-
-test('111 GS111.7: an empty-string label counts as none: the auto name and no engine word', async () => {
-  const { main } = await loaded(
-    routes(path([model(SWIFT, [inst({ label: '' })])])),
-  )
-  expect(text(lines(itemOf(main, SWIFT))[0])).toBe(
-    `${en('instance-name-auto', 'strata', '23622')} ${en('instance-state-active')}`,
-  )
-})
-
-test.each([
-  ['unknown', true, 'gateway-routes-checking'],
-  ['down', true, 'gateway-routes-not-answering'],
-  ['up', false, 'gateway-routes-not-listed'],
-])(
-  '111 GS111.7: running, not routed, health %s, listed %s: the reason %s in span.gateway-routes-reason',
-  async (health, _l, key) => {
-    const listed = health === 'up' ? false : true
-    const { main } = await loaded(
-      routes(
-        path([model(SWIFT, [inst({ routed: false, health, listed })], false)]),
-      ),
-    )
-    const line = lines(itemOf(main, SWIFT))[0]!
-    const reason = line.querySelector('span.gateway-routes-reason')!
-    expect(text(reason)).toBe(en(key))
-    expect(text(line)).toBe(
-      `${en('instance-name-auto', 'strata', '23622')} ${en('instance-state-active')} ${en(key)}`,
-    )
-  },
-)
-
-test.each(['inactive', 'failed', 'activating', 'deactivating'])(
-  '111 GS111.7: an instance in state %s, not routed, shows its State badge and no reason',
-  async (state) => {
-    const { main } = await loaded(
-      routes(
-        path([
-          model(
-            SWIFT,
-            [inst({ state, routed: false, health: 'down', listed: false })],
-            false,
-          ),
-        ]),
-      ),
-    )
-    const line = lines(itemOf(main, SWIFT))[0]!
-    expect(line.querySelector('.gateway-routes-reason')).toBeNull()
-    expect(text(line)).toContain(
-      en(`instance-state-${state}` as 'instance-state-failed'),
-    )
-  },
-)
-
-test('111 GS111.7: a routed instance, and a running one that is not routed with nothing to blame (up, listed), show no reason', async () => {
-  const { main } = await loaded(
-    routes(
-      path([
-        model('a-routed', [inst()]),
-        model(
-          'b-nothing',
-          [inst({ id: 'bb000002', routed: false, health: 'up', listed: true })],
-          false,
-        ),
-      ]),
-    ),
-  )
-  expect(main.querySelector('.gateway-routes-reason')).toBeNull()
-})
-
-test('111 GS111.7: an unknown state word shows the State badge as the instance list does', async () => {
-  const { main } = await loaded(
-    routes(
-      path([model(SWIFT, [inst({ state: 'weird', routed: false })], false)]),
-    ),
-  )
-  expect(text(lines(itemOf(main, SWIFT))[0])).toContain(
-    en('instance-state-other', 'weird'),
-  )
-})
-
-// ── GS111.8: several instances ──────────────────────────────────────────
-
-test('111 GS111.8: each serving instance has its line, in the answer order, keyed by id; the verdict is the answer available', async () => {
-  const { main } = await loaded(
-    routes(
-      path([
-        model(EMBED, [
-          embedder(),
-          embedder({
-            id: '5b1e09aa',
-            port: 23623,
-            state: 'inactive',
-            health: 'down',
-            routed: false,
-            listed: false,
-          }),
-        ]),
-      ]),
-    ),
-  )
-  const li = itemOf(main, EMBED)
-  expect(text(li.querySelector('.gateway-routes-available'))).toBe(
-    en('gateway-routes-available'),
-  )
-  expect(
-    lines(li).map((l) => l.querySelector('a')!.getAttribute('href')),
-  ).toEqual(['#/instances/39740683', '#/instances/5b1e09aa'])
-  expect(text(lines(li)[1])).toContain(en('instance-state-inactive'))
-})
-
-test('111 GS111.8: the same instance under two models is a link in each item', async () => {
-  const { main } = await loaded(
-    routes(path([model('m-one', [inst()]), model('m-two', [inst()])])),
-  )
-  expect(main.querySelectorAll('a[href="#/instances/0f902a3d"]')).toHaveLength(
-    2,
-  )
-})
-
 // ── GS111.9: empty ──────────────────────────────────────────────────────
-
-test('111 GS111.9, 124 GS124.4: a path with no model keeps its h3 and endpoints and shows the empty Message with a link to the instance profiles', async () => {
-  const { main } = await loaded(routes(path([])))
-  const section = sectionOf(main)
-  expect(section.querySelector('h3')?.textContent).toBe('/v1')
-  // GS111.13b (amended): inside its path's block, by class, with no id.
-  expect(text(section.querySelector('.gateway-routes-empty'))).toContain(
-    en('gateway-routes-empty'),
-  )
-  expect(section.querySelector('ul.gateway-routes')).toBeNull()
-  const link = within(section).getByRole('link', {
-    name: en('gateway-routes-empty-link'),
-  })
-  expect(link.getAttribute('href')).toBe('#/profiles/instance')
-})
 
 test('111 GS111.9, 124 GS124.4: an answer with no path shows the same Message and link, and no h3', async () => {
   const { bff, main } = await open({
@@ -711,44 +390,17 @@ test('111 GS111.10: 422 gateway-not-installed shows the page not-installed view'
   expect(main.querySelector('#gateway-routes')).toBeNull()
 })
 
-// ── GS111.11: what jsdom can show of the reflow ─────────────────────────
-
-test('111 GS111.11: the sheet lets the head wrap and every name and endpoint break (rules read as text)', () => {
-  const css = readFileSync(join(import.meta.dirname, 'index.css'), 'utf8')
-  const body = (sel: RegExp): string => {
-    const m = sel.exec(css)
-    return m ? m[0] : ''
-  }
-  const head = body(/\.gateway-routes-head\s*\{[^}]*\}/)
-  expect(head, 'a rule for .gateway-routes-head').not.toBe('')
-  expect(head).toMatch(/display:\s*flex/)
-  expect(head).toMatch(/flex-wrap:\s*wrap/)
-  expect(head).toMatch(/justify-content:\s*space-between/)
-  expect(head).toMatch(/align-items:\s*center/)
-  const code = body(/\.gateway-routes-endpoints code\s*\{[^}]*\}/)
-  expect(code, 'a rule for the endpoint code').toMatch(
-    /overflow-wrap:\s*anywhere/,
-  )
-  const reason = body(/\.gateway-routes-reason\s*\{[^}]*\}/)
-  expect(reason).toMatch(/overflow-wrap:\s*anywhere/)
-  expect(reason).toMatch(/min-width:\s*0/)
-})
-
 // ── Strings ─────────────────────────────────────────────────────────────
 
-test('111 GS111 strings: the 15 keys are in en_US.json with the brief words', () => {
+test('111 GS111 strings: the 11 keys left are in en_US.json with the brief words', () => {
   const file = JSON.parse(
     readFileSync(join(import.meta.dirname, 'strings/en_US.json'), 'utf8'),
   ) as Record<string, string>
   const want: Record<string, string> = {
-    'gateway-routes-title': 'Models offered',
+    'gateway-routes-title': 'Live traffic',
     'gateway-routes-intro':
-      'What clients reach at each path of the client base URL, and which instance serves each model.',
+      'Who answers each path, and what each one is serving now.',
     'gateway-routes-loading': 'Loading the models the gateway offers…',
-    'gateway-routes-endpoints': 'Endpoints',
-    'gateway-routes-available': 'Available',
-    'gateway-routes-unavailable': 'Not available',
-    'gateway-routes-served-by': 'Served by',
     'gateway-routes-checking': 'Not checked by the gateway yet.',
     'gateway-routes-not-answering': 'Not answering the gateway.',
     'gateway-routes-not-listed':
