@@ -571,11 +571,28 @@ is on by default, and scrolls while the window is open, also when it is not in t
 - Decided (user, 2026-12-23): the logs that belong to no instance open from Settings, the gateway's from Gateway, the manager's and
   the web service's from System, in the same kind of window; the window keeps one thin bar with the log's name, the filter, Follow and
   Download.
+- Decided (user, 2026-12-23, against the designer's advice): while a log is being followed the session does not end for idleness, so
+  the whole web UI stays signed in beside it.
 - To check in the design: the stream's bounds (2 a session, 8 a bff) against several windows following by default, a session's idle
   end while a window follows, and a background window, where the browser slows timers and stops animation frames.
 - Brief: `fe/briefs/129-log-window.md`.
 - Done when: no Logs entry in the menu, every log opens in its own window from its instance or its Settings page, fills it at any
   size, and follows from the start, in the background too.
+
+### 46. The node page's live metrics (user, 2026-12-23)
+
+Covers: the web UI's node page (step 13d). The user's words: on the node's page also the GPU's use, not only the VRAM used, and the
+temperatures of CPU, GPU, RAM and VRAM, if reading them does not hold up the computing; no history charts there; inside the sections
+(System: CPU, RAM; GPUs: GPU, RAM) charts that update every 5 seconds and keep the last 5 minutes; a click on one opens a new window
+for that metric with the history of its use.
+
+- Measured 2026-12-23 on this node, idle: amdgpu's files answer in 6 us, about 1.2 ms for the first read of a card, then cached;
+  its edge, junction and memory temperatures and `k10temp` are there. To measure: the same reads during a generation, its speed with
+  and without the sampling. The RAM modules' temperature has no sensor loaded (the kernel has `spd5118`): loading it changes the
+  machine and needs the user's go-ahead.
+- Uses the separate windows of step 45.
+- Done when: the page shows the four live charts and the temperatures the machine can read, no history; a click opens the metric's
+  window with its history; the speed of a generation is the same with and without the sampling.
 
 ### 38. Strata on Windows: our MSI (S10f) (user, 2026-12-17)
 
