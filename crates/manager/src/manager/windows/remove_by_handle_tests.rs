@@ -3,9 +3,19 @@
 
 use super::*;
 use crate::manager::remove_files::{HandleRemover, RemoveChild};
+use crate::manager::windows::{SE_GROUP_ENABLED, SE_GROUP_USE_FOR_DENY_ONLY};
+use std::io::Write;
 use std::os::windows::fs::OpenOptionsExt;
+use std::os::windows::io::{FromRawHandle, OwnedHandle};
 use std::path::PathBuf;
 use std::process::Command;
+use std::ptr::null_mut;
+use windows_sys::Win32::Foundation::{LocalFree, HANDLE};
+use windows_sys::Win32::Security::Authorization::ConvertSidToStringSidW;
+use windows_sys::Win32::Security::{
+    GetTokenInformation, TokenGroups, PSID, SID_AND_ATTRIBUTES, TOKEN_GROUPS, TOKEN_QUERY,
+};
+use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 
 /// `FILE_SHARE_READ | FILE_SHARE_WRITE`: a holder that does not share delete.
 const SHARE_NO_DELETE: u32 = 0x1 | 0x2;
@@ -247,6 +257,103 @@ impl Drop for Throwaway {
     }
 }
 
+/// The file [`ns6w1_token_helper`] writes beside its program.
+const TOKEN_FILE: &str = "groups.txt";
+
+/// The name of the helper test below.
+const TOKEN_HELPER: &str = "ns6w1_token_helper";
+
+/// Not a test of its own: what the service of the test below runs. Writes `started`, the
+/// SID of each enabled group of its own process token, then `done`.
+#[test]
+#[ignore = "run by the throwaway service of ns6w1_a_real_service_token_holds_the_five_sids"]
+fn ns6w1_token_helper() {
+    let beside = std::env::current_exe()
+        .expect("this binary")
+        .with_file_name(TOKEN_FILE);
+    let mut out = File::create(beside).expect("the file");
+    writeln!(out, "started").expect("write");
+    match enabled_groups() {
+        Ok(sids) => sids
+            .iter()
+            .for_each(|sid| writeln!(out, "{sid}").expect("write")),
+        Err(e) => writeln!(out, "error: {e}").expect("write"),
+    }
+    writeln!(out, "done").expect("write");
+}
+
+/// The enabled groups of this process's token, the ones an allow entry counts for.
+fn enabled_groups() -> io::Result<Vec<String>> {
+    let mut token: HANDLE = null_mut();
+    // SAFETY: the pseudo handle of this process, and a place for the token's.
+    if unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: a handle just opened, owned here alone.
+    let token = unsafe { OwnedHandle::from_raw_handle(token) };
+    let mut length = 0;
+    // SAFETY: a size query: no buffer.
+    unsafe {
+        GetTokenInformation(
+            token.as_raw_handle(),
+            TokenGroups,
+            null_mut(),
+            0,
+            &mut length,
+        )
+    };
+    // Of `u64` for the alignment of the structure.
+    let mut buffer = vec![0u64; (length as usize).div_ceil(8)];
+    // SAFETY: the buffer is at least `length` bytes.
+    let done = unsafe {
+        GetTokenInformation(
+            token.as_raw_handle(),
+            TokenGroups,
+            buffer.as_mut_ptr().cast(),
+            length,
+            &mut length,
+        )
+    };
+    if done == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let groups = buffer.as_ptr().cast::<TOKEN_GROUPS>();
+    // SAFETY: the call filled the buffer with `GroupCount` entries from `Groups` on.
+    let groups = unsafe {
+        std::slice::from_raw_parts(
+            (&raw const (*groups).Groups).cast::<SID_AND_ATTRIBUTES>(),
+            (*groups).GroupCount as usize,
+        )
+    };
+    groups
+        .iter()
+        .filter(|g| {
+            g.Attributes & (SE_GROUP_ENABLED | SE_GROUP_USE_FOR_DENY_ONLY) == SE_GROUP_ENABLED
+        })
+        .map(|g| sid_string(g.Sid))
+        .collect()
+}
+
+/// A SID of the token as its string (`S-1-5-...`).
+fn sid_string(sid: PSID) -> io::Result<String> {
+    let mut text: *mut u16 = null_mut();
+    // SAFETY: a SID in the token's buffer, alive for the call.
+    if unsafe { ConvertSidToStringSidW(sid, &mut text) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: a NUL-terminated string the call allocated.
+    let string = unsafe {
+        let mut length = 0;
+        while *text.add(length) != 0 {
+            length += 1;
+        }
+        String::from_utf16_lossy(std::slice::from_raw_parts(text, length))
+    };
+    // SAFETY: freed once, as ConvertSidToStringSidW asks.
+    unsafe { LocalFree(text.cast()) };
+    Ok(string)
+}
+
 /// The five SIDs the services' identity is made of are in the token of a real service
 /// running under its virtual account. Needs an elevated run.
 #[test]
@@ -257,23 +364,20 @@ fn ns6w1_a_real_service_token_holds_the_five_sids() {
         .prefix("pai-ns6w1-")
         .tempdir_in(std::env::var("ProgramData").expect("ProgramData"))
         .expect("a folder under ProgramData");
-    let groups = dir.path().join("groups.txt");
+    // The service's program is this test binary, run as [`TOKEN_HELPER`] alone: it needs
+    // no interpreter and no name lookup, and ends before the SCM gives up.
+    let program = dir.path().join("token.exe");
+    std::fs::copy(std::env::current_exe().expect("this binary"), &program).expect("copy");
+    let groups = dir.path().join(TOKEN_FILE);
     let name = format!("pai-ns6w1-{}", std::process::id());
-    let system = PathBuf::from(std::env::var("SystemRoot").expect("SystemRoot")).join("System32");
-    let powershell = system.join(r"WindowsPowerShell\v1.0\powershell.exe");
-    // The SIDs as they are in the token: `whoami` looks each one up by name, and on CI
-    // wrote nothing while the SCM was starting the service. `Groups` lists the enabled
-    // groups only, the ones an allow entry counts for.
-    // No double quote in it, so it passes through `binPath=` as written; the folder has
-    // no space or apostrophe.
+    let (_, module) = module_path!()
+        .split_once("::")
+        .expect("the crate's name first");
     // Not a service program: the SCM reports an error once it exits, after it wrote.
-    let out = groups.display();
+    // The folder has no space, so the program needs no quotes.
     let command = format!(
-        "{} -NoProfile -NonInteractive -Command \
-         try {{ [IO.File]::WriteAllLines('{out}', \
-         [string[]][Security.Principal.WindowsIdentity]::GetCurrent().Groups.Value) }} \
-         catch {{ [IO.File]::WriteAllLines('{out}', [string[]]$_.ToString()) }}",
-        powershell.display()
+        "{} --exact {module}::{TOKEN_HELPER} --ignored --nocapture",
+        program.display()
     );
     let account = format!("NT SERVICE\\{name}");
     let _service = Throwaway(name.clone());
@@ -291,7 +395,7 @@ fn ns6w1_a_real_service_token_holds_the_five_sids() {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
     let token = loop {
         let text = std::fs::read_to_string(&groups);
-        if text.as_ref().is_ok_and(|text| text.ends_with('\n'))
+        if text.as_ref().is_ok_and(|text| text.ends_with("done\n"))
             || std::time::Instant::now() >= deadline
         {
             break text;

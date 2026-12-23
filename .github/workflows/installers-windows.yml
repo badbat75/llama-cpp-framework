@@ -103,7 +103,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           # The manager's Windows delete runs nowhere else: its tests on real
           # NTFS, and the phase where both verbs answer as on Linux.
-          cargo test -p pai-manager --lib -- remove_by_handle cm3b_10 ns6w1
+          cargo test -p pai-manager --lib -- remove_by_handle cm3b_10 ns6w1 --skip ns6w1_a_real_service_token_holds_the_five_sids
           if ($LASTEXITCODE -ne 0) { throw "cargo test failed ($LASTEXITCODE)" }
 
       - name: Strata's paths, render, backend marker, services, folders and launch (S10b, S10c, S10d)
@@ -745,3 +745,12 @@ jobs:
             build/windows/msi-*.log
             build/windows/ci-*.log
           if-no-files-found: warn
+
+      - name: The token of a real service holds the services' SIDs (NS6w)
+        if: ${{ !cancelled() }}
+        timeout-minutes: 30
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # Last, so that its failure skips no other step.
+          cargo test -p pai-manager --lib -- ns6w1_a_real_service_token_holds_the_five_sids
+          if ($LASTEXITCODE -ne 0) { throw "cargo test failed ($LASTEXITCODE)" }

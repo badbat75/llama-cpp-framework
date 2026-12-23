@@ -1506,9 +1506,30 @@ fn installers_windows_tests_the_delete_by_handle_after_the_build() {
     after(
         &text,
         build,
-        "cargo test -p pai-manager --lib -- remove_by_handle cm3b_10 ns6w1",
+        "cargo test -p pai-manager --lib -- remove_by_handle cm3b_10 ns6w1 \
+         --skip ns6w1_a_real_service_token_holds_the_five_sids",
         "the delete-by-handle tests",
     );
+}
+
+/// NS6w: the reading of a real service's token runs as the job's last step, whatever
+/// failed before it (unless cancelled), so that its failure skips nothing.
+#[test]
+fn installers_windows_reads_a_real_service_token_in_a_last_step_of_its_own() {
+    let text = workflow();
+    let steps = steps(&text);
+    let last = steps.last().expect("a step").join("\n");
+    for needle in [
+        "if: ${{ !cancelled() }}",
+        "timeout-minutes:",
+        "cargo test -p pai-manager --lib -- ns6w1_a_real_service_token_holds_the_five_sids",
+        "if ($LASTEXITCODE -ne 0)",
+    ] {
+        assert!(
+            last.contains(needle),
+            "the last step lacks `{needle}`:\n{last}"
+        );
+    }
 }
 
 /// CM9w: on the installed products, after the web address move and before the
