@@ -20,7 +20,7 @@ Windows that also means the VC++ runtime. Each OS stages into `staging/` under t
 **Windows ships two MSIs, Linux nine packages per format and macOS four, so a machine can leave out
 the runtime of a GPU it does not have (Linux).** On Linux and Windows
 the engine, llama.cpp, is packaged apart from the framework, under its own name and version
-(`PLAN.md` step 11, R12): on Windows llama.cpp's own MSI holds the engine and all its GPU runtimes,
+(R12 in `PLAN.md`): on Windows llama.cpp's own MSI holds the engine and all its GPU runtimes,
 and the framework's MSI requires it. Strata's packages (Linux) come from their own phase, [below](#the-strata-packages-linux). On macOS too (only the minimal build has run, in CI: [Building on macOS](build-macos.md)) the engine and
 its Vulkan runtime install into `/opt/llama.cpp`, the framework into `/opt/private-ai`. On Linux and macOS
 `xtask/src/common/components.rs` splits the staged tree by path, so no file lands in two packages or

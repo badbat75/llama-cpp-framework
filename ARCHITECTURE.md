@@ -40,7 +40,7 @@ user (2026-11-15, revised 2026-11-21 and 2026-11-22), not built.
 | `pai` (`crates/cli`) | The command line: a client of the manager on Linux and Windows, spawns llama-server itself on macOS; `pai web` opens the web UI (the GUI `pai-config` was removed in 2.99.1: "Removing pai-config") | the user | [crates/README.md](crates/README.md) |
 | `pai-core`, `pai-app` | Shared libraries: paths, INI, checks (`checks.rs`), the manager client (`client`); `pai-app` the command line's logic | (linked) | [crates/README.md](crates/README.md) |
 
-Packages (R12, `PLAN.md` step 11): the engine is its own package at its own version (`llama.cpp`
+Packages (R12): the engine is its own package at its own version (`llama.cpp`
 with the instance unit, the runtimes `llama.cpp-rocm|cuda|vulkan`, and on Linux the ROCm runtime
 `private-ai-rocm-<dist>` that `llama.cpp-rocm` and `strata-hip` link to; on Windows llama.cpp's own MSI,
 which owns the instance services' lifecycle on repair and uninstall). The framework's

@@ -1,7 +1,7 @@
 ---
 title: Building on macOS
 type: reference
-updated: 2026-12-20
+updated: 2026-12-23
 ---
 
 # Building on macOS
@@ -135,12 +135,29 @@ engine's down first, then the framework's. It refuses while a program runs from 
 or `/opt/private-ai/bin/` (`--force` goes ahead), and checks `/opt/private-ai/bin/pai --version`
 against the `cli` package's version when a `cli` package is among the files. Without the Vulkan package ggml skips that backend and Metal runs.
 
-**Open, by the code** (`PLAN.md` step 11):
+**A release 2.4 install is not removed by these packages** (decided by the user on 2026-12-23): remove
+it by hand, **before** installing the new ones, since the new engine uses the same `/opt/llama.cpp`.
+These steps were read from 2.4's packaging code (tag `2.4.0`) and **never run on a Mac**.
 
-- A release 2.4 install is not removed. 2.4 installed everything into `/opt/llama.cpp` (its
-  `llama-cpp-config` included) under 2.4's own identifiers, with the
-  manifest `llama-cpp-framework-MoltenVK_icd.json`; the engine's `.pkg` lays down over that tree and
-  leaves 2.4's own files, receipts and manifest in place.
+1. Stop whatever runs from the old install; `pgrep -fl llama` lists the candidates.
+2. `pkgutil --pkgs | grep badbat75` lists 2.4's receipts: `io.github.badbat75.llama-cpp-framework.`
+   followed by `config`, `llama` and, when built with Vulkan, `vulkan`.
+3. Remove its files, then its receipts (`--forget` removes no file):
+
+   ```sh
+   sudo rm -rf /opt/llama.cpp
+   sudo find /usr/local/bin -type l -lname '/opt/llama.cpp/*' -delete
+   sudo rm -f /usr/local/share/vulkan/icd.d/llama-cpp-framework-MoltenVK_icd.json
+   for p in config llama vulkan; do sudo pkgutil --forget io.github.badbat75.llama-cpp-framework.$p; done
+   ```
+
+   Without the `vulkan` receipt, its `--forget` has nothing to forget.
+4. Install the new packages.
+
+If the new packages are already installed, these steps delete the new engine and its links too: run
+them, then install again. Leave the user's `~/.config/llama.cpp` and `~/.local/share/llama.cpp` in
+place: `pai` moves its files from them at its first start
+([Migration from 2.4](../crates/README.md#migration-from-24)).
 
 **`pai`** builds with its existing non-Linux, non-Windows fallbacks: it runs llama-server itself
 (`Backend::Direct`), and the pieces with no macOS implementation (the start-at-login entry, the

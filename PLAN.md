@@ -25,7 +25,7 @@ as the column says. A requirement still open must be covered by a step.
 | R9 | The project is `private-ai-framework`, its executables `pai-config` and `pai-manager` (decided 2026-11-13), with upgrades from the old packages and the user's data carried over | Open: step 2 |
 | R10 | The logic is in libraries without a GUI toolkit, used by the CLI `pai` (decided with the user on 2026-11-13 as a GUI and a CLI; the GUI `pai-config` removed by GR, the web UI in its place) | Met |
 | R11 | A backend-for-frontend (`bff`) running as a local service beside `private-ai-manager`: the web UI of the configurator (a `fe` it serves) and the benchmark portal over `bench.db` (decided with the user on 2026-11-14); and a gateway, a service and package of its own installable on any machine, with one OpenAI-compatible endpoint and API keys, configured by the manager (one node) or the director (several nodes): it lists the models of every instance, balances requests across the instances that run the same model profile, asks the manager for a model no running instance serves (the manager governs its server's instances: it alone decides whether to stop and start the engines of a declared exclusive group or to block the request), and exposes metrics (user, 2026-12-03) | Open: step 10 |
-| R12 | The framework is built and versioned apart from its engines: each engine (llama.cpp today, Strata later) is named explicitly and has its own package at the engine's version, the framework's packages carry only the framework's version and a minimum-version dependency on the engine (decided with the user on 2026-11-14) | Open: step 11 |
+| R12 | The framework is built and versioned apart from its engines: each engine (llama.cpp today, Strata later) is named explicitly and has its own package at the engine's version, the framework's packages carry only the framework's version and a minimum-version dependency on the engine (decided with the user on 2026-11-14); a release comes out for every OS at once, on one llama.cpp release (user, 2026-12-23) | Met: installed on Linux; built, installed and removed in CI on Windows and macOS |
 | R13 | The director: an optional component, installed on its own server, that governs several `private-ai-manager`s on other machines (nodes) and hosts the models they download (user, 2026-11-21); a bff connected to it also offers the management of the nodes (user, 2026-11-15) | Open: step 14 |
 | R14 | A minimal install image (like the appliance images hypervisors ship) with only the node's `private-ai-manager` installed; that manager then installs the packages the node needs (the engines: llama.cpp, Strata). Asked by the user on 2026-11-22, last in the order. | Not started: step 15. |
 
@@ -155,17 +155,6 @@ The specs `standard-1.0.ini` and `standard-1.1.ini` keep the old binary name in 
 
 - Done when: nothing outside the engine's own names, the frozen specs and bench.db history says `llama.cpp-framework`
   or `llama-cpp-config`, and the upgrade was checked.
-
-### 11. Decouple the framework from its engines
-
-Covers: R12. Built; installed here on Linux, and built, installed and removed in CI on Windows and macOS with the minimal
-engine. Left:
-
-- Decided (user, 2026-12-23): nothing pins the llama.cpp release across the three build machines; a release comes out for every OS
-  at once, and the `release` skill's check that all three built the same one stays.
-- A 2.4 macOS install in `/opt/llama.cpp` is not removed (`docs/build-macos.md`): accept or fix.
-
-- Done when: the macOS point is decided and, if a fix, built.
 
 ### 14. The director governing several managers
 

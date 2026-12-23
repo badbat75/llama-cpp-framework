@@ -261,7 +261,7 @@ The framework's MSI:
 - Supports upgrades (removes the previous version first; refuses a downgrade). From release 2.4: install llama.cpp's MSI first (it removes 2.4), then this one, into `C:\Program Files\private-ai\` (a directory chosen in 2.4 is not carried over); `pai` moves the 2.4 user tree `%LOCALAPPDATA%\llama.cpp\` at its first start. On a machine with a previous installation that is not this MSI, it stops before changing anything and asks to uninstall that one first from Settings > Apps (answering No to its question keeps the user data).
 - Is listed in Settings > Apps (and Programs and Features). Uninstalling from there removes the manager's, the web service's and the instances' services and preserves `%LOCALAPPDATA%\private-ai\` (settings, benchmark results, an earlier install's configs and logs) unless the user ticks the box that offers to delete it; a silent uninstall always preserves it.
 
-Which installers a release attaches is to settle (`PLAN.md` step 11).
+A release comes out for every OS at once, built against one llama.cpp release, and carries the packages of each.
 
 ## Licence
 
