@@ -2,6 +2,7 @@
 //! opened once for deletion, never through a final link, checked on that handle
 //! and deleted by it.
 
+use super::service_rights;
 use crate::manager::remove_files::{same_final, Handles};
 use std::fs::{File, OpenOptions};
 use std::io;
@@ -12,7 +13,8 @@ use windows_sys::Win32::Storage::FileSystem::{
     FileDispositionInfo, GetFinalPathNameByHandleW, SetFileInformationByHandle, DELETE,
     FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT, FILE_DISPOSITION_INFO,
     FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_NAME_NORMALIZED,
-    FILE_READ_ATTRIBUTES, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, VOLUME_NAME_DOS,
+    FILE_READ_ATTRIBUTES, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, READ_CONTROL,
+    VOLUME_NAME_DOS,
 };
 
 /// The handles of the local file system.
@@ -26,7 +28,7 @@ impl Handles for NtfsHandles {
         // A folder opens only with the backup semantics flag.
         let folder = if dir { FILE_FLAG_BACKUP_SEMANTICS } else { 0 };
         let file = OpenOptions::new()
-            .access_mode(DELETE | FILE_READ_ATTRIBUTES)
+            .access_mode(DELETE | READ_CONTROL | FILE_READ_ATTRIBUTES)
             .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE)
             .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT | folder)
             .open(path)?;
@@ -47,6 +49,10 @@ impl Handles for NtfsHandles {
             (Some(asked), Some(found)) => same_final(asked, &found),
             _ => false,
         }
+    }
+
+    fn services_may_delete(&self, (file, _): &(File, bool)) -> io::Result<bool> {
+        service_rights::services_may_delete(file)
     }
 
     fn mark_deleted(&self, (file, _): (File, bool)) -> io::Result<()> {

@@ -25,6 +25,8 @@ pub mod protected_file;
 pub mod remove_by_handle;
 #[cfg(windows)]
 pub mod scm;
+#[cfg(windows)]
+mod service_rights;
 
 /// The manager's own service, registered by the MSI.
 pub const MANAGER_SERVICE: &str = "private-ai-manager";

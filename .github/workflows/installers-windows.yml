@@ -103,7 +103,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           # The manager's Windows delete runs nowhere else: its tests on real
           # NTFS, and the phase where both verbs answer as on Linux.
-          cargo test -p pai-manager --lib -- remove_by_handle cm3b_10
+          cargo test -p pai-manager --lib -- remove_by_handle cm3b_10 ns6w1
           if ($LASTEXITCODE -ne 0) { throw "cargo test failed ($LASTEXITCODE)" }
 
       - name: Strata's paths, render, backend marker, services, folders and launch (S10b, S10c, S10d)

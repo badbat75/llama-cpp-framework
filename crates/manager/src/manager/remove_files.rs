@@ -78,12 +78,14 @@ pub trait Handles: Send + Sync {
     fn open(&self, path: &Path, dir: bool) -> std::io::Result<Self::Handle>;
     /// Whether the opened object is of the kind asked and sits at `path`.
     fn is_at(&self, handle: &Self::Handle, path: &Path) -> bool;
+    /// Whether the services themselves may delete the opened object (NS6w).
+    fn services_may_delete(&self, handle: &Self::Handle) -> std::io::Result<bool>;
     /// Marks the opened object deleted and closes it.
     fn mark_deleted(&self, handle: Self::Handle) -> std::io::Result<()>;
 }
 
 /// The removal child that runs in process over [`Handles`]: one open per file
-/// or folder, the check and the delete on that handle. It applies no path
+/// or folder, the checks and the delete on that handle. It applies no path
 /// filter of its own: the delete's `contained` runs before it.
 pub struct HandleRemover<H>(pub H);
 
@@ -95,6 +97,13 @@ impl<H: Handles> HandleRemover<H> {
         if !self.0.is_at(&handle, path) {
             return Err(crate::strings::fill(
                 "remove-job-failed",
+                &[&path.display().to_string()],
+            ));
+        }
+        // Rights that cannot be computed are a no.
+        if !matches!(self.0.services_may_delete(&handle), Ok(true)) {
+            return Err(crate::strings::fill(
+                "remove-not-services-delete",
                 &[&path.display().to_string()],
             ));
         }

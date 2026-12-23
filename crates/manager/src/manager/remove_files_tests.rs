@@ -445,31 +445,49 @@ fn cm9w_same_final_accepts_only_the_path_asked() {
 }
 
 /// A seam over the real disk that records what was opened and marked. `elsewhere` names the
-/// paths whose handle is not at them, `held` the paths that cannot be opened.
+/// paths whose handle is not at them, `held` the paths that cannot be opened, `forbidden` the
+/// ones the services may not delete, `unknown` the ones whose rights cannot be computed.
+/// `calls` records each operation with the number of the handle it was made on.
 #[derive(Default, Clone)]
 struct Scripted {
     elsewhere: Vec<PathBuf>,
     held: Vec<PathBuf>,
+    forbidden: Vec<PathBuf>,
+    unknown: Vec<PathBuf>,
+    calls: std::sync::Arc<std::sync::Mutex<Vec<(&'static str, usize)>>>,
     opened: std::sync::Arc<std::sync::Mutex<Vec<(PathBuf, bool)>>>,
     marked: std::sync::Arc<std::sync::Mutex<Vec<PathBuf>>>,
 }
 
 impl Handles for Scripted {
-    type Handle = PathBuf;
+    /// The number of the open and the path opened.
+    type Handle = (usize, PathBuf);
 
-    fn open(&self, path: &Path, dir: bool) -> std::io::Result<PathBuf> {
+    fn open(&self, path: &Path, dir: bool) -> std::io::Result<(usize, PathBuf)> {
+        let number = self.opened.lock().expect("opened").len();
+        self.calls.lock().expect("calls").push(("open", number));
         self.opened.lock().expect("opened").push((path.into(), dir));
         if self.held.iter().any(|p| p == path) {
             return Err(std::io::Error::other("held by another process"));
         }
-        Ok(path.into())
+        Ok((number, path.into()))
     }
 
-    fn is_at(&self, handle: &PathBuf, path: &Path) -> bool {
+    fn is_at(&self, (number, handle): &(usize, PathBuf), path: &Path) -> bool {
+        self.calls.lock().expect("calls").push(("is_at", *number));
         handle == path && !self.elsewhere.iter().any(|p| p == path)
     }
 
-    fn mark_deleted(&self, handle: PathBuf) -> std::io::Result<()> {
+    fn services_may_delete(&self, (number, handle): &(usize, PathBuf)) -> std::io::Result<bool> {
+        self.calls.lock().expect("calls").push(("rights", *number));
+        if self.unknown.contains(handle) {
+            return Err(std::io::Error::other("no security descriptor"));
+        }
+        Ok(!self.forbidden.contains(handle))
+    }
+
+    fn mark_deleted(&self, (number, handle): (usize, PathBuf)) -> std::io::Result<()> {
+        self.calls.lock().expect("calls").push(("mark", number));
         self.marked.lock().expect("marked").push(handle.clone());
         if handle.is_dir() {
             std::fs::remove_dir(handle)
@@ -574,4 +592,100 @@ fn cm9w_the_folder_walk_stops_at_the_first_failure() {
         vec![(files[0].clone(), false), (repo, true)],
         "the walk never reaches {org:?}"
     );
+}
+
+/// The reason NS6w gives a path the services may not delete themselves.
+fn not_the_services(path: &Path) -> String {
+    let key = "remove-not-services-delete";
+    assert_ne!(crate::strings::t(key), key, "NS6w: cli.toml lacks `{key}`");
+    crate::strings::fill(key, &[&path.display().to_string()])
+}
+
+/// NS6w: a file the services may not delete is never marked and is reported with a reason of
+/// its own; the others go.
+#[test]
+fn ns6w1_a_file_the_services_may_not_delete_stays_with_its_own_reason() {
+    let (dir, _, _, files) = placed(&["kept.gguf", "b.gguf"]);
+    let seam = Scripted {
+        forbidden: vec![files[0].clone()],
+        ..Scripted::default()
+    };
+    let out = HandleRemover(seam.clone())
+        .run(dir.path(), &files)
+        .expect("NS6w: the report");
+    assert_eq!(out.removed, vec![(files[1].clone(), 4)], "{out:?}");
+    assert_eq!(*seam.marked.lock().expect("marked"), vec![files[1].clone()]);
+    assert!(files[0].is_file());
+    assert_eq!(
+        out.failed,
+        vec![(files[0].clone(), not_the_services(&files[0]))]
+    );
+}
+
+/// NS6w: rights that cannot be computed are a no.
+#[test]
+fn ns6w1_rights_that_cannot_be_computed_delete_nothing() {
+    let (dir, _, _, files) = placed(&["a.gguf"]);
+    let seam = Scripted {
+        unknown: files.clone(),
+        ..Scripted::default()
+    };
+    let out = HandleRemover(seam.clone())
+        .run(dir.path(), &files)
+        .expect("NS6w: the report");
+    assert!(seam.marked.lock().expect("marked").is_empty(), "{out:?}");
+    assert!(files[0].is_file() && out.removed.is_empty() && out.dirs_removed.is_empty());
+    assert_eq!(
+        out.failed,
+        vec![(files[0].clone(), not_the_services(&files[0]))]
+    );
+}
+
+/// NS6w: the rights are asked on the handle that was opened, after the check of its path and
+/// before the disposition, for the file and for each folder.
+#[test]
+fn ns6w1_the_rights_are_asked_on_the_checked_handle_before_the_disposition() {
+    let (dir, _, _, files) = placed(&["a.gguf"]);
+    let seam = Scripted::default();
+    HandleRemover(seam.clone())
+        .run(dir.path(), &files)
+        .expect("NS6w: the report");
+    let expected: Vec<(&str, usize)> = (0..3)
+        .flat_map(|n| ["open", "is_at", "rights", "mark"].map(|call| (call, n)))
+        .collect();
+    assert_eq!(*seam.calls.lock().expect("calls"), expected);
+}
+
+/// NS6w: a handle that is not at its path is refused before its rights are asked.
+#[test]
+fn ns6w1_a_handle_not_at_its_path_is_not_asked_for_rights() {
+    let (dir, _, _, files) = placed(&["a.gguf"]);
+    let seam = Scripted {
+        elsewhere: files.clone(),
+        ..Scripted::default()
+    };
+    HandleRemover(seam.clone())
+        .run(dir.path(), &files)
+        .expect("NS6w: the report");
+    assert_eq!(
+        *seam.calls.lock().expect("calls"),
+        vec![("open", 0), ("is_at", 0)]
+    );
+}
+
+/// NS6w: an emptied folder the services may not delete stays, and the walk ends there.
+#[test]
+fn ns6w1_an_emptied_folder_the_services_may_not_delete_stays_and_ends_the_walk() {
+    let (dir, org, repo, files) = placed(&["a.gguf"]);
+    let seam = Scripted {
+        forbidden: vec![repo.clone()],
+        ..Scripted::default()
+    };
+    let out = HandleRemover(seam.clone())
+        .run(dir.path(), &files)
+        .expect("NS6w: the report");
+    assert_eq!(out.removed, vec![(files[0].clone(), 4)]);
+    assert!(out.dirs_removed.is_empty(), "{out:?}");
+    assert!(repo.is_dir() && org.is_dir());
+    assert_eq!(*seam.marked.lock().expect("marked"), vec![files[0].clone()]);
 }

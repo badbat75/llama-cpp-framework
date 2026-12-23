@@ -10,12 +10,54 @@ use std::process::Command;
 /// `FILE_SHARE_READ | FILE_SHARE_WRITE`: a holder that does not share delete.
 const SHARE_NO_DELETE: u32 = 0x1 | 0x2;
 
-/// A temporary root spelled as its final path: `%TEMP%` may be an 8.3 name.
+/// `NT SERVICE\ALL SERVICES`.
+const ALL_SERVICES: &str = "S-1-5-80-0";
+
+/// The groups an instance's token carries besides [`ALL_SERVICES`] (NS6w): Everyone,
+/// Authenticated Users, `SERVICE`, `BUILTIN\Users`.
+const SERVICE_GROUPS: [&str; 4] = ["S-1-1-0", "S-1-5-11", "S-1-5-6", "S-1-5-32-545"];
+
+fn icacls(path: &Path, args: &[&str]) {
+    let done = Command::new("icacls")
+        .arg(path)
+        .args(args)
+        .output()
+        .expect("icacls");
+    assert!(done.status.success(), "icacls {args:?}: {done:?}");
+}
+
+/// Replaces the object's rights: full control for the Administrators and the user running
+/// the test, then `grants` (`SID:rights`), nothing inherited.
+fn only(path: &Path, grants: &[String]) {
+    let user = format!(
+        "{}\\{}:F",
+        std::env::var("USERDOMAIN").expect("USERDOMAIN"),
+        std::env::var("USERNAME").expect("USERNAME")
+    );
+    let mut args = vec!["/inheritance:r", "/grant:r", "*S-1-5-32-544:F", &user];
+    args.extend(grants.iter().map(String::as_str));
+    icacls(path, &args);
+}
+
+/// The delete of `file` is refused for the services' rights, and the file is whole.
+fn refused(root: &Path, file: &Path) {
+    let out = HandleRemover(NtfsHandles)
+        .run(root, &[file.to_path_buf()])
+        .expect("the report");
+    assert!(out.removed.is_empty(), "{out:?}");
+    let reason = crate::strings::fill("remove-not-services-delete", &[&file.display().to_string()]);
+    assert_eq!(out.failed, vec![(file.to_path_buf(), reason)]);
+    assert_eq!(std::fs::read_to_string(file).expect("whole"), "gguf");
+}
+
+/// A temporary root spelled as its final path: `%TEMP%` may be an 8.3 name. The services may
+/// modify what is in it, as in the default models folder.
 fn root() -> (tempfile::TempDir, PathBuf) {
     let dir = tempfile::tempdir().expect("tempdir");
     let full = std::fs::canonicalize(dir.path()).expect("canonicalize");
     let full = full.to_str().expect("utf-8");
     let full = PathBuf::from(full.strip_prefix(r"\\?\").unwrap_or(full));
+    icacls(&full, &["/grant", &format!("*{ALL_SERVICES}:(OI)(CI)M")]);
     (dir, full)
 }
 
@@ -123,4 +165,130 @@ fn a_junction_opened_as_a_folder_is_refused() {
     assert!(NtfsHandles.is_at(&plain, &target));
     let opened = NtfsHandles.open(&link, true).expect("the junction itself");
     assert!(!NtfsHandles.is_at(&opened, &link));
+}
+
+#[test]
+fn ns6w1_a_file_the_services_or_a_group_of_theirs_may_delete_goes() {
+    let (_dir, root) = root();
+    for sid in std::iter::once(ALL_SERVICES).chain(SERVICE_GROUPS) {
+        let file = root.join("models").join("r").join("a.gguf");
+        place(&file);
+        only(&file, &[format!("*{sid}:M")]);
+        let out = HandleRemover(NtfsHandles)
+            .run(&root, std::slice::from_ref(&file))
+            .expect("the report");
+        assert_eq!(out.removed, vec![(file, 4)], "{sid}: {:?}", out.failed);
+    }
+}
+
+#[test]
+fn ns6w1_a_file_the_services_may_only_read_stays() {
+    let (_dir, root) = root();
+    let repo = root.join("models").join("r");
+    let file = repo.join("a.gguf");
+    place(&file);
+    only(&file, &[format!("*{ALL_SERVICES}:RX")]);
+    // The parent's right to delete a child is not counted.
+    icacls(&repo, &["/grant", &format!("*{ALL_SERVICES}:(DC)")]);
+    refused(&root, &file);
+}
+
+#[test]
+fn ns6w1_a_deny_entry_for_the_services_keeps_the_file() {
+    let (_dir, root) = root();
+    let file = root.join("models").join("r").join("a.gguf");
+    place(&file);
+    only(&file, &[format!("*{ALL_SERVICES}:M")]);
+    icacls(&file, &["/deny", &format!("*{ALL_SERVICES}:(D)")]);
+    refused(&root, &file);
+}
+
+#[test]
+fn ns6w1_a_grant_to_nobody_among_the_services_keeps_the_file() {
+    let (_dir, root) = root();
+    let file = root.join("models").join("r").join("a.gguf");
+    place(&file);
+    only(&file, &[]);
+    refused(&root, &file);
+    // `LOCAL SERVICE`, and one service's own account (TrustedInstaller's).
+    for sid in [
+        "S-1-5-19",
+        "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464",
+    ] {
+        only(&file, &[format!("*{sid}:M")]);
+        refused(&root, &file);
+    }
+}
+
+#[test]
+fn ns6w1_an_emptied_folder_the_services_may_only_read_stays() {
+    let (_dir, root) = root();
+    let org = root.join("models").join("org");
+    let repo = org.join("repo");
+    let file = repo.join("a.gguf");
+    place(&file);
+    only(&repo, &[format!("*{ALL_SERVICES}:RX")]);
+    only(&file, &[format!("*{ALL_SERVICES}:M")]);
+    let out = HandleRemover(NtfsHandles)
+        .run(&root, std::slice::from_ref(&file))
+        .expect("the report");
+    assert_eq!(out.removed, vec![(file, 4)], "{:?}", out.failed);
+    assert!(out.dirs_removed.is_empty() && repo.is_dir(), "{out:?}");
+}
+
+/// Removes the throwaway service, however the test ends.
+struct Throwaway(String);
+
+impl Drop for Throwaway {
+    fn drop(&mut self) {
+        for verb in ["stop", "delete"] {
+            let _ = Command::new("sc.exe").args([verb, &self.0]).output();
+        }
+    }
+}
+
+/// The five SIDs the services' identity is made of are in the token of a real service
+/// running under its virtual account. Needs an elevated run.
+#[test]
+fn ns6w1_a_real_service_token_holds_the_five_sids() {
+    let (_dir, root) = root();
+    let groups = root.join("groups.csv");
+    let name = format!("pai-ns6w1-{}", std::process::id());
+    let system = PathBuf::from(std::env::var("SystemRoot").expect("SystemRoot")).join("System32");
+    // Not a service program: the SCM reports an error once it exits, after it wrote.
+    let command = format!(
+        "{} /c {} /groups /fo csv /nh > {}",
+        system.join("cmd.exe").display(),
+        system.join("whoami.exe").display(),
+        groups.display()
+    );
+    let account = format!("NT SERVICE\\{name}");
+    let _service = Throwaway(name.clone());
+    let made = Command::new("sc.exe")
+        .args(["create", &name, "binPath=", &command, "obj=", &account])
+        .output()
+        .expect("sc create");
+    assert!(made.status.success(), "sc create: {made:?}");
+    let started = Command::new("sc.exe")
+        .args(["start", &name])
+        .output()
+        .expect("sc start");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    let token = loop {
+        let text = std::fs::read_to_string(&groups).unwrap_or_default();
+        if text.ends_with('\n') {
+            break text;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "no groups written: {started:?}"
+        );
+        std::thread::yield_now();
+    };
+    for sid in std::iter::once(ALL_SERVICES).chain(SERVICE_GROUPS) {
+        assert!(
+            token.contains(&format!("\"{sid}\"")),
+            "{sid} is not in {token}"
+        );
+    }
 }

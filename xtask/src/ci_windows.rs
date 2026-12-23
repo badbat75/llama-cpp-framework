@@ -1506,7 +1506,7 @@ fn installers_windows_tests_the_delete_by_handle_after_the_build() {
     after(
         &text,
         build,
-        "cargo test -p pai-manager --lib -- remove_by_handle cm3b_10",
+        "cargo test -p pai-manager --lib -- remove_by_handle cm3b_10 ns6w1",
         "the delete-by-handle tests",
     );
 }
