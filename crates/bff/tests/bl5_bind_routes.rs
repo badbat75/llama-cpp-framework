@@ -241,6 +241,7 @@ fn row() -> InstanceInfo {
         display: "llama.cpp :8600".into(),
         bind: "localhost".into(),
         dynamic_port: true,
+        ..Default::default()
     }
 }
 

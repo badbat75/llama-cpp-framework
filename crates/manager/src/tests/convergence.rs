@@ -1720,7 +1720,19 @@ pub(crate) fn ip3c_not_converged_reads_ask_nothing_e2e() {
     #[cfg(target_os = "linux")]
     {
         let (_server, client) = bus(&m);
-        let states: Vec<(String, bool, String, Vec<String>, bool)> = client
+        type State = (
+            String,
+            bool,
+            String,
+            Vec<String>,
+            bool,
+            String,
+            bool,
+            String,
+            String,
+            Vec<String>,
+        );
+        let states: Vec<State> = client
             .call_method(
                 Some(BUS_NAME),
                 OBJECT_PATH,
@@ -1731,7 +1743,7 @@ pub(crate) fn ip3c_not_converged_reads_ask_nothing_e2e() {
             .expect("IP3c review 8: the bus answers `InstanceStates`")
             .body()
             .deserialize()
-            .expect("IP3c review 8: `InstanceStates` is `a(sbssasb)`");
+            .expect("IP3c review 8: `InstanceStates` is `a(sbssasbsbssas)`");
         let state = states
             .iter()
             .find(|(id, ..)| id == "lab")

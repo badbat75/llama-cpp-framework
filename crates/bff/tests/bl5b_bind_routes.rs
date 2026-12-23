@@ -301,6 +301,7 @@ fn row(id: &str, bind: &str, port: u16, dynamic: bool) -> InstanceInfo {
         display: format!("llama.cpp :{port}"),
         bind: bind.into(),
         dynamic_port: dynamic,
+        ..Default::default()
     }
 }
 

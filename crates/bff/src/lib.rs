@@ -1233,6 +1233,9 @@ async fn instances(
                             .map(|reason| serde_json::json!({ "key": reason.key, "args": reason.args })),
                         "pendingRestart": row.is_some_and(|row| row.pending_restart),
                         "failure": serde_json::Value::Null,
+                        "group": row.and_then(|row| row.group.clone()),
+                        "startOnRequest": row.and_then(|row| row.gateway_start),
+                        "switching": switching_value(row.and_then(|row| row.switching.as_ref())),
                     }));
                     }
                     Err(ClientError::NoInstance) => {}
@@ -1302,6 +1305,17 @@ async fn instances(
         }
     }
     axum::Json(list).into_response()
+}
+
+/// A row's `switching` as the routes carry it: `null` for none.
+fn switching_value(switching: Option<&pai_core::client::InstanceSwitching>) -> serde_json::Value {
+    switching.map_or(serde_json::Value::Null, |switching| {
+        serde_json::json!({
+            "phase": switching.phase,
+            "target": switching.target,
+            "stopping": switching.stopping,
+        })
+    })
 }
 
 /// BLs4: one failed row's `failure`, as the reason read answered it: the flat

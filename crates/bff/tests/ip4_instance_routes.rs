@@ -145,6 +145,7 @@ fn full_row(
         hostname: hostname.map(str::to_string),
         // UL1 STUB fill (UL1b): the fixture's row carries no display.
         display: String::new(),
+        ..Default::default()
     }
 }
 
@@ -1091,7 +1092,7 @@ async fn the_rows_answer_the_new_keys_for_the_three_states() {
                 "converged": true,
                 "reason": null,
                 "pendingRestart": false,
-                "failure": null
+                "group": null, "startOnRequest": null, "switching": null, "failure": null
             },
             {
                 "id": "two",
@@ -1112,7 +1113,7 @@ async fn the_rows_answer_the_new_keys_for_the_three_states() {
                 "converged": true,
                 "reason": null,
                 "pendingRestart": true,
-                "failure": null
+                "group": null, "startOnRequest": null, "switching": null, "failure": null
             },
             {
                 "id": "three",
@@ -1133,7 +1134,7 @@ async fn the_rows_answer_the_new_keys_for_the_three_states() {
                 "converged": false,
                 "reason": { "key": "over-memory", "args": ["alpha1", "2"] },
                 "pendingRestart": false,
-                "failure": null
+                "group": null, "startOnRequest": null, "switching": null, "failure": null
             }
         ]),
         "{}",

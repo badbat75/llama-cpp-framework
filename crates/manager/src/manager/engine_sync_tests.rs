@@ -16,8 +16,11 @@ use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Mutex, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use pai_core::client::InstanceInfo;
+#[cfg(unix)]
+use pai_core::client::ManagerClient;
 use pai_core::engine::Engine;
 use serde_json::{json, Value};
 
@@ -63,6 +66,8 @@ struct Units {
     /// The starts and stops asked, `"start <id>"`.
     calls: Mutex<Vec<String>>,
     failing: Mutex<BTreeSet<String>>,
+    /// Run at each read of a unit's state.
+    on_status: OnceLock<Box<dyn Fn() + Send + Sync>>,
 }
 
 impl Units {
@@ -94,6 +99,9 @@ impl ServiceControl for Units {
         self.ask("restart", id, UnitState::Activating)
     }
     fn status(&self, _engine: Engine, id: &str) -> Result<UnitState, ServiceError> {
+        if let Some(hook) = self.on_status.get() {
+            hook();
+        }
         let states = self.states.lock().unwrap();
         Ok(states.get(id).copied().unwrap_or(UnitState::Inactive))
     }
@@ -1107,4 +1115,431 @@ fn gw6c_2_the_whole_probe_of_an_engine_has_one_deadline() {
         took < Duration::from_secs(5),
         "four silent models took {took:?}"
     );
+}
+
+// ── GW10a: the rows of a switch ─────────────────────────────────────
+
+/// `(phase, target, stopping)` of the row of `id`, none when it shows no switch.
+fn shown(rows: &[InstanceInfo], id: &str) -> Option<(String, String, Vec<String>)> {
+    let row = rows.iter().find(|r| r.id == id).expect("a row");
+    row.switching
+        .as_ref()
+        .map(|s| (s.phase.clone(), s.target.clone(), s.stopping.clone()))
+}
+
+/// Every row of a switch to `target` shows it, and no other row does.
+fn assert_shows(r: &Rig, phase: &str, target: &str, stopping: &[&str], what: &str) {
+    let rows = r.m.instances();
+    let stopping: Vec<String> = stopping.iter().map(|s| s.to_string()).collect();
+    let want = Some((phase.to_string(), target.to_string(), stopping.clone()));
+    for row in &rows {
+        let in_it = row.id == target || stopping.contains(&row.id);
+        assert_eq!(
+            shown(&rows, &row.id),
+            want.clone().filter(|_| in_it),
+            "{what}: {}",
+            row.id
+        );
+    }
+}
+
+fn assert_shows_none(r: &Rig, what: &str) {
+    let rows = r.m.instances();
+    assert!(!rows.is_empty(), "{what}");
+    for row in &rows {
+        assert_eq!(shown(&rows, &row.id), None, "{what}: {}", row.id);
+    }
+}
+
+#[test]
+fn gw10a_1_the_rows_show_waiting_stopping_starting_and_then_nothing() {
+    isolated(
+        "gw10a_1_the_rows_show_waiting_stopping_starting_and_then_nothing",
+        || {
+            let _root = root();
+            seed(&[(A, MARKED), (B, MARKED), (C, ""), (D, "")]);
+            let r = rig(&[A]);
+            r.round();
+            assert_shows_none(&r, "nothing wanted");
+            // Within the stay, and with work on `A`: waiting, from the report alone.
+            r.sync_keys(&[(BIG, None)], json!({ name(A): 1 }));
+            assert_shows(&r, "waiting", B, &[A], "work on the member");
+            r.advance(120);
+            r.sync(&[BIG]);
+            r.round();
+            r.sync(&[BIG]);
+            r.sync(&[BIG]);
+            assert_shows(&r, "waiting", B, &[A], "closed, not stopped");
+            r.round();
+            assert_eq!(r.calls(), [format!("stop {A}")]);
+            assert_shows(&r, "stopping", B, &[A], "stop asked");
+            r.set(A, UnitState::Inactive);
+            r.round();
+            assert_shows(&r, "starting", B, &[], "target started");
+            r.set(B, UnitState::Active);
+            r.round();
+            assert_shows_none(&r, "done");
+        },
+    );
+}
+
+#[test]
+fn gw10a_1_waiting_names_the_members_of_the_oldest_want() {
+    isolated(
+        "gw10a_1_waiting_names_the_members_of_the_oldest_want",
+        || {
+            let _root = root();
+            let other = "ExclusiveGroup = other\nGatewayStart = true\n";
+            seed(&[(A, MARKED), (B, MARKED), (C, other), (D, other)]);
+            let r = rig(&[A, D]);
+            r.round();
+            r.sync(&[BIG]);
+            r.advance(1);
+            r.sync(&[BIG, THIRD]);
+            assert_shows(&r, "waiting", B, &[A], "the older want");
+        },
+    );
+}
+
+#[test]
+fn gw10a_1_a_blocked_want_and_a_persons_stop_show_nothing() {
+    isolated(
+        "gw10a_1_a_blocked_want_and_a_persons_stop_show_nothing",
+        || {
+            let _root = root();
+            // `A` has no mark, so a request never stops it.
+            seed(&[(A, GROUPED), (B, MARKED)]);
+            let r = rig(&[A]);
+            r.round();
+            r.sync(&[BIG]);
+            assert_shows_none(&r, "blocked");
+
+            seed(&[(A, MARKED), (B, MARKED)]);
+            r.sync(&[BIG]);
+            assert_shows(&r, "waiting", B, &[A], "marked now");
+            r.draining();
+            r.round();
+            assert_shows(&r, "stopping", B, &[A], "stop asked");
+            r.m.stop(&requester(DESKTOP), B).expect("a person's stop");
+            assert_shows_none(&r, "the person wins");
+        },
+    );
+}
+
+#[test]
+fn gw10a_1_a_restore_shows_nothing() {
+    isolated("gw10a_1_a_restore_shows_nothing", || {
+        let _root = root();
+        let r = pair();
+        r.draining();
+        r.round();
+        r.set(A, UnitState::Inactive);
+        r.round();
+        assert_shows(&r, "starting", B, &[], "target started");
+        r.set(B, UnitState::Failed);
+        r.round();
+        assert_shows_none(&r, "restoring");
+    });
+}
+
+#[test]
+fn gw10a_1_the_rows_are_answered_while_a_start_waits_for_writing() {
+    isolated(
+        "gw10a_1_the_rows_are_answered_while_a_start_waits_for_writing",
+        || {
+            let _root = root();
+            let r = pair();
+            r.draining();
+            r.round();
+            r.set(A, UnitState::Inactive);
+            std::thread::scope(|scope| {
+                let writing = r.m.writing.lock().expect("writing");
+                let round = scope.spawn(|| r.round());
+                // The round holds the switcher while its start waits for `writing`.
+                let until = std::time::Instant::now() + BOUND;
+                while r.m.switching.state.try_lock().is_ok() {
+                    assert!(std::time::Instant::now() < until, "no start under way");
+                    std::thread::yield_now();
+                }
+                let (tx, rx) = mpsc::channel();
+                let r = &r;
+                scope.spawn(move || {
+                    let _ = tx.send(r.m.instances());
+                });
+                let rows = rx.recv_timeout(BOUND);
+                drop(writing);
+                round.join().expect("the round");
+                let rows = rows.expect("the rows are answered");
+                assert!(shown(&rows, B).is_some(), "the switch is shown");
+            });
+        },
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn gw10a_1_the_pipe_client_reads_switching() {
+    isolated("gw10a_1_the_pipe_client_reads_switching", || {
+        let _root = root();
+        seed(&[(A, MARKED), (B, MARKED), (D, "")]);
+        let r = rig(&[A]);
+        r.round();
+        r.sync(&[BIG]);
+        let (s0, s1) = std::os::unix::net::UnixStream::pair().expect("socket pair");
+        s1.set_read_timeout(Some(BOUND)).expect("a timeout");
+        let core = r.m.clone();
+        let server = std::thread::spawn(move || {
+            crate::manager::pipe::serve_stream(&core, Caller(DESKTOP.into()), s0)
+        });
+        let client = pai_core::client::pipe::PipeClient::new(s1);
+        let rows = client.instances().expect("rows");
+        let want = Some(("waiting".to_string(), B.to_string(), vec![A.to_string()]));
+        assert_eq!(shown(&rows, A), want);
+        assert_eq!(shown(&rows, B), want);
+        assert_eq!(shown(&rows, D), None);
+        drop(client);
+        server.join().expect("the server").expect("a clean end");
+    });
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn gw10a_1_the_dbus_client_reads_switching() {
+    use zbus::blocking::connection::Builder;
+    isolated("gw10a_1_the_dbus_client_reads_switching", || {
+        let _root = root();
+        seed(&[(A, MARKED), (B, MARKED), (D, "")]);
+        let r = rig(&[A]);
+        r.round();
+        r.sync(&[BIG]);
+        let (s0, s1) = std::os::unix::net::UnixStream::pair().expect("socket pair");
+        let iface = crate::manager::dbus::ManagerInterface::new(r.m.clone());
+        let server = std::thread::spawn(move || {
+            Builder::async_io_unix_stream(s0)
+                .server(zbus::Guid::generate())
+                .expect("server guid")
+                .p2p()
+                .serve_at(crate::manager::dbus::OBJECT_PATH, iface)
+                .expect("serve_at")
+                .build()
+                .expect("server connection")
+        });
+        let connection = Builder::async_io_unix_stream(s1)
+            .p2p()
+            .method_timeout(BOUND)
+            .build()
+            .expect("client connection");
+        let _server = server.join().expect("server thread");
+        let client = pai_core::client::dbus::DbusClient::new(connection);
+        let rows = client.instances().expect("rows");
+        // Phase, target and the stopped ids are three different texts.
+        let want = Some(("waiting".to_string(), B.to_string(), vec![A.to_string()]));
+        assert_eq!(shown(&rows, A), want);
+        assert_eq!(shown(&rows, B), want);
+        assert_eq!(shown(&rows, D), None);
+    });
+}
+
+// ── GW6e: an upgrade of llama.cpp holds every switch ────────────────
+
+fn real_now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("after the epoch")
+        .as_secs()
+}
+
+/// Sets the switch clock 120 s behind the wall clock, so that once the stay has passed the two
+/// agree and a file's age reads the same against either. Before the first use of the switcher.
+fn on_wall_clock(r: &Rig) {
+    r.clock.store(real_now() - 120, Ordering::SeqCst);
+}
+
+/// The package's record, last written at `modified` (seconds since the epoch).
+fn upgrade_record(text: &str, modified: u64) {
+    let path = crate::paths::llama_upgrade_record();
+    std::fs::create_dir_all(path.parent().expect("a folder")).expect("the run folder");
+    std::fs::write(&path, text).expect("the record");
+    std::fs::File::options()
+        .write(true)
+        .open(&path)
+        .and_then(|f| f.set_modified(UNIX_EPOCH + Duration::from_secs(modified)))
+        .expect("its time");
+}
+
+fn upgrade_under_way() {
+    upgrade_record(&format!("llama.cpp@{A}.service\n"), real_now() - 60);
+}
+
+fn upgrade_done() {
+    std::fs::remove_file(crate::paths::llama_upgrade_record()).expect("remove the record");
+}
+
+fn verdicts(answer: &Value) -> Vec<(String, String)> {
+    answer["verdicts"]
+        .as_array()
+        .expect("verdicts")
+        .iter()
+        .map(|v| {
+            let text = |k: &str| v[k].as_str().unwrap_or_default().to_string();
+            (text("profile"), text("verdict"))
+        })
+        .collect()
+}
+
+#[test]
+fn gw6e_1_while_the_record_is_there_nothing_starts_or_stops_and_every_want_waits() {
+    isolated(
+        "gw6e_1_while_the_record_is_there_nothing_starts_or_stops_and_every_want_waits",
+        || {
+            let _root = root();
+            seed(&[(A, MARKED), (B, MARKED), (D, "")]);
+            let r = rig(&[A]);
+            on_wall_clock(&r);
+            r.round();
+            r.advance(120);
+            // The package writes an empty record when no instance was running.
+            upgrade_record("", real_now() - 60);
+            for _ in 0..3 {
+                let answer = r.sync(&[SMALL, BIG]);
+                assert_eq!(
+                    verdicts(&answer),
+                    [(SMALL, "wait"), (BIG, "wait")].map(|(p, v)| (p.to_string(), v.to_string())),
+                    "{answer}"
+                );
+                assert_eq!(answer["closed"], json!([]), "{answer}");
+                r.round();
+            }
+            assert_eq!(r.calls(), Vec::<String>::new());
+            assert_eq!(r.switches(), Vec::<String>::new());
+            r.m.start(&requester(DESKTOP), D)
+                .expect("a person's Start is not held");
+            assert_eq!(r.calls(), [format!("start {D}")]);
+            upgrade_done();
+            r.sync(&[BIG]);
+            r.round();
+            r.sync(&[BIG]);
+            r.sync(&[BIG]);
+            r.round();
+            assert_eq!(
+                r.calls(),
+                [format!("start {D}"), format!("stop {A}")],
+                "once the record is gone the want goes on"
+            );
+        },
+    );
+}
+
+#[test]
+fn gw6e_2_a_switch_under_way_asks_nothing_until_the_record_is_gone() {
+    isolated(
+        "gw6e_2_a_switch_under_way_asks_nothing_until_the_record_is_gone",
+        || {
+            let _root = root();
+            let r = pair();
+            on_wall_clock(&r);
+            r.draining();
+            let mut asked: Vec<String> = Vec::new();
+            // Closing: the stop is not asked.
+            upgrade_under_way();
+            r.round();
+            assert_eq!(r.calls(), asked, "closing");
+            upgrade_done();
+            r.round();
+            asked.push(format!("stop {A}"));
+            assert_eq!(r.calls(), asked);
+            // Stopping: the package has the member down, the target is not started.
+            r.set(A, UnitState::Inactive);
+            upgrade_under_way();
+            r.round();
+            assert_eq!(r.calls(), asked, "stopping");
+            upgrade_done();
+            r.round();
+            asked.push(format!("start {B}"));
+            assert_eq!(r.calls(), asked);
+            // Starting: a failed target is neither stopped nor the member restored.
+            r.set(B, UnitState::Failed);
+            upgrade_under_way();
+            r.round();
+            assert_eq!(r.calls(), asked, "starting");
+            upgrade_done();
+            r.round();
+            asked.push(format!("stop {B}"));
+            assert_eq!(r.calls(), asked, "the switch goes on where it was");
+        },
+    );
+}
+
+#[test]
+fn gw6e_3_only_a_record_less_than_30_min_old_and_not_dated_ahead_holds() {
+    isolated(
+        "gw6e_3_only_a_record_less_than_30_min_old_and_not_dated_ahead_holds",
+        || {
+            // The record's time against now, in seconds, and whether it holds.
+            for (offset, holds) in [(-29 * 60, true), (-30 * 60, false), (600, false)] {
+                let _root = root();
+                seed(&[(B, "GatewayStart = true\n")]);
+                let r = rig(&[]);
+                let now = real_now();
+                r.clock.store(now, Ordering::SeqCst);
+                upgrade_record("", now.checked_add_signed(offset).expect("a time"));
+                r.sync(&[BIG]);
+                r.round();
+                let started = vec![format!("start {B}")];
+                let want = if holds { Vec::new() } else { started };
+                assert_eq!(r.calls(), want, "a record dated now{offset:+} s");
+            }
+        },
+    );
+}
+
+#[test]
+fn gw6e_4_the_record_is_looked_at_after_the_unit_states_are_read() {
+    isolated(
+        "gw6e_4_the_record_is_looked_at_after_the_unit_states_are_read",
+        || {
+            let _root = root();
+            seed(&[(B, "GatewayStart = true\n")]);
+            let r = rig(&[]);
+            r.sync(&[BIG]);
+            // The upgrade begins while the states are being read.
+            r.m.service
+                .on_status
+                .set(Box::new(upgrade_under_way))
+                .ok()
+                .expect("one hook");
+            r.round();
+            assert!(
+                crate::paths::llama_upgrade_record().exists(),
+                "the round read the states"
+            );
+            assert_eq!(r.calls(), Vec::<String>::new());
+        },
+    );
+}
+
+/// The design names only the record's presence and time: a look that fails for another reason
+/// than "not found" holds, as an unreadable record of the node does.
+#[cfg(unix)]
+#[test]
+fn gw6e_5_a_record_that_cannot_be_looked_at_holds() {
+    isolated("gw6e_5_a_record_that_cannot_be_looked_at_holds", || {
+        let root = root();
+        seed(&[(B, "GatewayStart = true\n")]);
+        let r = rig(&[]);
+        // A file where the folder belongs: the look fails with "not a directory".
+        let run = root.path().join("run");
+        std::fs::write(&run, "").expect("a file");
+        r.sync(&[BIG]);
+        r.round();
+        assert_eq!(r.calls(), Vec::<String>::new());
+        std::fs::remove_file(&run).expect("remove");
+        r.sync(&[BIG]);
+        r.round();
+        assert_eq!(
+            r.calls(),
+            [format!("start {B}")],
+            "the control: not found, it starts"
+        );
+    });
 }

@@ -321,6 +321,22 @@ label alone. The label is written while the instance runs: nothing the
 engine reads changes, nothing restarts. Source: `crates/bff/tests/instance_label.rs`,
 `crates/bff/README.md` "The label of an instance", `ARCHITECTURE.md` "Instance labels".
 
+### Turns and the start mark (GW10a; `fe/briefs/127-engine-switching.md` section 3)
+
+- `GET /api/instances` rows gain `group` (the word, or `null`), `startOnRequest` (a boolean, `null` when the
+  instance has no row or its manager answers none) and `switching`: `null`, or `{"phase":
+  "waiting"|"stopping"|"starting", "target": "<id>", "stopping": ["<id>", ...]}`, the same object on the
+  target's row and on each row of `stopping`, which is empty in the phase `starting`.
+- `PUT /api/instances/{id}/start-on-request` `{"enabled": <bool>}`: 200 `{"enabled": <bool>}`, read back.
+- `PUT /api/instances/{id}/turns` `{"with": ["<id>", ...]}`, the whole set of alternatives, `[]` for
+  none: 204. 400 `instance-malformed` for another body, `{id}` itself in `with` or a repeat, the manager
+  not connected to; 404 `client-no-instance` for an unknown id; 409 `exclusive-group-boot` `[name, group]`.
+- Both writes: administrator (`configure`); 401 `session-required`, 403 `session-not-administrator`
+  (the session ended), 400 `instance-malformed`, 404 `client-no-instance`, 409 `instance-rekeying`,
+  503 `client-unavailable`, 504 `client-timeout`, 502 `client-service-failed` or `client-other`.
+- `GET /api/gateway/routes` instances gain `startable` (false too while a member of its group is up or
+  on its way up without the start mark; one on its way down does not count) and `switching` as above.
+
 ### The session
 
 - `GET /api/session` answers 404 until the bff has the route; the fe reads any reply but 200 as

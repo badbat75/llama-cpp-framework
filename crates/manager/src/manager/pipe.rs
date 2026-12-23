@@ -142,7 +142,9 @@ pub use pai_core::client::pipe::BAD_REQUEST;
 /// its shape.
 /// 29 carries the GW6c verb `EngineSync` (`report`: the gateway's JSON text; answers the JSON of
 /// the switcher's answer, to the gateway's account alone); no other reply changes its shape.
-pub const PROTOCOL: u32 = 29;
+/// 30 carries the GW10a verb `SetInstanceTurns(As)` (`instance`, `with`), and the rows of
+/// `Instances` (on the bus, `InstanceStates`) gain `group`, `gatewayStart` and `switching`.
+pub const PROTOCOL: u32 = 30;
 
 /// The suffix of the `As` form of a guarded method, the one that carries a
 /// `principal`.
@@ -178,6 +180,8 @@ enum Request {
     SetInstanceGroup(String, String, Option<Principal>),
     /// `instance`, `on`: whether the gateway may start the instance.
     SetInstanceGatewayStart(String, bool, Option<Principal>),
+    /// `instance`, `with`: the instances it takes turns with.
+    SetInstanceTurns(String, Vec<String>, Option<Principal>),
     /// `profile`, `tags`: the tags of a model profile in `model-tags.ini`.
     SetModelProfileTags(String, Vec<String>, Option<Principal>),
     /// `profile`, `name`: the name of a server profile (N4).
@@ -463,6 +467,13 @@ impl Request {
                 .map(|s| s.as_str().map(str::to_string))
                 .collect::<Option<Vec<String>>>()
         };
+        let with = || {
+            v.get("with")?
+                .as_array()?
+                .iter()
+                .map(|s| s.as_str().map(str::to_string))
+                .collect::<Option<Vec<String>>>()
+        };
         // The entries a carrying copy takes: an array of strings, as the
         // client lists them. A value that is no array of strings is no request.
         let carry = || {
@@ -600,6 +611,10 @@ impl Request {
                 v.get("on")?.as_bool()?,
                 principal().map(Some)?,
             ),
+            "SetInstanceTurns" => Request::SetInstanceTurns(arg("instance")?, with()?, None),
+            "SetInstanceTurnsAs" => {
+                Request::SetInstanceTurns(arg("instance")?, with()?, principal().map(Some)?)
+            }
             // The tags of a model profile: the profile and the list that
             // replaces its tags in `model-tags.ini`.
             "SetModelProfileTags" => Request::SetModelProfileTags(arg("profile")?, tags()?, None),
@@ -1113,6 +1128,13 @@ fn instance_row(i: &pai_core::client::InstanceInfo) -> Value {
         "bind": i.bind,
         "dynamicPort": i.dynamic_port,
         "urls": i.urls,
+        "group": i.group,
+        "gatewayStart": i.gateway_start,
+        "switching": i.switching.as_ref().map(|s| json!({
+            "phase": s.phase,
+            "target": s.target,
+            "stopping": s.stopping,
+        })),
     })
 }
 
@@ -1257,6 +1279,9 @@ where
             .map(|()| Value::Null),
         Request::SetInstanceGatewayStart(instance, on, principal) => requester(caller, principal)
             .and_then(|who| manager.set_instance_gateway_start(&who, &instance, on))
+            .map(|()| Value::Null),
+        Request::SetInstanceTurns(instance, with, principal) => requester(caller, principal)
+            .and_then(|who| manager.set_instance_turns(&who, &instance, &with))
             .map(|()| Value::Null),
         // The tags of one model profile, in `model-tags.ini`.
         Request::SetModelProfileTags(profile, tags, principal) => requester(caller, principal)

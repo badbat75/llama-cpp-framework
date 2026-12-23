@@ -155,7 +155,26 @@ mod unix {
     struct Kept<'a> {
         state: &'static str,
         health: &'a str,
+        startable: bool,
         models: HashMap<&'a str, (bool, bool)>,
+    }
+
+    /// Whether a member of `row`'s group is up without the start mark: a request
+    /// never stops it, so it starts nothing beside it.
+    fn blocked(
+        row: &InstanceInfo,
+        rows: &[InstanceInfo],
+        kept: &HashMap<(&str, &str), Kept>,
+    ) -> bool {
+        row.group.is_some()
+            && rows.iter().any(|other| {
+                other.id != row.id
+                    && other.group == row.group
+                    && other.gateway_start == Some(false)
+                    && kept
+                        .get(&(other.engine.as_str(), other.id.as_str()))
+                        .is_some_and(|k| matches!(k.state, "active" | "activating"))
+            })
     }
 
     /// The route's answer: each path of the synopsis with the models of the
@@ -198,6 +217,7 @@ mod unix {
                         Some(word @ ("up" | "down")) => word,
                         _ => "unknown",
                     },
+                    startable: backend["startable"].as_bool() == Some(true),
                     models,
                 },
             );
@@ -230,6 +250,8 @@ mod unix {
                             "health": k.health,
                             "listed": listed,
                             "routed": routed,
+                            "startable": k.startable && !blocked(row, rows, &kept),
+                            "switching": crate::switching_value(row.switching.as_ref()),
                         }))
                     })
                     .collect();

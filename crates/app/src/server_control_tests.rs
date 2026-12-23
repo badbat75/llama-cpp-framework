@@ -1233,6 +1233,7 @@ fn v3a_instance(id: &str, label: Option<&str>, port: u16) -> InstanceInfo {
         instance_profile: None,
         hostname: None,
         display: label.map_or_else(|| format!("llama.cpp :{port}"), String::from),
+        ..Default::default()
     }
 }
 

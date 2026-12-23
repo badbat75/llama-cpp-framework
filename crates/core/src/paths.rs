@@ -257,6 +257,15 @@ pub fn strata_scan_parent() -> PathBuf {
     PathBuf::from("/run/private-ai-strata-scan")
 }
 
+/// The record the llama.cpp package keeps while it upgrades. Under the test override it is
+/// `<override>/run/llama.cpp.instances`.
+pub fn llama_upgrade_record() -> PathBuf {
+    if let Some(p) = env_path(DATA_ROOT_VAR) {
+        return p.join("run").join("llama.cpp.instances");
+    }
+    PathBuf::from("/run/llama.cpp.instances")
+}
+
 /// The machine-wide directories on Windows under the `%ProgramData%` root
 /// `program_data`: the framework's own config (`bff.ini`) and the engine's
 /// instances' config, logs and default models and state.

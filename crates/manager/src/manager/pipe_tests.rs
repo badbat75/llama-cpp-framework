@@ -1815,7 +1815,7 @@ fn a_field_the_manager_does_not_know_is_still_ignored() {
         replies,
         vec![
             json!({"ok": "active"}),
-            json!({"ok": {"version": env!("CARGO_PKG_VERSION"), "protocol": 29}}),
+            json!({"ok": {"version": env!("CARGO_PKG_VERSION"), "protocol": 30}}),
             error("InvalidId", "InvalidId"),
             error("BadFileName", "BadFileName"),
         ]
@@ -1901,7 +1901,7 @@ fn version_answers_the_framework_version_and_the_protocol() {
                 json!({"method": "Status", "id": "default"}),
             ]),
         );
-        let version = json!({"ok": {"version": env!("CARGO_PKG_VERSION"), "protocol": 29}});
+        let version = json!({"ok": {"version": env!("CARGO_PKG_VERSION"), "protocol": 30}});
         assert!(result.is_ok(), "{caller:?}: {result:?}");
         assert_eq!(
             replies,
@@ -1977,7 +1977,7 @@ fn an_acting_client_round_trips_over_a_socket_pair() {
         client.version(),
         Ok(Some(ManagerVersion {
             version: env!("CARGO_PKG_VERSION").to_string(),
-            protocol: 29,
+            protocol: 30,
         })),
         "the version this manager answers"
     );
@@ -3151,6 +3151,7 @@ fn cm8_1_instance_row_carries_no_warning_key() {
         instance_profile: None,
         hostname: None,
         display: "lab".into(),
+        ..Default::default()
     };
     let row = instance_row(&info);
     assert!(
@@ -3477,6 +3478,7 @@ fn bls4_the_instance_row_carries_no_failure_key() {
         display: "llama.cpp :23630".into(),
         bind: String::new(),
         dynamic_port: false,
+        ..Default::default()
     });
     assert!(
         row.get("failure").is_none(),
@@ -3506,6 +3508,7 @@ fn bl3b_the_instance_row_carries_bind_and_dynamic_port() {
             display: "llama.cpp :23630".into(),
             bind: bind.into(),
             dynamic_port,
+            ..Default::default()
         })
     };
     let dynamic = row("localhost, eno1", true);
@@ -3601,7 +3604,7 @@ fn sd1_the_pipe_leaves_the_run_out_when_there_is_none() {
 /// STEP 35b superseded pin: the protocol is sixteen (`s35b_protocol_is_16`).
 #[test]
 fn s20b2_the_protocol_is_19() {
-    assert_eq!(super::PROTOCOL, 29);
+    assert_eq!(super::PROTOCOL, 30);
 }
 
 /// M7: the pipe's `NodeInfo` reply has no `memory_read_at` and a row no
@@ -3663,7 +3666,7 @@ fn sh2b_the_retired_add_verbs_are_unknown_methods() {
 fn sh2h_protocol_is_15() {
     assert_eq!(
         super::PROTOCOL,
-        29,
+        30,
         "STEP 31 (h): the protocol the Shadows bump"
     );
 }
@@ -3702,7 +3705,7 @@ fn s35b_the_shadow_switch_is_a_pipe_verb_gated_by_tune() {
 fn s35b_protocol_is_16() {
     assert_eq!(
         super::PROTOCOL,
-        29,
+        30,
         "35b 10: the protocol the Shadow switch bumps"
     );
 }
@@ -3743,7 +3746,7 @@ fn s35b_the_shadow_switch_refuses_a_string_enabled() {
 /// protocol of its own slice; S6c's pin is superseded by this one and dropped.
 #[test]
 fn s7m2_protocol_is_19_for_the_strata_file_names() {
-    assert_eq!(super::PROTOCOL, 29);
+    assert_eq!(super::PROTOCOL, 30);
 }
 
 // ── S7m4: the model profile create in a named engine, on the stream ───────
@@ -3864,7 +3867,7 @@ fn nb6_model_info_of_as_form_acts_for_the_principal() {
 /// `sh2h`/`s35b` pins) are superseded by this one when the coder moves it.
 #[test]
 fn m36a_2_protocol_is_24_for_the_shadow_name_of_the_download_row() {
-    assert_eq!(super::PROTOCOL, 29);
+    assert_eq!(super::PROTOCOL, 30);
 }
 
 /// GW6c: `EngineSync` over the pipe: the report travels as its JSON text in `report`, the

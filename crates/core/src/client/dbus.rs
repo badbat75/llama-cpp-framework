@@ -40,6 +40,8 @@
 //! SetInstanceGroupAs(s principal, s instance, s group)
 //! SetInstanceGatewayStart(s instance, b on)
 //! SetInstanceGatewayStartAs(s principal, s instance, b on)
+//! SetInstanceTurns(s instance, as with)
+//! SetInstanceTurnsAs(s principal, s instance, as with)
 //! SetModelProfileTags(s profile, as tags)
 //! SetModelProfileTagsAs(s principal, s profile, as tags)
 //! ModelInfo(s profile) -> (s model, (b has_info, t block_count, b moe,
@@ -86,8 +88,11 @@
 //!                                   tags, instance tags, label, instance
 //!                                   profile, hostname, display: each empty
 //!                                   when unset)
-//! InstanceStates() -> a(sbssasb)  (id, converged, reason key, reason args,
-//!                                   restart pending: the states of the apply)
+//! InstanceStates() -> a(sbssasbsbssas)  (id, converged, reason key, reason args,
+//!                                   restart pending: the states of the apply;
+//!                                   then the group, empty for none, the start
+//!                                   mark, and the switch: phase, empty for
+//!                                   none, target and the ids being stopped)
 //! CreateInstance(s engine, s instance_profile, s label, s host, q port)
 //!                                   -> (s id, q port)  (UL1b: the verb names
 //!                                   no id, the manager draws it and answers
@@ -113,10 +118,10 @@ use super::{
     download_state_of_word, gateway_config_of, gateway_reply_refused, node_interfaces_of,
     node_interfaces_refused, node_settings_of, node_settings_refused, role_of_word, role_word,
     Affected, ApiKeyInfo, ClientError, DeletedFiles, DeviceInfo, DownloadJob, GatewayConfig,
-    InstanceInfo, InstanceProfileInfo, InstanceState, LinkedFileRow, ManagerClient, ManagerFile,
-    ManagerVersion, ModelFacts, ModelFileRow, ModelFilesReply, ModelInfoReply, ModelOrigin,
-    ModelProfileSource, NodeDevices, NodeInfoReply, NodeSettingsReply, NotConverged,
-    NotConvergedRow, ProfileName, Reason, ServerProfileInfo, TensorRow,
+    InstanceInfo, InstanceProfileInfo, InstanceState, InstanceSwitching, LinkedFileRow,
+    ManagerClient, ManagerFile, ManagerVersion, ModelFacts, ModelFileRow, ModelFilesReply,
+    ModelInfoReply, ModelOrigin, ModelProfileSource, NodeDevices, NodeInfoReply, NodeSettingsReply,
+    NotConverged, NotConvergedRow, ProfileName, Reason, ServerProfileInfo, TensorRow,
 };
 use crate::api_keys::{self, Key};
 use crate::host::OsInfo;
@@ -169,10 +174,28 @@ type InstanceRow = (
 );
 
 /// One row of `InstanceStates`, as the bus answers it: `(s id, b converged,
-/// s reason key, as reason args, b pendingRestart)`, the whole list one
-/// `a(sbssasb)`, the sibling method of `Instances` (IP3c review 6). The bus has
-/// no null, so a converged row carries the empty reason key and no args.
-type StateRow = (String, bool, String, Vec<String>, bool);
+/// s reason key, as reason args, b pendingRestart, s group, b gatewayStart,
+/// s phase, s target, as stopping)`, the sibling method of `Instances` (IP3c
+/// review 6). The bus has no null, so a converged row carries the empty reason
+/// key and no args, no group is the empty string and no switch the empty phase.
+type StateRow = (
+    String,
+    bool,
+    String,
+    Vec<String>,
+    bool,
+    String,
+    bool,
+    String,
+    String,
+    Vec<String>,
+);
+
+/// The row of a manager built before the three members of the turns.
+type OldStateRow = (String, bool, String, Vec<String>, bool);
+
+/// The states, and whether they carry the members of the turns.
+type InstanceStates = (Vec<StateRow>, bool);
 
 /// One row of `ServerProfiles`, as the bus answers it: `(s id, s engine,
 /// q port, as tags, s instance)`, the whole list one `a(ssqass)`. A profile no
@@ -371,11 +394,35 @@ impl DbusClient {
     /// as answering no states, exactly as [`DbusClient::version`] reads the
     /// method it lacks: the rows beside it read converged, with no reason and
     /// no drift.
-    fn instance_states(&self) -> Result<Vec<StateRow>, ClientError> {
+    fn instance_states(&self) -> Result<InstanceStates, ClientError> {
         match self.call_raw("InstanceStates", &()) {
-            Ok(reply) => body(reply),
+            Ok(reply) => match reply.body().deserialize::<Vec<StateRow>>() {
+                Ok(rows) => Ok((rows, true)),
+                Err(_) => {
+                    let old: Vec<OldStateRow> = body(reply)?;
+                    let rows = old
+                        .into_iter()
+                        .map(|(id, converged, key, args, pending)| {
+                            let none = (String::new(), false, String::new(), String::new());
+                            (
+                                id,
+                                converged,
+                                key,
+                                args,
+                                pending,
+                                none.0,
+                                none.1,
+                                none.2,
+                                none.3,
+                                Vec::new(),
+                            )
+                        })
+                        .collect();
+                    Ok((rows, false))
+                }
+            },
             Err(zbus::Error::MethodError(name, _, _)) if name.as_str() == UNKNOWN_METHOD => {
-                Ok(Vec::new())
+                Ok((Vec::new(), false))
             }
             Err(e) => Err(error(e)),
         }
@@ -979,7 +1026,7 @@ impl ManagerClient for DbusClient {
     }
     fn instances(&self) -> Result<Vec<InstanceInfo>, ClientError> {
         let rows: Vec<InstanceRow> = body(self.call("Instances", &())?)?;
-        let states = self.instance_states()?;
+        let (states, turns) = self.instance_states()?;
         Ok(rows
             .into_iter()
             // A row naming no server profile is a section that names no
@@ -1006,6 +1053,7 @@ impl ManagerClient for DbusClient {
                     // the id (IP3c review 6). A row the states do not name
                     // reads converged, with no reason and no drift.
                     let state = states.iter().find(|state| state.0 == id);
+                    let marked = state.filter(|_| turns);
                     InstanceInfo {
                         // The urls appended to the row (BL5u): the list the
                         // choice gives on the row's port, empty when the
@@ -1042,6 +1090,15 @@ impl ManagerClient for DbusClient {
                         // The display name appended to the row (UL1b), handed
                         // over as the manager drew it.
                         display,
+                        group: marked.and_then(|s| (!s.5.is_empty()).then(|| s.5.clone())),
+                        gateway_start: marked.map(|s| s.6),
+                        switching: marked.and_then(|s| {
+                            (!s.7.is_empty()).then(|| InstanceSwitching {
+                                phase: s.7.clone(),
+                                target: s.8.clone(),
+                                stopping: s.9.clone(),
+                            })
+                        }),
                     }
                 },
             )
@@ -1134,6 +1191,13 @@ impl ManagerClient for DbusClient {
         match self.acting() {
             Some(principal) => self.call("SetInstanceGatewayStartAs", &(principal, instance, on)),
             None => self.call("SetInstanceGatewayStart", &(instance, on)),
+        }
+        .map(|_| ())
+    }
+    fn set_instance_turns(&self, instance: &str, with: &[String]) -> Result<(), ClientError> {
+        match self.acting() {
+            Some(principal) => self.call("SetInstanceTurnsAs", &(principal, instance, with)),
+            None => self.call("SetInstanceTurns", &(instance, with)),
         }
         .map(|_| ())
     }

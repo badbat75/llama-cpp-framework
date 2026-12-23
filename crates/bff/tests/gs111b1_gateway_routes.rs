@@ -65,6 +65,7 @@ fn row(id: &str, engine: &str, label: Option<&str>, port: u16) -> InstanceInfo {
         bind: String::new(),
         dynamic_port: false,
         urls: vec![],
+        ..Default::default()
     }
 }
 
@@ -538,15 +539,15 @@ async fn gs111b1_the_join_of_the_gateways_rows_and_the_managers() {
     assert_eq!(rep.status, StatusCode::OK, "{}", rep.body);
     let m1_instances = json!([
         { "id": "b2b2b2b2", "engine": "llama.cpp", "label": "Chat", "port": 8081,
-          "state": "inactive", "health": "unknown", "listed": false, "routed": false },
+          "state": "inactive", "health": "unknown", "listed": false, "routed": false, "startable": false, "switching": null },
         { "id": "a1a1a1a1", "engine": "llama.cpp", "label": null, "port": 8080,
-          "state": "failed", "health": "down", "listed": false, "routed": false },
+          "state": "failed", "health": "down", "listed": false, "routed": false, "startable": false, "switching": null },
         { "id": "0f902a3d", "engine": "strata", "label": null, "port": 8580,
-          "state": "active", "health": "up", "listed": true, "routed": true },
+          "state": "active", "health": "up", "listed": true, "routed": true, "startable": false, "switching": null },
     ]);
     let m2_instances = json!([
         { "id": "b2b2b2b2", "engine": "llama.cpp", "label": "Chat", "port": 8081,
-          "state": "inactive", "health": "unknown", "listed": false, "routed": false },
+          "state": "inactive", "health": "unknown", "listed": false, "routed": false, "startable": false, "switching": null },
     ]);
     // M3 is named only by a row the manager no longer lists, M4 only by a
     // name that parses as no row: both are left out.

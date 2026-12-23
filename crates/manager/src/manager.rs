@@ -246,6 +246,16 @@ pub fn models_dir_refused_message(value: &str) -> String {
     strings::fill("node-models-dir-refused", &[&value])
 }
 
+/// The notice of a record `SetInstanceTurns` changed and could not put back after its other
+/// write failed.
+pub fn turns_not_put_back_message(path: &std::path::Path, error: &std::io::Error) -> String {
+    use crate::strings;
+    strings::fill(
+        "turns-not-put-back",
+        &[&path.display().to_string(), &error.to_string()],
+    )
+}
+
 /// The line the manager prints for a failure of its services' sync: the
 /// SCM itself, or the service of the instance it names.
 pub fn sync_failure_message(failure: &windows::SyncFailure) -> String {

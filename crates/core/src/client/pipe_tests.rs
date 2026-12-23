@@ -345,6 +345,7 @@ fn the_instances_reply_is_the_list_the_manager_answers() {
                 // UL1b: the manager's row carries the display name, and the
                 // client hands it over as it is.
                 display: "Coding box".into(),
+                ..Default::default()
             },
             InstanceInfo {
                 urls: Vec::new(),
@@ -365,6 +366,7 @@ fn the_instances_reply_is_the_list_the_manager_answers() {
                 // UL1b: a row of a manager that answers no `display` is a row
                 // like any other, with no display on it.
                 display: String::new(),
+                ..Default::default()
             },
         ],
         "the row's fields, in the manager's order"

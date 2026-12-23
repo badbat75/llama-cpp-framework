@@ -217,6 +217,15 @@ pub struct Switcher {
     /// Targets not to be started before an instant.
     cooling: BTreeMap<String, Duration>,
     records: Vec<Record>,
+    /// The instances of the last report or step, for [`Self::shown`].
+    members: Vec<Member>,
+}
+
+/// One switch as a page shows it, by backend names.
+pub struct Shown {
+    pub phase: &'static str,
+    pub target: String,
+    pub stopping: Vec<String>,
 }
 
 impl Switcher {
@@ -233,6 +242,9 @@ impl Switcher {
     pub fn report(&mut self, now: Duration, report: &Report, node: &dyn Node) -> Answer {
         let members = node.members().ok();
         self.remember(now, report, members.as_deref());
+        if let Some(members) = &members {
+            self.members.clone_from(members);
+        }
         let closed = match &self.phase {
             Phase::Closing(switch, _) | Phase::Stopping(switch, _) => switch.members.clone(),
             _ => Vec::new(),
@@ -349,6 +361,57 @@ impl Switcher {
         Verdict::Wait
     }
 
+    /// The switch to show: the one under way, else the one the oldest want waits for, its
+    /// members stayed or idle or not. A restore shows none.
+    pub fn shown(&self, now: Duration) -> Option<Shown> {
+        let shown = |phase, switch: &Switch, stopping: &[String]| Shown {
+            phase,
+            target: switch.target.clone(),
+            stopping: stopping.to_vec(),
+        };
+        match &self.phase {
+            Phase::Closing(switch, _) => Some(shown("waiting", switch, &switch.members)),
+            Phase::Stopping(switch, _) => Some(shown("stopping", switch, &switch.members)),
+            Phase::Starting(switch, _) => Some(shown("starting", switch, &[])),
+            Phase::Restoring { .. } => None,
+            Phase::Idle => self.waiting(now),
+        }
+    }
+
+    fn waiting(&self, now: Duration) -> Option<Shown> {
+        let members = &self.members;
+        let mut wants: Vec<_> = self
+            .wants
+            .iter()
+            .filter(|(_, w)| w.refused.is_none())
+            .map(|(p, w)| (w.since, p))
+            .collect();
+        wants.sort();
+        wants.into_iter().find_map(|(_, profile)| {
+            let up = |m: &Member| {
+                m.serves(profile) && matches!(m.state, UnitState::Active | UnitState::Activating)
+            };
+            if members.iter().any(up) {
+                return None;
+            }
+            let target = members
+                .iter()
+                .filter(|m| {
+                    m.serves(profile)
+                        && m.is_down()
+                        && eligible(members, m)
+                        && !self.cooling.get(&m.name).is_some_and(|until| *until > now)
+                        && others_up(members, m).next().is_some()
+                })
+                .min_by_key(|m| (others_up(members, m).count(), &m.name))?;
+            Some(Shown {
+                phase: "waiting",
+                target: target.name.clone(),
+                stopping: others_up(members, target).map(|m| m.name.clone()).collect(),
+            })
+        })
+    }
+
     /// Whether a profile is wanted or a switch is under way.
     pub fn is_busy(&self) -> bool {
         !self.wants.is_empty() || !self.is_idle()
@@ -433,6 +496,7 @@ impl Switcher {
             return;
         };
         self.observe(now, &members);
+        self.members.clone_from(&members);
         self.phase = match std::mem::take(&mut self.phase) {
             Phase::Idle => self.begin(now, node, slots, &members),
             Phase::Closing(switch, since) => {

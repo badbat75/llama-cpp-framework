@@ -187,6 +187,7 @@ mod hf_token;
 // GW2a of the gateway: the manager's API key verbs (`manager/api_keys.rs`). The
 // refusals are plain tests in the module; each phase that touches the record is
 // registered below.
+mod gw10a_turns;
 mod gw2_api_keys;
 mod gw2d_gateway_config;
 mod gw6a_exclusive_group;
@@ -9542,5 +9543,73 @@ fn gw6a_the_pipe_client_sets_group_and_gateway_start() {
     isolated(
         "tests::gw6a_the_pipe_client_sets_group_and_gateway_start",
         pipe_client::gw6a_the_pipe_client_sets_group_and_gateway_start,
+    );
+}
+
+#[test]
+fn gw10a_2_the_word_and_who_leaves() {
+    isolated(
+        "tests::gw10a_2_the_word_and_who_leaves",
+        crate::tests::gw10a_turns::gw10a_2_the_word_and_who_leaves_phase,
+    );
+}
+
+#[test]
+fn gw10a_2_one_record_and_the_other_keys_stay() {
+    isolated(
+        "tests::gw10a_2_one_record_and_the_other_keys_stay",
+        crate::tests::gw10a_turns::gw10a_2_one_record_and_the_other_keys_stay_phase,
+    );
+}
+
+#[test]
+fn gw10a_2_a_refusal_writes_nothing() {
+    isolated(
+        "tests::gw10a_2_a_refusal_writes_nothing",
+        crate::tests::gw10a_turns::gw10a_2_a_refusal_writes_nothing_phase,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn gw10a_2_a_failed_write_puts_the_first_back() {
+    isolated(
+        "tests::gw10a_2_a_failed_write_puts_the_first_back",
+        crate::tests::gw10a_turns::gw10a_2_a_failed_write_puts_the_first_back_phase,
+    );
+}
+
+#[test]
+fn gw10a_1_the_rows_carry_group_and_the_mark() {
+    isolated(
+        "tests::gw10a_1_the_rows_carry_group_and_the_mark",
+        crate::tests::gw10a_turns::gw10a_1_the_rows_carry_group_and_the_mark_phase,
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn gw10a_the_dbus_client() {
+    isolated(
+        "tests::gw10a_the_dbus_client",
+        crate::tests::gw10a_turns::gw10a_the_dbus_client_phase,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn gw10a_the_pipe_client() {
+    isolated(
+        "tests::gw10a_the_pipe_client",
+        crate::tests::gw10a_turns::gw10a_the_pipe_client_phase,
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn gw10a_the_dbus_client_reads_an_older_managers_states() {
+    isolated(
+        "tests::gw10a_the_dbus_client_reads_an_older_managers_states",
+        dbus_client::gw10a_the_dbus_client_reads_an_older_managers_states,
     );
 }

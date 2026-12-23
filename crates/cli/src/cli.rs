@@ -4799,6 +4799,7 @@ pub(crate) fn cli_server_profile_e2e() {
         instance_profile: None,
         hostname: None,
         display: String::new(),
+        ..Default::default()
     }];
     let _files = c.files.clone();
     match fake::scoped(fake::backend(c), || {

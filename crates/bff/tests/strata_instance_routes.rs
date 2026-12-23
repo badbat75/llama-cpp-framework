@@ -275,6 +275,7 @@ fn llama_row() -> InstanceInfo {
         bind: String::new(),
         dynamic_port: false,
         urls: Vec::new(),
+        ..Default::default()
     }
 }
 
@@ -296,6 +297,7 @@ fn strata_row() -> InstanceInfo {
         bind: String::new(),
         dynamic_port: false,
         urls: Vec::new(),
+        ..Default::default()
     }
 }
 

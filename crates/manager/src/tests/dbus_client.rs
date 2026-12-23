@@ -60,7 +60,7 @@ fn serve_at(
     )
 }
 
-fn connect(core: &Arc<Core>, sender: Option<&str>) -> (Connection, DbusClient) {
+pub(crate) fn connect(core: &Arc<Core>, sender: Option<&str>) -> (Connection, DbusClient) {
     serve_at(core, OBJECT_PATH, sender)
 }
 
@@ -1299,7 +1299,7 @@ fn the_dbus_client_reads_the_managers_version() {
             version: env!("CARGO_PKG_VERSION").to_string(),
             // IP4b 3: the row grew `instanceProfile` and `hostname` and
             // `CreateInstance` answers the port, so the protocol is the one the manager's PROTOCOL names.
-            protocol: 29,
+            protocol: 30,
         })),
         "the version this manager answers"
     );
@@ -3845,10 +3845,22 @@ pub(crate) fn manager_dbus_client_convergence_e2e() {
             &(),
         )
         .expect("IP3c review 6: the bus answers `InstanceStates`");
-    let states: Vec<(String, bool, String, Vec<String>, bool)> = reply
+    type State = (
+        String,
+        bool,
+        String,
+        Vec<String>,
+        bool,
+        String,
+        bool,
+        String,
+        String,
+        Vec<String>,
+    );
+    let states: Vec<State> = reply
         .body()
         .deserialize()
-        .expect("IP3c review 6: `InstanceStates` is one `a(sbssasb)` of `(s id, b \\\n         converged, s reason key, as reason args, b pendingRestart)`");
+        .expect("IP3c review 6: `InstanceStates` is one `a(sbssasbsbssas)` of `(s id, b \\\n         converged, s reason key, as reason args, b pendingRestart)`");
     let find = |id: &str| {
         states
             .iter()
@@ -4696,7 +4708,19 @@ pub(crate) fn manager_dbus_client_ip4b_e2e() {
     );
 
     // ── IP4b 1: the states stay the sibling method's, beside the new row ───
-    let states: Vec<(String, bool, String, Vec<String>, bool)> = client
+    type State = (
+        String,
+        bool,
+        String,
+        Vec<String>,
+        bool,
+        String,
+        bool,
+        String,
+        String,
+        Vec<String>,
+    );
+    let states: Vec<State> = client
         .connection()
         .call_method(
             Some(BUS_NAME),
@@ -4709,7 +4733,7 @@ pub(crate) fn manager_dbus_client_ip4b_e2e() {
         .body()
         .deserialize()
         .expect(
-            "IP4b: the states stay one `a(sbssasb)` of `(s id, b converged, s reason \
+            "IP4b: the states stay one `a(sbssasbsbssas)` of `(s id, b converged, s reason \
                  key, as reason args, b pendingRestart)`",
         );
     let at_state = |id: &str| {
@@ -6985,5 +7009,92 @@ pub(crate) fn gw6a_the_dbus_client_sets_group_and_gateway_start() {
     assert_eq!(
         bob.set_instance_gateway_start("default", true),
         Err(ClientError::NotAuthorized)
+    );
+}
+
+/// A manager built before the turns: `InstanceStates` is `a(sbssasbsbssas)`.
+#[cfg(target_os = "linux")]
+struct OldStates;
+
+#[cfg(target_os = "linux")]
+#[zbus::interface(name = "org.privateai.Manager1")]
+impl OldStates {
+    #[allow(clippy::type_complexity)]
+    fn instances(
+        &self,
+    ) -> Vec<(
+        String,
+        String,
+        String,
+        u16,
+        Vec<String>,
+        Vec<String>,
+        String,
+        String,
+        String,
+        String,
+        String,
+        bool,
+        Vec<String>,
+    )> {
+        let none = String::new;
+        vec![(
+            "aaaaaaaa".into(),
+            "llama.cpp".into(),
+            "2e3d4c5b".into(),
+            8580,
+            vec![],
+            vec![],
+            none(),
+            none(),
+            none(),
+            "llama.cpp :8580".into(),
+            none(),
+            false,
+            vec![],
+        )]
+    }
+    fn instance_states(&self) -> Vec<(String, bool, String, Vec<String>, bool)> {
+        vec![(
+            "aaaaaaaa".into(),
+            false,
+            "a-reason".into(),
+            vec!["one".into()],
+            true,
+        )]
+    }
+}
+
+/// The states of an older manager are still read, the members of the turns absent.
+#[cfg(target_os = "linux")]
+pub(crate) fn gw10a_the_dbus_client_reads_an_older_managers_states() {
+    let (s0, s1) = UnixStream::pair().expect("socket pair");
+    let server = std::thread::spawn(move || {
+        Builder::async_io_unix_stream(s0)
+            .server(zbus::Guid::generate())
+            .expect("server guid")
+            .p2p()
+            .serve_at(OBJECT_PATH, OldStates)
+            .expect("serve_at")
+            .build()
+            .expect("server connection")
+    });
+    let connection = Builder::async_io_unix_stream(s1)
+        .p2p()
+        .method_timeout(DEADLINE)
+        .build()
+        .expect("client connection");
+    let _server = server.join().expect("server thread");
+    let rows = DbusClient::new(connection).instances().expect("rows");
+    assert_eq!(rows.len(), 1);
+    let row = &rows[0];
+    assert_eq!((row.converged, row.pending_restart), (false, true));
+    assert_eq!(
+        row.reason.as_ref().map(|r| r.key.as_str()),
+        Some("a-reason")
+    );
+    assert_eq!(
+        (&row.group, row.gateway_start, &row.switching),
+        (&None, None, &None)
     );
 }

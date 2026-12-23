@@ -182,6 +182,7 @@ impl FakeManager {
             hostname: None,
             // UL1 STUB fill (UL1b): the fixture's row carries no display.
             display: String::new(),
+            ..Default::default()
         }
     }
 
@@ -896,7 +897,7 @@ async fn an_instance_removed_meanwhile_is_left_out() {
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     assert_eq!(
         r.json(),
-        json!([{ "id": "default", "label": null, "engine": "llama.cpp", "serverProfile": null, "state": "active", "port": 0, "tags": [], "instanceTags": [], "boot": false, "removable": true, "instanceProfile": null, "hostname": null, "bind": "", "dynamicPort": false, "urls": [], "converged": true, "reason": null, "pendingRestart": false, "failure": null }]),
+        json!([{ "id": "default", "label": null, "engine": "llama.cpp", "serverProfile": null, "state": "active", "port": 0, "tags": [], "instanceTags": [], "boot": false, "removable": true, "instanceProfile": null, "hostname": null, "bind": "", "dynamicPort": false, "urls": [], "converged": true, "reason": null, "pendingRestart": false, "group": null, "startOnRequest": null, "switching": null, "failure": null }]),
         "no rows: port 0, no tags"
     );
 }
@@ -935,12 +936,12 @@ async fn each_instance_with_its_state_in_the_manager_s_order() {
     assert_eq!(
         r.json(),
         json!([
-            { "id": "default", "label": null, "engine": "llama.cpp", "serverProfile": null, "state": "active", "port": 0, "tags": [], "instanceTags": [], "boot": false, "removable": true, "instanceProfile": null, "hostname": null, "bind": "", "dynamicPort": false, "urls": [], "converged": true, "reason": null, "pendingRestart": false, "failure": null },
-            { "id": "coder", "label": null, "engine": "llama.cpp", "serverProfile": null, "state": "failed", "port": 0, "tags": [], "instanceTags": [], "boot": false, "removable": true, "instanceProfile": null, "hostname": null, "bind": "", "dynamicPort": false, "urls": [], "converged": true, "reason": null, "pendingRestart": false, "failure": null },
-            { "id": "big-model", "label": null, "engine": "llama.cpp", "serverProfile": null, "state": "inactive", "port": 0, "tags": [], "instanceTags": [], "boot": false, "removable": true, "instanceProfile": null, "hostname": null, "bind": "", "dynamicPort": false, "urls": [], "converged": true, "reason": null, "pendingRestart": false, "failure": null },
-            { "id": "a", "label": null, "engine": "llama.cpp", "serverProfile": null, "state": "activating", "port": 0, "tags": [], "instanceTags": [], "boot": false, "removable": true, "instanceProfile": null, "hostname": null, "bind": "", "dynamicPort": false, "urls": [], "converged": true, "reason": null, "pendingRestart": false, "failure": null },
-            { "id": "z", "label": null, "engine": "llama.cpp", "serverProfile": null, "state": "deactivating", "port": 0, "tags": [], "instanceTags": [], "boot": false, "removable": true, "instanceProfile": null, "hostname": null, "bind": "", "dynamicPort": false, "urls": [], "converged": true, "reason": null, "pendingRestart": false, "failure": null },
-            { "id": "odd", "label": null, "engine": "llama.cpp", "serverProfile": null, "state": "maintenance", "port": 0, "tags": [], "instanceTags": [], "boot": false, "removable": true, "instanceProfile": null, "hostname": null, "bind": "", "dynamicPort": false, "urls": [], "converged": true, "reason": null, "pendingRestart": false, "failure": null },
+            { "id": "default", "label": null, "engine": "llama.cpp", "serverProfile": null, "state": "active", "port": 0, "tags": [], "instanceTags": [], "boot": false, "removable": true, "instanceProfile": null, "hostname": null, "bind": "", "dynamicPort": false, "urls": [], "converged": true, "reason": null, "pendingRestart": false, "group": null, "startOnRequest": null, "switching": null, "failure": null },
+            { "id": "coder", "label": null, "engine": "llama.cpp", "serverProfile": null, "state": "failed", "port": 0, "tags": [], "instanceTags": [], "boot": false, "removable": true, "instanceProfile": null, "hostname": null, "bind": "", "dynamicPort": false, "urls": [], "converged": true, "reason": null, "pendingRestart": false, "group": null, "startOnRequest": null, "switching": null, "failure": null },
+            { "id": "big-model", "label": null, "engine": "llama.cpp", "serverProfile": null, "state": "inactive", "port": 0, "tags": [], "instanceTags": [], "boot": false, "removable": true, "instanceProfile": null, "hostname": null, "bind": "", "dynamicPort": false, "urls": [], "converged": true, "reason": null, "pendingRestart": false, "group": null, "startOnRequest": null, "switching": null, "failure": null },
+            { "id": "a", "label": null, "engine": "llama.cpp", "serverProfile": null, "state": "activating", "port": 0, "tags": [], "instanceTags": [], "boot": false, "removable": true, "instanceProfile": null, "hostname": null, "bind": "", "dynamicPort": false, "urls": [], "converged": true, "reason": null, "pendingRestart": false, "group": null, "startOnRequest": null, "switching": null, "failure": null },
+            { "id": "z", "label": null, "engine": "llama.cpp", "serverProfile": null, "state": "deactivating", "port": 0, "tags": [], "instanceTags": [], "boot": false, "removable": true, "instanceProfile": null, "hostname": null, "bind": "", "dynamicPort": false, "urls": [], "converged": true, "reason": null, "pendingRestart": false, "group": null, "startOnRequest": null, "switching": null, "failure": null },
+            { "id": "odd", "label": null, "engine": "llama.cpp", "serverProfile": null, "state": "maintenance", "port": 0, "tags": [], "instanceTags": [], "boot": false, "removable": true, "instanceProfile": null, "hostname": null, "bind": "", "dynamicPort": false, "urls": [], "converged": true, "reason": null, "pendingRestart": false, "group": null, "startOnRequest": null, "switching": null, "failure": null },
         ])
     );
 }
@@ -968,8 +969,8 @@ async fn each_instance_carries_its_own_boot_flag() {
     assert_eq!(
         r.json(),
         json!([
-            { "id": "default", "label": null, "engine": "llama.cpp", "serverProfile": null, "state": "active", "port": 0, "tags": [], "instanceTags": [], "boot": true, "removable": true, "instanceProfile": null, "hostname": null, "bind": "", "dynamicPort": false, "urls": [], "converged": true, "reason": null, "pendingRestart": false, "failure": null },
-            { "id": "coder", "label": null, "engine": "llama.cpp", "serverProfile": null, "state": "inactive", "port": 0, "tags": [], "instanceTags": [], "boot": false, "removable": true, "instanceProfile": null, "hostname": null, "bind": "", "dynamicPort": false, "urls": [], "converged": true, "reason": null, "pendingRestart": false, "failure": null },
+            { "id": "default", "label": null, "engine": "llama.cpp", "serverProfile": null, "state": "active", "port": 0, "tags": [], "instanceTags": [], "boot": true, "removable": true, "instanceProfile": null, "hostname": null, "bind": "", "dynamicPort": false, "urls": [], "converged": true, "reason": null, "pendingRestart": false, "group": null, "startOnRequest": null, "switching": null, "failure": null },
+            { "id": "coder", "label": null, "engine": "llama.cpp", "serverProfile": null, "state": "inactive", "port": 0, "tags": [], "instanceTags": [], "boot": false, "removable": true, "instanceProfile": null, "hostname": null, "bind": "", "dynamicPort": false, "urls": [], "converged": true, "reason": null, "pendingRestart": false, "group": null, "startOnRequest": null, "switching": null, "failure": null },
         ])
     );
     assert_eq!(
@@ -1012,8 +1013,8 @@ async fn a_boot_flag_that_cannot_be_read_is_null_and_the_list_answers() {
     assert_eq!(
         r.json(),
         json!([
-            { "id": "default", "label": null, "engine": "llama.cpp", "serverProfile": null, "state": "active", "port": 0, "tags": [], "instanceTags": [], "boot": false, "removable": true, "instanceProfile": null, "hostname": null, "bind": "", "dynamicPort": false, "urls": [], "converged": true, "reason": null, "pendingRestart": false, "failure": null },
-            { "id": "coder", "label": null, "engine": "llama.cpp", "serverProfile": null, "state": "inactive", "port": 0, "tags": [], "instanceTags": [], "boot": null, "removable": true, "instanceProfile": null, "hostname": null, "bind": "", "dynamicPort": false, "urls": [], "converged": true, "reason": null, "pendingRestart": false, "failure": null },
+            { "id": "default", "label": null, "engine": "llama.cpp", "serverProfile": null, "state": "active", "port": 0, "tags": [], "instanceTags": [], "boot": false, "removable": true, "instanceProfile": null, "hostname": null, "bind": "", "dynamicPort": false, "urls": [], "converged": true, "reason": null, "pendingRestart": false, "group": null, "startOnRequest": null, "switching": null, "failure": null },
+            { "id": "coder", "label": null, "engine": "llama.cpp", "serverProfile": null, "state": "inactive", "port": 0, "tags": [], "instanceTags": [], "boot": null, "removable": true, "instanceProfile": null, "hostname": null, "bind": "", "dynamicPort": false, "urls": [], "converged": true, "reason": null, "pendingRestart": false, "group": null, "startOnRequest": null, "switching": null, "failure": null },
         ]),
         "the instance whose flag is unanswerable is listed, its flag null"
     );
@@ -1085,7 +1086,7 @@ async fn a_manager_started_later_is_seen_at_the_next_request() {
     assert_eq!(second.status, StatusCode::OK, "{}", second.body);
     assert_eq!(
         second.json(),
-        json!([{ "id": "default", "label": null, "engine": "llama.cpp", "serverProfile": null, "state": "active", "port": 0, "tags": [], "instanceTags": [], "boot": false, "removable": true, "instanceProfile": null, "hostname": null, "bind": "", "dynamicPort": false, "urls": [], "converged": true, "reason": null, "pendingRestart": false, "failure": null }])
+        json!([{ "id": "default", "label": null, "engine": "llama.cpp", "serverProfile": null, "state": "active", "port": 0, "tags": [], "instanceTags": [], "boot": false, "removable": true, "instanceProfile": null, "hostname": null, "bind": "", "dynamicPort": false, "urls": [], "converged": true, "reason": null, "pendingRestart": false, "group": null, "startOnRequest": null, "switching": null, "failure": null }])
     );
     assert_eq!(asked.load(Ordering::SeqCst), 2, "asked anew each time");
     assert_eq!(app.connects.load(Ordering::SeqCst), 2);
@@ -1166,7 +1167,7 @@ async fn a_session_read_only_through_the_gated_reads_still_expires() {
     let r = app.get("/api/instances", Some(&cookie)).await;
     assert_eq!(
         r.json(),
-        json!([{ "id": "default", "label": null, "engine": "llama.cpp", "serverProfile": null, "state": "active", "port": 0, "tags": [], "instanceTags": [], "boot": false, "removable": true, "instanceProfile": null, "hostname": null, "bind": "", "dynamicPort": false, "urls": [], "converged": true, "reason": null, "pendingRestart": false, "failure": null }]),
+        json!([{ "id": "default", "label": null, "engine": "llama.cpp", "serverProfile": null, "state": "active", "port": 0, "tags": [], "instanceTags": [], "boot": false, "removable": true, "instanceProfile": null, "hostname": null, "bind": "", "dynamicPort": false, "urls": [], "converged": true, "reason": null, "pendingRestart": false, "group": null, "startOnRequest": null, "switching": null, "failure": null }]),
         "{}",
         r.body
     );
@@ -1226,8 +1227,8 @@ async fn the_row_carries_the_server_profile_the_manager_names() {
     assert_eq!(
         r.json(),
         json!([
-            { "id": "big", "label": null, "engine": "llama.cpp", "serverProfile": "big-model", "state": "active", "port": 8080, "tags": [], "instanceTags": [], "boot": false, "removable": true, "instanceProfile": null, "hostname": null, "bind": "", "dynamicPort": false, "urls": [], "converged": true, "reason": null, "pendingRestart": false, "failure": null },
-            { "id": "plain", "label": null, "engine": "llama.cpp", "serverProfile": null, "state": "inactive", "port": 8080, "tags": [], "instanceTags": [], "boot": false, "removable": true, "instanceProfile": null, "hostname": null, "bind": "", "dynamicPort": false, "urls": [], "converged": true, "reason": null, "pendingRestart": false, "failure": null },
+            { "id": "big", "label": null, "engine": "llama.cpp", "serverProfile": "big-model", "state": "active", "port": 8080, "tags": [], "instanceTags": [], "boot": false, "removable": true, "instanceProfile": null, "hostname": null, "bind": "", "dynamicPort": false, "urls": [], "converged": true, "reason": null, "pendingRestart": false, "group": null, "startOnRequest": null, "switching": null, "failure": null },
+            { "id": "plain", "label": null, "engine": "llama.cpp", "serverProfile": null, "state": "inactive", "port": 8080, "tags": [], "instanceTags": [], "boot": false, "removable": true, "instanceProfile": null, "hostname": null, "bind": "", "dynamicPort": false, "urls": [], "converged": true, "reason": null, "pendingRestart": false, "group": null, "startOnRequest": null, "switching": null, "failure": null },
         ]),
         "the profile the row names, and `null` where the row names none"
     );
@@ -1257,8 +1258,8 @@ async fn the_rows_carry_the_tags_of_the_profile_then_their_own_none_twice() {
     assert_eq!(
         r.json(),
         json!([
-            { "id": "default", "label": null, "engine": "llama.cpp", "serverProfile": "default", "state": "active", "port": 8080, "tags": ["edge", "v2", "gpu"], "instanceTags": ["v2", "gpu"], "boot": false, "removable": true, "instanceProfile": null, "hostname": null, "bind": "", "dynamicPort": false, "urls": [], "converged": true, "reason": null, "pendingRestart": false, "failure": null },
-            { "id": "coder", "label": null, "engine": "llama.cpp", "serverProfile": "coder", "state": "inactive", "port": 18123, "tags": ["bench"], "instanceTags": ["bench"], "boot": false, "removable": true, "instanceProfile": null, "hostname": null, "bind": "", "dynamicPort": false, "urls": [], "converged": true, "reason": null, "pendingRestart": false, "failure": null },
+            { "id": "default", "label": null, "engine": "llama.cpp", "serverProfile": "default", "state": "active", "port": 8080, "tags": ["edge", "v2", "gpu"], "instanceTags": ["v2", "gpu"], "boot": false, "removable": true, "instanceProfile": null, "hostname": null, "bind": "", "dynamicPort": false, "urls": [], "converged": true, "reason": null, "pendingRestart": false, "group": null, "startOnRequest": null, "switching": null, "failure": null },
+            { "id": "coder", "label": null, "engine": "llama.cpp", "serverProfile": "coder", "state": "inactive", "port": 18123, "tags": ["bench"], "instanceTags": ["bench"], "boot": false, "removable": true, "instanceProfile": null, "hostname": null, "bind": "", "dynamicPort": false, "urls": [], "converged": true, "reason": null, "pendingRestart": false, "group": null, "startOnRequest": null, "switching": null, "failure": null },
         ]),
         "the union, the profile's tags first, `v2` once, in the list's order; the port the row carries, not a constant"
     );
@@ -1301,7 +1302,7 @@ async fn the_shown_tags_are_the_union_the_editable_ones_the_instance_s_own() {
             "converged": true,
             "reason": null,
             "pendingRestart": false,
-            "failure": null,
+            "group": null, "startOnRequest": null, "switching": null, "failure": null,
         }]),
         "the union, then the instance's own list: `edge` and `gpu` are the profile's, they stay out of `instanceTags`"
     );
@@ -1321,7 +1322,7 @@ async fn a_manager_that_answers_no_rows_shows_no_tags() {
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     assert_eq!(
         r.json(),
-        json!([{ "id": "default", "label": null, "engine": "llama.cpp", "serverProfile": null, "state": "active", "port": 0, "tags": [], "instanceTags": [], "boot": false, "removable": true, "instanceProfile": null, "hostname": null, "bind": "", "dynamicPort": false, "urls": [], "converged": true, "reason": null, "pendingRestart": false, "failure": null }]),
+        json!([{ "id": "default", "label": null, "engine": "llama.cpp", "serverProfile": null, "state": "active", "port": 0, "tags": [], "instanceTags": [], "boot": false, "removable": true, "instanceProfile": null, "hostname": null, "bind": "", "dynamicPort": false, "urls": [], "converged": true, "reason": null, "pendingRestart": false, "group": null, "startOnRequest": null, "switching": null, "failure": null }]),
         "no rows: port 0, no tags"
     );
     assert!(
@@ -1939,8 +1940,8 @@ async fn the_instance_list_carries_removable() {
     assert_eq!(
         r.json(),
         json!([
-            { "id": "default", "label": null, "engine": "llama.cpp", "serverProfile": null, "state": "active", "port": 0, "tags": [], "instanceTags": [], "boot": false, "removable": true, "instanceProfile": null, "hostname": null, "bind": "", "dynamicPort": false, "urls": [], "converged": true, "reason": null, "pendingRestart": false, "failure": null },
-            { "id": "lan-2", "label": null, "engine": "llama.cpp", "serverProfile": null, "state": "inactive", "port": 0, "tags": [], "instanceTags": [], "boot": false, "removable": true, "instanceProfile": null, "hostname": null, "bind": "", "dynamicPort": false, "urls": [], "converged": true, "reason": null, "pendingRestart": false, "failure": null }
+            { "id": "default", "label": null, "engine": "llama.cpp", "serverProfile": null, "state": "active", "port": 0, "tags": [], "instanceTags": [], "boot": false, "removable": true, "instanceProfile": null, "hostname": null, "bind": "", "dynamicPort": false, "urls": [], "converged": true, "reason": null, "pendingRestart": false, "group": null, "startOnRequest": null, "switching": null, "failure": null },
+            { "id": "lan-2", "label": null, "engine": "llama.cpp", "serverProfile": null, "state": "inactive", "port": 0, "tags": [], "instanceTags": [], "boot": false, "removable": true, "instanceProfile": null, "hostname": null, "bind": "", "dynamicPort": false, "urls": [], "converged": true, "reason": null, "pendingRestart": false, "group": null, "startOnRequest": null, "switching": null, "failure": null }
         ]),
         "{}",
         r.body

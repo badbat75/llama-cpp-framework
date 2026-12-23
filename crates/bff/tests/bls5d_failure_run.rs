@@ -140,6 +140,7 @@ impl ManagerClient for FakeManager {
                 bind: "localhost".into(),
                 dynamic_port: true,
                 urls: vec![],
+                ..Default::default()
             })
             .collect())
     }
@@ -359,6 +360,7 @@ impl ManagerClient for FallbackManager {
             bind: "localhost".into(),
             dynamic_port: true,
             urls: vec![],
+            ..Default::default()
         }])
     }
 }

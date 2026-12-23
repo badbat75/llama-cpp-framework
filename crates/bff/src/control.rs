@@ -1,7 +1,8 @@
 //! The control routes: `POST /api/instances/{id}/start`, `/stop` and
 //! `/restart`, and `GET`/`PUT /api/instances/{id}/boot`, and the instance's
 //! tags at `PUT /api/instances/{id}/tags` and its label at
-//! `PUT /api/instances/{id}/label`. The verbs answer 204
+//! `PUT /api/instances/{id}/label`, and `PUT /api/instances/{id}/start-on-request`
+//! and `/turns`. The verbs answer 204
 //! once the manager's job is accepted: the state right after can still be the
 //! previous one, so the web UI polls `GET /api/instances` and the reply carries
 //! no state. A start or a restart of an instance the manager will not give a
@@ -122,7 +123,42 @@ pub(crate) fn routes(
             )
         }
     };
+    let set_start_on_request = {
+        let (connect, sessions) = (connect.clone(), sessions.clone());
+        move |Path(id): Path<String>,
+              headers: HeaderMap,
+              body: Result<axum::body::Bytes, BytesRejection>| {
+            start_on_request_write(
+                connect.clone(),
+                write_timeout,
+                sessions.clone(),
+                id,
+                headers,
+                body,
+            )
+        }
+    };
+    let set_turns = {
+        let (connect, sessions) = (connect.clone(), sessions.clone());
+        move |Path(id): Path<String>,
+              headers: HeaderMap,
+              body: Result<axum::body::Bytes, BytesRejection>| {
+            turns_write(
+                connect.clone(),
+                write_timeout,
+                sessions.clone(),
+                id,
+                headers,
+                body,
+            )
+        }
+    };
     axum::Router::new()
+        .route(
+            "/api/instances/{id}/start-on-request",
+            axum::routing::put(set_start_on_request),
+        )
+        .route("/api/instances/{id}/turns", axum::routing::put(set_turns))
         .route(
             "/api/instances/{id}/start",
             axum::routing::post(verb(start)),
@@ -274,6 +310,105 @@ async fn boot_write(
         ),
         Ok(Err(_)) => error(StatusCode::BAD_GATEWAY, "client-other", &[]),
     }
+}
+
+/// `PUT /api/instances/{id}/start-on-request` `{"enabled": <bool>}`: 200
+/// `{"enabled"}`, the mark as the rows read it back after the write, as the boot
+/// write does. A manager whose row has no mark answers what the body asked.
+async fn start_on_request_write(
+    connect: Connect,
+    write_timeout: Duration,
+    sessions: Arc<Sessions>,
+    id: String,
+    headers: HeaderMap,
+    body: Result<axum::body::Bytes, BytesRejection>,
+) -> Response {
+    let Some((session, identity)) = sessions.current(&headers) else {
+        return error(StatusCode::UNAUTHORIZED, "session-required", &[]);
+    };
+    let body = match body {
+        Ok(body) => body,
+        Err(rejection) => return body_refusal(&rejection, "instance-malformed"),
+    };
+    let Some(enabled) = flag(&headers, &body) else {
+        return error(StatusCode::BAD_REQUEST, "instance-malformed", &[]);
+    };
+    let user = identity.user;
+    let state = Arc::new(WriteState::new());
+    let mine = state.clone();
+    let ask = tokio::task::spawn_blocking(move || -> Result<bool, ClientError> {
+        let client = connect(Some(user.as_str()))?;
+        if !mine.may_write() {
+            return Ok(enabled);
+        }
+        client.set_instance_gateway_start(&id, enabled)?;
+        mine.landed();
+        let rows = client.instances()?;
+        let read = rows.into_iter().find(|row| row.id == id);
+        Ok(read.and_then(|row| row.gateway_start).unwrap_or(enabled))
+    });
+    let answer = |enabled: bool| axum::Json(json!({ "enabled": enabled })).into_response();
+    match tokio::time::timeout(write_timeout, ask).await {
+        Ok(Ok(Ok(read))) => answer(read),
+        Ok(Ok(Err(failure))) => action_failure(&sessions, &session, failure, state.sent()),
+        Err(_) => timeout_answer(state.timed_out(), answer(enabled)),
+        Ok(Err(_)) => error(StatusCode::BAD_GATEWAY, "client-other", &[]),
+    }
+}
+
+/// `PUT /api/instances/{id}/turns` `{"with": [<id>, ...]}`: 204 once the manager
+/// made the instance's group exactly it and `with`. A body that is not that
+/// shape, names `id` itself or repeats an id is 400 `instance-malformed`, the
+/// manager not connected to; which ids exist is the manager's to judge.
+async fn turns_write(
+    connect: Connect,
+    write_timeout: Duration,
+    sessions: Arc<Sessions>,
+    id: String,
+    headers: HeaderMap,
+    body: Result<axum::body::Bytes, BytesRejection>,
+) -> Response {
+    let Some((session, identity)) = sessions.current(&headers) else {
+        return error(StatusCode::UNAUTHORIZED, "session-required", &[]);
+    };
+    let body = match body {
+        Ok(body) => body,
+        Err(rejection) => return body_refusal(&rejection, "instance-malformed"),
+    };
+    let Some(with) = turns_list(&headers, &body, &id) else {
+        return error(StatusCode::BAD_REQUEST, "instance-malformed", &[]);
+    };
+    let user = identity.user;
+    let state = Arc::new(WriteState::new());
+    let mine = state.clone();
+    let ask = tokio::task::spawn_blocking(move || -> Result<(), ClientError> {
+        let client = connect(Some(user.as_str()))?;
+        if !mine.may_write() {
+            return Ok(());
+        }
+        client.set_instance_turns(&id, &with)?;
+        mine.landed();
+        Ok(())
+    });
+    match tokio::time::timeout(write_timeout, ask).await {
+        Ok(Ok(Ok(()))) => StatusCode::NO_CONTENT.into_response(),
+        Ok(Ok(Err(failure))) => action_failure(&sessions, &session, failure, state.sent()),
+        Err(_) => timeout_answer(state.timed_out(), StatusCode::NO_CONTENT.into_response()),
+        Ok(Err(_)) => error(StatusCode::BAD_GATEWAY, "client-other", &[]),
+    }
+}
+
+/// The `with` of a JSON body `{"with": [<string>, ...]}`, or None: every entry a
+/// string, none of them `id` and none twice.
+fn turns_list(headers: &HeaderMap, body: &[u8], id: &str) -> Option<Vec<String>> {
+    let with: Vec<String> = json_body(headers, body)?
+        .get("with")?
+        .as_array()?
+        .iter()
+        .map(|other| other.as_str().map(str::to_string))
+        .collect::<Option<_>>()?;
+    let distinct: std::collections::HashSet<&str> = with.iter().map(String::as_str).collect();
+    (distinct.len() == with.len() && !distinct.contains(id)).then_some(with)
 }
 
 /// The `enabled` flag of a JSON body `{"enabled": <bool>}`, or None: the flag

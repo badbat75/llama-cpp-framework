@@ -538,9 +538,10 @@ Open work (rechecked 2026-12-23; GW1 to GW5, the metrics, the keepalive and the 
 
 - A Strata server that also serves an image model would still list it with its text engine dead, and read as up; no key of ours
   renders one today. The dead-engine fallback was tested against a stub, not a real crash.
-- GW10a (the manager's and the bff's side of the
-  page), GW7a2 (hold and codes), GW7b1 (the stream's keep-alive), GW7b2 (log and metrics), then GW10b
-  and GW10c (the page, brief `fe/briefs/127-engine-switching.md`, never before GW7a2); GW6a to GW6d (the switch at idle) and GW7a1 (the gateway's sync) built 2026-12-23. The
+- GW7b1 (the stream's keep-alive), GW7b2 (log and metrics), then GW10b
+  and GW10c (the page, brief `fe/briefs/127-engine-switching.md`, never before GW7a2); GW6a to GW6d (the switch at idle), GW6e (none during a llama.cpp upgrade), GW7a1 and GW7a2 (the gateway's sync and hold) and
+  GW10a (the page's data) built 2026-12-23. Mark no instance on a node before GW6e is installed there. Left from GW10a: `startable` reads
+  true beside a marked running member that serves no model profile, whose want the manager refuses (the rows do not say it). The
   real run on this node, with `llm` and a second LLM in one group, needs the
   user's go-ahead. GW8 (Windows: service, file log, MSI, the pipe's SDDL, the keepalive), GW9 (trusted proxies, `tag:<tag>`). The slices' Done-whens are in ARCHITECTURE.md.
 - Accepted: at the affinity's 4096 cap the oldest inserted key goes, and an evicted held entry can cost one stickiness miss.

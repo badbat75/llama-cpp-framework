@@ -1918,6 +1918,7 @@ pub mod fake {
                     instance_profile: None,
                     hostname: None,
                     display: String::new(),
+                    ..Default::default()
                 }],
                 fail_instances: None,
                 files: Files::default(),
@@ -2078,6 +2079,7 @@ pub mod fake {
                 instance_profile: None,
                 hostname: None,
                 display: String::new(),
+                ..Default::default()
             }];
             self
         }
@@ -2665,6 +2667,7 @@ pub mod fake {
                 instance_profile: None,
                 hostname: None,
                 display: String::new(),
+                ..Default::default()
             }])
         }
         fn status(&self, _id: &str) -> Result<InstanceState, ClientError> {

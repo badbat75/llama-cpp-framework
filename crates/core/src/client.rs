@@ -239,7 +239,7 @@ pub struct ManagerVersion {
 /// section names none: the bus answers the empty string, the pipe a null, and
 /// the record's blank is the same. `server_profile` sits one step behind
 /// `instance_profile`, the profile the pool's section for it names.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct InstanceInfo {
     pub id: String,
     pub engine: String,
@@ -267,6 +267,21 @@ pub struct InstanceInfo {
     /// The urls the row's choice gives on its port (BL5u,
     /// `pai_core::bind::urls`), empty when the section names no address.
     pub urls: Vec<String>,
+    /// The word of the instances that take turns with this one (`ExclusiveGroup`).
+    pub group: Option<String>,
+    /// Whether the gateway may start it, `None` when unread.
+    pub gateway_start: Option<bool>,
+    /// The switch this instance is in, as its target or as one stopped for it.
+    pub switching: Option<InstanceSwitching>,
+}
+
+/// One switch as the rows of its instances show it: `phase` is `waiting`, `stopping` or
+/// `starting`, `target` and `stopping` are instance ids.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct InstanceSwitching {
+    pub phase: String,
+    pub target: String,
+    pub stopping: Vec<String>,
 }
 
 /// One instance's not-converged reason: the keyed check that refused to write
@@ -1443,6 +1458,13 @@ pub trait ManagerClient {
         let _ = (instance, group);
         Err(ClientError::Other(
             "this transport of the manager has no SetInstanceGroup".into(),
+        ))
+    }
+    /// Makes the instances `instance` takes turns with exactly `with`.
+    fn set_instance_turns(&self, instance: &str, with: &[String]) -> Result<(), ClientError> {
+        let _ = (instance, with);
+        Err(ClientError::Other(
+            "this transport of the manager has no SetInstanceTurns".into(),
         ))
     }
     /// Marks an instance the gateway may start, or removes the mark.

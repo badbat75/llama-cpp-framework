@@ -4467,6 +4467,176 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         answer
     }
 
+    /// Makes the group of `instance` exactly `{instance}` and `with`, of either engine
+    /// (`ARCHITECTURE.md`, "Instances that take turns, and the switch shown"): all judged
+    /// under `writing` before any write, and a second record that cannot be written puts
+    /// the first back.
+    pub fn set_instance_turns<W: AsRequester>(
+        &self,
+        who: &W,
+        instance: &str,
+        with: &[String],
+    ) -> Result<(), ManagerError> {
+        let who = who.as_requester();
+        let mut changed = Vec::new();
+        let answer = self
+            .authorize_as(&who, Action::Configure)
+            .and_then(|()| self.write_turns(instance, with, &mut changed));
+        let mut target = instance.to_string();
+        for id in changed.iter().filter(|id| *id != instance) {
+            target.push(',');
+            target.push_str(id);
+        }
+        self.record_action("set_instance_turns", &target, Some(&who), &answer);
+        answer
+    }
+
+    /// The body of [`Self::set_instance_turns`], `changed` the ids whose key was written.
+    fn write_turns(
+        &self,
+        instance: &str,
+        with: &[String],
+        changed: &mut Vec<String>,
+    ) -> Result<(), ManagerError> {
+        let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
+        valid_id(instance)?;
+        for id in with {
+            valid_id(id)?;
+        }
+        let (llama, strata) = self.node_records_locked()?;
+        let records = [(Engine::LlamaCpp, llama), (Engine::Strata, strata)];
+        // Every instance with its engine and its group; llama.cpp's section wins a shared id.
+        let mut groups: Vec<(String, Engine, Option<String>)> = Vec::new();
+        for (engine, record) in &records {
+            for section in pai_core::ini::parse_sections(record) {
+                if !groups.iter().any(|g| g.0 == section.id) {
+                    let group = record_key(record, &section.id, "ExclusiveGroup");
+                    groups.push((section.id, *engine, group));
+                }
+            }
+        }
+        let find = |id: &str| groups.iter().find(|g| g.0 == id);
+        let mut set: Vec<&str> = vec![instance];
+        for id in with {
+            if !set.contains(&id.as_str()) {
+                set.push(id);
+            }
+        }
+        if set.iter().any(|id| find(id).is_none()) {
+            return Err(ManagerError::NoInstance);
+        }
+        let old = find(instance).and_then(|g| g.2.clone());
+        let word = if with.is_empty() {
+            None
+        } else {
+            // Whether every member of `word`'s group is in the new set.
+            let within = |word: &str| {
+                groups
+                    .iter()
+                    .all(|g| g.2.as_deref() != Some(word) || set.contains(&g.0.as_str()))
+            };
+            let borrowed = || {
+                with.iter()
+                    .filter_map(|id| find(id)?.2.clone())
+                    .find(|word| within(word))
+            };
+            match old.clone().or_else(borrowed) {
+                Some(word) => Some(word),
+                None => {
+                    let taken = |id: &str| {
+                        let word = format!("turns-{id}");
+                        groups.iter().any(|g| g.2.as_deref() == Some(word.as_str()))
+                    };
+                    Some(format!("turns-{}", self.draw_id(taken)?))
+                }
+            }
+        };
+        let mut edits: Vec<(&str, Engine, Option<&str>)> = Vec::new();
+        for (id, engine, group) in &groups {
+            let desired = if set.contains(&id.as_str()) {
+                if with.is_empty() && id != instance {
+                    continue;
+                }
+                word.as_deref()
+            } else if !with.is_empty() && old.is_some() && *group == old {
+                None
+            } else {
+                continue;
+            };
+            if group.as_deref() != desired {
+                edits.push((id, *engine, desired));
+            }
+        }
+        for (id, engine, _) in &edits {
+            let record = records.iter().find(|r| r.0 == *engine);
+            if let Some(refused) = record.and_then(|r| rekeying_refusal(&r.1, id)) {
+                return Err(refused);
+            }
+        }
+        if set.len() > 1 {
+            let mut booted = Vec::new();
+            for id in &set {
+                let engine = find(id).map_or(Engine::LlamaCpp, |g| g.1);
+                if self
+                    .service
+                    .boot_enabled(engine, id)
+                    .map_err(ManagerError::Service)?
+                {
+                    booted.push((*id, engine));
+                }
+            }
+            if booted.len() > 1 {
+                // A labelled one first: its name says more than its port.
+                let name = booted
+                    .iter()
+                    .filter(|b| b.0 != instance)
+                    .filter_map(|(id, engine)| {
+                        let record = &records.iter().find(|r| r.0 == *engine)?.1;
+                        let labelled = record_key(record, id, "Label").is_some();
+                        Some((!labelled, pai_core::ids::instance_display(record, id)))
+                    })
+                    .min_by_key(|named| named.0)
+                    .map(|named| named.1);
+                return Err(ManagerError::Invalid(pai_core::checks::Refusal {
+                    key: "exclusive-group-boot",
+                    values: vec![name.unwrap_or_default(), word.unwrap_or_default()],
+                }));
+            }
+        }
+        // The records that change, each with the text to put back.
+        let mut writes = Vec::new();
+        for (engine, record) in &records {
+            let mut text = record.clone();
+            for (id, _, desired) in edits.iter().filter(|e| e.1 == *engine) {
+                text = match desired {
+                    Some(word) => pai_core::ini::text::set_key(&text, id, "ExclusiveGroup", word),
+                    None => pai_core::ini::text::remove_key(&text, id, "ExclusiveGroup"),
+                };
+            }
+            if text != *record {
+                let path = self.engine_dir(*engine).join(INSTANCES_FILE);
+                writes.push((path, text, record));
+            }
+        }
+        let write = |path: &std::path::Path, text: &str| {
+            write_served_file(path, &ConfigFile::Models, text, &*self.group)
+        };
+        for (n, (path, text, _)) in writes.iter().enumerate() {
+            if let Err(failed) = write(path, text) {
+                for (path, _, before) in &writes[..n] {
+                    // The answer is the write that failed, not the putting back.
+                    if let Err(e) = write(path, before) {
+                        self.notes
+                            .record(&super::turns_not_put_back_message(path, &e));
+                    }
+                }
+                return Err(ManagerError::Io(failed.kind()));
+            }
+        }
+        changed.extend(edits.iter().map(|e| e.0.to_string()));
+        Ok(())
+    }
+
     /// Marks the instance as one the gateway may start (`GatewayStart = true`), or removes
     /// the mark. Guarded as `set_instance_label` is.
     pub fn set_instance_gateway_start<W: AsRequester>(
@@ -7817,6 +7987,13 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             .collect();
         strata_rows.sort_by(|a, b| a.id.cmp(&b.id));
         rows.extend(strata_rows);
+        if let Some(switching) = self.shown_switch() {
+            for row in &mut rows {
+                if row.id == switching.target || switching.stopping.contains(&row.id) {
+                    row.switching = Some(switching.clone());
+                }
+            }
+        }
         rows
     }
 
@@ -10035,6 +10212,12 @@ fn instance_row(
             .map(|v| v.trim().to_string())
             .filter(|v| !v.is_empty()),
         display: pai_core::ids::instance_display(record, &section.id),
+        group: record_key(record, &section.id, "ExclusiveGroup"),
+        gateway_start: Some(
+            record_key(record, &section.id, "GatewayStart").as_deref() == Some("true"),
+        ),
+        // Set by the caller from the switcher's copy.
+        switching: None,
     }
 }
 

@@ -1830,6 +1830,7 @@ impl pai_core::client::ManagerClient for Ip7aServerRefused {
             hostname: None,
             // UL1 STUB fill (UL1b): the fixture's row carries no display.
             display: String::new(),
+            ..Default::default()
         }])
     }
 }
@@ -3903,6 +3904,7 @@ fn ip7e_row(id: &str) -> pai_core::client::InstanceInfo {
         instance_profile: Some(IP7E_PROFILE.into()),
         hostname: Some(IP7E_HOST.into()),
         display: format!("{id}-label"),
+        ..Default::default()
     }
 }
 
@@ -7784,6 +7786,7 @@ impl pai_core::client::ManagerClient for Bls4Failed {
             bind: String::new(),
             dynamic_port: false,
             urls: vec![],
+            ..Default::default()
         }])
     }
     fn instance_failure(
@@ -9522,6 +9525,7 @@ impl pai_core::client::ManagerClient for Step36aInstances {
                 instance_profile: None,
                 hostname: None,
                 display: String::new(),
+                ..Default::default()
             })
             .collect())
     }
@@ -9773,6 +9777,7 @@ impl pai_core::client::ManagerClient for Dl1Manager {
             instance_profile: None,
             hostname: None,
             display: String::new(),
+            ..Default::default()
         }])
     }
     fn create_model_profile(

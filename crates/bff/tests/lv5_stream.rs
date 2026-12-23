@@ -75,6 +75,7 @@ fn row(id: &str) -> InstanceInfo {
         bind: String::new(),
         dynamic_port: false,
         urls: vec![],
+        ..Default::default()
     }
 }
 

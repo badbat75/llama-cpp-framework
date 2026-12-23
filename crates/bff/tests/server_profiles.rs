@@ -164,6 +164,7 @@ fn row(id: &str, profile: &str, port: u16) -> InstanceInfo {
         hostname: None,
         // UL1 STUB fill (UL1b): the fixture's row carries no display.
         display: String::new(),
+        ..Default::default()
     }
 }
 

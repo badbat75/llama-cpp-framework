@@ -7,6 +7,7 @@ use std::net::SocketAddr;
 use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use pai_core::client::InstanceSwitching;
 use pai_core::engine::Engine;
 use pai_core::gateway_cfg::{row_name, row_of};
 use serde_json::{json, Value};
@@ -27,12 +28,17 @@ const RECORD_KEYS: usize = 16;
 const IDLE_PACE: u32 = 5;
 const SLOTS_TIMEOUT: Duration = Duration::from_secs(2);
 const SLOTS_MAX_BYTES: usize = 1024 * 1024;
+/// How long the record of a llama.cpp upgrade counts: an older one was left by a killed install.
+const UPGRADE_HOLD: Duration = Duration::from_secs(30 * 60);
 
 /// The node's one switcher, in memory only, and its clock.
 pub(super) struct Switching {
     clock: Box<dyn Fn() -> Duration + Send + Sync>,
     /// Made at the first use, so that its epoch starts at the clock in place then.
     state: Mutex<Option<Switcher>>,
+    /// What the rows show, left after each use of the switcher under a lock of its own: a
+    /// start waits for `writing` with the switcher held, and the rows must still answer.
+    shown: Mutex<Option<InstanceSwitching>>,
 }
 
 impl Default for Switching {
@@ -45,6 +51,7 @@ impl Default for Switching {
         Switching {
             clock: Box::new(move || wall + started.elapsed()),
             state: Mutex::new(None),
+            shown: Mutex::new(None),
         }
     }
 }
@@ -147,7 +154,31 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             .lock()
             .unwrap_or_else(|e| e.into_inner());
         let now = (self.switching.clock)();
-        f(now, state.get_or_insert_with(|| Switcher::new(now)))
+        let switcher = state.get_or_insert_with(|| Switcher::new(now));
+        let answer = f(now, switcher);
+        let id = |name: String| row_of(&name).map(|(_, id)| id.to_string());
+        let shown = switcher.shown(now).and_then(|shown| {
+            Some(InstanceSwitching {
+                phase: shown.phase.to_string(),
+                target: id(shown.target)?,
+                stopping: shown.stopping.into_iter().filter_map(id).collect(),
+            })
+        });
+        *self
+            .switching
+            .shown
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = shown;
+        answer
+    }
+
+    /// The switch the rows show.
+    pub(super) fn shown_switch(&self) -> Option<InstanceSwitching> {
+        self.switching
+            .shown
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
     }
 
     /// Tells the switcher that a person asked to stop the instance.
@@ -218,7 +249,8 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     }
 
     /// Every instance of both records. One record or unit state that cannot be read fails
-    /// the whole read: a member left out would not be stopped.
+    /// the whole read: a member left out would not be stopped. An upgrade of llama.cpp fails it
+    /// too, looked at after the states, so that none its package has stopped is taken as free.
     fn switch_members(&self) -> Result<Vec<Member>, ServiceError> {
         let read = |path: std::path::PathBuf| {
             read_record(&path).map_err(|e| ServiceError(format!("{}: {e}", path.display())))
@@ -260,7 +292,22 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                 });
             }
         }
+        let record = crate::paths::llama_upgrade_record();
+        if upgrading(&record) {
+            return Err(ServiceError(record.display().to_string()));
+        }
         Ok(members)
+    }
+}
+
+/// Whether the package's record at `path` holds the switches. One dated ahead of the clock does
+/// not; a look that fails for another reason than "not found" does.
+fn upgrading(path: &std::path::Path) -> bool {
+    match std::fs::metadata(path).and_then(|file| file.modified()) {
+        Ok(modified) => SystemTime::now()
+            .duration_since(modified)
+            .is_ok_and(|age| age < UPGRADE_HOLD),
+        Err(e) => e.kind() != std::io::ErrorKind::NotFound,
     }
 }
 

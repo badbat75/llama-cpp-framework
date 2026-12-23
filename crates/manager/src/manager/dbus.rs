@@ -685,9 +685,11 @@ where
     }
 
     /// `InstanceStates`: the three states of the apply of every instance of the
-    /// record, `a(sbssasb)`, one row `(s id, b converged, s reason key,
-    /// as reason args, b pendingRestart)` per instance, the reason the empty
-    /// string and no args for a converged instance. The sibling method of
+    /// record, `a(sbssasbsbssas)`, one row `(s id, b converged, s reason key,
+    /// as reason args, b pendingRestart, s group, b gatewayStart, s phase,
+    /// s target, as stopping)` per instance, the reason the empty
+    /// string and no args for a converged instance, the group and the phase the
+    /// empty string for none. The sibling method of
     /// [`Self::instances`], whose row keeps its signature (IP3c review 6): the
     /// client of the bus calls both and merges the rows, as the web service
     /// reads them in one row over the stream. Converged with its reason are the
@@ -696,7 +698,21 @@ where
     /// only while the unit is Active (PR1): the call reads each row's unit
     /// state and asks the engine's probe for no card.
     /// Answered to any caller, as the list it belongs to is.
-    async fn instance_states(&self) -> Vec<(String, bool, String, Vec<String>, bool)> {
+    #[allow(clippy::type_complexity)]
+    async fn instance_states(
+        &self,
+    ) -> Vec<(
+        String,
+        bool,
+        String,
+        Vec<String>,
+        bool,
+        String,
+        bool,
+        String,
+        String,
+        Vec<String>,
+    )> {
         self.core(|m| {
             m.instances()
                 .into_iter()
@@ -705,7 +721,19 @@ where
                         Some(reason) => (reason.key, reason.args),
                         None => (String::new(), Vec::new()),
                     };
-                    (i.id, i.converged, key, args, i.pending_restart)
+                    let switching = i.switching.unwrap_or_default();
+                    (
+                        i.id,
+                        i.converged,
+                        key,
+                        args,
+                        i.pending_restart,
+                        i.group.unwrap_or_default(),
+                        i.gateway_start.unwrap_or_default(),
+                        switching.phase,
+                        switching.target,
+                        switching.stopping,
+                    )
                 })
                 .collect()
         })
@@ -1669,6 +1697,33 @@ where
         let who = requester_as(&header, principal)?;
         Ok(self
             .core(move |m| m.set_instance_gateway_start(&who, &instance, on))
+            .await?)
+    }
+
+    /// `SetInstanceTurns`: the instances one instance takes turns with, `(sas)`.
+    async fn set_instance_turns(
+        &self,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+        instance: String,
+        with: Vec<String>,
+    ) -> Result<(), Error> {
+        let who = requester_of(&header)?;
+        Ok(self
+            .core(move |m| m.set_instance_turns(&who, &instance, &with))
+            .await?)
+    }
+
+    /// `SetInstanceTurns` for `principal`.
+    async fn set_instance_turns_as(
+        &self,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+        principal: String,
+        instance: String,
+        with: Vec<String>,
+    ) -> Result<(), Error> {
+        let who = requester_as(&header, principal)?;
+        Ok(self
+            .core(move |m| m.set_instance_turns(&who, &instance, &with))
             .await?)
     }
 

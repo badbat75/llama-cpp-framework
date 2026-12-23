@@ -89,6 +89,7 @@ fn row(id: &str, urls: Vec<&str>) -> InstanceInfo {
         bind: "localhost".into(),
         dynamic_port: true,
         urls: urls.into_iter().map(str::to_string).collect(),
+        ..Default::default()
     }
 }
 

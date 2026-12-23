@@ -5287,3 +5287,13 @@ fn gs111_the_gateway_unit_has_its_runtime_directory() {
         "the admin socket's directory: {service}"
     );
 }
+
+/// The manager holds its switches while this record is there, so the scripts that write it and
+/// the manager that looks for it name one path.
+#[test]
+fn gw6e_the_packages_record_is_the_one_the_manager_looks_for() {
+    assert_eq!(
+        std::path::Path::new(super::RECORD),
+        pai_core::paths::llama_upgrade_record()
+    );
+}

@@ -52,7 +52,7 @@
 //! `CreateServerProfile`, `DeleteServerProfile`, `CopyServerProfile`,
 //! `CopyInstanceProfile`, `CopyInstanceProfileCarrying`, `CreateModelProfile`,
 //! `DeleteModelProfile`,
-//! `SetInstanceTags`, `SetInstanceGroup`, `SetInstanceGatewayStart`,
+//! `SetInstanceTags`, `SetInstanceGroup`, `SetInstanceGatewayStart`, `SetInstanceTurns`,
 //! `SetModelProfileTags`, `Devices`, `ModelInfo`,
 //! `ModelFiles`, `LinkedFiles`, `DeleteModelProfileWithFiles`,
 //! `StartDownload`, `Downloads`, `CancelDownload` and `DiscardDownload` go as the
@@ -160,10 +160,10 @@ use super::{
     download_state_of_word, gateway_config_of, gateway_reply_refused, node_interfaces_of,
     node_interfaces_refused, node_settings_of, node_settings_refused, role_of_word, role_word,
     Affected, ApiKeyInfo, ClientError, DeletedFiles, DeviceInfo, DownloadJob, GatewayConfig,
-    InstanceInfo, InstanceProfileInfo, InstanceState, LinkedFileRow, ManagerClient, ManagerFile,
-    ManagerVersion, ModelFacts, ModelFileRow, ModelFilesReply, ModelInfoReply, ModelOrigin,
-    ModelProfileSource, NodeDevices, NodeInfoReply, NodeSettingsReply, NotConverged,
-    NotConvergedRow, ProfileName, Reason, ServerProfileInfo, TensorRow,
+    InstanceInfo, InstanceProfileInfo, InstanceState, InstanceSwitching, LinkedFileRow,
+    ManagerClient, ManagerFile, ManagerVersion, ModelFacts, ModelFileRow, ModelFilesReply,
+    ModelInfoReply, ModelOrigin, ModelProfileSource, NodeDevices, NodeInfoReply, NodeSettingsReply,
+    NotConverged, NotConvergedRow, ProfileName, Reason, ServerProfileInfo, TensorRow,
 };
 use crate::api_keys::{self, Key};
 use crate::host::OsInfo;
@@ -486,6 +486,23 @@ fn profile_row(v: &Value) -> Result<InstanceProfileInfo, ClientError> {
             .and_then(Value::as_str)
             .unwrap_or_default()
             .to_string(),
+    })
+}
+
+/// The `switching` of an instance row: `None` for none and for a row that answers no such
+/// member or another shape.
+fn switching_of(row: &Value) -> Option<InstanceSwitching> {
+    let switching = row.get("switching")?;
+    let text = |name: &str| switching.get(name)?.as_str().map(str::to_string);
+    Some(InstanceSwitching {
+        phase: text("phase")?,
+        target: text("target")?,
+        stopping: switching
+            .get("stopping")?
+            .as_array()?
+            .iter()
+            .map(|id| id.as_str().map(str::to_string))
+            .collect::<Option<_>>()?,
     })
 }
 
@@ -1079,6 +1096,11 @@ impl<S: Read + Write> ManagerClient for PipeClient<S> {
                         // no display, the way a row answering no `label` reads
                         // no label.
                         display: text(row, "display").unwrap_or_default(),
+                        // The three members of the turns: a row of an older
+                        // manager answers none of them.
+                        group: text(row, "group").filter(|t| !t.is_empty()),
+                        gateway_start: row.get("gatewayStart").and_then(Value::as_bool),
+                        switching: switching_of(row),
                     })
                 }
                 _ => return Err(ClientError::Other(v.to_string())),
@@ -1140,6 +1162,12 @@ impl<S: Read + Write> ManagerClient for PipeClient<S> {
         self.call_unit(self.guarded(
             "SetInstanceGroup",
             &[("instance", json!(instance)), ("group", json!(group))],
+        ))
+    }
+    fn set_instance_turns(&self, instance: &str, with: &[String]) -> Result<(), ClientError> {
+        self.call_unit(self.guarded(
+            "SetInstanceTurns",
+            &[("instance", json!(instance)), ("with", json!(with))],
         ))
     }
     fn set_instance_gateway_start(&self, instance: &str, on: bool) -> Result<(), ClientError> {
