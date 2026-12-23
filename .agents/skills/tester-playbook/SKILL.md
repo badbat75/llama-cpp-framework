@@ -198,3 +198,4 @@ the isolated e2e phases, `PAI_TEST_ISOLATED_BOUND_MS`) is in `crates/README.md` 
 - Hash `crates/<crate>/{src,tests}` before and after an independent rerun: a mid-run edit by another agent then shows.
 - When a stream or poll becomes on by default, first make every old fetch wrapper answer its route apart, or the request-count pins go red for the wrong reason.
 - In a jsdom scroll test, set `scrollTop` without firing the event to pin what the page does when lines arrive before the reader's scroll event.
+- `fakeBff`'s history answer never sees the query: wrap it with `historyBff` (`fe/src/test/metrics.ts`) to answer by `series` and `range`, and give a window fixture the range's own `step`.

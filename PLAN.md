@@ -572,9 +572,16 @@ for that metric with the history of its use.
 - Done when: the page shows the four live charts and the temperatures the machine can read, no history; a click opens the metric's
   window with its history; the speed of a generation is the same with and without the sampling.
 
+### 48. An About on Start on request and on Takes turns with (user, 2026-12-23)
+
+Covers: the web UI's On request section (brief 127). The user could not tell how "Takes turns with" works: each of the two fields gets
+its own About. Before the release 2.99.8.
+
+- Done when: the two fields' own texts explain them without the section's title.
+
 ### 47. Release 2.99.8 (user, 2026-12-23)
 
-The user's go-ahead of 2026-12-23 covers preparing it and publishing it on GitHub, tag included, once steps 44, 45 and 46 are closed.
+The user's go-ahead of 2026-12-23 covers preparing it and publishing it on GitHub, tag included, once steps 46 and 48 are closed.
 
 - With the `release` skill; `xtask test` first, once, on a clean main. Only engine versions that work on this node go in it.
 - Done when: the release 2.99.8 is on GitHub with its packages, and this node runs it.
