@@ -1933,6 +1933,12 @@ pub trait ManagerClient {
             "this transport of the manager has no GatewayConfig".into(),
         ))
     }
+    /// GW7a1: the gateway's report (JSON text) to the switcher; the answer's JSON text.
+    fn engine_sync(&self, _report: &str) -> Result<String, ClientError> {
+        Err(ClientError::Other(
+            "this transport of the manager has no EngineSync".into(),
+        ))
+    }
     /// NS7b: switch the gateway's unit on and off (the acting form when the
     /// transport acts for a principal). The default answers
     /// [`ClientError::Other`].

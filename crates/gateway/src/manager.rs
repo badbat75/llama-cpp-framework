@@ -18,6 +18,8 @@ pub type Connect = Box<dyn Fn() -> Result<Client, ClientError> + Send + Sync>;
 /// The source that reads the answer from the manager, through its client.
 pub struct ManagerSource {
     client: Mutex<Option<Client>>,
+    /// `EngineSync`'s own connection: a pull may take seconds.
+    sync_client: Mutex<Option<Client>>,
     connect: Option<Connect>,
 }
 
@@ -26,6 +28,7 @@ impl ManagerSource {
     pub fn new(client: Client) -> ManagerSource {
         ManagerSource {
             client: Mutex::new(Some(client)),
+            sync_client: Mutex::new(None),
             connect: None,
         }
     }
@@ -36,14 +39,18 @@ impl ManagerSource {
     ) -> ManagerSource {
         ManagerSource {
             client: Mutex::new(None),
+            sync_client: Mutex::new(None),
             connect: Some(Box::new(connect)),
         }
     }
-}
 
-impl Source for ManagerSource {
-    fn gateway_config(&self) -> Result<GatewayConfig, ClientError> {
-        let mut slot = self.client.lock().unwrap_or_else(|e| e.into_inner());
+    /// `ask` over the connection in `slot`, made first when there is none.
+    fn over<T>(
+        &self,
+        slot: &Mutex<Option<Client>>,
+        ask: impl FnOnce(&Client) -> Result<T, ClientError>,
+    ) -> Result<T, ClientError> {
+        let mut slot = slot.lock().unwrap_or_else(|e| e.into_inner());
         if slot.is_none() {
             let connect = self.connect.as_ref().ok_or(ClientError::Unavailable)?;
             *slot = Some(connect()?);
@@ -51,7 +58,7 @@ impl Source for ManagerSource {
         let Some(client) = slot.as_ref() else {
             return Err(ClientError::Unavailable);
         };
-        let answer = client.gateway_config();
+        let answer = ask(client);
         // A refusal is the manager's answer on a live connection; any other failure
         // may have lost the connection, so the next call connects again.
         let lost = match &answer {
@@ -62,5 +69,15 @@ impl Source for ManagerSource {
             *slot = None;
         }
         answer
+    }
+}
+
+impl Source for ManagerSource {
+    fn gateway_config(&self) -> Result<GatewayConfig, ClientError> {
+        self.over(&self.client, |client| client.gateway_config())
+    }
+
+    fn engine_sync(&self, report: &str) -> Result<String, ClientError> {
+        self.over(&self.sync_client, |client| client.engine_sync(report))
     }
 }

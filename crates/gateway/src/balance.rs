@@ -115,7 +115,9 @@ impl Shared {
         let mut serving: Vec<(&Backend, &str)> = answer
             .backends
             .iter()
-            .filter(|backend| table.routable(backend).contains(model))
+            .filter(|backend| {
+                !table.gate.blocks(&backend.name) && table.routable(backend).contains(model)
+            })
             .filter_map(|backend| {
                 let profile = backend.models.iter().find(|m| m.name == model)?;
                 Some((backend, profile.profile.as_str()))
@@ -126,7 +128,11 @@ impl Shared {
             serving = answer
                 .backends
                 .iter()
-                .filter(|backend| table.answers_empty(backend) && !tried.contains(&backend.name))
+                .filter(|backend| {
+                    !table.gate.blocks(&backend.name)
+                        && table.answers_empty(backend)
+                        && !tried.contains(&backend.name)
+                })
                 .filter_map(|backend| {
                     let profile = backend.models.iter().find(|m| m.name == model)?;
                     Some((backend, profile.profile.as_str()))

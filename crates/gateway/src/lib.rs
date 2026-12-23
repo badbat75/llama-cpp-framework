@@ -29,14 +29,15 @@ mod relay;
 mod router;
 pub mod run;
 mod state;
+mod sync;
 #[cfg(all(unix, test))]
 #[path = "synopsis_tests.rs"]
 mod synopsis_tests; // GS111g1
 
 use std::collections::{BTreeSet, HashMap};
-use std::hash::RandomState;
+use std::hash::{BuildHasher, RandomState};
 use std::net::SocketAddr;
-use std::sync::atomic::AtomicUsize;
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -108,6 +109,11 @@ impl Limits {
 /// (GW3b wires the real client).
 pub trait Source: Send + Sync {
     fn gateway_config(&self) -> Result<GatewayConfig, ClientError>;
+
+    /// The manager's `EngineSync`: the report in, the answer out, both JSON text.
+    fn engine_sync(&self, _report: &str) -> Result<String, ClientError> {
+        Err(ClientError::Unavailable)
+    }
 }
 
 /// Where the gateway's log lines go: one line per event, without a newline.
@@ -140,6 +146,12 @@ pub(crate) struct Shared {
     table: Mutex<Table>,
     /// The note of the last failed pull, logged when it changes.
     source_note: Mutex<Option<&'static str>>,
+    /// The `EngineSync` session, drawn at the gateway's start.
+    session: String,
+    /// The pulls started, which numbers each one.
+    pulls: AtomicU64,
+    /// Asks the driver for a pull at once.
+    pull_asked: tokio::sync::Notify,
 }
 
 /// The answer and the health of its backends, under one lock: a pull replaces the
@@ -159,11 +171,15 @@ struct Table {
     installed: Option<Instant>,
     /// The sticky table of the conversations (GW5, read and written by `choose`).
     affinity: Affinity,
+    /// What the manager's last `EngineSync` answers closed (sync.rs).
+    gate: sync::Gate,
 }
 
 impl Gateway {
     /// A gateway with no answer yet, and the probe bound of the design.
     pub fn new(log: Arc<dyn LogSink>) -> Gateway {
+        let keyer = RandomState::new();
+        let session = format!("{:016x}", keyer.hash_one("engine-sync"));
         Gateway {
             probe_bound: DEFAULT_PROBE_BOUND,
             shared: Arc::new(Shared {
@@ -172,9 +188,12 @@ impl Gateway {
                 places: Arc::new(tokio::sync::Semaphore::new(Limits::DESIGN.in_flight)),
                 queue: Arc::new(tokio::sync::Semaphore::new(Limits::DESIGN.queue_length)),
                 waiting: AtomicUsize::new(0),
-                keyer: RandomState::new(),
+                keyer,
                 table: Mutex::new(Table::default()),
                 source_note: Mutex::new(None),
+                session,
+                pulls: AtomicU64::new(0),
+                pull_asked: tokio::sync::Notify::new(),
             }),
         }
     }
@@ -197,9 +216,17 @@ impl Gateway {
 
     /// The requests waiting for a place now (GQ1a's seam for the tests).
     pub fn queued(&self) -> usize {
-        self.shared
-            .waiting
-            .load(std::sync::atomic::Ordering::SeqCst)
+        self.shared.waiting.load(Ordering::SeqCst)
+    }
+
+    /// The next `EngineSync` report, as JSON text.
+    pub fn sync_report(&self) -> String {
+        self.shared.sync_report()
+    }
+
+    /// Applies what one `EngineSync` call gave at `now`.
+    pub fn apply_sync(&self, result: Result<String, ClientError>, now: Instant) {
+        self.shared.apply_sync(result, now);
     }
 
     /// The bound one probe of a backend may take.
@@ -211,18 +238,24 @@ impl Gateway {
     /// One pull of the source: a good answer replaces the last, a bad one or a
     /// failed call keeps it.
     pub fn pull(&self, source: &dyn Source) {
-        self.apply(source.gateway_config());
+        let seq = self.start_pull();
+        self.apply_pulled(seq, source.gateway_config());
     }
 
-    /// Applies one pull's result: a good answer replaces the last; a failed call or
+    /// The number of a pull about to be made.
+    pub(crate) fn start_pull(&self) -> u64 {
+        self.shared.pulls.fetch_add(1, Ordering::SeqCst) + 1
+    }
+
+    /// Applies the result of the pull `seq`: a good answer replaces the last; a failed call or
     /// a bad answer keeps it, and is noted.
-    pub(crate) fn apply(&self, result: Result<GatewayConfig, ClientError>) {
+    pub(crate) fn apply_pulled(&self, seq: u64, result: Result<GatewayConfig, ClientError>) {
         match result {
             Err(ClientError::NotAuthorized) => self.shared.source_failed("refused"),
             Err(_) => self.shared.source_failed("no reply"),
             Ok(config) => match Answer::from_config(&config) {
                 None => self.shared.source_failed("bad answer"),
-                Some(answer) => self.shared.install(answer),
+                Some(answer) => self.shared.install_pulled(seq, answer),
             },
         }
     }
@@ -327,11 +360,17 @@ impl Shared {
         self.lock().answer.clone()
     }
 
+    /// An answer stored as no pull's.
+    #[cfg(test)]
+    fn install(&self, answer: Answer) {
+        self.install_pulled(0, answer);
+    }
+
     /// Stores `answer` under the health lock, and forgets the health of every row
     /// it no longer has as running at the same address. Logs the auth mode when
     /// it changes, the first answer included. A health row that stopped or moved
     /// is not a backend gone down, and logs nothing.
-    fn install(&self, answer: Answer) {
+    fn install_pulled(&self, seq: u64, answer: Answer) {
         let open = answer.keyless;
         let mut table = self.lock();
         let mode_changed = table
@@ -347,6 +386,7 @@ impl Shared {
         });
         table.answer = Some(Arc::new(answer));
         table.installed = Some(Instant::now());
+        table.gate.pulled(seq);
         drop(table);
         *self.source_note.lock().unwrap_or_else(|e| e.into_inner()) = None;
         if mode_changed {
@@ -500,6 +540,7 @@ impl Shared {
                     "name": backend.name,
                     "state": backend.state.word(),
                     "health": class.word(),
+                    "startable": backend.startable,
                     "models": models,
                 })
             })

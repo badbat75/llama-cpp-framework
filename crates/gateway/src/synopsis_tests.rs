@@ -25,6 +25,7 @@ fn backend(name: &str, state: BackendState, models: &[&str]) -> Backend {
         name: name.into(),
         address: ADDRESS.parse().unwrap(),
         state,
+        startable: false,
         models: models
             .iter()
             .map(|m| Model {
@@ -91,7 +92,7 @@ fn gs111_a_running_row_that_lists_its_model_is_listed_and_routed() {
     assert_eq!(value["available"], json!(["alpha"]));
     assert_eq!(
         value["backends"],
-        json!([{"name": "llama.cpp-0f902a3d", "state": "running", "health": "up",
+        json!([{"name": "llama.cpp-0f902a3d", "state": "running", "health": "up", "startable": false,
                 "models": [{"name": "alpha", "listed": true, "routed": true}]}])
     );
 }
@@ -266,4 +267,16 @@ fn gs111_the_text_holds_no_address_key_hash_keyless_or_revision() {
     ] {
         assert!(!text.contains(banned), "{banned:?} in {text}");
     }
+}
+
+#[test]
+fn gw7a1_the_synopsis_says_whether_a_request_may_start_a_backend() {
+    let shared = shared();
+    let mut marked = backend("llama.cpp-00000001", BackendState::Stopped, &["a"]);
+    marked.startable = true;
+    let unmarked = backend("llama.cpp-00000002", BackendState::Stopped, &["b"]);
+    install(&shared, vec![marked, unmarked]);
+    let value = synopsis(&shared);
+    assert_eq!(value["backends"][0]["startable"], json!(true), "{value}");
+    assert_eq!(value["backends"][1]["startable"], json!(false), "{value}");
 }

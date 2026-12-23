@@ -2,14 +2,15 @@
 //! cadences of the pull and the probes, the driver that runs them, the bootstrap
 //! file's load and the serve until a stop. A pull runs on a blocking thread, one at
 //! a time, under a bound; a pull that is late is noted, and its answer applies when
-//! it lands. Nothing the driver waits for can hold up a request or a probe.
+//! it lands. `EngineSync` runs beside them, one call at a time. Nothing the driver
+//! waits for can hold up a request or a probe.
 
 use std::future::Future;
 use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use tokio::sync::Semaphore;
 use tokio::time::MissedTickBehavior;
@@ -40,8 +41,8 @@ impl Cadence {
     };
 }
 
-/// Runs the pulls and the probes until `stop` resolves. At most one pull is in
-/// flight: a tick while one is runs nothing.
+/// Runs the pulls, the syncs and the probes until `stop` resolves. At most one pull
+/// is in flight: a tick while one is runs nothing.
 pub async fn drive(
     gateway: Arc<Gateway>,
     source: Arc<dyn Source>,
@@ -54,23 +55,53 @@ pub async fn drive(
     pulls.set_missed_tick_behavior(MissedTickBehavior::Delay);
     let mut probes = tokio::time::interval(cadence.probe);
     probes.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    let start_pull = || {
+        if !in_flight.swap(true, Ordering::SeqCst) {
+            tokio::spawn(pull_once(
+                gateway.clone(),
+                source.clone(),
+                cadence.pull_bound,
+                Flight(in_flight.clone()),
+            ));
+        }
+    };
+    let syncs = sync_loop(&gateway, &source, cadence);
+    tokio::pin!(syncs);
     loop {
         tokio::select! {
             _ = &mut stop => return,
-            _ = pulls.tick() => {
-                if !in_flight.swap(true, Ordering::SeqCst) {
-                    tokio::spawn(pull_once(
-                        gateway.clone(),
-                        source.clone(),
-                        cadence.pull_bound,
-                        Flight(in_flight.clone()),
-                    ));
-                }
-            }
+            _ = &mut syncs => {}
+            _ = pulls.tick() => start_pull(),
+            _ = gateway.shared.pull_asked.notified() => start_pull(),
             _ = probes.tick() => {
                 let gateway = gateway.clone();
                 tokio::spawn(async move { gateway.probe_round().await });
             }
+        }
+    }
+}
+
+/// `EngineSync`, one call at a time: again at once when an answer raised the epoch,
+/// else at the pull's pace, or faster while something is closed. A call that hangs
+/// counts as unanswered at each wait, so that nothing stays closed for a manager
+/// that is gone.
+async fn sync_loop(gateway: &Gateway, source: &Arc<dyn Source>, cadence: Cadence) {
+    let unanswered = || Err(ClientError::Other("the sync did not finish".into()));
+    loop {
+        let report = gateway.sync_report();
+        let epoch = gateway.shared.epoch();
+        let from = source.clone();
+        let mut call = tokio::task::spawn_blocking(move || from.engine_sync(&report));
+        let result = loop {
+            let bound = gateway.shared.sync_wait(cadence.pull_bound);
+            match tokio::time::timeout(bound, &mut call).await {
+                Ok(joined) => break joined,
+                Err(_) => gateway.apply_sync(unanswered(), Instant::now()),
+            }
+        };
+        gateway.apply_sync(result.unwrap_or_else(|_| unanswered()), Instant::now());
+        if gateway.shared.epoch() <= epoch {
+            tokio::time::sleep(gateway.shared.sync_wait(cadence.pull)).await;
         }
     }
 }
@@ -92,6 +123,7 @@ async fn pull_once(
     bound: Duration,
     flight: Flight,
 ) {
+    let seq = gateway.start_pull();
     let mut pull = tokio::task::spawn_blocking(move || source.gateway_config());
     let result = match tokio::time::timeout(bound, &mut pull).await {
         Ok(joined) => joined,
@@ -102,11 +134,15 @@ async fn pull_once(
     };
     let answer: Result<GatewayConfig, ClientError> =
         result.unwrap_or_else(|_| Err(ClientError::Other("the pull did not finish".into())));
-    gateway.apply(answer);
+    gateway.apply_pulled(seq, answer);
+    drop(flight);
+    // A backend reopened while this pull ran waits for the next one.
+    if gateway.shared.awaits_pull_after(seq) {
+        gateway.shared.pull_asked.notify_one();
+    }
     if !gateway.due_rows().is_empty() {
         tokio::spawn(async move { gateway.probe_due().await });
     }
-    drop(flight);
 }
 
 /// The gateway's `gateway.ini` read from `path`: the file's `[Gateway]`, or the

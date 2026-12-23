@@ -74,6 +74,7 @@ fn a_strata_backend_is_routable_once_its_probe_answer_is_strata_shape() {
         name: "strata-00000001".into(),
         address,
         state: BackendState::Running,
+        startable: false,
         models: vec![Model {
             name: MODEL.into(),
             profile: "p1".into(),

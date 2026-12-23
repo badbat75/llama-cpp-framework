@@ -35,6 +35,7 @@ fn shared_with(backends: &[(&str, &[(&str, &str)])]) -> Arc<Shared> {
             name: name.to_string(),
             address: format!("127.0.0.1:{}", 20000 + i).parse().unwrap(),
             state: BackendState::Running,
+            startable: false,
             models: models
                 .iter()
                 .map(|(m, p)| Model {

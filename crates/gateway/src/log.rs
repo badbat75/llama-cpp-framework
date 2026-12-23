@@ -197,6 +197,14 @@ pub fn source(outcome: &str) -> String {
     line(fields)
 }
 
+/// The line of a run of `EngineSync` calls with no good answer, written when it begins.
+pub fn engine_sync(outcome: &str) -> String {
+    let mut fields = Map::new();
+    fields.insert("event".into(), json!("engine-sync"));
+    fields.insert("outcome".into(), json!(outcome));
+    line(fields)
+}
+
 /// The line of the auth mode of the installed answer, written when the mode
 /// changes, the first answer included (ARCHITECTURE.md, "No key, no header"):
 /// `open` when the node holds no key, `keys` when it does.

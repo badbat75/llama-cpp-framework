@@ -1603,6 +1603,9 @@ impl ManagerClient for DbusClient {
             serde_json::from_str(&text).map_err(|_| gateway_reply_refused())?;
         gateway_config_of(&v).ok_or_else(gateway_reply_refused)
     }
+    fn engine_sync(&self, report: &str) -> Result<String, ClientError> {
+        body(self.call("EngineSync", &(report,))?).map_err(|_| gateway_reply_refused())
+    }
     fn node_settings(&self) -> Result<NodeSettingsReply, ClientError> {
         let text: String =
             body(self.call("NodeSettings", &())?).map_err(|_| node_settings_refused())?;

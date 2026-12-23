@@ -73,6 +73,9 @@ pub struct Backend {
     pub address: SocketAddr,
     pub state: BackendState,
     pub models: Vec<Model>,
+    /// The manager's word that a request may start it.
+    #[cfg_attr(not(unix), allow(dead_code))]
+    pub startable: bool,
 }
 
 /// The whole answer: the keys and the backends, every field checked.
@@ -127,6 +130,7 @@ impl Answer {
                     address,
                     state: BackendState::from_word(&backend.state)?,
                     models,
+                    startable: backend.startable,
                 })
             })
             .collect::<Option<Vec<_>>>()?;

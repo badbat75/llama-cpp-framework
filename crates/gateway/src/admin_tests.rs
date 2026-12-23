@@ -31,6 +31,7 @@ fn ready_shared() -> Arc<Shared> {
             name: "llama.cpp-0f902a3d".into(),
             address: "127.0.0.1:20000".parse().unwrap(),
             state: BackendState::Stopped,
+            startable: false,
             models: vec![Model {
                 name: "alpha".into(),
                 profile: "p1".into(),

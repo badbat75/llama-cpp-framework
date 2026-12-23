@@ -1431,6 +1431,15 @@ impl<S: Read + Write> ManagerClient for PipeClient<S> {
             .map_err(|e| key_call_error(e, gateway_reply_refused))?;
         gateway_config_of(&reply).ok_or_else(gateway_reply_refused)
     }
+    fn engine_sync(&self, report: &str) -> Result<String, ClientError> {
+        let reply = self
+            .call(json!({"method": "EngineSync", "report": report}))
+            .map_err(|e| key_call_error(e, gateway_reply_refused))?;
+        if !reply.is_object() {
+            return Err(gateway_reply_refused());
+        }
+        Ok(reply.to_string())
+    }
     fn node_settings(&self) -> Result<NodeSettingsReply, ClientError> {
         let reply = self
             .call(json!({"method": "NodeSettings"}))

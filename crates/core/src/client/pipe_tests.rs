@@ -3436,3 +3436,20 @@ fn sd107_a_downloads_row_reads_the_shadow_name_missing_or_null_as_none() {
         "the key a string"
     );
 }
+
+// ── GW7a1: the gateway's `EngineSync` over the pipe client ──────────
+
+/// The report travels as its JSON text in `report`, and the answer's object is
+/// handed back as JSON text.
+#[test]
+fn gw7a1_engine_sync_sends_the_report_as_text_and_answers_the_reply_as_text() {
+    let answer = json!({"epoch": 3, "closed": ["llama.cpp-0a1b2c3d"], "verdicts": []});
+    let (client, sent) = client_on(input(&[json!({"ok": answer.clone()})]));
+    let report = json!({"session": "g", "epoch": 0, "wanted": [], "in_flight": {}}).to_string();
+    let text = client.engine_sync(&report).expect("an answer");
+    assert_eq!(serde_json::from_str::<Value>(&text).unwrap(), answer);
+    assert_eq!(
+        sent_frames(&sent),
+        vec![json!({"method": "EngineSync", "report": report})]
+    );
+}
