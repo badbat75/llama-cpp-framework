@@ -1539,3 +1539,17 @@ fn installers_windows_deletes_a_model_profile_with_its_files() {
         assert!(step.contains(needle), "the delete step lacks `{needle}`");
     }
 }
+
+/// S10d's real child on a pipe and its Windows paths run only in this workflow.
+#[test]
+fn s10d_the_windows_tests_of_strata_s_launch_run_in_the_workflow() {
+    let text = workflow();
+    for krate in ["pai-core", "pai-manager"] {
+        let line = text
+            .lines()
+            .map(str::trim)
+            .find(|l| l.starts_with(&format!("cargo test -p {krate} --lib -- s10b")))
+            .unwrap_or_else(|| panic!("{WORKFLOW}: no S10 test line of {krate}"));
+        assert!(line.split_whitespace().any(|w| w == "s10d"), "{line}");
+    }
+}

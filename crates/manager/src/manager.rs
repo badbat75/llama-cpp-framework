@@ -890,14 +890,23 @@ pub fn strata_gather(id: &str) -> Result<StrataGathered, StrataGatherError> {
     })
 }
 
-/// The Strata launch of `run-instance strata <id>` (`ARCHITECTURE.md`, "S6 decisions" 2 to 5): the
-/// instance's record, its instance profile, the one Shadow switched on with its model profile and
-/// its server profile are read from Strata's folder and rendered into `run@<id>.json` under the
-/// runtime folder; the previous engine log is moved aside, and the `Command` of
-/// `<install>/<backend>/bin/strata serve` is returned for the caller to exec.
-pub fn strata_instance_launch(
+/// A Strata launch made ready: what it starts, with the render written and `applied` recorded.
+struct StrataReady {
+    exe: std::path::PathBuf,
+    install: std::path::PathBuf,
+    server: pai_core::strata_cfg::StrataServer,
+    host: String,
+    port: u16,
+    run: std::path::PathBuf,
+    #[cfg(windows)]
+    state: std::path::PathBuf,
+}
+
+/// The steps of a Strata launch both systems share, `report` told of each wait for the bind.
+fn strata_ready(
     id: &str,
-) -> Result<(std::path::PathBuf, std::process::Command), String> {
+    report: &mut dyn FnMut(pai_core::bind::StartPending),
+) -> Result<StrataReady, String> {
     use crate::strings;
     use pai_core::{bind, strata_cfg};
 
@@ -919,11 +928,12 @@ pub fn strata_instance_launch(
     let mut interfaces = bind::machine_interfaces();
     if let Ok(choice) = bind::parse(bind_text) {
         if bind::resolve(&choice, &interfaces).is_empty() {
-            let _ = bind::await_addresses(
+            let _ = bind::await_addresses_reporting(
                 &choice,
                 bind::machine_interfaces,
                 std::time::Duration::from_secs(30),
                 std::thread::sleep,
+                report,
             );
             interfaces = bind::machine_interfaces();
         }
@@ -952,7 +962,12 @@ pub fn strata_instance_launch(
     let render = strata_cfg::render_run(&inputs).map_err(|r| r.text())?;
 
     // The runtime folder and the render (owner-only), then the previous log moved aside.
-    let exe = install.join(&server.backend).join("bin").join("strata");
+    let backend = install.join(&server.backend);
+    let exe = if cfg!(windows) {
+        backend.join(r"terminal\current\python\python.exe")
+    } else {
+        backend.join("bin").join("strata")
+    };
     let launch_failed =
         |e: std::io::Error| strings::fill("manager-launch-failed", &[&exe.display(), &e]);
     let run = crate::paths::strata_run_config(id);
@@ -982,6 +997,38 @@ pub fn strata_instance_launch(
         );
     }
 
+    Ok(StrataReady {
+        exe,
+        install,
+        server,
+        host,
+        port,
+        run,
+        #[cfg(windows)]
+        state,
+    })
+}
+
+/// The Strata launch of `run-instance strata <id>` (`ARCHITECTURE.md`, "S6 decisions" 2 to 5): the
+/// instance's record, its instance profile, the one Shadow switched on with its model profile and
+/// its server profile are read from Strata's folder and rendered into `run@<id>.json` under the
+/// runtime folder; the previous engine log is moved aside, and the `Command` of
+/// `<install>/<backend>/bin/strata serve` is returned for the caller to exec.
+pub fn strata_instance_launch(
+    id: &str,
+) -> Result<(std::path::PathBuf, std::process::Command), String> {
+    use pai_core::strata_cfg;
+
+    let StrataReady {
+        exe,
+        install,
+        server,
+        host,
+        port,
+        run,
+        ..
+    } = strata_ready(id, &mut |_| {})?;
+
     let mut cmd = std::process::Command::new(&exe);
     cmd.args(strata_cfg::serve_args(&run, &host, port, &server));
     // The ncx package's own runtime libraries look for their device-code archives by default
@@ -1003,7 +1050,8 @@ pub fn strata_instance_launch(
 }
 
 /// `run-instance strata <id>`: the launch of [`strata_instance_launch`], exec'd on Unix as
-/// `run_instance` execs llama-server; a refusal is its one line and the start fails.
+/// `run_instance` execs llama-server, a refusal its one line and the start fails; on Windows the
+/// service of the instance.
 fn strata_run(id: &str) -> Result<i32, (i32, String)> {
     #[cfg(unix)]
     {
@@ -1016,11 +1064,36 @@ fn strata_run(id: &str) -> Result<i32, (i32, String)> {
             crate::strings::fill("manager-launch-failed", &[&exe.display(), &e]),
         ))
     }
-    #[cfg(not(unix))]
+    #[cfg(windows)]
     {
-        let _ = id;
-        Err((1, crate::strings::t("not-on-this-os")))
+        windows::entry::run_strata(id).map_err(|text| (1, text))
     }
+}
+
+/// The launch of [`strata_instance_launch`] in the form the Windows service starts, with the
+/// server profile's `ShutdownTimeout`, which its stop waits for.
+#[cfg(windows)]
+fn strata_windows_launch(
+    id: &str,
+    report: &mut dyn FnMut(pai_core::bind::StartPending),
+) -> Result<(pai_core::strata_cfg::WindowsLaunch, Option<i32>), String> {
+    let ready = strata_ready(id, report)?;
+    // The server's `LOCALAPPDATA` and `APPDATA`.
+    std::fs::create_dir_all(ready.state.join("home"))
+        .map_err(|e| crate::strings::fill("manager-launch-failed", &[&ready.exe.display(), &e]))?;
+    let chosen = ["STRATA_R9700_Q4", "STRATA_R9700_Q4_EXACT"]
+        .iter()
+        .any(|var| std::env::var_os(var).is_some());
+    let launch = pai_core::strata_cfg::windows_launch(
+        &ready.install,
+        &ready.run,
+        &ready.host,
+        ready.port,
+        &ready.server,
+        &ready.state,
+        chosen,
+    );
+    Ok((launch, ready.server.shutdown_timeout))
 }
 
 /// The line a launch keeps when the launch render holds no address beside

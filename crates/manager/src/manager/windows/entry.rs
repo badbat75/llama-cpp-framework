@@ -10,15 +10,17 @@ use super::scm::{ScmComponents, ScmService};
 use super::{
     controls_accepted, ends_instance, ends_manager, exit_report, instance_save_target,
     manager_controls_accepted, record_sync, secure_strata_folders, service_name, stop_checkpoint,
-    walks_contents, RecordSync, SyncFailure, TokenAuthority, ERROR_SERVICE_SPECIFIC_ERROR,
-    STOP_TICK, STOP_WAIT_HINT,
+    strata_command, strata_stop, strata_stop_deadline, walks_contents, RecordSync, SyncFailure,
+    TokenAuthority, ERROR_SERVICE_SPECIFIC_ERROR, STOP_TICK, STOP_WAIT_HINT,
 };
 use crate::manager::action_log::{manager_log_path, FileActionLog};
 use crate::manager::remove_files::HandleRemover;
 use crate::manager::service::{
     os_random, ActionLog, HostNodeFacts, Manager, ProbedGpus, ServiceError, SystemResolver,
 };
-use crate::manager::{health_of, restore_when_ready, write_line, Health, WAIT_READY_INTERVAL};
+use crate::manager::{
+    health_of, restore_when_ready, strata_windows_launch, write_line, Health, WAIT_READY_INTERVAL,
+};
 use pai_core::engine::Engine;
 use std::ffi::{OsStr, OsString};
 use std::io::Write;
@@ -50,7 +52,11 @@ pub type LaunchFailed = Box<dyn Fn(&std::io::Error) -> String + Send>;
 type Launch = (String, Result<Command, String>, LaunchFailed);
 static INSTANCE: Mutex<Option<Launch>> = Mutex::new(None);
 
+/// The id of the Strata instance `run-instance strata`'s service main runs.
+static STRATA: Mutex<Option<String>> = Mutex::new(None);
+
 define_windows_service!(ffi_serve_main, serve_main);
+define_windows_service!(ffi_strata_main, strata_main);
 define_windows_service!(ffi_instance_main, instance_main);
 
 /// `pai-manager serve`: the manager's service, `report` told of every
@@ -91,6 +97,39 @@ pub fn run_instance(
             }
         }
     }
+}
+
+/// `pai-manager run-instance strata <id>`: as the service `strata_<id>`, the server's output, or
+/// why there is none, in the instance's log; from a console in the foreground, its exit code
+/// returned, a failure as its message.
+pub fn run_strata(id: &str) -> Result<i32, String> {
+    let Some(name) = service_name(Engine::Strata, id) else {
+        return strata_foreground(id);
+    };
+    *lock(&STRATA) = Some(id.to_string());
+    match service_dispatcher::start(&name, ffi_strata_main) {
+        Ok(()) => Ok(0),
+        Err(e) if is_console(&e) => strata_foreground(id),
+        Err(e) => Err(crate::strings::fill(
+            "manager-launch-failed",
+            &[&name, &io_error(e)],
+        )),
+    }
+}
+
+/// Run Strata's server in the foreground, its exit code. The pipe that owns it is held until the
+/// server ends, as a wait would close it.
+fn strata_foreground(id: &str) -> Result<i32, String> {
+    let (launch, _) = strata_windows_launch(id, &mut |_| {})?;
+    let failed = |e: std::io::Error| {
+        crate::strings::fill("manager-launch-failed", &[&launch.program.display(), &e])
+    };
+    let mut child = strata_command(&launch)
+        .and_then(|mut cmd| cmd.spawn())
+        .map_err(failed)?;
+    let _pipe = child.stdin.take();
+    let status = child.wait().map_err(failed)?;
+    Ok(status.code().unwrap_or(1))
 }
 
 /// Run llama-server in the foreground, its exit code.
@@ -432,6 +471,86 @@ fn instance_main(_arguments: Vec<OsString>) {
             let _ = child.kill();
             let code = child.wait().ok().and_then(|exit| exit.code());
             break (true, code);
+        }
+    };
+    set(
+        &status,
+        ServiceState::Stopped,
+        exit_code(requested, code),
+        0,
+        controls_accepted,
+    );
+}
+
+fn strata_main(_arguments: Vec<OsString>) {
+    let Some(id) = lock(&STRATA).take() else {
+        return;
+    };
+    let Some(name) = service_name(Engine::Strata, &id) else {
+        return;
+    };
+    let (tx, rx) = mpsc::channel();
+    let Ok(status) = register(&name, tx, ends_instance) else {
+        return;
+    };
+    let failed = |status: &ServiceStatusHandle| {
+        set(
+            status,
+            ServiceState::Stopped,
+            exit_code(false, None),
+            0,
+            controls_accepted,
+        );
+    };
+    // The log first, so a launch that fails says why in it.
+    let opened = pai_core::paths::instance_log_of(Engine::Strata, &id)
+        .ok_or_else(|| std::io::Error::from(std::io::ErrorKind::InvalidInput))
+        .and_then(|log| super::open_instance_log(&log));
+    let Ok(mut log) = opened else {
+        return failed(&status);
+    };
+    // Built here, not ahead of the dispatcher: the bind's wait would pass the SCM's start limit.
+    let spawned = strata_windows_launch(&id, &mut |report| set_start_pending(&status, report))
+        .and_then(|(launch, shutdown_timeout)| {
+            let (out, err) = (log.try_clone(), log.try_clone());
+            strata_command(&launch)
+                .and_then(|mut cmd| cmd.stdout(out?).stderr(err?).spawn())
+                .map(|child| (child, shutdown_timeout))
+                .map_err(|e| {
+                    crate::strings::fill("manager-launch-failed", &[&launch.program.display(), &e])
+                })
+        });
+    let (mut child, shutdown_timeout) = match spawned {
+        Ok(spawned) => spawned,
+        Err(text) => {
+            write_line(&mut log, &text);
+            return failed(&status);
+        }
+    };
+    set(
+        &status,
+        ServiceState::Running,
+        ServiceExitCode::NO_ERROR,
+        0,
+        controls_accepted,
+    );
+    let (requested, code) = loop {
+        if let Ok(Some(exit)) = child.try_wait() {
+            break (false, exit.code());
+        }
+        if let Ok(End::Stop) = rx.recv_timeout(Duration::from_millis(500)) {
+            let mut pending = |checkpoint| {
+                set(
+                    &status,
+                    ServiceState::StopPending,
+                    ServiceExitCode::NO_ERROR,
+                    checkpoint,
+                    controls_accepted,
+                );
+            };
+            pending(0);
+            let deadline = strata_stop_deadline(shutdown_timeout);
+            break (true, strata_stop(&mut child, deadline, &mut pending));
         }
     };
     set(

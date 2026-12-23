@@ -276,8 +276,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         SCAN_BOUND
     }
 
-    /// The scan's child, run and read as decision 8 says (Linux only: the other systems have no
-    /// Strata package, so the verb answers `unknown-engine` before it gets here).
+    /// The scan's child, run and read as decision 8 says (Linux only).
     #[cfg(target_os = "linux")]
     fn run_scan(&self, install: &Path, backend: &str, model: &str) -> Result<String, ManagerError> {
         use std::io::Read;
@@ -379,7 +378,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         Ok(text)
     }
 
-    /// Off Linux there is no Strata package, so no scan runs.
+    /// Off Linux no scan runs: Strata may be installed (Windows), so it is not `unknown-engine`.
     #[cfg(not(target_os = "linux"))]
     fn run_scan(
         &self,
@@ -387,7 +386,10 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         _backend: &str,
         _model: &str,
     ) -> Result<String, ManagerError> {
-        Err(unknown_engine())
+        Err(ManagerError::Invalid(pai_core::checks::Refusal {
+            key: "not-on-this-os",
+            values: Vec::new(),
+        }))
     }
 
     /// Only for a test: the scan runs as the test process, with no privilege drop (the daemon

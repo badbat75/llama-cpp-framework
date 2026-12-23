@@ -5,9 +5,9 @@
 
 use super::{
     boot_enabled_of, boot_start_type, engine_scm_error, image_path, ready_strata_instance,
-    restart_failure_line, scm_error, scm_wide_error, service_name, service_plan, service_spec,
-    start_failure, status_failure, stop_failure, unit_state, RestartGate, ServiceSpec, StrataSteps,
-    SyncFailure, RESTART_STOP_WAIT,
+    restart_failure_line, restart_stop_wait, scm_error, scm_wide_error, service_name, service_plan,
+    service_spec, start_failure, status_failure, stop_failure, unit_state, RestartGate,
+    ServiceSpec, StrataSteps, SyncFailure,
 };
 use crate::manager::service::{ActionLog, NoActionLog, ServiceControl, ServiceError, UnitState};
 use pai_core::engine::Engine;
@@ -212,28 +212,21 @@ fn account_sid(account: &str) -> Result<String, u32> {
     Ok(out)
 }
 
-/// Strata's launch is S10d (`ARCHITECTURE.md`, "Strata on Windows"): until then the verbs that
-/// start its server, now or at boot, answer `not-on-this-os`.
-fn llama_only(engine: Engine) -> Result<(), ServiceError> {
-    match engine {
-        Engine::LlamaCpp => Ok(()),
-        Engine::Strata => Err(ServiceError(crate::strings::t("not-on-this-os"))),
-    }
-}
-
 impl ServiceControl for ScmService {
     /// Start the service, created first when it does not exist yet.
     fn start(&self, engine: Engine, id: &str) -> Result<(), ServiceError> {
-        llama_only(engine)?;
         let spec = self.spec(engine, id)?;
         let scm = open_scm(SC_MANAGER_CONNECT | SC_MANAGER_CREATE_SERVICE)
-            .map_err(|c| scm_error(id, c))?;
+            .map_err(|c| engine_scm_error(engine, id, c))?;
+        if engine == Engine::Strata {
+            self.ready(&scm, id)?;
+        }
         let access = SERVICE_START | SERVICE_QUERY_STATUS | SERVICE_CHANGE_CONFIG;
         let service = match open_service(&scm, &spec.name, access) {
             Err(NO_SERVICE) => create(&scm, &spec, access),
             opened => opened,
         }
-        .map_err(|c| scm_error(id, c))?;
+        .map_err(|c| engine_scm_error(engine, id, c))?;
         // The window of a service created before it existed (an install of an
         // older build, or a create that could not set it) is the SCM's short
         // default: the start is what the caller asked for, the window belongs
@@ -242,7 +235,7 @@ impl ServiceControl for ScmService {
         // SAFETY: a valid service handle, no arguments.
         match ok(unsafe { StartServiceW(service.0, 0, null()) }) {
             Ok(()) => Ok(()),
-            Err(code) => start_failure(id, code),
+            Err(code) => start_failure(id, code).map_err(|_| engine_scm_error(engine, id, code)),
         }
     }
 
@@ -280,25 +273,24 @@ impl ServiceControl for ScmService {
     /// it makes stale starts nothing and records nothing, the caller's own
     /// record already says what was asked.
     fn restart(&self, engine: Engine, id: &str) -> Result<(), ServiceError> {
-        llama_only(engine)?;
         self.stop(engine, id)?;
         let generation = self.gate.begin(id);
         let (id, scm) = (id.to_string(), self.clone());
         std::thread::spawn(move || {
-            let deadline = Instant::now() + RESTART_STOP_WAIT;
+            let deadline = Instant::now() + restart_stop_wait(engine);
             while matches!(
-                scm.status(Engine::LlamaCpp, &id),
+                scm.status(engine, &id),
                 Ok(UnitState::Active) | Ok(UnitState::Activating) | Ok(UnitState::Deactivating)
             ) {
                 if Instant::now() >= deadline {
-                    scm.log
-                        .record(&restart_failure_line(&id, &scm_error(&id, TIMEOUT).0));
+                    let failed = engine_scm_error(engine, &id, TIMEOUT);
+                    scm.log.record(&restart_failure_line(&id, &failed.0));
                     return;
                 }
                 std::thread::sleep(Duration::from_millis(250));
             }
             if scm.gate.is_current(&id, generation) {
-                if let Err(e) = scm.start(Engine::LlamaCpp, &id) {
+                if let Err(e) = scm.start(engine, &id) {
                     scm.log.record(&restart_failure_line(&id, &e.0));
                 }
             }
@@ -364,9 +356,6 @@ impl ServiceControl for ScmService {
         id: &str,
         enabled: bool,
     ) -> Result<(), ServiceError> {
-        if enabled {
-            llama_only(engine)?;
-        }
         let spec = self.spec(engine, id)?;
         let scm = open_scm(SC_MANAGER_CONNECT | SC_MANAGER_CREATE_SERVICE)
             .map_err(|c| engine_scm_error(engine, id, c))?;

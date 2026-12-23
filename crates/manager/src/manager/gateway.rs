@@ -162,7 +162,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             // (ARCHITECTURE.md "The address of an instance pending restart").
             // A stopped row keeps the record's address: it listens nowhere.
             let address = if state == UnitState::Active && self.pending_restart(&id) {
-                self.launched_address(&id)
+                self.launched_address(Engine::LlamaCpp, &id)
                     .unwrap_or(SocketAddr::new(ip, port))
             } else {
                 SocketAddr::new(ip, port)
@@ -222,7 +222,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                 continue;
             };
             let address = if state == UnitState::Active {
-                self.launched_address(&id)
+                self.launched_address(Engine::Strata, &id)
                     .unwrap_or(SocketAddr::new(ip, port))
             } else {
                 SocketAddr::new(ip, port)
@@ -273,8 +273,8 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     /// ([`Self::first_host_address`]'s rule). `None` on any miss: no file, no
     /// lines, an unparsable port, a name that resolves to nothing; the row
     /// answers the record's address.
-    fn launched_address(&self, id: &str) -> Option<SocketAddr> {
-        let text = read_applied(id)?;
+    fn launched_address(&self, engine: Engine, id: &str) -> Option<SocketAddr> {
+        let text = read_applied(engine, id)?;
         let mut lines = text.lines().map(str::trim);
         let _digest = lines.next()?;
         let host = lines.next()?;

@@ -1373,6 +1373,15 @@ pub fn llama_architectures_file_in(engine_install_dir: Option<&Path>) -> Option<
     }
 }
 
+/// The render of instance `id` on Windows, under the `%ProgramData%` root: in the instance's own
+/// state folder, as it names the program the server starts.
+pub fn windows_strata_run_config(program_data: &Path, id: &str) -> PathBuf {
+    windows_strata_dirs(program_data)
+        .state
+        .join(id)
+        .join(format!("run@{id}.json"))
+}
+
 /// The render `run-instance strata <id>` writes at start (`ARCHITECTURE.md`, "S6 decisions" 2):
 /// `/run/strata-<id>/run@<id>.json` on Linux, under the redirect `<data root>/strata-run/<id>/`.
 pub fn strata_run_config(id: &str) -> PathBuf {
@@ -1383,7 +1392,11 @@ pub fn strata_run_config(id: &str) -> PathBuf {
     {
         PathBuf::from(format!("/run/strata-{id}/run@{id}.json"))
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(windows)]
+    {
+        windows_strata_run_config(&program_data(), id)
+    }
+    #[cfg(not(any(target_os = "linux", windows)))]
     {
         data_root()
             .join("strata-run")

@@ -7406,7 +7406,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             // and a profile's own `StateDir` elsewhere is never touched. A failure refuses the
             // removal with the record kept, as a pair file's does, so the next one finishes it.
             let mut pair = Vec::new();
-            pair.extend(applied_file(id));
+            pair.extend(applied_file_of(engine, id));
             if engine == Engine::LlamaCpp {
                 let dir = self.engine_dir(Engine::LlamaCpp);
                 pair.push(
@@ -8231,7 +8231,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             let Some(file) = applied_file(&id) else {
                 continue;
             };
-            let Some(text) = read_applied(&id) else {
+            let Some(text) = read_applied(Engine::LlamaCpp, &id) else {
                 continue;
             };
             let digest = digest_of(new.as_bytes(), &launch);
@@ -12713,6 +12713,11 @@ pub fn applied_file(id: &str) -> Option<std::path::PathBuf> {
     })
 }
 
+/// [`applied_file`] in the state folder of `engine`'s instance `id`.
+pub fn applied_file_of(engine: pai_core::engine::Engine, id: &str) -> Option<std::path::PathBuf> {
+    crate::paths::instance_state_of(engine, id).map(|state| state.join(APPLIED_FILE))
+}
+
 /// The text of an `applied` record: the digest on line 1, the host the engine is passed on line 2
 /// and the port on line 3 (13f), the shape both engines' launches write.
 pub(crate) fn applied_text(digest: &str, host: &str, port: &str) -> String {
@@ -12721,8 +12726,8 @@ pub(crate) fn applied_text(digest: &str, host: &str, port: &str) -> String {
 
 /// The text of `applied` of instance `id`, opened without following a link: the file belongs to
 /// the instance's own account, and the manager reads it as root. `None` on any miss.
-pub(super) fn read_applied(id: &str) -> Option<String> {
-    let path = applied_file(id)?;
+pub(super) fn read_applied(engine: pai_core::engine::Engine, id: &str) -> Option<String> {
+    let path = applied_file_of(engine, id)?;
     #[cfg(unix)]
     {
         use std::io::Read as _;
@@ -12772,15 +12777,16 @@ fn strata_inputs_now(id: &str, interfaces: &[pai_core::bind::Interface]) -> Opti
 /// a gather that misses reads false. Ungated by the unit's state; the row of `instances()` shows it
 /// only while the unit is Active (PR1).
 fn strata_pending_restart(id: &str, interfaces: &[pai_core::bind::Interface]) -> bool {
-    strata_inputs_now(id, interfaces)
-        .is_some_and(|now| applied_digest(id).is_none_or(|applied| applied != now))
+    strata_inputs_now(id, interfaces).is_some_and(|now| {
+        applied_digest_of(pai_core::engine::Engine::Strata, id).is_none_or(|applied| applied != now)
+    })
 }
 
 /// [`strata_pending_restart`] with a record required: an instance that never recorded `applied`
 /// applied nothing, so no write moved it.
 fn strata_moved(id: &str, interfaces: &[pai_core::bind::Interface]) -> bool {
     strata_inputs_now(id, interfaces)
-        .zip(applied_digest(id))
+        .zip(applied_digest_of(pai_core::engine::Engine::Strata, id))
         .is_some_and(|(now, applied)| applied != now)
 }
 
@@ -12811,7 +12817,12 @@ fn digest_of(models: &[u8], launch: &[u8]) -> String {
 /// part of the digest, so a one-line file of an earlier install reads the
 /// same. None when there is no record.
 pub fn applied_digest(id: &str) -> Option<String> {
-    let text = read_applied(id)?;
+    applied_digest_of(pai_core::engine::Engine::LlamaCpp, id)
+}
+
+/// [`applied_digest`] of `engine`'s instance `id`.
+fn applied_digest_of(engine: pai_core::engine::Engine, id: &str) -> Option<String> {
+    let text = read_applied(engine, id)?;
     let hex = text.lines().next()?.trim().to_ascii_lowercase();
     (!hex.is_empty()).then_some(hex)
 }
@@ -12879,8 +12890,8 @@ fn write_applied_in(dir: &std::path::Path, id: &str) -> std::io::Result<()> {
 /// port the launch passes to the engine, as [`write_applied`] writes them for llama.cpp. The caller
 /// logs a failure and starts the engine anyway.
 pub fn write_strata_applied(id: &str, digest: &str, host: &str, port: u16) -> std::io::Result<()> {
-    let file =
-        applied_file(id).ok_or_else(|| std::io::Error::from(std::io::ErrorKind::NotFound))?;
+    let file = applied_file_of(pai_core::engine::Engine::Strata, id)
+        .ok_or_else(|| std::io::Error::from(std::io::ErrorKind::NotFound))?;
     let text = applied_text(digest, host, &port.to_string());
     if let Some(dir) = file.parent() {
         std::fs::create_dir_all(dir)?;

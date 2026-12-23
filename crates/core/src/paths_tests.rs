@@ -727,3 +727,25 @@ fn s10c_30_a_record_that_is_no_plain_absolute_path_is_no_install() {
         Some(PathBuf::from(named))
     );
 }
+
+// ── Strata's launch on Windows (S10d) ────────────────────────────────
+
+/// Decision 2: the render names the program the server starts, so it is in the instance's own
+/// state folder.
+#[test]
+fn s10d_the_windows_render_is_in_the_instance_s_own_state_folder() {
+    let pd = Path::new(r"D:\Data");
+    assert_eq!(
+        super::windows_strata_run_config(pd, "aaaaaaaa"),
+        super::windows_strata_dirs(pd)
+            .state
+            .join("aaaaaaaa")
+            .join("run@aaaaaaaa.json")
+    );
+}
+
+#[test]
+fn s10d_the_run_config_of_windows_goes_through_the_pure_function() {
+    let body = body_of("strata_run_config");
+    assert!(body.contains("windows_strata_run_config("), "{body}");
+}

@@ -6648,7 +6648,7 @@ first free `_cpNN`; a new name may equal no entry id, original id or display nam
 by `resolve_entry` (Shadow id, then display-name and `same-as` matches together, several refused); `shadowOf` is `{id, name}`,
 `shadows` absent when none.
 
-## Strata as the second engine (`PLAN.md` steps 13c and 11, R8 and R12; user 2026-11-17, 2026-11-24, 2026-12-16): designed 2026-12-16, four choices decided by the user the same day; S0 to S9 built on Linux 2026-12-16 and 17 (S1 163913b2 to S8c b6b4b1dc, the :8580 switch S9 closed in 6f5a20fc), OOM1 4e0f5684; S10 (Windows) designed 2026-12-23 (section (12)), S11 (the archive) open, `PLAN.md` step 38
+## Strata as the second engine (`PLAN.md` steps 13c and 11, R8 and R12; user 2026-11-17, 2026-11-24, 2026-12-16): designed 2026-12-16, four choices decided by the user the same day; S0 to S9 built on Linux 2026-12-16 and 17 (S1 163913b2 to S8c b6b4b1dc, the :8580 switch S9 closed in 6f5a20fc), OOM1 4e0f5684; S10 (Windows) designed 2026-12-23, S10a to S10d built (section (12)), S11 (the archive) open, `PLAN.md` step 38
 
 The user's ask (2026-12-16): "start working to bring in the Strata engine: build, services, packages and configuration
 management". Already decided by the user, not reopened here (`PLAN.md` 13c): the manager writes and launches Strata's own run
@@ -8462,7 +8462,7 @@ and this node's real Strata model profile `5e1a6831` (its `native` header only).
   with two different names draws "Card 0" and "Card 1" with no name; two equal names draw the names); no row of the
   backend falls back to the number field. The brief's SG109 criteria otherwise.
 
-### (12) Strata on Windows (S10; designed 2026-12-23, not built)
+### (12) Strata on Windows (S10; designed 2026-12-23; S10a to S10d built, S10c and S10d not yet run on Windows; S10e and S10f not built)
 
 **Upstream, read 2026-12-23.** Strata runs natively on Windows 10 and 11 x86-64; it does not need WSL.
 
@@ -8527,7 +8527,7 @@ found install, the service `strata_<id>`, a launch and a stop of their own, thre
 5. **The render** is `render_run`'s, with three differences on Windows: program names end in `.exe`; `cwd` is resolved without the `\\?\` prefix; `lib_dirs`
    for hip is the engine folder's `BUILD.json` `lib_dirs` joined to it (an absolute entry or one with `..` is refused, a missing file gives `[]`), since the ROCm DLLs are not beside `strata.exe`. The differences are inputs of the function, so
    Linux's tests cover them.
-6. **Stop.** The service reports stop pending with a checkpoint every `STOP_TICK`, closes the pipe, and waits `ShutdownTimeout` + 60 s (the server's own steps
+6. **Stop.** The service reports stop pending with a checkpoint every `STOP_TICK`, closes the pipe, and waits `ShutdownTimeout` + 60 s, at most 345 s, 15 under the restart's wait (the server's own steps
    after the drain take up to 50 s: `docs/CLOSING.md`; the 10 s are a preference). Past it, it ends the server, and the job object ends the engine. No snapshot is saved. A Strata service's preshutdown time and the restart's
    wait become 360 s (the 300 s maximum of `ShutdownTimeout` + 60); llama.cpp's stay.
 7. **Logs.** The server's output goes to `logs\strata@<id>.log`, the previous run's to `strata@<id>.previous.log`, through llama.cpp's `open_instance_log`; the bff's log route picks the file by engine. The engine's

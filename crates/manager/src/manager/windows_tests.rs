@@ -2311,8 +2311,8 @@ fn start_sets_the_preshutdown_timeout_on_the_service_it_opened() {
 /// The restart answers once the stop is accepted: `stop(id)` stays at
 /// the top and its `?` stays, the wait and the start move to a spawned
 /// thread (the stop's save can run to the whole budget, ARCHITECTURE.md
-/// "Budget"). The delayed start waits `RESTART_STOP_WAIT`, not the old
-/// 30 s, and a failed start records one line, built by
+/// "Budget"). The delayed start waits its engine's `restart_stop_wait`,
+/// not the old 30 s, and a failed start records one line, built by
 /// `restart_failure_line`, on the log of who acted.
 #[test]
 fn restart_answers_once_the_stop_is_accepted() {
@@ -2329,7 +2329,7 @@ fn restart_answers_once_the_stop_is_accepted() {
         "the stop must be asked, and accepted, before restart answers"
     );
     for call in [
-        "RESTART_STOP_WAIT",
+        "restart_stop_wait(",
         ".start(",
         ".record(",
         "restart_failure_line(",
@@ -2340,9 +2340,8 @@ fn restart_answers_once_the_stop_is_accepted() {
                  thread::spawn"
         );
     }
-    let no_old_wait = body.replace("RESTART_STOP_WAIT", "");
     assert!(
-        !no_old_wait.contains("STOP_WAIT"),
+        !body.contains("STOP_WAIT"),
         "restart still waits with the old 30 s STOP_WAIT"
     );
 }
@@ -3516,16 +3515,6 @@ fn s10c_42_a_save_makes_strata_s_config_folder_under_its_rule() {
     assert!(!save.contains("create_dir_all("), "{save}");
 }
 
-/// Until S10d launches it, a Strata service is never made automatic.
-#[test]
-fn s10c_43_boot_enable_of_a_strata_instance_is_refused_first() {
-    let scm = s10c_source(include_str!("windows/scm.rs"));
-    let body = s10c_fn(&scm, "\n    fn set_boot_enabled(", "\n    }\n");
-    let refused = body.find("llama_only(engine)?").expect("the refusal");
-    assert!(body.contains("if enabled {"), "{body}");
-    assert!(refused < body.find("open_scm(").expect("the SCM"), "{body}");
-}
-
 /// D2 on NTFS: the start's pass over an existing `state\<id>` leaves its DACL.
 #[cfg(windows)]
 #[test]
@@ -3578,20 +3567,425 @@ fn s10c_45_one_entry_that_fails_does_not_stop_the_others() {
     }
 }
 
+/// Boot on makes a Strata service automatic, the service created first: the data root is
+/// redirected, so its state folder is the test's own.
 #[cfg(windows)]
 #[test]
-fn s10c_46_boot_enable_of_a_strata_instance_answers_not_on_this_os_and_makes_nothing() {
-    use crate::manager::service::ServiceControl;
-    let id = "s10c-boot";
-    let scm = super::scm::ScmService::new(std::env::current_exe().unwrap());
-    let guard = S10cService(scm, id.to_string());
-    assert_eq!(
-        guard.0.set_boot_enabled(Engine::Strata, id, true),
-        Err(ServiceError(crate::strings::t("not-on-this-os")))
+fn s10d_17_boot_on_of_a_strata_instance_sets_its_service_automatic() {
+    pai_core::isolated::isolated(
+        "manager::windows::tests::s10d_17_boot_on_of_a_strata_instance_sets_its_service_automatic",
+        || {
+            use crate::manager::service::ServiceControl;
+            let id = "s10d-boot";
+            let scm = super::scm::ScmService::new(std::env::current_exe().unwrap());
+            let guard = S10cService(scm, id.to_string());
+            guard
+                .0
+                .set_boot_enabled(Engine::Strata, id, true)
+                .expect("the service");
+            assert_eq!(guard.0.boot_enabled(Engine::Strata, id), Ok(true));
+        },
     );
-    let qc = std::process::Command::new("sc.exe")
-        .args(["qc", "strata_s10c-boot"])
-        .output()
-        .expect("sc.exe");
-    assert!(!qc.status.success(), "no service was made");
+}
+
+// ── S10d: launch, stop, logs of a Strata instance ───────────────────
+// ARCHITECTURE.md, "Strata on Windows", decisions 4, 6, 7 and 8.
+
+fn s10d_server() -> pai_core::strata_cfg::StrataServer {
+    pai_core::strata_cfg::StrataServer {
+        backend: "hip".into(),
+        parallel: None,
+        shutdown_timeout: Some(10),
+        allowed_hosts: Vec::new(),
+        answer_room: None,
+        reasoning_close_retry: None,
+    }
+}
+
+fn s10d_launch() -> pai_core::strata_cfg::WindowsLaunch {
+    pai_core::strata_cfg::windows_launch(
+        Path::new("inst"),
+        Path::new("run@a.json"),
+        "127.0.0.1",
+        8581,
+        &s10d_server(),
+        Path::new("state-a"),
+        false,
+    )
+}
+
+fn s10d_env(cmd: &std::process::Command) -> std::collections::BTreeMap<String, Option<String>> {
+    cmd.get_envs()
+        .map(|(k, v)| {
+            (
+                k.to_string_lossy().into_owned(),
+                v.map(|v| v.to_string_lossy().into_owned()),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn s10d_1_the_command_is_the_rendered_launch() {
+    let launch = s10d_launch();
+    let cmd = strata_command(&launch).expect("the command");
+    assert_eq!(cmd.get_program(), launch.program.as_os_str());
+    let args: Vec<_> = cmd
+        .get_args()
+        .map(|a| a.to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(args, launch.args);
+    assert_eq!(cmd.get_current_dir(), Some(launch.cwd.as_path()));
+    let env = s10d_env(&cmd);
+    for (key, value) in &launch.env {
+        assert_eq!(env.get(*key), Some(&Some(value.clone())), "{key}");
+    }
+    for key in &launch.env_remove {
+        assert_eq!(env.get(*key), Some(&None), "{key} is not removed");
+    }
+}
+
+/// `--owner-fd` is refused without the key: 64 hex digits, new at each launch, never an argument.
+#[test]
+fn s10d_2_each_launch_has_its_own_attest_key_in_the_environment_alone() {
+    let launch = s10d_launch();
+    let key = || {
+        let cmd = strata_command(&launch).expect("the command");
+        let key = s10d_env(&cmd)
+            .remove("STRATA_OWNER_ATTEST_KEY")
+            .flatten()
+            .expect("STRATA_OWNER_ATTEST_KEY is set");
+        assert_eq!(key.len(), 64, "length");
+        assert!(key.bytes().all(|b| b.is_ascii_hexdigit()), "not hex");
+        assert!(
+            !cmd.get_args().any(|a| a.to_string_lossy().contains(&key)),
+            "the key is an argument"
+        );
+        key
+    };
+    assert!(key() != key(), "two launches share a key");
+}
+
+#[test]
+fn s10d_3_the_server_has_no_console_window() {
+    let code = s10c_source(include_str!("windows.rs"));
+    let body = s10c_fn(&code, "\npub fn strata_command(", "\n}\n");
+    assert!(body.contains("creation_flags("), "{body}");
+}
+
+#[test]
+fn s10d_4_the_stop_waits_the_drain_and_sixty_seconds_at_most_345() {
+    use std::time::Duration;
+    for (set, seconds) in [(None, 90), (Some(0), 60), (Some(30), 90), (Some(300), 345)] {
+        assert_eq!(
+            strata_stop_deadline(set),
+            Duration::from_secs(seconds),
+            "{set:?}"
+        );
+    }
+    let margin = std::time::Duration::from_secs(15);
+    assert!(strata_stop_deadline(Some(300)) + margin <= STRATA_PRESHUTDOWN_TIMEOUT);
+    assert!(strata_stop_deadline(Some(300)) + margin <= restart_stop_wait(Engine::Strata));
+}
+
+/// What a fake server is asked, in order, on a simulated clock.
+#[derive(Debug, Default)]
+struct S10dSteps {
+    steps: Vec<&'static str>,
+    pauses: Vec<std::time::Duration>,
+    checkpoints: Vec<u32>,
+}
+
+struct S10dChild {
+    log: std::rc::Rc<std::cell::RefCell<S10dSteps>>,
+    ends_after: Option<std::time::Duration>,
+}
+
+impl StrataChild for S10dChild {
+    fn close_pipe(&mut self) {
+        self.log.borrow_mut().steps.push("close");
+    }
+
+    fn wait(&mut self, pause: std::time::Duration) -> Option<Option<i32>> {
+        let mut log = self.log.borrow_mut();
+        log.steps.push("wait");
+        log.pauses.push(pause);
+        assert!(log.pauses.len() < 10_000, "the wait never ends");
+        let waited: std::time::Duration = log.pauses.iter().sum();
+        self.ends_after
+            .filter(|ends| waited >= *ends)
+            .map(|_| Some(3))
+    }
+
+    fn kill(&mut self) -> Option<i32> {
+        self.log.borrow_mut().steps.push("kill");
+        Some(1)
+    }
+}
+
+fn s10d_stop(ends_after: Option<u64>, deadline: u64) -> (Option<i32>, S10dSteps) {
+    let log = std::rc::Rc::new(std::cell::RefCell::new(S10dSteps::default()));
+    let mut child = S10dChild {
+        log: log.clone(),
+        ends_after: ends_after.map(std::time::Duration::from_secs),
+    };
+    let marks = log.clone();
+    let code = strata_stop(
+        &mut child,
+        std::time::Duration::from_secs(deadline),
+        &mut |c| marks.borrow_mut().checkpoints.push(c),
+    );
+    let steps = std::mem::take(&mut *log.borrow_mut());
+    (code, steps)
+}
+
+#[test]
+fn s10d_5_the_pipe_is_closed_first_and_a_server_that_ends_is_not_killed() {
+    let (code, log) = s10d_stop(Some(8), 70);
+    assert_eq!(log.steps.first(), Some(&"close"), "{log:?}");
+    assert_eq!(log.steps.iter().filter(|s| **s == "close").count(), 1);
+    assert!(!log.steps.contains(&"kill"), "{log:?}");
+    assert_eq!(code, Some(3), "the server's own exit code");
+}
+
+#[test]
+fn s10d_6_a_server_that_does_not_end_is_killed_once_past_the_deadline_only() {
+    let (code, log) = s10d_stop(None, 70);
+    assert_eq!(log.steps.first(), Some(&"close"), "{log:?}");
+    assert_eq!(log.steps.last(), Some(&"kill"), "{log:?}");
+    assert_eq!(log.steps.iter().filter(|s| **s == "kill").count(), 1);
+    let waited: std::time::Duration = log.pauses.iter().sum();
+    let deadline = std::time::Duration::from_secs(70);
+    assert!(
+        waited >= deadline && waited < deadline + STOP_TICK,
+        "{waited:?}"
+    );
+    assert_eq!(code, Some(1));
+}
+
+#[test]
+fn s10d_7_the_stop_reports_progress_within_every_tick() {
+    let (_, log) = s10d_stop(None, 70);
+    assert!(!log.pauses.is_empty(), "never waited: {log:?}");
+    assert!(
+        log.pauses.iter().all(|p| !p.is_zero() && *p <= STOP_TICK),
+        "{:?}",
+        log.pauses
+    );
+    assert!(log.checkpoints.len() >= log.pauses.len(), "{log:?}");
+    assert!(
+        log.checkpoints.windows(2).all(|w| w[0] < w[1]),
+        "{:?}",
+        log.checkpoints
+    );
+}
+
+/// A real child, ended and reaped on every path of the test.
+struct S10dReal(std::process::Child);
+
+impl Drop for S10dReal {
+    fn drop(&mut self) {
+        let _ = std::process::Child::kill(&mut self.0);
+        let _ = std::process::Child::wait(&mut self.0);
+    }
+}
+
+/// A launch of the OS shell running `script`, as the rendered launch of a server.
+fn s10d_shell(cwd: &Path, unix: &str, windows: &str) -> pai_core::strata_cfg::WindowsLaunch {
+    let (program, mut args, script) = if cfg!(windows) {
+        (
+            "powershell",
+            vec!["-NoProfile", "-NonInteractive", "-Command"],
+            windows,
+        )
+    } else {
+        ("sh", vec!["-c"], unix)
+    };
+    args.push(script);
+    pai_core::strata_cfg::WindowsLaunch {
+        program: program.into(),
+        args: args.into_iter().map(str::to_string).collect(),
+        cwd: cwd.to_path_buf(),
+        env: Vec::new(),
+        env_remove: Vec::new(),
+    }
+}
+
+/// The server reads its standard input to the end, then exits with its own code.
+#[test]
+fn s10d_8_closing_the_pipe_ends_a_real_child_with_its_exit_code() {
+    let dir = tempfile::tempdir().unwrap();
+    let launch = s10d_shell(
+        dir.path(),
+        "cat >/dev/null; exit 7",
+        "[Console]::In.ReadToEnd() | Out-Null; exit 7",
+    );
+    let mut child = S10dReal(
+        strata_command(&launch)
+            .expect("the command")
+            .spawn()
+            .expect("the child"),
+    );
+    assert!(child.0.stdin.is_some(), "standard input is no pipe");
+    assert_eq!(
+        StrataChild::wait(&mut child.0, std::time::Duration::from_millis(300)),
+        None,
+        "it ended while the pipe was open"
+    );
+    let code = strata_stop(
+        &mut child.0,
+        std::time::Duration::from_secs(60),
+        &mut |_| {},
+    );
+    assert_eq!(code, Some(7));
+}
+
+#[test]
+fn s10d_9_a_real_child_that_ignores_the_pipe_is_ended_at_the_deadline() {
+    let dir = tempfile::tempdir().unwrap();
+    let launch = s10d_shell(dir.path(), "exec sleep 120", "Start-Sleep -Seconds 120");
+    let mut child = S10dReal(
+        std::process::Command::new(&launch.program)
+            .args(&launch.args)
+            .stdin(std::process::Stdio::piped())
+            .spawn()
+            .expect("the child"),
+    );
+    let began = std::time::Instant::now();
+    strata_stop(&mut child.0, std::time::Duration::from_secs(1), &mut |_| {});
+    let took = began.elapsed();
+    assert!(
+        matches!(child.0.try_wait(), Ok(Some(_))),
+        "the child still runs"
+    );
+    assert!(
+        took >= std::time::Duration::from_secs(1),
+        "killed early: {took:?}"
+    );
+    assert!(took < std::time::Duration::from_secs(30), "{took:?}");
+}
+
+/// Green from S10b and S10c: the server's log and the previous run's.
+#[test]
+fn s10d_10_a_strata_log_keeps_the_previous_run_beside_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let log = dir.path().join("strata@a.log");
+    std::fs::write(&log, "first run").unwrap();
+    drop(open_instance_log(&log).expect("the log"));
+    let previous = dir.path().join("strata@a.previous.log");
+    assert_eq!(std::fs::read_to_string(previous).unwrap(), "first run");
+    assert_eq!(std::fs::read_to_string(log).unwrap(), "");
+}
+
+/// Start, restart and boot on answered `not-on-this-os` only for want of the launch.
+#[test]
+fn s10d_11_start_restart_and_boot_on_no_longer_refuse_strata() {
+    let scm = s10c_source(include_str!("windows/scm.rs"));
+    for name in ["start", "restart", "set_boot_enabled"] {
+        let body = s10c_fn(&scm, &format!("\n    fn {name}("), "\n    }\n");
+        assert!(
+            !body.contains("llama_only"),
+            "{name} refuses Strata:\n{body}"
+        );
+    }
+    assert!(
+        !scm.contains("not-on-this-os"),
+        "the refusal is still there"
+    );
+}
+
+#[test]
+fn s10d_12_a_strata_restart_waits_for_its_own_service_as_long_as_its_preshutdown() {
+    assert_eq!(restart_stop_wait(Engine::LlamaCpp), RESTART_STOP_WAIT);
+    assert_eq!(
+        restart_stop_wait(Engine::Strata),
+        STRATA_PRESHUTDOWN_TIMEOUT
+    );
+    let scm = s10c_source(include_str!("windows/scm.rs"));
+    let body = s10c_fn(&scm, "\n    fn restart(&self, engine", "\n    }\n");
+    assert!(body.contains("restart_stop_wait(engine)"), "{body}");
+    assert!(
+        !body.contains("Engine::LlamaCpp"),
+        "the delayed start asks llama.cpp's service:\n{body}"
+    );
+}
+
+#[test]
+fn s10d_13_run_instance_strata_runs_the_windows_service() {
+    let manager = s10c_source(include_str!("../manager.rs"));
+    let run = s10c_fn(&manager, "\nfn strata_run(", "\n}\n");
+    assert!(run.contains("run_strata("), "{run}");
+    assert!(!run.contains("not-on-this-os"), "{run}");
+    assert!(
+        manager.contains("windows_launch("),
+        "the launch is not rendered"
+    );
+}
+
+/// The launch is built once the service has registered; its output goes to Strata's log, the
+/// stop is the pipe's, and no llama.cpp snapshot step runs.
+#[test]
+fn s10d_14_the_service_main_launches_logs_and_stops_strata() {
+    let entry = s10c_source(include_str!("windows/entry.rs"));
+    let main = s10c_fn(&entry, "\nfn strata_main(", "\n}\n");
+    for needle in [
+        "register(",
+        "strata_command(",
+        "strata_stop(",
+        "strata_stop_deadline(",
+        "StopPending",
+        "exit_code(",
+    ] {
+        assert!(main.contains(needle), "`{needle}` is never in:\n{main}");
+    }
+    assert!(
+        main.find("register(") < main.find("strata_command("),
+        "{main}"
+    );
+    for needle in ["save_all", "restore_when_ready"] {
+        assert!(!main.contains(needle), "`{needle}`:\n{main}");
+    }
+    for needle in ["instance_log_of(Engine::Strata", "open_instance_log("] {
+        assert!(entry.contains(needle), "`{needle}`");
+    }
+}
+
+/// `applied` is in the engine's state folder: on Windows Strata's is not llama.cpp's.
+#[test]
+fn s10d_15_the_applied_record_is_written_and_read_in_the_engine_s_folder() {
+    let service = s10c_source(include_str!("service.rs"));
+    for open in [
+        "\npub fn write_strata_applied(",
+        "\npub(super) fn read_applied(",
+    ] {
+        let body = s10c_fn(&service, open, "\n}\n");
+        assert!(body.contains("applied_file_of("), "{body}");
+    }
+    let of = s10c_fn(&service, "\npub fn applied_file_of(", "\n}\n");
+    assert!(of.contains("instance_state_of("), "{of}");
+}
+
+/// Strata may be installed on Windows, so its scan says it does not run there.
+#[test]
+fn s10d_16_the_scan_off_linux_can_answer_not_on_this_os() {
+    let scan = s10c_source(include_str!("strata_scan.rs"));
+    assert!(scan.contains(r#""not-on-this-os""#));
+}
+
+/// The service is LocalSystem: the tree kill runs the system's own `taskkill.exe`, never one the
+/// search path finds.
+#[test]
+fn s10d_18_the_tree_kill_runs_system32_s_taskkill_by_its_path() {
+    let code = s10c_source(include_str!("windows.rs"));
+    for needle in [
+        "SystemRoot",
+        "System32",
+        "taskkill.exe",
+        "\"/f\"",
+        "\"/t\"",
+        "\"/pid\"",
+    ] {
+        assert!(code.contains(needle), "`{needle}` is never in windows.rs");
+    }
+    assert!(!code.contains(r#""taskkill""#), "a bare program name");
 }

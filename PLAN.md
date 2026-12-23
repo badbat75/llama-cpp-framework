@@ -748,8 +748,8 @@ S10 designed 2026-12-23 (ARCHITECTURE.md "Strata as the second engine", section 
 manager finds a machine-wide tree through `HKLM\Software\strata`, runs `strata_<id>` under its own virtual account and stops it by
 closing a pipe. S10a done: the real Terminal of 0.2.38 with its mock engine started,
 stopped cleanly in 1.1 s on the closed pipe and started again on Windows (CI 51207602220). S10b done (install record,
-paths, render; its 20 tests green on Windows, CI 51208993430). S10c done (service `strata_<id>`, folder rights), not yet seen on Windows. For S10d: `applied_file(id)` takes no
-engine; `start` and `boot on` of a Strata instance answer `not-on-this-os` until the launch exists. Slices left: S10d launch, stop, logs; S10e a fake Strata instance end to end in CI. S10f, our MSI of
+paths, render; its 20 tests green on Windows, CI 51208993430). S10c done (service `strata_<id>`, folder rights), not yet seen on Windows. S10d done (launch, stop on the pipe, logs, scan;
+start, restart and boot on work), not yet seen on Windows either. Slice left: S10e a fake Strata instance end to end in CI. S10f, our MSI of
 upstream's archives, waits for the user (with a Windows machine to run it on; which HIP card families); until then Windows has no
 supported way to install Strata.
 

@@ -1037,7 +1037,7 @@ pub fn render_run_for(inputs: &RunInputs, layout: Layout) -> Result<String, Refu
 }
 
 /// The shutdown timeout `strata serve` takes when the profile leaves `ShutdownTimeout` unset.
-const DEFAULT_SHUTDOWN_TIMEOUT: i32 = 30;
+pub const DEFAULT_SHUTDOWN_TIMEOUT: i32 = 30;
 
 /// The argv of `strata serve` for one instance (`ARCHITECTURE.md`, "Strata as the second engine", (3)).
 pub fn serve_args(profile: &Path, host: &str, port: u16, server: &StrataServer) -> Vec<String> {

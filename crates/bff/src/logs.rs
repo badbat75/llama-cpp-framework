@@ -276,7 +276,7 @@ async fn log(
                 return log_unknown();
             }
             match listed(&connect, timeout, &sessions, &session, &identity.user, id).await {
-                Ok(log) => log,
+                Ok(_) => json!({ "instance": id }),
                 Err(failure) => return *failure,
             }
         }
@@ -339,7 +339,7 @@ async fn listed(
     session: &str,
     user: &str,
     id: &str,
-) -> Result<Value, Box<Response>> {
+) -> Result<String, Box<Response>> {
     let ask = {
         let connect = connect.clone();
         let user = user.to_string();
@@ -351,21 +351,20 @@ async fn listed(
     // list and answers the 404 for an id the list does not hold. A failed read
     // answers its failure instead, so the `Err` carries the response the route
     // sends either way.
-    let mut holds_id = false;
+    let mut engine = None;
     let answer = crate::model_profiles::read_answer(
         sessions,
         session,
         tokio::time::timeout(timeout, ask).await,
         |rows| {
-            holds_id = rows.iter().any(|row| row.id == id);
+            engine = rows
+                .into_iter()
+                .find(|row| row.id == id)
+                .map(|row| row.engine);
             log_unknown()
         },
     );
-    if holds_id {
-        Ok(json!({ "instance": id }))
-    } else {
-        Err(Box::new(answer))
-    }
+    engine.ok_or_else(|| Box::new(answer))
 }
 
 // ── LV5: the live stream ─────────────────────────────────────────────────
@@ -402,7 +401,7 @@ async fn stream_log(
                 return log_unknown();
             }
             match listed(connect, timeout, sessions, &session, &identity.user, id).await {
-                Ok(log) => log,
+                Ok(_) => json!({ "instance": id }),
                 Err(failure) => return *failure,
             }
         }
@@ -1308,8 +1307,8 @@ async fn instance_files(
     if !valid_instance_id(id) {
         return Err(Box::new(log_unknown()));
     }
-    listed(connect, timeout, sessions, session, user, id).await?;
-    let current = pai_core::paths::instance_log(id).ok_or_else(|| Box::new(log_unknown()))?;
+    let engine = listed(connect, timeout, sessions, session, user, id).await?;
+    let current = instance_log_file(&engine, id).ok_or_else(|| Box::new(log_unknown()))?;
     Ok((previous_log(&current), current))
 }
 
@@ -1544,6 +1543,13 @@ fn push_frame(tx: &Sender<ObserverFrame>, frame: ObserverFrame) -> bool {
             Err(mpsc::error::TrySendError::Closed(_)) => return false,
         }
     }
+}
+
+/// The log file of an instance's service on Windows, by its engine.
+#[cfg(any(windows, test))]
+fn instance_log_file(engine: &str, id: &str) -> Option<std::path::PathBuf> {
+    pai_core::engine::Engine::from_name(engine)
+        .and_then(|engine| pai_core::paths::instance_log_of(engine, id))
 }
 
 #[cfg(test)]

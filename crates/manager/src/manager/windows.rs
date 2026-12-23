@@ -6,7 +6,7 @@
 //! to create and delete for the instances on disk, and the instance's log
 //! file. The Win32 calls that feed and use them are the `cfg(windows)` glue.
 
-use super::service::{Action, Authority, Caller, ServiceError, UnitState};
+use super::service::{os_key_random, Action, Authority, Caller, ServiceError, UnitState};
 use pai_core::engine::Engine;
 use pai_core::paths::WindowsStrataDirs;
 use std::path::{Path, PathBuf};
@@ -688,6 +688,11 @@ pub const PRESHUTDOWN_TIMEOUT: std::time::Duration = std::time::Duration::from_s
 /// own steps after the drain.
 pub const STRATA_PRESHUTDOWN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(360);
 
+/// The longest a Strata stop waits for its server: under the restart's wait and the preshutdown
+/// timeout ([`STRATA_PRESHUTDOWN_TIMEOUT`]), so the kill lands before either gives up.
+pub const STRATA_STOP_DEADLINE_MAX: std::time::Duration =
+    std::time::Duration::from_secs(STRATA_PRESHUTDOWN_TIMEOUT.as_secs() - 15);
+
 /// How long a restart's delayed start waits for the service to stop before
 /// starting it again: the stop saves the snapshots first, so this must
 /// outlast the save's one budget (`pai_core::slot_save::SAVE_BUDGET`) and
@@ -920,6 +925,117 @@ pub fn open_instance_log(log: &Path) -> std::io::Result<std::fs::File> {
         std::fs::rename(log, previous_log(log))?;
     }
     std::fs::File::create(log)
+}
+
+// The launch and stop of a Strata instance (ARCHITECTURE.md, "Strata on Windows", decisions 4 and 6).
+
+/// How long a restart's delayed start waits for the service of `engine` to stop.
+pub fn restart_stop_wait(engine: Engine) -> std::time::Duration {
+    match engine {
+        Engine::LlamaCpp => RESTART_STOP_WAIT,
+        Engine::Strata => STRATA_PRESHUTDOWN_TIMEOUT,
+    }
+}
+
+/// The command of a Strata instance's server, from its rendered launch: standard input is the pipe
+/// that owns it, and `--owner-fd` needs a key, new at each launch and in the environment alone.
+pub fn strata_command(
+    launch: &pai_core::strata_cfg::WindowsLaunch,
+) -> std::io::Result<std::process::Command> {
+    let key = os_key_random()().ok_or_else(|| std::io::Error::from(std::io::ErrorKind::Other))?;
+    let key: String = key.iter().map(|b| format!("{b:02x}")).collect();
+    let mut cmd = std::process::Command::new(&launch.program);
+    cmd.args(&launch.args)
+        .current_dir(&launch.cwd)
+        .stdin(std::process::Stdio::piped());
+    for (name, value) in &launch.env {
+        cmd.env(name, value);
+    }
+    for name in &launch.env_remove {
+        cmd.env_remove(name);
+    }
+    cmd.env("STRATA_OWNER_ATTEST_KEY", key);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW);
+    }
+    Ok(cmd)
+}
+
+/// The server process a Strata service holds by the pipe on its standard input.
+pub trait StrataChild {
+    /// Closes the pipe: the server drains and ends.
+    fn close_pipe(&mut self);
+    /// Waits up to `pause` for the child: its exit code once it ended.
+    fn wait(&mut self, pause: std::time::Duration) -> Option<Option<i32>>;
+    /// Ends the child, reaps it and answers its exit code.
+    fn kill(&mut self) -> Option<i32>;
+}
+
+impl StrataChild for std::process::Child {
+    fn close_pipe(&mut self) {
+        drop(self.stdin.take());
+    }
+
+    fn wait(&mut self, pause: std::time::Duration) -> Option<Option<i32>> {
+        let until = std::time::Instant::now() + pause;
+        loop {
+            if let Ok(Some(exit)) = self.try_wait() {
+                return Some(exit.code());
+            }
+            let left = until.saturating_duration_since(std::time::Instant::now());
+            if left.is_zero() {
+                return None;
+            }
+            std::thread::sleep(left.min(std::time::Duration::from_millis(50)));
+        }
+    }
+
+    fn kill(&mut self) -> Option<i32> {
+        // The server's job object ends its engine; `/t` ends whatever else it started.
+        // By its absolute path: the service must never run a `taskkill` the search path finds.
+        #[cfg(windows)]
+        if let Some(root) = std::env::var_os("SystemRoot") {
+            let taskkill = PathBuf::from(root).join("System32").join("taskkill.exe");
+            let pid = self.id().to_string();
+            let _ = pai_core::proc::run_hidden(&taskkill, ["/f", "/t", "/pid", &pid]);
+        }
+        let _ = std::process::Child::kill(self);
+        std::process::Child::wait(self)
+            .ok()
+            .and_then(|exit| exit.code())
+    }
+}
+
+/// How long the stop waits for the server before ending it: the drain, then the server's own steps,
+/// up to [`STRATA_STOP_DEADLINE_MAX`].
+pub fn strata_stop_deadline(shutdown_timeout: Option<i32>) -> std::time::Duration {
+    let drain = shutdown_timeout.unwrap_or(pai_core::strata_cfg::DEFAULT_SHUTDOWN_TIMEOUT);
+    std::time::Duration::from_secs(u64::from(drain.max(0).unsigned_abs()) + 60)
+        .min(STRATA_STOP_DEADLINE_MAX)
+}
+
+/// Stops the server: the pipe closed, then waited for up to `deadline` with a checkpoint for each
+/// wait, ended past it. Answers its exit code.
+pub fn strata_stop(
+    child: &mut dyn StrataChild,
+    deadline: std::time::Duration,
+    checkpoint: &mut dyn FnMut(u32),
+) -> Option<i32> {
+    child.close_pipe();
+    let mut waited = std::time::Duration::ZERO;
+    let mut tick = 0u32;
+    while waited < deadline {
+        let pause = STOP_TICK.min(deadline - waited);
+        checkpoint(stop_checkpoint(tick));
+        if let Some(code) = child.wait(pause) {
+            return code;
+        }
+        waited += pause;
+        tick += 1;
+    }
+    child.kill()
 }
 
 #[cfg(test)]
