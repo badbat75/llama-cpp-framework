@@ -8721,14 +8721,12 @@ describe the hand-laid tree as a test layout, not an install guide, until S10f.
 **For the user**: (1) S10f now, or when a Windows machine with a supported card exists. Recommended: then. Its payload would be the
 first thing nobody could check, and S10a to S10e need nothing from it. Until then no supported way to install Strata on Windows exists. (2) Only with S10f: which HIP card families to package.
 
-### S11: what still points into strata-framework (read 2026-12-23)
+### S11: strata-framework is archived (2026-12-23)
 
-- **Content to carry first**: `PLAN.md` 13c "Carried from strata-framework" names open items by that repo's file and line (the owner's choices, its steps 1b to 7, findings lines); each needs its text here, or a word that it is dropped.
-- **Live pointer**: the coordinator playbook's line 174 sends Strata trouble to the agent working in that repo. It needs a new addressee, the user's choice.
-- **Sources cited**: briefs 98c, 98d and 109 cite its `docs/findings.md`; point them to `docs/strata.md` or leave them as history.
-- **History only, nothing to move**: "ported from" comments in `xtask/src/common/strata*.rs`, `xtask/src/linux/build_strata.rs` and `docs/build-compiling.md`, `/opt/strata-hip` as a fixture path in the import's tests and one help example (`crates/cli/src/cli.rs`), this file's records. No build, test or package reads that repo or its folders.
-- **On this node** (the user's go-ahead): the package `strata-framework-hip` is already gone; left are the disabled hand-written `/etc/systemd/system/strata.service` and `/opt/strata-hip/` (old `strata.conf` files, which can hold the API key, and two old Terminals).
-- **In that repo**: one untracked file (`ink250_B.time`), then the README that points here; archiving waits for the user.
+The repo is archived on GitHub, private and readable; its open items are in `PLAN.md` 13c and `docs/strata.md` section 5. No build, test
+or package reads it or its folders. What still names it is history: "ported from" comments, the import's fixture path
+`/opt/strata-hip`, briefs 98c, 98d and 109, this file's records. Left on this node: the disabled `/etc/systemd/system/strata.service`
+and `/opt/strata-hip/`, removed only on the user's word.
 
 ### Trust boundaries and what fails closed
 

@@ -146,11 +146,10 @@ engine (the design: `ARCHITECTURE.md`; what was decided and done: `git log` of t
 
 Covers: R9. Done in the code, the packages, the paths and the docs. Left, the user's:
 
-- Rename the GitHub repository (Settings > Repository name). GitHub redirects the web pages and git operations but not
-  the Pages site, whose URL changes. Then, ours: `git remote set-url`, and the URLs in `README.md`, `docs/README.md`,
-  `tools/site/src/main.rs`, `fe/src/About.tsx` and `.github/workflows/docs-site.yml`. Never create a new repository under
-  the old name (it breaks the redirects). Renaming the local folder too moves Claude Code's per-project memory, keyed
-  by the path: copy it over.
+- The GitHub repository is renamed to `private-ai-framework` (2026-12-23, the user's yes); the remote and the site's address in the
+  READMEs follow. Left: the repository's address in `fe/src/About.tsx`, its string and tests, and `tools/site/src/main.rs`
+  (GitHub redirects the old one). Never create a repository under the old name: it breaks the redirects. The local folder keeps
+  its name: renaming it moves Claude Code's per-project memory, keyed by the path.
 - The in-place upgrade of an installed 2.4.0 on each OS, the user's config and data found after it.
 
 The specs `standard-1.0.ini` and `standard-1.1.ini` keep the old binary name in a comment: frozen by sha256.
@@ -490,8 +489,17 @@ Waiting for a start, a measurement or upstream:
 - Conversation-snapshot illegal memory access recurs (2026-12-20): twice on `strata@0f902a3d` (13:51:51 and 14:05:16), Strata v0.2.33 engine 0.1.83-hip, kernel 7.0.0-48, `restoring parked conversation: conversation snapshot copy: an illegal memory access was encountered`, with the amdgpu SDMA0 page fault signature of 2026-11-23 and no hugetlb tunable set, with no stop around it (docs/strata.md updated). While the engine was gone the unit stayed active: after 14:05:16 the engine exited (exit code 1) and the gateway logged no backend down event, listed only the embedding model and answered 503 `model_unavailable` until a direct request at 14:30:05 made the Strata server restart the engine (gateway up 14:30:56); a restart at 14:30:43 cleared it. Find why the gateway's probe kept the backend up with no model listed, and why the engine was restarted only on a request. Open: chase the upstream issues or test a workaround; neither done.
 - hy4 and inkling2 have never been started: which tokenizer serve reads, whether hy4 needs `--engram`, whether the HIP launcher takes
   `auto` for inkling2's `kv` (its page offers it; the launcher's text names fp16 and fp8), and `kv`'s default, read from a usage text.
-- Carried from strata-framework until S11 archives it (its PLAN.md 67-186 and docs/findings.md 914-1568): the owner's choice of the model
-  Strata keeps, a real API key, upstream issue 8991, and the open speed levers.
+- Carried from the strata-framework repo (archived 2026-12-23), what `docs/strata.md` section 5 does not hold already:
+  - Upstream issue 8991 (Niko1221/Strata), still open on 2026-12-23: with two sessions on two replicas each turn reads its whole
+    prompt again. Look at it at each Strata release; Loop with two replicas waits for it.
+  - Hy4-Flash (SQ-64, 130.5 GB with its Engram shard): the download and a measured window, on hold (user, 2026-11-27).
+  - Inkling-2-Mini on Strata: a measured window and the placement to adopt (1 x 262k, 2 x 250k or 4 x 126k), with ten invented
+    accounting tasks whose answers are known to the cent; not written. The switch between two models is GW6 and GW7.
+  - A smaller prompt chunk for UD-Q4_K_XL (the engine estimates about 40 GB read from the SSD for a 32k-token prompt with 8192).
+  - Upstream issue 5949 proposes `HSA_USERPTR_FOR_PAGED_MEM=0` and `HSA_SVM_FOR_PAGED_MEM=0` as defaults on discrete cards: drop
+    ours when it ships.
+  - Dropped: the choice of the model Strata keeps and its API key (instances, their profiles and the gateway's keys replace them),
+    the licence texts of `engine/` (the packages here carry them), the old start script's Windows keys.
 
 **13d. Hardware monitoring, metrics and log consultation** (user, 2026-11-21): built (ARCHITECTURE.md 13d, LV and M1 to M8). Decisions that
 still bind: every `pai` member reads instance logs; the disk card follows the default models folder only; logs stay on each host, read on
@@ -598,7 +606,7 @@ Slices:
 Done when: inkling starts and answers a completion on the two cards with its campaign in `bench.db`, and the
 estimate refuses a looped entry whose real split does not fit, pinned by a test.
 
-### 38. Strata on Windows (S10) and archiving strata-framework (S11) (user, 2026-12-17)
+### 38. Strata on Windows (S10) and the node's leftovers of strata-framework (S11) (user, 2026-12-17)
 
 S10 designed 2026-12-23 (ARCHITECTURE.md "Strata as the second engine", section (12)): upstream runs natively on Windows; the
 manager finds a machine-wide tree through `HKLM\Software\strata`, runs `strata_<id>` under its own virtual account and stops it by
@@ -607,11 +615,11 @@ closing a pipe. S10a to S10e are done, green in one Windows CI run
 upstream's archives, waits for the user (with a Windows machine to run it on; which HIP card families); until then Windows has no
 supported way to install Strata.
 
-S11: archive the strata-framework repo, on the user's yes. Nothing here builds, tests or packages from it. Before: the open items 13c
-cites by that repo's file and line are carried over or dropped, the coordinator playbook's addressee for Strata's agent is
-replaced; on this node (go-ahead needed) the disabled `/etc/systemd/system/strata.service` and `/opt/strata-hip/`.
+S11: done 2026-12-23, with the user's yes: the strata-framework repo is archived on GitHub, its open items carried to 13c. Left on
+this node, which needs its own go-ahead: the disabled `/etc/systemd/system/strata.service` and `/opt/strata-hip/` (old `strata.conf`
+files, which can hold an API key).
 
-- Done when: the strata-framework repo is archived (S11) and nothing in this repo points into it.
+- Done when: S10f is decided and the node's leftovers are removed or kept by the user's word.
 
 ## Waiting for the user
 
