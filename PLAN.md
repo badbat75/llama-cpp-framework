@@ -570,6 +570,10 @@ installed.
 The user's go-ahead of 2026-12-23 covers preparing it and publishing it on GitHub, tag included; steps 46 and 48, which it waited for, are closed.
 
 - With the `release` skill; `xtask test` first, once, on a clean main. Only engine versions that work on this node go in it.
+- Done 2026-12-23: the release commit 6ed46ab2, the full suite green, the packages built and the framework's installed here. **Left, after the
+  user's restart (15:25):** Windows CI run 51350374437 green, then tag `2.99.8` on 6ed46ab2 and `gh release create --prerelease` with the
+  message and notes in `~/.cache/private-ai/release-2.99.8/` and the 22 packages in `~/.cache/private-ai/wt-deploy/dist/`; then the
+  "Latest release" line above, `cargo clean` of the crates, and that worktree removed.
 - Done when: the release 2.99.8 is on GitHub with its packages, and this node runs it.
 - After it (user, 2026-12-23): let every pending job end and start no new one, everything committed and pushed; then tell the user the
   node is free, since he restarts it to activate its updates. The remaining steps go on after his restart.
