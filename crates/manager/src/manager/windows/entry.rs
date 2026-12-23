@@ -3,20 +3,23 @@
 //! `ERROR_FAILED_SERVICE_CONTROLLER_CONNECT`), each runs in the foreground
 //! instead.
 
+use super::folders::{secure_folder, secure_folder_alone};
 use super::pipe_server::{self, WinManager};
 use super::remove_by_handle::NtfsHandles;
 use super::scm::{ScmComponents, ScmService};
 use super::{
     controls_accepted, ends_instance, ends_manager, exit_report, instance_save_target,
-    manager_controls_accepted, service_name, stop_checkpoint, SyncFailure, TokenAuthority,
-    ERROR_SERVICE_SPECIFIC_ERROR, STOP_TICK, STOP_WAIT_HINT,
+    manager_controls_accepted, record_sync, secure_strata_folders, service_name, stop_checkpoint,
+    walks_contents, RecordSync, SyncFailure, TokenAuthority, ERROR_SERVICE_SPECIFIC_ERROR,
+    STOP_TICK, STOP_WAIT_HINT,
 };
 use crate::manager::action_log::{manager_log_path, FileActionLog};
 use crate::manager::remove_files::HandleRemover;
 use crate::manager::service::{
-    os_random, ActionLog, HostNodeFacts, Manager, ProbedGpus, SystemResolver,
+    os_random, ActionLog, HostNodeFacts, Manager, ProbedGpus, ServiceError, SystemResolver,
 };
 use crate::manager::{health_of, restore_when_ready, write_line, Health, WAIT_READY_INTERVAL};
+use pai_core::engine::Engine;
 use std::ffi::{OsStr, OsString};
 use std::io::Write;
 use std::process::Command;
@@ -71,7 +74,7 @@ pub fn run_instance(
     cmd: Result<Command, String>,
     launch_failed: LaunchFailed,
 ) -> Result<i32, String> {
-    let Some(name) = service_name(id) else {
+    let Some(name) = service_name(Engine::LlamaCpp, id) else {
         return foreground(cmd, &launch_failed);
     };
     *lock(&INSTANCE) = Some((id.to_string(), cmd, launch_failed));
@@ -96,11 +99,11 @@ fn foreground(cmd: Result<Command, String>, launch_failed: &LaunchFailed) -> Res
     Ok(status.code().unwrap_or(1))
 }
 
-/// Set up the instances' services, then serve the pipe: the SCM starts the
-/// ones whose start type is automatic. The record of the instances
-/// (`instances.ini`) is what plans them, read fallibly: a record that cannot
-/// be read plans nothing, so no service is created and none is deleted, and
-/// the manager serves the pipe all the same.
+/// Secure Strata's folders, set up the instances' services, then serve the
+/// pipe: the SCM starts the ones whose start type is automatic. Each engine's
+/// record of the instances (`instances.ini`) is what plans its services, read
+/// fallibly: a record that cannot be read plans nothing, so no service is
+/// created and none is deleted, and the manager serves the pipe all the same.
 fn run_manager(report: Report) -> std::io::Result<()> {
     let exe = std::env::current_exe()?;
     // The service has no console, so its records go to the file under the
@@ -128,21 +131,41 @@ fn run_manager(report: Report) -> std::io::Result<()> {
         // The delete of a model profile's files, on the handle it checked.
         .with_remove_child(HandleRemover(NtfsHandles)),
     );
+    // Strata's folders, again at every start: one that is there may hold the
+    // rights it inherited. A node with no Strata install gets none.
+    let strata = pai_core::paths::recorded_strata_dirs();
+    let installed = strata.is_some();
+    let dirs = strata.unwrap_or_default();
+    // Each failure is reported as it happens, with what failed; the list the
+    // pass answers adds nothing to it.
+    let _ = secure_strata_folders(installed, &dirs, &mut |path, sddl| {
+        let done = if walks_contents(&dirs, path) {
+            secure_folder(path, sddl)
+        } else {
+            secure_folder_alone(path, sddl)
+        };
+        done.inspect_err(|e| {
+            report(&SyncFailure::Scm(ServiceError(format!(
+                "{}: {e}",
+                path.display()
+            ))));
+        })
+    });
     // The listing that swallows a read failure answers "no instances", and a
     // sync against no instances deletes the service of every one: the entry
-    // acts on the read only when it landed.
-    match crate::paths::try_instance_ids() {
-        Ok(instances) if !instances.is_empty() => {
-            for failure in manager.service().sync(&instances) {
-                report(&failure);
+    // acts on the read only when it landed and names an instance. A record
+    // that READS and names no section (an empty one, one cut mid-header, one
+    // of comments) is such a one too.
+    for engine in [Engine::LlamaCpp, Engine::Strata] {
+        match record_sync(engine, crate::paths::try_instance_ids_of(engine)) {
+            RecordSync::Sync(instances) => {
+                for failure in manager.service().sync(engine, &instances) {
+                    report(&failure);
+                }
             }
+            RecordSync::Report(kind) => manager.sync_report(&kind.into()),
+            RecordSync::Nothing => {}
         }
-        // A record that READS and names no section (an empty one, one cut
-        // mid-header, one of comments) lands here too, and a sync against an
-        // empty list deletes the service of every instance: plan nothing, the
-        // way a read that failed does, and report it.
-        Ok(_) => manager.sync_report(&std::io::ErrorKind::InvalidData.into()),
-        Err(e) => manager.sync_report(&e),
     }
     // An install of the old model files is migrated before anything reads them,
     // and the instances read `models@<id>.ini`, so the pool on disk is rendered
@@ -206,7 +229,7 @@ fn instance_main(_arguments: Vec<OsString>) {
     let Some((id, cmd, launch_failed)) = lock(&INSTANCE).take() else {
         return;
     };
-    let Some(name) = service_name(&id) else {
+    let Some(name) = service_name(Engine::LlamaCpp, &id) else {
         return;
     };
     let (tx, rx) = mpsc::channel();

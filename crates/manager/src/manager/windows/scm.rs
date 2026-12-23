@@ -1,22 +1,27 @@
 //! [`ScmService`]: the core's [`ServiceControl`] over the Service Control
-//! Manager, each instance the service `llama.cpp_<id>` ([`service_spec`]).
+//! Manager, each instance the service `llama.cpp_<id>` or `strata_<id>` ([`service_spec`]).
 //! The decisions are the OS-neutral functions of the parent module; this is
 //! only the Win32 calls.
 
 use super::{
-    boot_enabled_of, boot_start_type, image_path, restart_failure_line, scm_error, scm_wide_error,
-    service_name, service_plan, service_spec, start_failure, status_failure, stop_failure,
-    unit_state, RestartGate, ServiceSpec, SyncFailure, RESTART_STOP_WAIT,
+    boot_enabled_of, boot_start_type, engine_scm_error, image_path, ready_strata_instance,
+    restart_failure_line, scm_error, scm_wide_error, service_name, service_plan, service_spec,
+    start_failure, status_failure, stop_failure, unit_state, RestartGate, ServiceSpec, StrataSteps,
+    SyncFailure, RESTART_STOP_WAIT,
 };
 use crate::manager::service::{ActionLog, NoActionLog, ServiceControl, ServiceError, UnitState};
 use pai_core::engine::Engine;
 use std::ffi::{c_void, OsStr};
 use std::os::windows::ffi::OsStrExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::ptr::{null, null_mut};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use windows_sys::Win32::Foundation::{GetLastError, ERROR_INSUFFICIENT_BUFFER, ERROR_MORE_DATA};
+use windows_sys::Win32::Foundation::{
+    GetLastError, LocalFree, ERROR_INSUFFICIENT_BUFFER, ERROR_MORE_DATA,
+};
+use windows_sys::Win32::Security::Authorization::ConvertSidToStringSidW;
+use windows_sys::Win32::Security::{LookupAccountNameW, SID_NAME_USE};
 use windows_sys::Win32::Storage::FileSystem::DELETE;
 use windows_sys::Win32::System::Services::{
     ChangeServiceConfig2W, ChangeServiceConfigW, CloseServiceHandle, ControlService,
@@ -78,11 +83,12 @@ impl ScmService {
         self
     }
 
-    /// Match the services to `instances` (the ids on disk): create the
-    /// missing ones, apply the spec again to the others, stop and delete
-    /// ours that have no instance. The failures: the SCM itself, or an
-    /// instance's service by its id.
-    pub fn sync(&self, instances: &[String]) -> Vec<SyncFailure> {
+    /// Match the services of `engine` to its `instances` (the ids on disk):
+    /// create the missing ones, apply the spec again to the others, stop and
+    /// delete its own that have no instance. A Strata instance's state folder
+    /// is made or secured again with its service. The failures: the SCM
+    /// itself, or an instance's service by its id.
+    pub fn sync(&self, engine: Engine, instances: &[String]) -> Vec<SyncFailure> {
         let access = SC_MANAGER_CONNECT | SC_MANAGER_CREATE_SERVICE | SC_MANAGER_ENUMERATE_SERVICE;
         let scm = match open_scm(access) {
             Ok(scm) => scm,
@@ -92,44 +98,122 @@ impl ScmService {
             Ok(names) => names,
             Err(code) => return vec![SyncFailure::Scm(scm_wide_error(code))],
         };
-        let plan = service_plan(instances, &services);
+        let plan = service_plan(engine, instances, &services);
         let mut failures = Vec::new();
         for id in &plan.create {
-            if let Err(e) = self.spec(id).and_then(|spec| {
-                create(&scm, &spec, SERVICE_QUERY_STATUS).map_err(|c| scm_error(id, c))
-            }) {
+            let made = match engine {
+                Engine::LlamaCpp => self.spec(engine, id).and_then(|spec| {
+                    create(&scm, &spec, SERVICE_QUERY_STATUS)
+                        .map(drop)
+                        .map_err(|c| scm_error(id, c))
+                }),
+                Engine::Strata => self.ready(&scm, id),
+            };
+            if let Err(e) = made {
                 failures.push(SyncFailure::Instance(id.clone(), e));
             }
         }
         for id in &plan.keep {
-            if let Err(e) = self.spec(id).and_then(|spec| {
+            let mut kept = self.spec(engine, id).and_then(|spec| {
                 open_service(&scm, &spec.name, SERVICE_CHANGE_CONFIG)
                     .and_then(|service| reconfigure(&service, &spec))
-                    .map_err(|c| scm_error(id, c))
-            }) {
+                    .map_err(|c| engine_scm_error(engine, id, c))
+            });
+            if engine == Engine::Strata {
+                kept = kept.and_then(|()| self.ready(&scm, id));
+            }
+            if let Err(e) = kept {
                 failures.push(SyncFailure::Instance(id.clone(), e));
             }
         }
         for id in &plan.delete {
-            let _ = self.stop(Engine::LlamaCpp, id);
-            let deleted = service_name(id)
+            let _ = self.stop(engine, id);
+            let deleted = service_name(engine, id)
                 .ok_or(INVALID)
                 .and_then(|name| open_service(&scm, &name, DELETE))
                 .and_then(|service| ok(unsafe { DeleteService(service.0) }));
             if let Err(code) = deleted {
-                failures.push(SyncFailure::Instance(id.clone(), scm_error(id, code)));
+                failures.push(SyncFailure::Instance(
+                    id.clone(),
+                    engine_scm_error(engine, id, code),
+                ));
             }
         }
         failures
     }
 
-    fn spec(&self, id: &str) -> Result<ServiceSpec, ServiceError> {
-        service_spec(id, &self.exe).ok_or_else(|| scm_error(id, INVALID))
+    fn spec(&self, engine: Engine, id: &str) -> Result<ServiceSpec, ServiceError> {
+        service_spec(engine, id, &self.exe).ok_or_else(|| engine_scm_error(engine, id, INVALID))
+    }
+
+    /// Strata's service of instance `id` and its state folder.
+    fn ready(&self, scm: &Handle, id: &str) -> Result<(), ServiceError> {
+        let spec = self.spec(Engine::Strata, id)?;
+        let state = pai_core::paths::instance_state_of(Engine::Strata, id)
+            .ok_or_else(|| engine_scm_error(Engine::Strata, id, INVALID))?;
+        ready_strata_instance(&spec, &state, &mut Steps { scm, id })
     }
 }
 
-/// Strata's unit has no Windows service until S10 (`ARCHITECTURE.md`, "Strata as the second
-/// engine"): a Strata instance answers `not-on-this-os`, llama.cpp's is served as before.
+/// The SCM and the folders, for [`ready_strata_instance`].
+struct Steps<'a> {
+    scm: &'a Handle,
+    id: &'a str,
+}
+
+impl StrataSteps for Steps<'_> {
+    fn create_service(&mut self, spec: &ServiceSpec) -> Result<(), ServiceError> {
+        match open_service(self.scm, &spec.name, SERVICE_QUERY_STATUS) {
+            Err(NO_SERVICE) => create(self.scm, spec, SERVICE_QUERY_STATUS),
+            opened => opened,
+        }
+        .map(drop)
+        .map_err(|c| engine_scm_error(Engine::Strata, self.id, c))
+    }
+
+    fn account_sid(&mut self, account: &str) -> Result<String, ServiceError> {
+        account_sid(account).map_err(|c| engine_scm_error(Engine::Strata, self.id, c))
+    }
+
+    fn secure_folder(&mut self, path: &Path, sddl: &str) -> Result<(), ServiceError> {
+        super::folders::secure_folder(path, sddl)
+            .map_err(|e| ServiceError(format!("{}: {e}", path.display())))
+    }
+}
+
+/// The SID of `account` as its string (`LookupAccountNameW`).
+fn account_sid(account: &str) -> Result<String, u32> {
+    let name = wide(account);
+    // A SID is at most 68 bytes; u32s for its alignment.
+    let mut sid = [0u32; 17];
+    let mut domain = [0u16; 256];
+    let mut sid_len = std::mem::size_of_val(&sid) as u32;
+    let mut domain_len = domain.len() as u32;
+    let mut kind: SID_NAME_USE = 0;
+    // SAFETY: a NUL-terminated name; each buffer has the length given.
+    ok(unsafe {
+        LookupAccountNameW(
+            null(),
+            name.as_ptr(),
+            sid.as_mut_ptr().cast(),
+            &mut sid_len,
+            domain.as_mut_ptr(),
+            &mut domain_len,
+            &mut kind,
+        )
+    })?;
+    let mut text = null_mut();
+    // SAFETY: the SID the call above wrote; `text` is allocated, freed below.
+    ok(unsafe { ConvertSidToStringSidW(sid.as_mut_ptr().cast(), &mut text) })?;
+    // SAFETY: a NUL-terminated string, read before it is freed.
+    let out = unsafe { from_wide(text) };
+    // SAFETY: allocated by the conversion, freed once.
+    unsafe { LocalFree(text.cast()) };
+    Ok(out)
+}
+
+/// Strata's launch is S10d (`ARCHITECTURE.md`, "Strata on Windows"): until then the verbs that
+/// start its server, now or at boot, answer `not-on-this-os`.
 fn llama_only(engine: Engine) -> Result<(), ServiceError> {
     match engine {
         Engine::LlamaCpp => Ok(()),
@@ -141,7 +225,7 @@ impl ServiceControl for ScmService {
     /// Start the service, created first when it does not exist yet.
     fn start(&self, engine: Engine, id: &str) -> Result<(), ServiceError> {
         llama_only(engine)?;
-        let spec = self.spec(id)?;
+        let spec = self.spec(engine, id)?;
         let scm = open_scm(SC_MANAGER_CONNECT | SC_MANAGER_CREATE_SERVICE)
             .map_err(|c| scm_error(id, c))?;
         let access = SERVICE_START | SERVICE_QUERY_STATUS | SERVICE_CHANGE_CONFIG;
@@ -163,8 +247,7 @@ impl ServiceControl for ScmService {
     }
 
     fn stop(&self, engine: Engine, id: &str) -> Result<(), ServiceError> {
-        llama_only(engine)?;
-        let name = service_name(id).ok_or_else(|| scm_error(id, INVALID))?;
+        let name = service_name(engine, id).ok_or_else(|| engine_scm_error(engine, id, INVALID))?;
         // The generation goes up before the stop is asked of the SCM: the
         // thread of a delayed start starts the service as soon as its status
         // is no longer active, so a generation raised once the stop returns
@@ -179,7 +262,7 @@ impl ServiceControl for ScmService {
             });
         match stopped {
             Ok(()) => Ok(()),
-            Err(code) => stop_failure(id, code),
+            Err(code) => stop_failure(id, code).map_err(|_| engine_scm_error(engine, id, code)),
         }
     }
 
@@ -229,21 +312,19 @@ impl ServiceControl for ScmService {
     /// take away. The delayed start of a restart is cancelled first, so a start
     /// waiting on a stop cannot bring the service back after it.
     fn remove(&self, engine: Engine, id: &str) -> Result<(), ServiceError> {
-        llama_only(engine)?;
-        let name = service_name(id).ok_or_else(|| scm_error(id, INVALID))?;
+        let name = service_name(engine, id).ok_or_else(|| engine_scm_error(engine, id, INVALID))?;
         self.gate.cancel(id);
         let deleted = open_scm(SC_MANAGER_CONNECT)
             .and_then(|scm| open_service(&scm, &name, DELETE))
             .and_then(|service| ok(unsafe { DeleteService(service.0) }));
         match deleted {
             Ok(()) | Err(NO_SERVICE) | Err(MARKED_FOR_DELETE) => Ok(()),
-            Err(code) => Err(scm_error(id, code)),
+            Err(code) => Err(engine_scm_error(engine, id, code)),
         }
     }
 
     fn status(&self, engine: Engine, id: &str) -> Result<UnitState, ServiceError> {
-        llama_only(engine)?;
-        let name = service_name(id).ok_or_else(|| scm_error(id, INVALID))?;
+        let name = service_name(engine, id).ok_or_else(|| engine_scm_error(engine, id, INVALID))?;
         let queried = open_scm(SC_MANAGER_CONNECT)
             .and_then(|scm| open_service(&scm, &name, SERVICE_QUERY_STATUS))
             .and_then(|service| {
@@ -257,22 +338,21 @@ impl ServiceControl for ScmService {
                 s.dwWin32ExitCode,
                 s.dwServiceSpecificExitCode,
             )),
-            Err(code) => status_failure(id, code),
+            Err(code) => status_failure(id, code).map_err(|_| engine_scm_error(engine, id, code)),
         }
     }
 
     /// The start type is automatic; a service not created yet starts
     /// nothing at boot.
     fn boot_enabled(&self, engine: Engine, id: &str) -> Result<bool, ServiceError> {
-        llama_only(engine)?;
-        let name = service_name(id).ok_or_else(|| scm_error(id, INVALID))?;
+        let name = service_name(engine, id).ok_or_else(|| engine_scm_error(engine, id, INVALID))?;
         let queried = open_scm(SC_MANAGER_CONNECT)
             .and_then(|scm| open_service(&scm, &name, SERVICE_QUERY_CONFIG))
             .and_then(|service| start_type(&service));
         match queried {
             Ok(start_type) => Ok(boot_enabled_of(start_type)),
             Err(NO_SERVICE) => Ok(false),
-            Err(code) => Err(scm_error(id, code)),
+            Err(code) => Err(engine_scm_error(engine, id, code)),
         }
     }
 
@@ -284,15 +364,20 @@ impl ServiceControl for ScmService {
         id: &str,
         enabled: bool,
     ) -> Result<(), ServiceError> {
-        llama_only(engine)?;
-        let spec = self.spec(id)?;
+        if enabled {
+            llama_only(engine)?;
+        }
+        let spec = self.spec(engine, id)?;
         let scm = open_scm(SC_MANAGER_CONNECT | SC_MANAGER_CREATE_SERVICE)
-            .map_err(|c| scm_error(id, c))?;
+            .map_err(|c| engine_scm_error(engine, id, c))?;
+        if engine == Engine::Strata {
+            self.ready(&scm, id)?;
+        }
         let service = match open_service(&scm, &spec.name, SERVICE_CHANGE_CONFIG) {
             Err(NO_SERVICE) => create(&scm, &spec, SERVICE_CHANGE_CONFIG),
             opened => opened,
         }
-        .map_err(|c| scm_error(id, c))?;
+        .map_err(|c| engine_scm_error(engine, id, c))?;
         // SAFETY: a valid service handle; every other setting unchanged.
         ok(unsafe {
             ChangeServiceConfigW(
@@ -309,7 +394,7 @@ impl ServiceControl for ScmService {
                 null(),
             )
         })
-        .map_err(|c| scm_error(id, c))
+        .map_err(|c| engine_scm_error(engine, id, c))
     }
 }
 

@@ -2551,7 +2551,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             }
         }
         let dir = self.engine_dir(Engine::Strata);
-        std::fs::create_dir_all(&dir).map_err(io)?;
+        make_config_dir(&dir).map_err(io)?;
         write_served_file(
             &file_path(&self.dirs(), name)?,
             file,
@@ -4404,7 +4404,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         }
         let path = tags_file_in(&self.dirs(), engine);
         if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir)?;
+            make_config_dir(dir)?;
         }
         write_served_file(&path, &ConfigFile::Models, text, &*self.group)
     }
@@ -4979,7 +4979,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         }
         // The folder is made only once the text is accepted, so a refused create leaves none.
         if fresh {
-            std::fs::create_dir_all(&dir).map_err(io)?;
+            make_config_dir(&dir).map_err(io)?;
         }
         write_served_file(
             &path,
@@ -5383,7 +5383,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     pub(super) fn write_strata_pool(&self, text: &str) -> Result<(), ManagerError> {
         let io = |e: std::io::Error| ManagerError::Io(e.kind());
         let dir = self.engine_dir(Engine::Strata);
-        std::fs::create_dir_all(&dir).map_err(io)?;
+        make_config_dir(&dir).map_err(io)?;
         write_served_file(
             &dir.join("models.ini"),
             &ConfigFile::Models,
@@ -6752,7 +6752,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     fn write_pool_quiet(&self, engine: Engine, text: &str) -> Result<(), ManagerError> {
         let io = |e: std::io::Error| ManagerError::Io(e.kind());
         let dir = self.engine_dir(engine);
-        std::fs::create_dir_all(&dir).map_err(io)?;
+        make_config_dir(&dir).map_err(io)?;
         write_served_file(
             &dir.join(INSTANCE_PROFILES_FILE),
             &ConfigFile::Models,
@@ -6773,7 +6773,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         }
         let io = |e: std::io::Error| ManagerError::Io(e.kind());
         let dir = self.engine_dir(engine);
-        std::fs::create_dir_all(&dir).map_err(io)?;
+        make_config_dir(&dir).map_err(io)?;
         write_served_file(
             &dir.join(INSTANCE_PROFILES_FILE),
             &ConfigFile::Models,
@@ -6813,7 +6813,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         }
         let io = |e: std::io::Error| ManagerError::Io(e.kind());
         let dir = self.engine_dir(engine);
-        std::fs::create_dir_all(&dir).map_err(io)?;
+        make_config_dir(&dir).map_err(io)?;
         write_served_file(
             &dir.join(INSTANCES_FILE),
             &ConfigFile::Models,
@@ -11056,6 +11056,16 @@ pub(super) fn one_value_refusal(key: &'static str, value: &str) -> ManagerError 
         key,
         values: vec![value.to_string()],
     })
+}
+
+/// `create_dir_all` of a config folder; on Windows Strata's is made under its DACL, and given
+/// it again, from the first write on.
+fn make_config_dir(dir: &std::path::Path) -> std::io::Result<()> {
+    #[cfg(windows)]
+    if pai_core::paths::recorded_strata_dirs().is_some_and(|dirs| dirs.config == dir) {
+        return super::windows::folders::secure_folder(dir, super::windows::STRATA_CONFIG_SDDL);
+    }
+    std::fs::create_dir_all(dir)
 }
 
 /// Writes `manager.ini` whole (NS6a's models-folder save): the folder created

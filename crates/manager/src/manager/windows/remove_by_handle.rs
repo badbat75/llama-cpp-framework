@@ -70,7 +70,7 @@ impl Handles for NtfsHandles {
 }
 
 /// The fully resolved DOS path of the open object; `None` on any failure.
-fn final_path(file: &File) -> Option<String> {
+pub(super) fn final_path(file: &File) -> Option<String> {
     let mut buffer = vec![0u16; 512];
     loop {
         // SAFETY: the handle is open for the life of `file`, and the length

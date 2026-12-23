@@ -695,3 +695,35 @@ fn s10b_6_the_windows_config_folder_of_strata_goes_through_the_pure_function() {
     assert!(body.contains("windows_strata_dirs("), "{body}");
     assert!(!body.contains(r#"program_data().join("strata")"#), "{body}");
 }
+
+/// A record that is relative, UNC, drive-relative or climbs with `..` is no install: the
+/// services run what it names.
+#[test]
+fn s10c_30_a_record_that_is_no_plain_absolute_path_is_no_install() {
+    let accepted: Vec<&str> = [
+        "Strata",
+        r".\Strata",
+        r"..\Strata",
+        r"\Strata",
+        r"\\server\share\Strata",
+        "//server/share/Strata",
+        r"\\?\C:\Strata",
+        "C:",
+        "C:Strata",
+        r"1:\Strata",
+        r"C:\Program Files\..\Strata",
+        r"C:\Strata\..",
+        "C:/Strata/../other",
+        r"C:\..",
+    ]
+    .into_iter()
+    .filter(|record| super::windows_strata_install(Some(record)).is_some())
+    .collect();
+    assert_eq!(accepted, Vec::<&str>::new());
+    // Dots inside a name are no climb.
+    let named = r"C:\Program Files\Strata..1";
+    assert_eq!(
+        super::windows_strata_install(Some(named)),
+        Some(PathBuf::from(named))
+    );
+}

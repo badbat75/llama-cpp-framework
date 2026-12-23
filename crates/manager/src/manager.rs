@@ -1371,13 +1371,20 @@ fn run(args: &[String]) -> Result<i32, (i32, String)> {
         ManagerCommand::UninstallServices => {
             let exe = std::env::current_exe()
                 .map_err(|e| (1, strings::fill("manager-uninstall-services-failed", &[&e])))?;
-            for failure in windows::scm::ScmService::new(exe).sync(&[]) {
-                let (windows::SyncFailure::Scm(e) | windows::SyncFailure::Instance(_, e)) = failure;
-                let detail = service::error_reply(&service::ManagerError::Service(e)).1;
-                eprintln!(
-                    "{}",
-                    strings::fill("manager-uninstall-services-failed", &[&detail])
-                );
+            let scm = windows::scm::ScmService::new(exe);
+            for engine in [
+                pai_core::engine::Engine::LlamaCpp,
+                pai_core::engine::Engine::Strata,
+            ] {
+                for failure in scm.sync(engine, &[]) {
+                    let (windows::SyncFailure::Scm(e) | windows::SyncFailure::Instance(_, e)) =
+                        failure;
+                    let detail = service::error_reply(&service::ManagerError::Service(e)).1;
+                    eprintln!(
+                        "{}",
+                        strings::fill("manager-uninstall-services-failed", &[&detail])
+                    );
+                }
             }
             return Ok(0);
         }

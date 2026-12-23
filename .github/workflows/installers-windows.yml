@@ -105,13 +105,13 @@ jobs:
           cargo test -p pai-manager --lib -- remove_by_handle cm3b_10
           if ($LASTEXITCODE -ne 0) { throw "cargo test failed ($LASTEXITCODE)" }
 
-      - name: Strata's paths, render and backend marker on NTFS (S10b)
+      - name: Strata's paths, render, backend marker, services and folders (S10b, S10c)
         timeout-minutes: 30
         run: |
           $ErrorActionPreference = 'Stop'
-          cargo test -p pai-core --lib -- s10b
+          cargo test -p pai-core --lib -- s10b s10c
           if ($LASTEXITCODE -ne 0) { throw "cargo test failed ($LASTEXITCODE)" }
-          cargo test -p pai-manager --lib -- s10b
+          cargo test -p pai-manager --lib -- s10b s10c
           if ($LASTEXITCODE -ne 0) { throw "cargo test failed ($LASTEXITCODE)" }
 
       - name: Free disk space after the build

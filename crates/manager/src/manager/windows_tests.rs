@@ -15,7 +15,7 @@ fn the_start_at_boot_is_the_automatic_start_type_and_its_absence_manual() {
     assert_eq!(boot_start_type(true), 2, "SERVICE_AUTO_START");
     assert_eq!(boot_start_type(false), 3, "SERVICE_DEMAND_START");
     assert_eq!(boot_start_type(false), SERVICE_DEMAND_START);
-    let spec = service_spec("default", Path::new(EXE)).expect("a valid id");
+    let spec = service_spec(Engine::LlamaCpp, "default", Path::new(EXE)).expect("a valid id");
     assert_eq!(spec.start_type, boot_start_type(false), "created disabled");
 }
 
@@ -826,18 +826,24 @@ fn the_manager_s_own_service() {
 #[test]
 fn invalid_ids_have_no_service() {
     for bad in ["", "Default", "a/b", "a\\b", "../x", "a@b", "a b"] {
-        assert_eq!(service_name(bad), None, "{bad:?}");
-        assert_eq!(service_spec(bad, Path::new("pai-manager.exe")), None);
+        assert_eq!(service_name(Engine::LlamaCpp, bad), None, "{bad:?}");
+        assert_eq!(
+            service_spec(Engine::LlamaCpp, bad, Path::new("pai-manager.exe")),
+            None
+        );
     }
 }
 
 #[test]
 fn the_service_is_named_after_the_instance_with_an_underscore() {
     assert_eq!(
-        service_name("default").as_deref(),
+        service_name(Engine::LlamaCpp, "default").as_deref(),
         Some("llama.cpp_default")
     );
-    assert_eq!(service_name("lan-2").as_deref(), Some("llama.cpp_lan-2"));
+    assert_eq!(
+        service_name(Engine::LlamaCpp, "lan-2").as_deref(),
+        Some("llama.cpp_lan-2")
+    );
 }
 
 #[test]
@@ -858,7 +864,11 @@ fn foreign_services_are_no_instance() {
         "private-ai-manager",
         "Spooler",
     ] {
-        assert_eq!(instance_of_service(name), None, "{name:?}");
+        assert_eq!(
+            instance_of_service(Engine::LlamaCpp, name),
+            None,
+            "{name:?}"
+        );
     }
 }
 
@@ -867,21 +877,25 @@ fn foreign_services_are_no_instance() {
 #[test]
 fn the_service_name_reads_back_as_its_id() {
     for id in ["default", "lan-2", "8080", "a", "0-1-2", "x-"] {
-        let name = service_name(id).expect("a valid id");
-        assert_eq!(instance_of_service(&name).as_deref(), Some(id), "{name}");
+        let name = service_name(Engine::LlamaCpp, id).expect("a valid id");
+        assert_eq!(
+            instance_of_service(Engine::LlamaCpp, &name).as_deref(),
+            Some(id),
+            "{name}"
+        );
     }
 }
 
 #[test]
 fn our_services_name_their_instance_in_any_case() {
     assert_eq!(
-        instance_of_service("llama.cpp_default").as_deref(),
+        instance_of_service(Engine::LlamaCpp, "llama.cpp_default").as_deref(),
         Some("default")
     );
     // The SCM compares names case-insensitively: a service a user
     // created as LLAMA.CPP_LAN-2 is the one of instance lan-2.
     assert_eq!(
-        instance_of_service("LLAMA.CPP_LAN-2").as_deref(),
+        instance_of_service(Engine::LlamaCpp, "LLAMA.CPP_LAN-2").as_deref(),
         Some("lan-2")
     );
 }
@@ -890,7 +904,7 @@ const EXE: &str = r"C:\Program Files\private-ai\bin\pai-manager.exe";
 
 #[test]
 fn the_service_runs_run_instance_on_demand_as_its_virtual_account() {
-    let spec = service_spec("lan-2", Path::new(EXE)).expect("a valid id");
+    let spec = service_spec(Engine::LlamaCpp, "lan-2", Path::new(EXE)).expect("a valid id");
     assert_eq!(
         spec,
         ServiceSpec {
@@ -909,7 +923,7 @@ fn the_service_runs_run_instance_on_demand_as_its_virtual_account() {
 /// The arguments are the ones `parse_args` reads back.
 #[test]
 fn the_service_s_arguments_parse_as_run_instance() {
-    let spec = service_spec("default", Path::new(EXE)).expect("a valid id");
+    let spec = service_spec(Engine::LlamaCpp, "default", Path::new(EXE)).expect("a valid id");
     assert_eq!(
         crate::manager::parse_args(&spec.arguments),
         Ok(crate::manager::ManagerCommand::RunInstance(
@@ -921,12 +935,17 @@ fn the_service_s_arguments_parse_as_run_instance() {
 /// CreateServiceW: a path with a space must be quoted.
 #[test]
 fn the_image_path_quotes_the_executable() {
-    let spec = service_spec("default", Path::new(EXE)).expect("a valid id");
+    let spec = service_spec(Engine::LlamaCpp, "default", Path::new(EXE)).expect("a valid id");
     assert_eq!(
         image_path(&spec),
         r#""C:\Program Files\private-ai\bin\pai-manager.exe" run-instance default"#
     );
-    let spec = service_spec("lan-2", Path::new(r"D:\pai\pai-manager.exe")).expect("id");
+    let spec = service_spec(
+        Engine::LlamaCpp,
+        "lan-2",
+        Path::new(r"D:\pai\pai-manager.exe"),
+    )
+    .expect("id");
     assert_eq!(
         image_path(&spec),
         r#""D:\pai\pai-manager.exe" run-instance lan-2"#
@@ -941,7 +960,7 @@ fn the_image_path_quotes_the_executable() {
 /// `PRESHUTDOWN_TIMEOUT` is pinned by the full spec comparison above.
 #[test]
 fn the_service_spec_carries_the_preshutdown_timeout() {
-    let spec = service_spec("default", Path::new(EXE)).expect("a valid id");
+    let spec = service_spec(Engine::LlamaCpp, "default", Path::new(EXE)).expect("a valid id");
     assert_eq!(spec.preshutdown_timeout_ms, 300_000);
 }
 
@@ -1185,14 +1204,20 @@ fn ids(v: &[&str]) -> Vec<String> {
 
 #[test]
 fn nothing_on_disk_and_no_service_plans_nothing() {
-    assert_eq!(service_plan(&[], &[]), ServicePlan::default());
+    assert_eq!(
+        service_plan(Engine::LlamaCpp, &[], &[]),
+        ServicePlan::default()
+    );
     let foreign = ids(&[
         "Spooler",
         "private-ai-manager",
         "llama.cpp",
         "llama.cpp_Bad_id",
     ]);
-    assert_eq!(service_plan(&[], &foreign), ServicePlan::default());
+    assert_eq!(
+        service_plan(Engine::LlamaCpp, &[], &foreign),
+        ServicePlan::default()
+    );
 }
 
 /// What `uninstall-services` applies (`ScmService::sync` with no
@@ -1209,7 +1234,7 @@ fn with_no_instance_every_instance_service_is_deleted() {
         "llama.cpp_Bad_id",
     ]);
     assert_eq!(
-        service_plan(&[], &services),
+        service_plan(Engine::LlamaCpp, &[], &services),
         ServicePlan {
             delete: ids(&["default", "lan-2"]),
             ..ServicePlan::default()
@@ -1219,7 +1244,11 @@ fn with_no_instance_every_instance_service_is_deleted() {
 
 #[test]
 fn a_new_instance_gets_its_service() {
-    let plan = service_plan(&ids(&["default", "lan-2"]), &ids(&["Spooler"]));
+    let plan = service_plan(
+        Engine::LlamaCpp,
+        &ids(&["default", "lan-2"]),
+        &ids(&["Spooler"]),
+    );
     assert_eq!(
         plan,
         ServicePlan {
@@ -1232,6 +1261,7 @@ fn a_new_instance_gets_its_service() {
 #[test]
 fn a_removed_instance_loses_its_service() {
     let plan = service_plan(
+        Engine::LlamaCpp,
         &ids(&["default"]),
         &ids(&["llama.cpp_default", "llama.cpp_old", "Spooler"]),
     );
@@ -1247,7 +1277,11 @@ fn a_removed_instance_loses_its_service() {
 
 #[test]
 fn a_service_in_another_case_is_the_instance_s() {
-    let plan = service_plan(&ids(&["lan-2"]), &ids(&["LLAMA.CPP_LAN-2"]));
+    let plan = service_plan(
+        Engine::LlamaCpp,
+        &ids(&["lan-2"]),
+        &ids(&["LLAMA.CPP_LAN-2"]),
+    );
     assert_eq!(
         plan,
         ServicePlan {
@@ -1260,7 +1294,7 @@ fn a_service_in_another_case_is_the_instance_s() {
 /// A crafted id that reached the list is never turned into a service.
 #[test]
 fn an_invalid_id_on_disk_is_never_created() {
-    let plan = service_plan(&ids(&["default", "../x", "Upper"]), &[]);
+    let plan = service_plan(Engine::LlamaCpp, &ids(&["default", "../x", "Upper"]), &[]);
     assert_eq!(plan.create, ids(&["default"]));
 }
 
@@ -2806,4 +2840,758 @@ fn au4_the_pipe_server_looks_the_group_up_and_builds_the_descriptor_from_it() {
         cf.contains("AUTOMATION_GROUP") && cf.contains("from_groups_with_automation("),
         "client_facts:\n{cf}"
     );
+}
+
+// ── S10c: a Strata instance's service and folders ───────────────────
+// ARCHITECTURE.md, "Strata on Windows", decisions 2 and 3.
+
+#[test]
+fn s10c_1_the_service_name_follows_the_engine() {
+    assert_eq!(
+        service_name(Engine::Strata, "lan-2").as_deref(),
+        Some("strata_lan-2")
+    );
+    assert_eq!(
+        service_name(Engine::LlamaCpp, "lan-2").as_deref(),
+        Some("llama.cpp_lan-2")
+    );
+    for bad in ["", "Upper", "../x", "a b", r"a\b"] {
+        assert_eq!(service_name(Engine::Strata, bad), None, "{bad:?}");
+        assert_eq!(service_spec(Engine::Strata, bad, Path::new(EXE)), None);
+    }
+}
+
+#[test]
+fn s10c_2_a_service_reads_back_only_for_its_own_engine() {
+    assert_eq!(
+        instance_of_service(Engine::Strata, "STRATA_LAN-2").as_deref(),
+        Some("lan-2")
+    );
+    for name in [
+        "llama.cpp_lan-2",
+        "strata",
+        "strata_",
+        "strata_Bad_id",
+        "stratagem_a",
+    ] {
+        assert_eq!(instance_of_service(Engine::Strata, name), None, "{name}");
+    }
+    assert_eq!(instance_of_service(Engine::LlamaCpp, "strata_a"), None);
+}
+
+/// Its own virtual account, `run-instance strata <id>` under a quoted executable, demand
+/// start, and the 360 s preshutdown of decision 6.
+#[test]
+fn s10c_3_a_strata_service_is_its_own() {
+    let spec = service_spec(Engine::Strata, "lan-2", Path::new(EXE)).expect("a valid id");
+    assert_eq!(spec.name, "strata_lan-2");
+    assert_eq!(spec.account, r"NT SERVICE\strata_lan-2");
+    assert_eq!(spec.arguments, ["run-instance", "strata", "lan-2"]);
+    assert_eq!(
+        crate::manager::parse_args(&spec.arguments),
+        Ok(crate::manager::ManagerCommand::RunStrata("lan-2".into()))
+    );
+    assert_eq!(
+        image_path(&spec),
+        r#""C:\Program Files\private-ai\bin\pai-manager.exe" run-instance strata lan-2"#
+    );
+    assert_eq!(spec.start_type, SERVICE_DEMAND_START);
+    assert_eq!(spec.service_type, SERVICE_WIN32_OWN_PROCESS);
+    assert_eq!(spec.preshutdown_timeout_ms, 360_000);
+    assert!(spec.display_name.contains("lan-2"), "{}", spec.display_name);
+    assert!(
+        !spec.display_name.contains("llama.cpp"),
+        "{}",
+        spec.display_name
+    );
+}
+
+fn s10c_ids(v: &[&str]) -> Vec<String> {
+    v.iter().map(|s| s.to_string()).collect()
+}
+
+#[test]
+fn s10c_4_each_engine_s_plan_leaves_the_other_s_services_alone() {
+    let services = s10c_ids(&["llama.cpp_a", "llama.cpp_old", "strata_c", "Spooler"]);
+    assert_eq!(
+        service_plan(Engine::LlamaCpp, &s10c_ids(&["a"]), &services),
+        ServicePlan {
+            keep: s10c_ids(&["a"]),
+            delete: s10c_ids(&["old"]),
+            ..ServicePlan::default()
+        }
+    );
+    assert_eq!(
+        service_plan(Engine::Strata, &s10c_ids(&["b"]), &services),
+        ServicePlan {
+            create: s10c_ids(&["b"]),
+            delete: s10c_ids(&["c"]),
+            ..ServicePlan::default()
+        }
+    );
+    // The uninstall's empty list deletes its own engine's services only.
+    assert_eq!(
+        service_plan(Engine::Strata, &[], &services),
+        ServicePlan {
+            delete: s10c_ids(&["c"]),
+            ..ServicePlan::default()
+        }
+    );
+}
+
+#[test]
+fn s10c_5_a_record_that_names_instances_is_synced() {
+    for engine in [Engine::LlamaCpp, Engine::Strata] {
+        assert_eq!(
+            record_sync(engine, Ok(s10c_ids(&["a", "b"]))),
+            RecordSync::Sync(s10c_ids(&["a", "b"])),
+            "{engine:?}"
+        );
+    }
+}
+
+#[test]
+fn s10c_6_an_unreadable_record_plans_nothing_and_is_reported() {
+    use std::io::ErrorKind;
+    for engine in [Engine::LlamaCpp, Engine::Strata] {
+        assert_eq!(
+            record_sync(engine, Err(ErrorKind::PermissionDenied.into())),
+            RecordSync::Report(ErrorKind::PermissionDenied),
+            "{engine:?}"
+        );
+    }
+    // llama.cpp's record is shipped, so its absence and its emptiness stay reported.
+    assert_eq!(
+        record_sync(Engine::LlamaCpp, Err(ErrorKind::NotFound.into())),
+        RecordSync::Report(ErrorKind::NotFound)
+    );
+    assert_eq!(
+        record_sync(Engine::LlamaCpp, Ok(Vec::new())),
+        RecordSync::Report(ErrorKind::InvalidData)
+    );
+}
+
+#[test]
+fn s10c_7_a_missing_or_empty_strata_record_deletes_nothing() {
+    assert_eq!(
+        record_sync(Engine::Strata, Err(std::io::ErrorKind::NotFound.into())),
+        RecordSync::Nothing,
+        "a missing Strata record is no error"
+    );
+    assert!(
+        !matches!(
+            record_sync(Engine::Strata, Ok(Vec::new())),
+            RecordSync::Sync(_)
+        ),
+        "an empty list synced deletes every strata_ service"
+    );
+}
+
+/// The rights a `rights` field of an ACE grants, from hex or the file aliases.
+fn s10c_mask(rights: &str) -> u32 {
+    match rights.strip_prefix("0x") {
+        Some(hex) => u32::from_str_radix(hex, 16).expect("a hex mask"),
+        None => match rights {
+            "FA" => 0x001f_01ff,
+            "FR" => 0x0012_0089,
+            "FRFX" => 0x0012_00a9,
+            other => panic!("rights {other:?}: write them as FA, FR, FRFX or hex"),
+        },
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Grant {
+    Full,
+    Read,
+    Modify,
+}
+
+/// `sddl` is protected and holds exactly one inheritable allow ACE per trustee of `wanted`.
+fn s10c_assert_dacl(sddl: &str, wanted: &[(&str, Grant)]) {
+    assert!(sddl.starts_with("D:P"), "protected: {sddl}");
+    let got = aces(sddl);
+    let mut trustees: Vec<&str> = got.iter().map(|(_, _, _, who)| who.as_str()).collect();
+    trustees.sort_unstable();
+    let mut names: Vec<&str> = wanted.iter().map(|(who, _)| *who).collect();
+    names.sort_unstable();
+    assert_eq!(trustees, names, "{sddl}");
+    for (who, grant) in wanted {
+        let (kind, flags, rights, _) = got.iter().find(|a| a.3 == *who).expect("the trustee");
+        assert_eq!(kind, "A", "{who}: {sddl}");
+        assert!(
+            flags.contains("OI") && flags.contains("CI"),
+            "{who}: files and folders inherit: {sddl}"
+        );
+        assert!(
+            !flags.contains("IO") && !flags.contains("NP"),
+            "{who}: the folder itself and all below: {sddl}"
+        );
+        let mask = s10c_mask(rights);
+        match grant {
+            Grant::Full => assert_eq!(mask, 0x001f_01ff, "{who} full: {sddl}"),
+            Grant::Modify => assert_eq!(mask, 0x0013_01bf, "{who} modify: {sddl}"),
+            Grant::Read => {
+                assert_eq!(mask & 0x0012_0089, 0x0012_0089, "{who} reads: {sddl}");
+                // No data, attribute, delete, DACL or owner write.
+                assert_eq!(mask & 0x000d_0156, 0, "{who} only reads: {sddl}");
+            }
+        }
+    }
+}
+
+const S10C_SERVICES: &str = "S-1-5-80-0";
+
+#[test]
+fn s10c_8_config_and_state_give_users_nothing_and_services_read() {
+    for sddl in [STRATA_CONFIG_SDDL, STRATA_STATE_SDDL] {
+        s10c_assert_dacl(
+            sddl,
+            &[
+                ("SY", Grant::Full),
+                ("BA", Grant::Full),
+                (S10C_SERVICES, Grant::Read),
+            ],
+        );
+    }
+}
+
+#[test]
+fn s10c_9_logs_let_services_modify_and_users_read() {
+    s10c_assert_dacl(
+        STRATA_LOGS_SDDL,
+        &[
+            ("SY", Grant::Full),
+            ("BA", Grant::Full),
+            (S10C_SERVICES, Grant::Modify),
+            ("BU", Grant::Read),
+        ],
+    );
+}
+
+/// The render `run@<id>.json` names the program the server starts: no other service may write it,
+/// nor read the folder.
+#[test]
+fn s10c_10_an_instance_s_state_is_its_own_account_s() {
+    let sid = service_sid("strata_lan-2");
+    s10c_assert_dacl(
+        &strata_instance_state_sddl(&sid),
+        &[
+            ("SY", Grant::Full),
+            ("BA", Grant::Full),
+            (&sid, Grant::Modify),
+        ],
+    );
+}
+
+fn s10c_dirs(root: &Path) -> pai_core::paths::WindowsStrataDirs {
+    pai_core::paths::windows_strata_dirs(root)
+}
+
+/// The folders a pass asked, with their rules, and the ones it reports failed.
+type S10cAsked = Vec<(PathBuf, String)>;
+type S10cFailed = Vec<(PathBuf, std::io::ErrorKind)>;
+
+/// Runs the pass, recording each folder asked; `fail` is the folder that refuses.
+fn s10c_secure(
+    installed: bool,
+    dirs: &pai_core::paths::WindowsStrataDirs,
+    fail: Option<&Path>,
+) -> (S10cAsked, S10cFailed) {
+    let mut asked = Vec::new();
+    let failed = secure_strata_folders(installed, dirs, &mut |path, sddl| {
+        asked.push((path.to_path_buf(), sddl.to_string()));
+        if Some(path) == fail {
+            return Err(std::io::ErrorKind::PermissionDenied.into());
+        }
+        Ok(())
+    });
+    asked.sort();
+    (asked, failed)
+}
+
+#[test]
+fn s10c_11_every_pass_sets_each_folder_s_rule_even_when_the_folder_is_there() {
+    let root = tempfile::tempdir().unwrap();
+    let dirs = s10c_dirs(root.path());
+    // `config` as a save under S10b left it: already there.
+    std::fs::create_dir_all(&dirs.config).unwrap();
+    let mut wanted = vec![
+        (dirs.config.clone(), STRATA_CONFIG_SDDL.to_string()),
+        (dirs.logs.clone(), STRATA_LOGS_SDDL.to_string()),
+        (dirs.state.clone(), STRATA_STATE_SDDL.to_string()),
+    ];
+    wanted.sort();
+    for pass in 1..=2 {
+        let (asked, failed) = s10c_secure(true, &dirs, None);
+        assert_eq!(asked, wanted, "pass {pass}");
+        assert_eq!(failed, [], "pass {pass}");
+    }
+}
+
+#[test]
+fn s10c_12_a_folder_that_refuses_is_reported_and_the_others_are_still_set() {
+    let dirs = s10c_dirs(Path::new("any"));
+    let (asked, failed) = s10c_secure(true, &dirs, Some(&dirs.config));
+    assert_eq!(asked.len(), 3, "{asked:?}");
+    assert_eq!(
+        failed,
+        [(dirs.config.clone(), std::io::ErrorKind::PermissionDenied)]
+    );
+}
+
+#[test]
+fn s10c_13_a_node_without_strata_gets_no_folder() {
+    let dirs = s10c_dirs(Path::new("any"));
+    let (asked, failed) = s10c_secure(false, &dirs, None);
+    assert_eq!((asked, failed), (Vec::new(), Vec::new()));
+    // The control: with Strata the same pass asks.
+    assert!(!s10c_secure(true, &dirs, None).0.is_empty());
+}
+
+/// A service control that records what it is asked and fails the step named `fail`.
+#[derive(Default)]
+struct S10cSteps {
+    asked: Vec<String>,
+    fail: &'static str,
+}
+
+impl S10cSteps {
+    fn answer(&mut self, step: &str, what: String) -> Result<(), ServiceError> {
+        self.asked.push(format!("{step} {what}"));
+        if self.fail == step {
+            return Err(ServiceError(step.into()));
+        }
+        Ok(())
+    }
+}
+
+const S10C_SID: &str = "S-1-5-80-1-2-3-4-5";
+
+impl StrataSteps for S10cSteps {
+    fn create_service(&mut self, spec: &ServiceSpec) -> Result<(), ServiceError> {
+        self.answer("create", spec.name.clone())
+    }
+    fn account_sid(&mut self, account: &str) -> Result<String, ServiceError> {
+        self.answer("sid", account.into()).map(|()| S10C_SID.into())
+    }
+    fn secure_folder(&mut self, path: &Path, sddl: &str) -> Result<(), ServiceError> {
+        self.answer("folder", format!("{} {sddl}", path.display()))
+    }
+}
+
+fn s10c_ready(fail: &'static str) -> (Vec<String>, Result<(), ServiceError>) {
+    let spec = service_spec(Engine::Strata, "lan-2", Path::new(EXE)).expect("a valid id");
+    let mut steps = S10cSteps {
+        fail,
+        ..Default::default()
+    };
+    let answer = ready_strata_instance(&spec, Path::new("state-of-lan-2"), &mut steps);
+    (steps.asked, answer)
+}
+
+/// The account resolves once its service exists, and the folder is there before any start.
+#[test]
+fn s10c_14_the_service_is_made_then_its_state_folder_for_its_account() {
+    let (asked, answer) = s10c_ready("");
+    assert_eq!(answer, Ok(()));
+    assert_eq!(
+        asked,
+        [
+            "create strata_lan-2".to_string(),
+            r"sid NT SERVICE\strata_lan-2".to_string(),
+            format!(
+                "folder state-of-lan-2 {}",
+                strata_instance_state_sddl(S10C_SID)
+            ),
+        ]
+    );
+}
+
+#[test]
+fn s10c_15_a_step_that_fails_stops_there_and_is_the_answer() {
+    for (fail, steps) in [("create", 1), ("sid", 2), ("folder", 3)] {
+        let (asked, answer) = s10c_ready(fail);
+        assert_eq!(answer, Err(ServiceError(fail.into())), "{fail}");
+        assert_eq!(asked.len(), steps, "{fail}: {asked:?}");
+    }
+}
+
+/// `scm.rs` and `entry.rs` are `cfg(windows)`: their wiring is pinned from their text (the CI
+/// runs them on a CRLF checkout too).
+fn s10c_source(text: &str) -> String {
+    text.replace("\r\n", "\n")
+        .lines()
+        .filter(|l| !l.trim_start().starts_with("//"))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// An instance made before its service existed, or under S10b, can be removed: the manager's
+/// remove asks `status` then `remove`, which must not answer `not-on-this-os`.
+#[test]
+fn s10c_16_the_scm_answers_for_a_strata_instance_instead_of_refusing_it() {
+    let scm = s10c_source(include_str!("windows/scm.rs"));
+    for name in ["status", "remove", "stop", "boot_enabled"] {
+        let open = format!("\n    fn {name}(&self, engine: Engine, id: &str)");
+        let at = scm.find(&open).unwrap_or_else(|| panic!("fn {name}"));
+        let body = &scm[at..];
+        let body = &body[..body.find("\n    }\n").expect("its end")];
+        assert!(
+            !body.contains("llama_only"),
+            "{name} refuses Strata:\n{body}"
+        );
+    }
+    assert!(
+        scm.contains("ready_strata_instance("),
+        "a Strata service is made with its state folder"
+    );
+}
+
+#[test]
+fn s10c_17_the_manager_s_start_secures_the_folders_then_syncs_each_engine() {
+    let entry = s10c_source(include_str!("windows/entry.rs"));
+    let run = &entry[entry.find("\nfn run_manager(").expect("run_manager")..];
+    let run = &run[..run.find("\n}\n").expect("its end")];
+    for needle in [
+        "secure_strata_folders(",
+        "secure_folder",
+        "record_sync(",
+        "Engine::Strata",
+    ] {
+        assert!(run.contains(needle), "`{needle}` is never in:\n{run}");
+    }
+    assert!(
+        run.find("secure_strata_folders(") < run.find("sync("),
+        "{run}"
+    );
+}
+
+// The Windows CI runs what follows: the real NTFS and the real SCM (an elevated runner).
+
+/// A folder a save made with inherited rights, users reading it, gets the rule's DACL, and so
+/// does the file already in it.
+#[cfg(windows)]
+#[test]
+fn s10c_20_a_folder_that_inherited_users_read_loses_it() {
+    let root = tempfile::tempdir().unwrap();
+    let grant = std::process::Command::new("icacls")
+        .arg(root.path())
+        .args(["/grant", "*S-1-5-32-545:(OI)(CI)RX"])
+        .output()
+        .expect("icacls");
+    assert!(grant.status.success(), "{grant:?}");
+    let config = root.path().join("config");
+    std::fs::create_dir(&config).unwrap();
+    let file = config.join("models.ini");
+    std::fs::write(&file, "[a]\n").unwrap();
+    assert!(
+        sddl_of(&config).contains(";BU)"),
+        "the control: users read it"
+    );
+
+    super::folders::secure_folder(&config, STRATA_CONFIG_SDDL).unwrap();
+
+    let folder = sddl_of(&config);
+    assert!(folder.starts_with("D:P"), "{folder}");
+    assert!(!folder.contains(";BU)"), "{folder}");
+    let held = sddl_of(&file);
+    assert!(!held.contains(";BU)"), "the file inside: {held}");
+    assert!(held.contains(S10C_SERVICES), "services read it: {held}");
+}
+
+#[cfg(windows)]
+#[test]
+fn s10c_21_a_missing_folder_is_made_with_its_rule_and_a_bad_path_is_an_error() {
+    let root = tempfile::tempdir().unwrap();
+    let state = root.path().join("strata").join("state");
+    super::folders::secure_folder(&state, STRATA_STATE_SDDL).unwrap();
+    assert!(state.is_dir());
+    assert!(sddl_of(&state).starts_with("D:P"), "{}", sddl_of(&state));
+    let file = root.path().join("a-file");
+    std::fs::write(&file, "x").unwrap();
+    assert!(super::folders::secure_folder(&file.join("state"), STRATA_STATE_SDDL).is_err());
+}
+
+/// Takes the service away when the test ends, failed or not.
+#[cfg(windows)]
+struct S10cService(super::scm::ScmService, String);
+
+#[cfg(windows)]
+impl Drop for S10cService {
+    fn drop(&mut self) {
+        use crate::manager::service::ServiceControl;
+        let _ = self.0.remove(Engine::Strata, &self.1);
+        // Should `remove` itself be what is broken, the runner keeps no service.
+        let _ = std::process::Command::new("sc.exe")
+            .args(["delete", &format!("strata_{}", self.1)])
+            .output();
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn s10c_22_an_instance_with_no_service_reads_inactive_and_is_removed() {
+    use crate::manager::service::ServiceControl;
+    let scm = super::scm::ScmService::new(std::env::current_exe().unwrap());
+    let id = "s10c-none";
+    assert_eq!(scm.status(Engine::Strata, id), Ok(UnitState::Inactive));
+    assert_eq!(scm.boot_enabled(Engine::Strata, id), Ok(false));
+    assert_eq!(scm.stop(Engine::Strata, id), Ok(()));
+    assert_eq!(scm.remove(Engine::Strata, id), Ok(()));
+}
+
+/// The design's CI check: the DACL of `state\<id>` read back from a real service's account. The
+/// data root is redirected, so the folder is the test's own.
+#[cfg(windows)]
+#[test]
+fn s10c_23_a_real_service_gets_its_account_and_its_state_folder() {
+    pai_core::isolated::isolated(
+        "manager::windows::tests::s10c_23_a_real_service_gets_its_account_and_its_state_folder",
+        || {
+            use crate::manager::service::ServiceControl;
+            let id = "s10c-ci";
+            let scm = super::scm::ScmService::new(std::env::current_exe().unwrap());
+            let guard = S10cService(scm, id.to_string());
+            guard
+                .0
+                .set_boot_enabled(Engine::Strata, id, false)
+                .expect("the service");
+            let qc = std::process::Command::new("sc.exe")
+                .args(["qc", "strata_s10c-ci"])
+                .output()
+                .expect("sc.exe");
+            let qc = String::from_utf8_lossy(&qc.stdout);
+            assert!(qc.contains(r"NT SERVICE\strata_s10c-ci"), "{qc}");
+            assert!(qc.contains("run-instance strata s10c-ci"), "{qc}");
+            let state = pai_core::paths::instance_state_of(Engine::Strata, id).unwrap();
+            let dacl = sddl_of(&state);
+            assert!(dacl.starts_with("D:P"), "{dacl}");
+            let sid = service_sid("strata_s10c-ci");
+            let mut who: Vec<String> = aces(&dacl).into_iter().map(|a| a.3).collect();
+            who.sort();
+            let mut wanted = vec!["BA".to_string(), "SY".to_string(), sid];
+            wanted.sort();
+            assert_eq!(who, wanted, "no other service, no user: {dacl}");
+        },
+    );
+}
+
+/// Unlinks the junction before the temp tree goes, failed test or not.
+#[cfg(windows)]
+struct S10cJunction(PathBuf);
+
+#[cfg(windows)]
+impl Drop for S10cJunction {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir(&self.0);
+    }
+}
+
+#[cfg(windows)]
+fn s10c_junction(link: &Path, target: &Path) -> S10cJunction {
+    let done = std::process::Command::new("cmd")
+        .args(["/C", "mklink", "/J"])
+        .arg(link)
+        .arg(target)
+        .output()
+        .expect("mklink");
+    assert!(done.status.success(), "mklink /J: {done:?}");
+    S10cJunction(link.to_path_buf())
+}
+
+/// An instance's account may write inside its state folder: a junction it leaves there, or one
+/// in the folder's own place, gives the pass no hand on what is outside.
+#[cfg(windows)]
+#[test]
+fn s10c_24_a_junction_is_not_followed_and_its_target_keeps_its_dacl() {
+    let root = tempfile::tempdir().unwrap();
+    let outside = root.path().join("outside");
+    std::fs::create_dir(&outside).unwrap();
+    let file = outside.join("kept");
+    std::fs::write(&file, "x").unwrap();
+    let before = (sddl_of(&outside), sddl_of(&file));
+    let state = root.path().join("state");
+    std::fs::create_dir(&state).unwrap();
+    let own = state.join("own");
+    std::fs::write(&own, "x").unwrap();
+    let _inside = s10c_junction(&state.join("link"), &outside);
+
+    super::folders::secure_folder(&state, STRATA_STATE_SDDL).unwrap();
+
+    assert!(
+        sddl_of(&own).contains(S10C_SERVICES),
+        "the control: the pass ran"
+    );
+    assert_eq!((sddl_of(&outside), sddl_of(&file)), before);
+
+    let linked = root.path().join("linked-state");
+    let _whole = s10c_junction(&linked, &outside);
+    assert!(super::folders::secure_folder(&linked, STRATA_STATE_SDDL).is_err());
+    assert_eq!((sddl_of(&outside), sddl_of(&file)), before);
+}
+
+/// A second hard link is the same file as the one outside, DACL included.
+#[cfg(windows)]
+#[test]
+fn s10c_25_a_hard_linked_file_keeps_its_dacl() {
+    let root = tempfile::tempdir().unwrap();
+    let outside = root.path().join("outside");
+    std::fs::write(&outside, "x").unwrap();
+    let before = sddl_of(&outside);
+    let state = root.path().join("state");
+    std::fs::create_dir(&state).unwrap();
+    std::fs::hard_link(&outside, state.join("link")).unwrap();
+    let own = state.join("own");
+    std::fs::write(&own, "x").unwrap();
+
+    super::folders::secure_folder(&state, STRATA_STATE_SDDL).unwrap();
+
+    assert!(
+        sddl_of(&own).contains(S10C_SERVICES),
+        "the control: the pass ran"
+    );
+    assert_eq!(sddl_of(&outside), before);
+}
+
+/// D1 (security review): `GetFinalPathNameByHandleW` answers both the folder and the child with
+/// the `\\?\` prefix, so a compare that drops it from one side secures no child.
+#[test]
+fn s10c_40_a_child_is_the_folder_s_entry_in_every_form_of_the_final_path() {
+    for parent in [
+        r"\\?\C:\ProgramData\private-ai\strata\config",
+        r"C:\ProgramData\private-ai\strata\config",
+        r"\\?\UNC\server\share\config",
+        r"\\?\C:\",
+    ] {
+        let base = parent.trim_end_matches('\\');
+        let child = format!(r"{base}\models.ini");
+        assert!(same_child(parent, "models.ini", &child), "{child}");
+        assert!(
+            same_child(parent, "Models.INI", &child),
+            "NTFS ignores case: {child}"
+        );
+        for other in [
+            format!(r"{base}2\models.ini"),
+            format!(r"{base}\models.ini.bak"),
+            format!(r"{base}\sub\models.ini"),
+            r"\\?\C:\Windows\models.ini".to_string(),
+        ] {
+            assert!(!same_child(parent, "models.ini", &other), "{other}");
+        }
+    }
+}
+
+/// D2 (security review): each `state\<id>` has its own account's DACL, so the pass stops at
+/// `state\`.
+#[test]
+fn s10c_41_the_pass_walks_config_and_logs_and_never_state() {
+    let dirs = s10c_dirs(Path::new("any"));
+    assert!(walks_contents(&dirs, &dirs.config));
+    assert!(walks_contents(&dirs, &dirs.logs));
+    assert!(!walks_contents(&dirs, &dirs.state));
+    let entry = s10c_source(include_str!("windows/entry.rs"));
+    for needle in ["walks_contents(", "secure_folder_alone("] {
+        assert!(entry.contains(needle), "the start's pass: `{needle}`");
+    }
+}
+
+/// The text of the function that starts with `open`, to the brace closing it at its indent.
+fn s10c_fn<'a>(code: &'a str, open: &str, close: &str) -> &'a str {
+    let at = code.find(open).unwrap_or_else(|| panic!("no `{open}`"));
+    let body = &code[at..];
+    &body[..body.find(close).expect("its end")]
+}
+
+/// The first save creates `strata\config`: it gets its DACL then, not at the next start.
+#[test]
+fn s10c_42_a_save_makes_strata_s_config_folder_under_its_rule() {
+    let service = s10c_source(include_str!("service.rs"));
+    let make = s10c_fn(&service, "\nfn make_config_dir(", "\n}\n");
+    for needle in ["secure_folder(", "STRATA_CONFIG_SDDL"] {
+        assert!(make.contains(needle), "`{needle}`:\n{make}");
+    }
+    let save = s10c_fn(&service, "\n    fn check_and_write_strata(", "\n    }\n");
+    assert!(save.contains("make_config_dir("), "{save}");
+    assert!(!save.contains("create_dir_all("), "{save}");
+}
+
+/// Until S10d launches it, a Strata service is never made automatic.
+#[test]
+fn s10c_43_boot_enable_of_a_strata_instance_is_refused_first() {
+    let scm = s10c_source(include_str!("windows/scm.rs"));
+    let body = s10c_fn(&scm, "\n    fn set_boot_enabled(", "\n    }\n");
+    let refused = body.find("llama_only(engine)?").expect("the refusal");
+    assert!(body.contains("if enabled {"), "{body}");
+    assert!(refused < body.find("open_scm(").expect("the SCM"), "{body}");
+}
+
+/// D2 on NTFS: the start's pass over an existing `state\<id>` leaves its DACL.
+#[cfg(windows)]
+#[test]
+fn s10c_44_the_pass_leaves_an_instance_s_state_folder_its_dacl() {
+    use super::folders::{secure_folder, secure_folder_alone};
+    let root = tempfile::tempdir().unwrap();
+    let dirs = s10c_dirs(root.path());
+    let own = dirs.state.join("a");
+    let sddl = strata_instance_state_sddl(&service_sid("strata_a"));
+    secure_folder(&own, &sddl).unwrap();
+    let render = own.join("run@a.json");
+    std::fs::write(&render, "{}").unwrap();
+    let before = (sddl_of(&own), sddl_of(&render));
+
+    let failed = secure_strata_folders(true, &dirs, &mut |path, sddl| {
+        if walks_contents(&dirs, path) {
+            secure_folder(path, sddl)
+        } else {
+            secure_folder_alone(path, sddl)
+        }
+    });
+
+    assert_eq!(failed, []);
+    assert!(sddl_of(&dirs.state).starts_with("D:P"), "the pass ran");
+    assert_eq!((sddl_of(&own), sddl_of(&render)), before);
+}
+
+/// An entry whose DACL cannot be set (its owner is left read only) is reported, and the ones
+/// after it still get the rule.
+#[cfg(windows)]
+#[test]
+fn s10c_45_one_entry_that_fails_does_not_stop_the_others() {
+    let root = tempfile::tempdir().unwrap();
+    let config = root.path().join("config");
+    std::fs::create_dir(&config).unwrap();
+    for name in ["a.ini", "z.ini"] {
+        std::fs::write(config.join(name), "x").unwrap();
+    }
+    drop(
+        super::protected_file::create_new(&config.join("m-locked.ini"), "D:P(A;;FR;;;OW)").unwrap(),
+    );
+
+    let failed = super::folders::secure_folder(&config, STRATA_CONFIG_SDDL);
+
+    let said = failed.expect_err("the locked entry").to_string();
+    assert!(said.contains("m-locked.ini"), "{said}");
+    for name in ["a.ini", "z.ini"] {
+        let dacl = sddl_of(&config.join(name));
+        assert!(dacl.contains(S10C_SERVICES), "{name}: {dacl}");
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn s10c_46_boot_enable_of_a_strata_instance_answers_not_on_this_os_and_makes_nothing() {
+    use crate::manager::service::ServiceControl;
+    let id = "s10c-boot";
+    let scm = super::scm::ScmService::new(std::env::current_exe().unwrap());
+    let guard = S10cService(scm, id.to_string());
+    assert_eq!(
+        guard.0.set_boot_enabled(Engine::Strata, id, true),
+        Err(ServiceError(crate::strings::t("not-on-this-os")))
+    );
+    let qc = std::process::Command::new("sc.exe")
+        .args(["qc", "strata_s10c-boot"])
+        .output()
+        .expect("sc.exe");
+    assert!(!qc.status.success(), "no service was made");
 }

@@ -10,6 +10,7 @@
 use crate::manager::service::fakes::{FakeAuthority, FakeResolver, FakeService};
 use crate::manager::service::{Manager, INSTANCES_FILE};
 use crate::manager::windows::service_plan;
+use pai_core::engine::Engine;
 
 fn ids(v: &[&str]) -> Vec<String> {
     v.iter().map(|s| s.to_string()).collect()
@@ -32,70 +33,6 @@ fn run_manager_code() -> String {
         .expect("entry.rs has `fn run_manager`");
     let body = &entry[at..];
     body[..body.find("\n}\n").expect("the end of `fn run_manager`")].to_string()
-}
-
-/// The position of `needle` in `hay`, present: an order pin is `at(a, x) <
-/// at(b, y)`; a missing needle panics naming what is absent.
-fn at(hay: &str, needle: &str) -> usize {
-    hay.find(needle)
-        .unwrap_or_else(|| panic!("`{needle}` is never in:\n{hay}"))
-}
-
-/// The `match` whose scrutinee holds `needle`, from the `match` keyword to the
-/// brace that closes it: every arm is read inside it, so a `report(` of a call
-/// outside the match is never taken for one of its arms.
-fn match_on(code: &str, needle: &str) -> String {
-    let at = code
-        .find(needle)
-        .unwrap_or_else(|| panic!("`{needle}` is never in:\n{code}"));
-    let braces = code[at..]
-        .find('{')
-        .unwrap_or_else(|| panic!("no `{{` after `{needle}` in:\n{code}"));
-    let body = &code[at + braces + 1..];
-    let mut depth = 1usize;
-    for (i, c) in body.char_indices() {
-        match c {
-            '{' => depth += 1,
-            '}' => {
-                depth -= 1;
-                if depth == 0 {
-                    return code[at..at + braces + 1 + i].to_string();
-                }
-            }
-            _ => {}
-        }
-    }
-    panic!("the `match` on `{needle}` never closes:\n{code}")
-}
-
-/// The arms of a `match`: the text of each, pattern through body, split at the
-/// lines of its own indentation (the arms of `run_manager`'s match are
-/// indented 8, the code inside an arm 12 and more).
-fn arms(m: &str) -> Vec<String> {
-    let mut starts = Vec::new();
-    let mut at = 0usize;
-    for line in m.split_inclusive('\n') {
-        let t = line.trim_start();
-        if (t.starts_with("Ok(") || t.starts_with("Err(")) && line.len() - t.len() == 8 {
-            starts.push(at);
-        }
-        at += line.len();
-    }
-    starts
-        .iter()
-        .enumerate()
-        .map(|(i, from)| {
-            let to = starts.get(i + 1).copied().unwrap_or(m.len());
-            m[*from..to].trim().to_string()
-        })
-        .collect()
-}
-
-/// The pattern of an arm: the text before its `=>`.
-fn pattern(arm: &str) -> &str {
-    &arm[..arm
-        .find("=>")
-        .unwrap_or_else(|| panic!("an arm with no `=>`:\n{arm}"))]
 }
 
 /// The record on disk and the SCM's services: the plan the manager's start
@@ -141,7 +78,7 @@ pub(crate) fn manager_windows_sync_e2e() {
         "Spooler",
         "Dnscache",
     ]);
-    let plan = service_plan(&m.list_instances(), &services);
+    let plan = service_plan(Engine::LlamaCpp, &m.list_instances(), &services);
     assert_eq!(
         plan.create,
         ids(&["gpu1"]),
@@ -180,7 +117,7 @@ pub(crate) fn manager_windows_sync_e2e() {
             Vec::<String>::new(),
             "{what}: a record that reads lands in the Ok arm"
         );
-        let empty = service_plan(&read, &services);
+        let empty = service_plan(Engine::LlamaCpp, &read, &services);
         assert_eq!(empty.create, Vec::<String>::new(), "{what}");
         assert_eq!(
             empty.delete,
@@ -201,68 +138,19 @@ pub(crate) fn manager_windows_sync_e2e() {
     // sections plan the services, not the files on disk, and not the
     // swallowing list that reads a record it cannot open as "no instances".
     assert!(
-        run.contains("try_instance_ids("),
+        run.contains("try_instance_ids"),
         "the entry reads the record fallibly, beside it acts only on Ok:\n{run}"
     );
     assert!(
         !run.contains("list_instances()"),
         "the entry must not feed sync the list that swallows a failed read:\n{run}"
     );
-    // The match on the fallible read, arm by arm: one arm plans, every other
-    // arm reports. The empty list is the answer of a record that READS (the
-    // empty file, the cut one, the record of refused ids) as well as of a
-    // record that names no instance, and a sync of it deletes the service of
-    // every instance, so the entry plans only a list that is not empty and
-    // reports the empty one where it reports a read that failed.
-    // `sync_report` is told the io error of the read (`service.rs`:
-    // `sync_report(&self, why: &std::io::Error)`), so every arm that reports
-    // hands a borrowed io error: the empty arm has no read failure to hand, so
-    // it makes one (a kind of its own, the record being readable).
-    let m = match_on(&run, "match crate::paths::try_instance_ids(");
-    assert!(
-        at(&m, "try_instance_ids(") < at(&m, "Ok("),
-        "the read is matched"
-    );
-    let arm_list = arms(&m);
-    assert!(
-        arm_list.len() > 2,
-        "the empty list needs an arm of its own, beside the read that failed:\n{m}"
-    );
-    let syncing = arm_list.iter().filter(|a| a.contains("sync(")).count();
-    assert_eq!(
-        syncing, 1,
-        "one arm plans and the rest report, and none of them a second time:\n{m}"
-    );
-    for arm in &arm_list {
-        let pat = pattern(arm);
-        if arm.contains("sync(") {
-            assert!(
-                pat.contains("if") && pat.contains("is_empty()") && pat.contains('!'),
-                "the sync runs only for a list that is not empty:\n{arm}"
-            );
-        } else {
-            assert!(
-                arm.contains("manager.sync_report(&"),
-                "a record with nothing to plan is reported, the manager still serves the pipe:\n{arm}"
-            );
-        }
+    // S10c: the entry syncs what `record_sync` answers for each engine's read and reports the
+    // rest; what it answers for a failed or empty record is `s10c_5` to `s10c_7` of
+    // `manager/windows_tests.rs`.
+    for needle in ["record_sync(", "RecordSync::Sync", "manager.sync_report(&"] {
+        assert!(run.contains(needle), "`{needle}` is never in:\n{run}");
     }
-    // An `Ok` pattern with no guard accepts the empty record too, so it is one
-    // that must plan nothing.
-    for arm in &arm_list {
-        let pat = pattern(arm);
-        if pat.starts_with("Ok(") && !pat.contains("if") {
-            assert!(
-                !arm.contains("sync("),
-                "the arm that accepts an empty record plans nothing:\n{arm}"
-            );
-        }
-    }
-    assert_eq!(
-        run.matches("sync(").count(),
-        1,
-        "no second sync: an arm that reports names no list, so no list is synced"
-    );
     assert!(
         run.find("sync(").expect("the sync") < run.find("pipe_server::serve(").expect("the pipe"),
         "the services are set up before the pipe serves"
@@ -283,8 +171,14 @@ pub(crate) fn manager_windows_sync_e2e() {
     // The uninstall keeps its sync against the empty list: that one deletes
     // every service on purpose. Only a read that FAILED at the manager's
     // start must plan nothing.
-    assert!(
-        cli.contains("sync(&[])"),
-        "UninstallServices keeps syncing the empty list to delete the services"
-    );
+    let uninstall = &cli[cli
+        .find("ManagerCommand::UninstallServices => {")
+        .expect("the uninstall arm")..];
+    let uninstall = &uninstall[..uninstall.find("return Ok(0);").expect("its end")];
+    for needle in ["sync(", "&[]", "Engine::LlamaCpp", "Engine::Strata"] {
+        assert!(
+            uninstall.contains(needle),
+            "UninstallServices deletes the services of both engines, `{needle}`:\n{uninstall}"
+        );
+    }
 }

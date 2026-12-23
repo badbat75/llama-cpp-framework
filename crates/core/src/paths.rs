@@ -242,6 +242,16 @@ pub fn windows_strata_dirs(program_data: &Path) -> WindowsStrataDirs {
     }
 }
 
+/// Strata's machine folders of this node; None where no Strata install is recorded, and under
+/// the test's data root, whose folders are not the machine's.
+#[cfg(windows)]
+pub fn recorded_strata_dirs() -> Option<WindowsStrataDirs> {
+    if data_root_override().is_some() {
+        return None;
+    }
+    strata_install_dir().map(|_| windows_strata_dirs(&program_data()))
+}
+
 /// `%ProgramData%`, the root of `windows_machine_dirs`.
 #[cfg(windows)]
 fn program_data() -> PathBuf {
@@ -414,7 +424,12 @@ pub fn instance_ids() -> Vec<String> {
 /// to act on the second. A readable file answers exactly what
 /// [`instance_ids`] answers.
 pub fn try_instance_ids() -> std::io::Result<Vec<String>> {
-    let text = std::fs::read_to_string(instances_ini())?;
+    try_instance_ids_of(Engine::LlamaCpp)
+}
+
+/// [`try_instance_ids`] over the record of `engine`'s config folder (`engine_config_dir_of`).
+pub fn try_instance_ids_of(engine: Engine) -> std::io::Result<Vec<String>> {
+    let text = std::fs::read_to_string(engine_config_dir_of(engine).join("instances.ini"))?;
     let ids: std::collections::BTreeSet<String> = crate::ini::parse_sections(&text)
         .into_iter()
         .map(|s| s.id)
@@ -1276,11 +1291,12 @@ pub fn strata_install_dir() -> Option<PathBuf> {
 }
 
 /// Strata's install root on Windows from what `HKLM\Software\strata` `InstallDir` holds.
-/// Anything but an absolute drive path is no install.
+/// Anything but an absolute drive path, or one holding `..`, is no install.
 pub fn windows_strata_install(record: Option<&str>) -> Option<PathBuf> {
     let dir = record?;
-    matches!(dir.as_bytes(), [drive, b':', b'\\' | b'/', ..] if drive.is_ascii_alphabetic())
-        .then(|| PathBuf::from(dir))
+    let absolute =
+        matches!(dir.as_bytes(), [drive, b':', b'\\' | b'/', ..] if drive.is_ascii_alphabetic());
+    (absolute && !dir.split(['\\', '/']).any(|part| part == "..")).then(|| PathBuf::from(dir))
 }
 
 /// The folder of Strata's version files in the Windows install `install`.

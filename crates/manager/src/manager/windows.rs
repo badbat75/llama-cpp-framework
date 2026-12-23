@@ -7,10 +7,14 @@
 //! file. The Win32 calls that feed and use them are the `cfg(windows)` glue.
 
 use super::service::{Action, Authority, Caller, ServiceError, UnitState};
+use pai_core::engine::Engine;
+use pai_core::paths::WindowsStrataDirs;
 use std::path::{Path, PathBuf};
 
 #[cfg(windows)]
 pub mod entry;
+#[cfg(windows)]
+pub mod folders;
 #[cfg(windows)]
 pub mod logon;
 #[cfg(windows)]
@@ -367,19 +371,27 @@ impl Authority for TokenAuthority {
 
 /// The SCM service name of instance `id` (`llama.cpp_<id>`), None for an
 /// invalid id.
-pub fn service_name(id: &str) -> Option<String> {
-    pai_core::paths::valid_instance_id(id).then(|| format!("{SERVICE_PREFIX}{id}"))
+pub fn service_name(engine: Engine, id: &str) -> Option<String> {
+    pai_core::paths::valid_instance_id(id).then(|| format!("{}{id}", service_prefix(engine)))
 }
 
-/// The SCM name of every instance's service, before the id: the one place
-/// that holds the separator, so changing it is this line.
+/// The SCM name of every llama.cpp instance's service, before the id.
 const SERVICE_PREFIX: &str = "llama.cpp_";
 
+/// The SCM name of every instance's service of `engine`, before the id: with
+/// [`SERVICE_PREFIX`], the one place that holds the separator.
+const fn service_prefix(engine: Engine) -> &'static str {
+    match engine {
+        Engine::LlamaCpp => SERVICE_PREFIX,
+        Engine::Strata => "strata_",
+    }
+}
+
 /// The instance id an SCM service name stands for, None when it is not one
-/// of ours. Service names compare case-insensitively.
-pub fn instance_of_service(name: &str) -> Option<String> {
+/// of `engine`'s. Service names compare case-insensitively.
+pub fn instance_of_service(engine: Engine, name: &str) -> Option<String> {
     let lower = name.to_ascii_lowercase();
-    let id = lower.strip_prefix(SERVICE_PREFIX)?;
+    let id = lower.strip_prefix(service_prefix(engine))?;
     pai_core::paths::valid_instance_id(id).then(|| id.to_string())
 }
 
@@ -412,17 +424,29 @@ pub struct ServiceSpec {
 
 /// The service of instance `id` run by `exe` (`pai-manager.exe`), None for an
 /// invalid id.
-pub fn service_spec(id: &str, exe: &Path) -> Option<ServiceSpec> {
-    let name = service_name(id)?;
+pub fn service_spec(engine: Engine, id: &str, exe: &Path) -> Option<ServiceSpec> {
+    let name = service_name(engine, id)?;
+    let (title, arguments, preshutdown) = match engine {
+        Engine::LlamaCpp => (
+            "llama.cpp",
+            vec!["run-instance".into(), id.into()],
+            PRESHUTDOWN_TIMEOUT,
+        ),
+        Engine::Strata => (
+            "Strata",
+            vec!["run-instance".into(), "strata".into(), id.into()],
+            STRATA_PRESHUTDOWN_TIMEOUT,
+        ),
+    };
     Some(ServiceSpec {
-        display_name: format!("llama.cpp server {id} (Private AI Framework)"),
+        display_name: format!("{title} server {id} (Private AI Framework)"),
         executable: exe.to_path_buf(),
-        arguments: vec!["run-instance".into(), id.into()],
+        arguments,
         account: format!(r"NT SERVICE\{name}"),
         service_type: SERVICE_WIN32_OWN_PROCESS,
         start_type: boot_start_type(false),
         name,
-        preshutdown_timeout_ms: PRESHUTDOWN_TIMEOUT.as_millis() as u32,
+        preshutdown_timeout_ms: preshutdown.as_millis() as u32,
     })
 }
 
@@ -435,6 +459,99 @@ pub fn image_path(spec: &ServiceSpec) -> String {
         line.push_str(arg);
     }
     line
+}
+
+// Strata's services and folders (ARCHITECTURE.md, "Strata on Windows", decisions 2 and 3).
+
+/// What the start's sync does with one engine's record.
+#[derive(Debug, PartialEq, Eq)]
+pub enum RecordSync {
+    Sync(Vec<String>),
+    Report(std::io::ErrorKind),
+    Nothing,
+}
+
+/// A record that cannot be read or names no instance plans nothing, so it deletes nothing.
+/// llama.cpp's record is shipped, so that is reported; Strata's is there only once an instance
+/// was made.
+pub fn record_sync(engine: Engine, record: std::io::Result<Vec<String>>) -> RecordSync {
+    use std::io::ErrorKind;
+    match (engine, record) {
+        (_, Ok(ids)) if !ids.is_empty() => RecordSync::Sync(ids),
+        (Engine::Strata, Ok(_)) => RecordSync::Nothing,
+        (Engine::Strata, Err(e)) if e.kind() == ErrorKind::NotFound => RecordSync::Nothing,
+        (Engine::LlamaCpp, Ok(_)) => RecordSync::Report(ErrorKind::InvalidData),
+        (_, Err(e)) => RecordSync::Report(e.kind()),
+    }
+}
+
+/// The protected DACLs of Strata's machine folders, inherited by what they hold: SYSTEM and
+/// Administrators full; the services (`S-1-5-80-0`) read `config\` and `state\` and modify
+/// `logs\`, which users read.
+pub const STRATA_CONFIG_SDDL: &str =
+    "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;S-1-5-80-0)";
+pub const STRATA_LOGS_SDDL: &str = "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)\
+    (A;OICI;0x1301bf;;;S-1-5-80-0)(A;OICI;0x1200a9;;;BU)";
+pub const STRATA_STATE_SDDL: &str = STRATA_CONFIG_SDDL;
+
+/// The DACL of `state\<id>\`: SYSTEM, Administrators, and modify for the instance's account
+/// `sid` alone, as the render there names the program the server starts.
+pub fn strata_instance_state_sddl(sid: &str) -> String {
+    format!("D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1301bf;;;{sid})")
+}
+
+/// Set each folder's DACL through `secure`, which makes a missing one, when Strata is
+/// `installed`; the folders that failed, the others still set.
+pub fn secure_strata_folders(
+    installed: bool,
+    dirs: &WindowsStrataDirs,
+    secure: &mut dyn FnMut(&Path, &str) -> std::io::Result<()>,
+) -> Vec<(PathBuf, std::io::ErrorKind)> {
+    if !installed {
+        return Vec::new();
+    }
+    [
+        (&dirs.config, STRATA_CONFIG_SDDL),
+        (&dirs.logs, STRATA_LOGS_SDDL),
+        (&dirs.state, STRATA_STATE_SDDL),
+    ]
+    .into_iter()
+    .filter_map(|(path, sddl)| secure(path, sddl).err().map(|e| (path.clone(), e.kind())))
+    .collect()
+}
+
+/// Whether the pass over Strata's folders goes on into what `folder` holds. Not in `state\`:
+/// each `state\<id>\` there has a DACL of its own, which that of `state\` must not replace.
+pub fn walks_contents(dirs: &WindowsStrataDirs, folder: &Path) -> bool {
+    folder != dirs.state
+}
+
+/// Whether the object found at the final path `child` is the entry `name` of the folder found
+/// at the final path `parent`: ASCII case aside, both as `GetFinalPathNameByHandleW` answers,
+/// prefix and all.
+pub fn same_child(parent: &str, name: &str, child: &str) -> bool {
+    child.eq_ignore_ascii_case(&format!(r"{}\{name}", parent.trim_end_matches('\\')))
+}
+
+/// The steps that ready a Strata instance's service.
+pub trait StrataSteps {
+    /// Create the service of `spec`; one already there is a success.
+    fn create_service(&mut self, spec: &ServiceSpec) -> Result<(), ServiceError>;
+    /// The SID of `account`, which resolves once its service exists.
+    fn account_sid(&mut self, account: &str) -> Result<String, ServiceError>;
+    /// Make the folder when missing and set its DACL.
+    fn secure_folder(&mut self, path: &Path, sddl: &str) -> Result<(), ServiceError>;
+}
+
+/// The service of `spec`, then its state folder `state` for its account alone.
+pub fn ready_strata_instance(
+    spec: &ServiceSpec,
+    state: &Path,
+    steps: &mut dyn StrataSteps,
+) -> Result<(), ServiceError> {
+    steps.create_service(spec)?;
+    let sid = steps.account_sid(&spec.account)?;
+    steps.secure_folder(state, &strata_instance_state_sddl(&sid))
 }
 
 const SERVICE_STOPPED: u32 = 1;
@@ -567,6 +684,10 @@ pub fn stop_checkpoint(tick: u32) -> u32 {
 /// exit after a save that runs to the end of its budget.
 pub const PRESHUTDOWN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(300);
 
+/// The preshutdown timeout of a Strata service: the largest `ShutdownTimeout` and the server's
+/// own steps after the drain.
+pub const STRATA_PRESHUTDOWN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(360);
+
 /// How long a restart's delayed start waits for the service to stop before
 /// starting it again: the stop saves the snapshots first, so this must
 /// outlast the save's one budget (`pai_core::slot_save::SAVE_BUDGET`) and
@@ -660,7 +781,16 @@ pub fn instance_save_target(
 /// service name, the Win32 error's name and its code. Protocol data, not
 /// user text.
 pub fn scm_error(id: &str, code: u32) -> ServiceError {
-    ServiceError(format!("{SERVICE_PREFIX}{id}: {}", win32_error(code)))
+    engine_scm_error(Engine::LlamaCpp, id, code)
+}
+
+/// [`scm_error`] for the service of `engine`.
+pub fn engine_scm_error(engine: Engine, id: &str, code: u32) -> ServiceError {
+    ServiceError(format!(
+        "{}{id}: {}",
+        service_prefix(engine),
+        win32_error(code)
+    ))
 }
 
 /// A failure of the SCM itself (opening it, listing its services), tied to
@@ -748,10 +878,10 @@ pub struct ServicePlan {
 
 /// The plan for `instances` (ids on disk) against `services` (every SCM
 /// service name); services that are not ours are left alone.
-pub fn service_plan(instances: &[String], services: &[String]) -> ServicePlan {
+pub fn service_plan(engine: Engine, instances: &[String], services: &[String]) -> ServicePlan {
     let ours: Vec<String> = services
         .iter()
-        .filter_map(|s| instance_of_service(s))
+        .filter_map(|s| instance_of_service(engine, s))
         .collect();
     let mut plan = ServicePlan::default();
     for id in instances {
