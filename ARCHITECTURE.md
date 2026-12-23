@@ -3831,6 +3831,10 @@ backend lists it with `source` `preset`, or with no `source` key when the backen
   the old address is discarded. A row new or reset is probed at once, not at the next 10 s.
 - Match: `model` exactly a listed name (no aliases: the source names one). None: 404 `model_not_found`; listed and every backend down and none startable: 503.
 - Listed: the names of running instances and of stopped **startable** ones.
+- A running Strata backend whose `/v1/models` is empty has lost its engine process: its server answers `/health` 200 and restarts the
+  engine at the next chat request (read in its `terminal/serve/server.py`, seen 2026-12-20). It is down (one log line, not listed), and a
+  request for the exact name its configuration serves still goes to it when no routable backend serves that name, never twice for one
+  request; the wait is the ordinary first-byte limit. An empty list from llama.cpp changes nothing.
 - `GET /v1/models`: each listed name once, sorted, `{id, object: "model", created: 0, owned_by: "private-ai"}`. Built, never relayed: argv and paths stay inside.
 - Loading a model in a running instance stays the instance's (autoload). Starting a stopped one: "Switching engines". Later engines: the backend's row gains what its probe needs.
 - Nothing a client sends selects a host, and no redirect is followed: no SSRF. **Loop guard**: it sends `X-Private-AI-Gateway: 1` and answers 508 to a request that carries it.
@@ -4501,7 +4505,7 @@ Nothing else learns a port: the shortcuts and the desktop file run `pai web`, wh
 
 Built: P1 `node_config::engine_ports`, P2 the manager's proposal and refusals, P3 the shipped defaults (each pinned by a test: `instances.ini` 23620, `gateway.ini` 23600, `DEFAULT_LISTEN` 8590, `DEFAULT_PORT` 9931, they are promises), P4 the first install's `bff.ini` (b9349c21); P5 the web UI's `instance-new-note` names no number ("the node's engine range"); P6 the docs.
 
-## Settings for PAI's own components (`PLAN.md` step 13f, user 2026-12-04): built (NS1 42d9be94 to NS7c 9982f41f, 2026-12-04 to 2026-12-10); NS6 amended 2026-12-10; the Windows save of `node.models-dir` built in the manager, not yet run on Windows, its page not built (NS6w below)
+## Settings for PAI's own components (`PLAN.md` step 13f, user 2026-12-04): built (NS1 42d9be94 to NS7c 9982f41f, 2026-12-04 to 2026-12-10); NS6 amended 2026-12-10; the Windows save of `node.models-dir` built, green in CI (NS6w below)
 
 The web UI's Settings menu sets the framework's own files, not the engines': Network (the web UI's address in `bff.ini` `[Bff]`, the
 gateway's in `gateway.ini` `[Gateway]`, the engines' range `manager.ini` `[Node] EnginePorts`), System (`manager.ini` `[Node] ModelsDir`)
@@ -4763,7 +4767,7 @@ has gone missing since it was saved.
 2. **Windows.** **(a) Refused, `not-on-this-os`, until CM's Windows path (chosen).** (b) Allowed with the existence check only: the
    LocalSystem walk then lists files the virtual accounts may not read.
 
-### NS6w: the models folder saved on Windows (designed 2026-12-23; NS6w-1 built, green in CI 51236592484; NS6w-2 built, not yet run on Windows; NS6w-3 built, its page checked on Linux with the Windows row)
+### NS6w: the models folder saved on Windows (designed 2026-12-23; NS6w-1 built, green in CI 51236592484; NS6w-2 green in CI 51249419297 through the installed framework; NS6w-3 built, its page checked on Linux with the Windows row; no real Windows machine)
 
 **What the manager does in the folder on Windows, read in the code.** It lists names and sizes, and deletes a profile's files by handle
 (CM9w). It **writes nothing** there: the download job, the adoption and Strata's prepare answer `not-on-this-os`, and

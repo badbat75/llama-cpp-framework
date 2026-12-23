@@ -1044,3 +1044,27 @@ async fn gw4m_a_refused_connect_retried_on_the_second_backend_moves_failovers_by
         "failovers_total is labelled by model only"
     );
 }
+
+#[tokio::test]
+async fn gw4m_failovers_help_does_not_say_the_request_was_answered() {
+    let up = Upstream::start(&["alpha"], json_answer("{}")).await;
+    let rig = alpha_rig(&up).await;
+    let m = metrics(&rig).await;
+    let help = &m.helps[&format!("{P}failovers_total")];
+    assert!(
+        !help.contains("answered"),
+        "a second backend tried counts, whatever it answered: {help:?}"
+    );
+}
+
+#[tokio::test]
+async fn gw4m_a_backend_never_chosen_has_an_in_flight_series_at_zero() {
+    let up = Upstream::start(&["alpha"], json_answer("{}")).await;
+    let rig = alpha_rig(&up).await;
+    let m = metrics(&rig).await;
+    assert!(
+        m.has("in_flight", &[("backend", "llm")]),
+        "no in_flight series before the first request"
+    );
+    assert_eq!(m.sum("in_flight", &[("backend", "llm")]), 0.0);
+}

@@ -4,7 +4,9 @@
 //! connection. Its names are the rows its answer lists: those with source `preset`
 //! (llama.cpp's router), and, for a Strata backend only (its row name starts with
 //! `pai_core::gateway_cfg::STRATA_ROW_PREFIX`), those with no `source` key; a row
-//! whose source is present and not `preset` is never listed.
+//! whose source is present and not `preset` is never listed. A Strata backend
+//! whose listing has no row at all has lost its engine, which its next request
+//! starts again: it is down at once, and `choose` may still send it that request.
 
 use std::collections::BTreeMap;
 use std::net::SocketAddr;
@@ -71,6 +73,8 @@ enum Verdict {
     /// Up, with the names its last good answer listed.
     Up(BTreeMap<String, Rank>),
     Down,
+    /// Down, but answering with an empty listing (Strata, its engine gone).
+    Empty,
 }
 
 /// One backend's health, held at the address it was measured at, under the
@@ -90,6 +94,8 @@ pub struct Health {
 #[derive(Debug, PartialEq, Eq)]
 pub enum Outcome {
     Listed(BTreeMap<String, Rank>),
+    /// A Strata backend's listing with no row.
+    Empty,
     Failed,
     Refused,
 }
@@ -125,8 +131,13 @@ impl Health {
         match self.verdict {
             Verdict::Unknown => Class::Unknown,
             Verdict::Up(_) => Class::Up,
-            Verdict::Down => Class::Down,
+            Verdict::Down | Verdict::Empty => Class::Down,
         }
+    }
+
+    /// Whether the backend's last answer was an empty Strata listing.
+    pub fn answers_empty(&self) -> bool {
+        self.verdict == Verdict::Empty
     }
 
     /// The names the backend lists, when it is up.
@@ -145,6 +156,10 @@ impl Health {
         match outcome {
             Outcome::Listed(names) => {
                 self.verdict = Verdict::Up(names);
+                self.failures = 0;
+            }
+            Outcome::Empty => {
+                self.verdict = Verdict::Empty;
                 self.failures = 0;
             }
             Outcome::Failed => {
@@ -174,6 +189,7 @@ pub async fn probe_once(address: SocketAddr, bound: Duration, strata: bool) -> O
         Err(_) => Outcome::Failed,
         Ok(Err(client::Error::ConnectRefused)) => Outcome::Refused,
         Ok(Err(_)) => Outcome::Failed,
+        Ok(Ok((200, body))) if strata && no_row(&body) => Outcome::Empty,
         Ok(Ok((200, body))) => listing(&body, strata).map_or(Outcome::Failed, Outcome::Listed),
         Ok(Ok(_)) => Outcome::Failed,
     }
@@ -195,6 +211,12 @@ fn listing(body: &[u8], strata: bool) -> Option<BTreeMap<String, Rank>> {
             .filter_map(|row| Some((row["id"].as_str()?.to_string(), Rank::of_row(row))))
             .collect(),
     )
+}
+
+/// Whether the body is a listing with no row at all.
+fn no_row(body: &[u8]) -> bool {
+    serde_json::from_slice::<Value>(body)
+        .is_ok_and(|value| value["data"].as_array().is_some_and(Vec::is_empty))
 }
 
 #[cfg(test)]

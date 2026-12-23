@@ -513,6 +513,16 @@ impl Shared {
 }
 
 impl Table {
+    /// Whether a running backend's last answer at its address was an empty Strata
+    /// listing.
+    fn answers_empty(&self, backend: &Backend) -> bool {
+        backend.state == BackendState::Running
+            && self
+                .health
+                .get(&backend.name)
+                .is_some_and(|health| health.address == backend.address && health.answers_empty())
+    }
+
     /// The names a backend serves now: the names its last good answer lists that
     /// the source names for it too, when it is running and up at its address.
     fn routable(&self, backend: &Backend) -> BTreeSet<String> {

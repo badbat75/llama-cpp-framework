@@ -4,7 +4,7 @@
 //! client library; the text is read by every collector and by eye. In memory,
 //! zero at each start: keeping history is the collector's.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::Ordering;
 use std::sync::Mutex;
 
@@ -202,7 +202,7 @@ const FAMILIES: &[Family] = &[
     Family {
         name: FAILOVERS,
         kind: Kind::Counter,
-        help: "Requests answered after a retry on another backend.",
+        help: "Requests retried on another backend.",
         feed: Feed::Failovers,
     },
     Family {
@@ -536,15 +536,23 @@ fn text(shared: &Shared) -> String {
                 }
             }
             Feed::InFlight => {
-                let mut names: Vec<&String> = table.load.keys().collect();
-                names.sort();
+                let mut names: BTreeSet<&String> = table.load.keys().collect();
+                if let Some(answer) = &table.answer {
+                    names.extend(
+                        answer
+                            .backends
+                            .iter()
+                            .filter(|backend| backend.state == BackendState::Running)
+                            .map(|backend| &backend.name),
+                    );
+                }
                 for name in names {
-                    let load = &table.load[name];
+                    let in_flight = table.load.get(name).map_or(0, |load| load.in_flight());
                     sample(
                         &mut out,
                         family.name,
                         &[("backend", name)],
-                        load.in_flight() as f64,
+                        in_flight as f64,
                     );
                 }
             }

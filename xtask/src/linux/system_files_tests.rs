@@ -3939,13 +3939,66 @@ fn the_deb_remove_and_upgrade_keep_the_hf_temp_files() {
     }
 }
 
+// The gateway's key hashes (ARCHITECTURE.md, "The gateway (R11)", "Who writes
+// what"): the manager, so the core package, writes `gateway-keys.ini`; the
+// core's purge (.deb) and last erase (.rpm) remove it, with the temp file a
+// crash leaves, and nothing else does.
+
+const GATEWAY_KEY_FILES: [&str; 2] = ["gateway-keys.ini", "gateway-keys.ini.tmp"];
+
+/// `/etc/private-ai` with the key record, its temp file and `bff.ini`.
+fn seed_gateway_keys(dir: &std::path::Path) {
+    std::fs::create_dir_all(dir).unwrap();
+    for name in GATEWAY_KEY_FILES.into_iter().chain(["bff.ini"]) {
+        std::fs::write(dir.join(name), "fixture\n").unwrap();
+    }
+}
+
+#[test]
+fn the_deb_purge_alone_removes_the_gateway_keys() {
+    for action in ["remove", "upgrade", "purge"] {
+        let sb = Sandbox::new(&format!("gw-keys-deb-{action}"));
+        let root = sb.dir.join("chroot");
+        let etc = root.join("etc").join("private-ai");
+        seed_gateway_keys(&etc);
+        sb.run_chroot(&core_postrm(&sb), &[action], &root);
+        let kept: &[&str] = if action == "purge" {
+            &["bff.ini"]
+        } else {
+            &["bff.ini", "gateway-keys.ini", "gateway-keys.ini.tmp"]
+        };
+        assert_eq!(names_in(&etc), kept, "{action}");
+    }
+}
+
+#[test]
+fn the_rpm_last_erase_alone_removes_the_gateway_keys() {
+    for (left, kept) in [
+        (
+            "1",
+            &["bff.ini", "gateway-keys.ini", "gateway-keys.ini.tmp"][..],
+        ),
+        ("0", &["bff.ini"][..]),
+    ] {
+        let sb = Sandbox::new(&format!("gw-keys-rpm-{left}"));
+        let etc = sb.system_etc();
+        seed_gateway_keys(&etc);
+        sb.run(&core_rpm_postun(), &[left], true, None);
+        assert_eq!(names_in(&etc), kept, "%postun {left}");
+    }
+}
+
 /// The only lines a core script may carry that name `/etc/private-ai` or
 /// remove a file (M5h): one `rm -f` per account file, its path plain or in
 /// double quotes; with `dpkg_root` (the .deb's postrm, a chroot install)
 /// also the same path behind `$DPKG_ROOT`. Trimmed, one file per line.
 fn hf_removal_lines(dpkg_root: bool) -> Vec<String> {
     let mut out = Vec::new();
-    for name in HF_FILES.into_iter().chain(HF_TEMP_FILES) {
+    for name in HF_FILES
+        .into_iter()
+        .chain(HF_TEMP_FILES)
+        .chain(GATEWAY_KEY_FILES)
+    {
         let path = format!("/etc/private-ai/{name}");
         out.push(format!("rm -f {path}"));
         out.push(format!("rm -f \"{path}\""));

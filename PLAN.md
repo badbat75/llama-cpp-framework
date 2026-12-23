@@ -117,11 +117,6 @@ The Settings menu (Network, System, Gateway) and every slice listed here before 
 
 Open work, by area (each small; take them as one slice per area, a designer brief first where the user sees it):
 
-- **NS6w** (user, 2026-12-11): save the models folder on Windows. Designed 2026-12-23 (ARCHITECTURE.md "NS6w: the models folder
-  saved on Windows"): the folder is accepted when the services' accounts can already read it, the manager never sets rights.
-  NS6w-1 (a delete also needs the services' own `DELETE`) is done, green in CI 51236592484. NS6w-2 (the save in the
-  manager and `pai node set`) and NS6w-3 (the page, `fe/briefs/125-models-dir-windows.md`) are built; CI 51243542557 proved the save, every refusal and the untouched
-  rights, and found that `pai` left a deleted profile's files when its user cannot read the folder (fixed); left: that step green.
 - **BL leftovers**: BL3d and BLs6 are Windows only, type-checked, a Stop during the up-to-30 s wait is refused (worth a line in the docs), checked only on a real machine (`installer/TEST-PLAN.md`).
 - **Devices (DV)**: DV1's live check; the write-time startup count in `pai server set` counts the pool on every backend, macOS-specific only in consequence.
 - **Failed starts (BLs)**: BLs1's live check.
@@ -455,8 +450,26 @@ Windows CI 51170694143 green on 32e5b8b7, macOS CI 51192866430 green on 6d61e602
 - IP7b: the real-machine check, one short sweep on the GPUs, needs the user's go-ahead.
 - The nits left by built slices were rechecked one by one on 2026-12-23: gone, dropped as harmless, or fixed.
 
-**13c. Strata as the second engine** (user, 2026-11-17; open, after the manager's instance slices): the
-manager runs and configures a Strata instance beside the llama.cpp ones.
+**13c. Strata as the second engine** (user, 2026-11-17): the manager runs and configures Strata instances beside the llama.cpp
+ones; built, packaged and in use on this node (the design and its slices: ARCHITECTURE.md "Strata as the second engine"; the
+record: `git log`). Its open items were rechecked against the code on 2026-12-23; what was done or overtaken is out. Left, ours:
+
+- The Strata server page's Backend select, when the file names a build that is not installed (`Backend = cuda`, only `hip` there): it
+  shows the one build, picking it fires no change and the save stays refused (`fe/src/StrataServerForm.tsx`).
+- 120c (`fe/briefs/120-folded-follow-ups.md`, FU120.9): the server profile and the count under Profile in use.
+- NM4, the NemoChonk web UI (user, 2026-12-20): a nemochonk model profile and its configuration edit in the web UI, `ram-gib` included,
+  refusing keys outside its shape (ARCHITECTURE.md "The shape engines"; the core is built, NM6a to NM6c). Not now: DMTP5,
+  `nemochonk_vision_ram_gib`, `--vision-mode auto`, the scan and the fit estimate.
+- `conversation-cache-min-free-mib`: a flag `docs/strata.md` names and no configuration key takes; add it if 0.2.38 still has it.
+- A model profile save that adds `spec` over a configuration with no prefill is not checked: it fails at the start.
+- `Conflicts` and `Breaks` of the Strata packages name the version being packaged, not the first framework release that runs Strata.
+- Small: `redirect_lint` misses a direct `set_var("PRIVATE_AI_DATA_ROOT"`; `fe/src/PrepareDone.tsx`'s fallback label reads an entry id as
+  a model id (dead while the row carries a name); a hand-edited key in another case or held twice survives a `null` save.
+- `pai bench`: the `[*]` keys of models.ini reach the engine and are not recorded.
+- Optional: "Serve this one", swapping the served Strata configuration in one click (brief 98d, section 5).
+- The instance list's unit reads: each bff poll reads every unit's state three times; a short cache if the polling ever shows.
+
+Waiting for a start, a measurement or upstream:
 
 - With the first `strata-cuda` build, CUDA's libraries get one shared package as ROCm's have (ARCHITECTURE.md "One copy of the GPU
   runtimes for every engine", GS1 to GS5 closed 2026-12-23).
@@ -465,50 +478,9 @@ manager runs and configures a Strata instance beside the llama.cpp ones.
   `conversation cache: parked/restored` (strata.log, 2026-12-23, 0.2.38+pai3): with two conversations of ~10,000 tokens each switch
   waits 1.0 to 1.5 s for one conversation's snapshot and 27 to 92 ms for the other's at a similar size; a first park of 1.04 GB took
   3.3 s. Why one buffer is slow is not known; next measurement: the same six switches with both variables at 0.
-- **NM, the NemoChonk web UI** (user, 2026-12-20; the build, the core, the import side and the first start closed
-  2026-12-21: v0.2.36.1, NM1-NM3 8aa649bc, the instance 609b1812 created by `pai strata import` from the official
-  Ultra and Vision packs with the card's parameters; the user asked Swift stopped, the instance loaded Ultra +
-  vision gpu in 15.2 s, answers and the gateway lists it; the kpack loader question is closed: the engine started
-  and served with the manager's `ROCM_KPACK_PATH`; the two instances do not fit the two R9700's VRAM together:
-  Swift held 33.4 of 34.2 GiB per card, leaving 1.32 GiB against the engine's 5.87 GiB plan, and with the GPUs
-  free the engine printed its own `PLAN ... = 28.56 GiB of budget 28.93 GiB` (the listed components sum to
-  26.29: the engine's total, not ours) and `READY: GPU used 29.58 GiB of 31.86 GiB (plan 28.56 GiB, delta
-  1043 MiB); load 15.2s`, vision encoder 1.68 GiB on GPU, KV `plain allocation` (the Q8_0 then Q4_0
-  auto-selections at 128K are the failed `vision cpu` attempt's log)): the web UI support of the nemochonk shape
-  under SH2's rule (design in ARCHITECTURE.md "The shape engines", NM4: the key lists, the kv hint, the form rows,
-  the UX check). Deferred: DMTP5 (`nemochonk_dmtp5` to `mtp`), `nemochonk_vision_ram_gib`, `--vision-mode auto`;
-  scan and the fit estimate stay out. Done when: a nemochonk model profile and its Shadow edit in the web UI,
-  refusing keys outside its shape.
-- **NM6, NemoChonk's RAM for parked conversations** (user, 2026-12-21: "non possiamo usare la ram per gli esperti,
-  ci serve per parcheggiare le conversazioni"; measured on the first start: the engine pinned 42.17 GiB of expert
-  slabs in host RAM, because `strata serve` sizes `--ram-gib` from all free RAM at every start, and the conversation
-  cache was off; Swift instead keeps `mmap-experts = true`, 7 slots and 16384 MiB): designed 2026-12-21
-  (ARCHITECTURE.md "The shape engines", NM6 record): a new Shadow key `ram-gib` (whole GiB, `INT_NON_NEGATIVE`,
-  default 0 always rendered) written into the run config's `user_args` as `["--ram-gib", "<n>"]`, the only place
-  `strata serve` does not recompute, refused `strata-shape-key` on every other shape; the nemochonk render also
-  writes `--conversation-cache-mib` then `--conversation-cache-slots` (the two Shadow keys, shape-judged) after
-  `--kv`; import maps `--ram-gib` back, with `user_args` overriding `args` and duplicates within either list
-  refused. Slices: NM6a the core lists, NM6b the render goldens,
-  NM6c the import (all three done 2026-12-22), NM4 the web UI after them, NM6d the start on the node (the user's go-ahead, Swift stopped
-  first; it must show the cache ON 7/16384, pinned RAM 0 or the cap, the pack tier, an answer, prefill and
-  decode against the 6-7 GiB/s PCIe slab baseline; if the engine reads `--ram-gib 0` as unset and pins free RAM
-  less 20 GiB anyway, the fallback cap is the user's to choose). The expert speed read from the pack (`PACK`
-  tier) is that start's measurement. Done when: a nemochonk start logs the conversation cache with 7 slots and
-  16384 MiB, pins no expert RAM or the cap the user chooses, and answers.
-- Brief 120 (`fe/briefs/120-folded-follow-ups.md`) folds the open web UI follow-ups; 120a and 120b closed
-  (2026-12-18), 120c (the server profile and count under Profile in use) is left; the items the brief dropped, with
-  their reasons, are in it.
-- Pre-existing (reviewer, brief 120, 2026-12-18): with one Strata build installed and the file naming another
-  (`Backend=cuda`, only `hip` installed), the Backend select shows the one build and picking it fires no change, so
-  the save keeps sending `cuda` and is refused `api-strata-backend-not-installed`: show "Choose" or the unknown
-  value as an option when Backend is not installed (and keep the focus when the select turns to text).
-- Order (user, 2026-12-17): close every open 13c item, follow-ups included. S10 (Windows) and S11 (archive
-  strata-framework) moved out of 13c to step 38, at the end of the plan (user, 2026-12-17).
-- The Strata configuration's partial save (see the commit): left from its review, pins of a save retried after Changed (the merge reads the fresh text) and of a switched-off Shadow; a hand-edited key in another case (`KV`) survives a `kv: null` and the manager then refuses it; a key held twice by a hand edit is kept twice.
-- The Strata configuration on the node lost its imported keys to the partial-save defect (bf116463); restored by hand from the last good start and strata-framework docs/findings.md 1495 (gpu 0,1, max-context 262144, vision gpu, prefill 2048, expert-cache auto, vram-reserve-mib 256; kv left at default by the user); then, at the user's request, every key read back from the old run config's args (secrets filtered): conversation cache slots 7 and mib 16384, mmap-experts, expert-profile-learn, adapt-every 8, adapt-swaps 64, ple-io direct; kv int8 there, default by the user's choice. `conversation-cache-min-free-mib` (an older setup, findings.md 688) is not a key strata_cfg takes: add it to SHADOW_KEYS only if Strata 0.1.83 still has the flag. Spec without prefill is now refused at the configuration's save and at the render (see the commit); left from its review: a model profile save that adds `spec` over a prefill-less configuration is not checked (it fails at the start, with the new text); the page's mapping of the refusal to the Prefill field is not pinned by a component test; whether Strata takes `--spec 0` without prefill is unknown (the check counts any spec as set). Strata's other start conditions (a fillable expert cache, the expert profile for the graphed path) are in its binary's text only, unconfirmed: not checked.
-- The Strata instance profile rename (see the commit): left from its review, a pin of an id held by both pools (llama.cpp's renamed, Strata's untouched, as profile_engine resolves a clash).
-- Gateway after a configuration rename (seen 2026-12-17): between the save and the instance's restart the gateway lists NO model for the Strata instance (the backend up, serving the old name; the gateway's list follows the render's new name, ARCHITECTURE.md "Renaming a Shadow"), so clients lose the model until the restart instead of keeping the old name. Find whether llama.cpp instances behave the same; the list should follow what the backend serves (or keep the running name) until the restart.
-- `pai gateway on` fails while the unit is off and unloaded (seen 2026-12-21, reproduced by hand): `set_gateway_enabled(true)` (manager service.rs 2644) runs `reset_failed` first and systemd's `ResetFailedUnit` on a unit systemd no longer has loaded answers `NoSuchUnit: Unit private-ai-gateway.service not loaded.` (`systemctl reset-failed` on the unloaded unit exits 1); after `pai gateway off` the unit is stopped, disabled and garbage-collected, so every later `pai gateway on` fails until something else loads the unit (here: `systemctl enable --now` by hand). Fix: load the unit (as `unit_state`'s `LoadUnit` does) before the reset, or ignore `NoSuchUnit` from it; a seam test pins on, off, on. Done 2026-12-21 (see the commit): the reset's `NoSuchUnit` is answered ok (a unit systemd has unloaded has nothing failed to reset), the stop kept strict (`StopUnit` loads the unit from its file, so its `NoSuchUnit` is only the not-installed case the state refusal catches first); the seam tests ns7a_10 and ns7a_11 pin both directions. Instances' units are enabled and so never unloaded; scope stays the gateway switch.
+- NM6d, NemoChonk on Strata (user, 2026-12-21: the RAM is for parked conversations, not for experts): the start on the node, with the
+  user's go-ahead, must show the conversation cache at 7 slots and 16384 MiB, no pinned expert RAM or the cap the user chooses, and an
+  answer. If the engine reads `--ram-gib 0` as unset, the cap is the user's to choose.
 - Strata 0.2.37 and 0.2.38 hang on every prompt of about 33k tokens on the two R9700 (2026-12-22): their R9700 path became
   "fast" by default. `STRATA_R9700_Q4_EXACT=1` or `STRATA_R9700_Q4=0` cures it (0.2.38: 4 of 4 fresh long prompts each, no
   page fault; exact is the faster reader); more free VRAM, `GPU_MAX_HW_QUEUES=2`, `STRATA_PF_FUSED=0` and
@@ -516,78 +488,15 @@ manager runs and configures a Strata instance beside the llama.cpp ones.
   https://github.com/Niko1221/Strata/issues/7242#issuecomment-7970888993 (reported with the user's go-ahead) and rerun the test script
   in `~/.cache/private-ai/strata-0.2.38-hang-20261222` without the variable. Seen, not explained, in exact mode only: about 3.5 s
   before the first token on some requests that switch between a long conversation and another.
-- `pai bench` leftover (2026-12-23, minor): the `[*]` keys of models.ini reach the engine and are not recorded.
-- Checks the client makes with its own disk rights (2026-12-23): a bench run by a user who cannot read the model file records size 0
-  in the public bench.db (wanted: not recorded, saying why); `moe-cache-mib` below the model's floor is never checked where it is
-  saved, the instance profile entry, and the model then fails to load (wanted: in the manager's entry save, for `pai` and the web UI).
 - Conversation-snapshot illegal memory access recurs (2026-12-20): twice on `strata@0f902a3d` (13:51:51 and 14:05:16), Strata v0.2.33 engine 0.1.83-hip, kernel 7.0.0-48, `restoring parked conversation: conversation snapshot copy: an illegal memory access was encountered`, with the amdgpu SDMA0 page fault signature of 2026-11-23 and no hugetlb tunable set, with no stop around it (docs/strata.md updated). While the engine was gone the unit stayed active: after 14:05:16 the engine exited (exit code 1) and the gateway logged no backend down event, listed only the embedding model and answered 503 `model_unavailable` until a direct request at 14:30:05 made the Strata server restart the engine (gateway up 14:30:56); a restart at 14:30:43 cleared it. Find why the gateway's probe kept the backend up with no model listed, and why the engine was restarted only on a request. Open: chase the upstream issues or test a workaround; neither done.
-- Brief 108 (fe/briefs/108-default-box.md, user 2026-12-17: every unsettable field has the Default box, no select offers `default`, every hint states the unset value; coordinator: the model profile pages too, for one look per field): 108a the two server profile pages (done, see the commit; the designer's advice: the Strata Backend with one build reads as a select with one option, show it as plain text), 108b the shared llama.cpp cards (model profile and configuration), 108c the Strata configuration (done, see the commit; fp16 as `kv`'s default is the brief's reading of Strata's usage text, not found in the strata-framework tree by the reviewer: to confirm from a start log), 108d the hints and the shown defaults (done, see the commit), 108e (done, see the commit) with their sourced defaults, and (the designer's 108a advice, folded in by the coordinator as the same request) a ticked control shows the default it stands for instead of an empty hatched box: the known value (Strata Parallel 1, Allowed hosts' default hosts), else who chooses ("llama.cpp chooses") in the ticked-only empty option. `SelectRow` (StrataServerForm.tsx) stays: the Strata `vision` row keeps it (DB108c.4).
-- Brief 109 (fe/briefs/109-strata-gpu-split.md, user 2026-12-17): the Strata configuration's GPUs as checkboxes, layer split and expert cache as sliders with min, max and the value, at Strata's default when unset. Decided (ARCHITECTURE.md "(11) Brief 109 decisions"): SG1 the manager's ModelInfo widened to Strata profiles through `native` (PROTOCOL 25), SG2 the page (layers = blockCount - MTP heads, expert cache max = layers x expertCount, cards from /api/node/devices by prefix, a cuda name guard). Designer's notes from it: ROCm2 (the integrated Radeon, not in Strata's build targets) is still listed; an unset gpu runs on HIP device 0 here, so the `strata-entry-gpu-default` wording must allow for it. SG2 built 2026-12-18 (with the failed-probe rows, the range track and the shared-card-number fallback); left, the designer's advice (coordinator's go-ahead): the split value given weight or its own punctuation key so "card 0 26" cannot read as one phrase, and the track always on its own line inside a range block so ticking the box does not move it.
-- The Strata rows in the server, model and instance profile lists, and their pages on a node where Strata is uninstalled (98.10, see the commit): left from its review, a model id held by both pools shows two rows while the page opens Strata's when Strata is installed and llama.cpp's when not (deliberate: document it, and pin it); without Strata, an unknown model id now also reads `strata/models.ini`, and `strata_pool` maps only BadFileName to none, so an older manager answering Other there would turn the 404 into a 502 (treat non-NotAuthorized as none, as the list does); a save of an unavailable Strata profile fails as "no such profile", not a dedicated refusal.
-- The hermetic bff test root (see the commit): redirect_lint matches only `redirect_for_tests(`, so a direct `set_var("PRIVATE_AI_DATA_ROOT"` elsewhere goes unseen: flag it, crates/bff/tests/hermetic/mod.rs the one allowed file; that folder is shared by concurrent runs of one binary, fine while no bff test writes under the data root; stale doc comments calling versions_dir an Option (lib.rs ~390, node.rs 183, 1306).
-- The instance list's unit reads (PR1, decision PR): each bff poll now reads every unit's state three times
-  (`Instances` and `InstanceStates` each run `instances()`, then the bff's own `status` per row); fine today, a short
-  cache or a lighter `InstanceStates` if the polling ever shows on the node.
-- Brief 107 (fe/briefs/107-strata-web-polish.md, designer 2026-12-17) folds the 105 to 106c advice: 107a the prepare
-  card (done, see the commit), 107b the done row's Dismiss and the copy question (done, see the commit; the designer's advice: Dismiss sits under the confirm's Delete and Cancel at the row's left, a mis-click risk: draw it as an x in the panel's heading row, or hide it while the confirm is open), 107c the Strata note under
-  the Engine radio (done, see the commit; the designer's advice: the `.field-control > .field-hint` rule is site-wide, scope it if a hint ever wraps oddly; the two Engine radios could sit side by side); 107.16 the bff's `shadowName` done (SD107, see the commit). Dropped: Scan again beside Cancel, the 105 Discard placement (reasons in the brief).
+- hy4 and inkling2 have never been started: which tokenizer serve reads, whether hy4 needs `--engram`, whether the HIP launcher takes
+  `auto` for inkling2's `kv` (its page offers it; the launcher's text names fp16 and fp8), and `kv`'s default, read from a usage text.
+- Carried from strata-framework until S11 archives it (its PLAN.md 67-186 and docs/findings.md 914-1568): the owner's choice of the model
+  Strata keeps, a real API key, upstream issue 8991, and the open speed levers.
 
-- Carried from strata-framework's PLAN.md and docs/findings.md at the findings move (S0, 2026-12-16; to be read there until S11 archives it): the owner's open choices (keep Qwen4 or Flash-Next on Strata; a real API key; PLAN.md 67-124), upstream issue 8991 (not fixed in 0.2.31); the Windows strata-start.py has no ENGINE or ARCH key (PLAN.md 122); its steps 1b licences, 2 fixtures, 3 Hy4 (on hold), 5 Inkling window, 6 switch, 7 placement (PLAN.md 125-186), its R2 to R4 states, which the Inkling verdict in docs/strata.md bears on; the open levers of findings.md 1546-1568 (K=21, hipBLASLt table for 100401, UD-Q4 split, the snapshot crash (recurred 2026-12-20, see the 13c item), a quiet-box A/B, dropping the two ENV_HSA lines once upstream sets them); findings.md 1381 (Inkling --gpu 0,1 --split-engine), 1440 (batched DFlash2, a question for Strata), 1260-1266 (Inkling gaps), 914 and 928 (the upstream sccache hang report). The systemd-oomd pause of model loads (about 90 s, 2026-11-19) was left out of docs/strata.md as a host setting: add it to its engine facts if it matters for the oomd decision.
-- Design written (architect, 2026-12-16; user's request of the day: build, services, packages and configuration management): ARCHITECTURE.md "Strata as the second engine". Slices S1 to S10: S1 xtask products (done, see the commit), S2 configure and build of Strata on Linux (done, see the commit), S3 the packages (done, see the commit; open: the Breaks and Conflicts name the workspace version at packaging time, 2.99.6 today, and must name the first framework release whose manager runs a Strata instance, set when S6 lands), S4 the engine enum and node-wide ids and ports (done, see the commit; for S6: a Strata record section must always carry `Engine = strata`, a section without it reads as llama.cpp; for S7: the observer's unit map (crates/manager/src/observer/mod.rs) and pai-app's instance_unit_of still name llama.cpp's unit), S5 Strata's keys, checks and render (done, see the commit; the launch slice pins ShutdownTimeout's default of 30, never in the render), S6 the Strata instance in three parts (ARCHITECTURE.md "S6 decisions"): S6a the pure parts (done, see the commit), S6b the launch (done, see the commit; still open for S6c or later: not-on-this-os where strata_install_dir is None, whether readiness also checks `service: strata`, and the create path judging the Bind's shape only, never refusing an interface that is down at create time), S6c the manager's verbs (done, see the commit; still Strata-blind after it: the failure and drift reads, copying instance profiles, the observer, the gateway list, for S7); `strata serve --engine mock` on the node after an install go-ahead, S7 gateway, observer, `pai`, web UI (then S7m1 to S7m6 and the bff side 98.B1 to 98.B3, 98b.B1, 98c.B1, 98d.B1 and the web UI's S7wa (brief 98), S7wb (brief 98b), S7wc (brief 98c) and S7wd (brief 98d) (done, see the commits), with these follow-ups: a "Serve this one" action (brief 98d section 5) would swap the served Strata configuration in one click; the UX stub has no path to a 201 or a 409 for a Strata configuration (98d.5, 98d.6 rest on unit tests); S8d1 (pai-core strata_prepare.rs: the scan and jsonl parse, the install argv, the run config to profile keys, the placed-path rule) done, see the commit; S8d2 `StrataScanAs` done, see the commit; S8d2's choices folded into ARCHITECTURE.md section (7) and DATA-MODEL.md (see the commit); S8d2b (the scan reads llama.cpp's model profile pool, not Strata's, which cannot hold `model`) done, see the commit; with S8d3: cli.toml's comment above strata-profile-no-model still says "A Strata model profile",; S8d3 (StartStrataPrepareAs and the prepare job, decision 5 option (a), the job calling Strata's setup.py itself: coordinator's choice overnight, to review with the user) done, see the commit; S8d4 (cancel and discard of a Strata job: the cancel watched beside the idle bound, a TERM then KILL of the group, a cancel after done honoured in finish_done; the discard in two passes by directory descriptors, refusing strata-discard-unsafe for a linked strata folder or a tree deeper than 32 before removing anything) done, see the commit; S8d5 (the bff routes GET /api/strata/scan and POST /api/strata/prepare, engine, phase and shadow on the downloads rows, a llama.cpp row carrying engine "llama.cpp" with phase and shadow null; the scan JSON camelCase, rendered in the bff since core has no serde derive) done, see the commit; S8d6a (the web UI to start a prepare: the Add form's "Prepare for Strata, from llama.cpp" group and the llama.cpp model page's button, the scan card, the form and its refusals, brief 99.1 to 99.12) done, see the commit; S8d6b (the Strata prepare row in the Download panel: phase, cancel, discard, the discard-unsafe alert, failed with the manager's text, done via PrepareDone with the Open link and the configuration line, gone; brief 99.13 to 99.22) done, see the commit; S8d8, the manager and bff part (a delete with files of a llama.cpp model profile keeps every file a Strata model profile names, shard by shard, named back in `kept` / the bff's `strataKept`; an unreadable Strata pool refuses and removes nothing; PROTOCOL 21) done, see the commit; S8d8a (the download job row's `source`: the canonical id of the llama.cpp model profile a Strata prepare started from, null on a llama.cpp row; PROTOCOL 22) done, see the commit; S8d8b (the web UI's offer to delete the llama.cpp copy, brief 99b) done; the designer's open questions for S8d8: the scan carrying the models folder's free space, and the job row carrying its source llama.cpp profile id; open from S8d4: the refusal's "removes nothing" holds for what pass one saw, not against another account writing in strata between the passes; one folder's names are read into memory whole; the drawn views in docs/architecture/ need the /run folder (docs); and S8d3's job uses the same parent and helpers; a test pin for the sticky exemption (a root-owned 1777 component accepted, a foreign-owned one refused, in production mode) needs a root-owned sticky directory the test user can reach (/tmp itself); brief 98c names a `strata-b` fixture, the UX check uses the stub's `strpack=empty` instead; fe/ux/stub.py's 98b.8 comment sits above strata_model_doc, not strata_doc; the UX stub has no PUT for strata-edge (brief 98b section 5: a 200 and a 422 state, and a two-backends state showing field-error-choose); the stub has no Strata model profile yet (S7wc's states); S10 pins the not-on-this-os refusal of a strata/ write (unreachable on Linux, ARCHITECTURE.md (8) decision 9); and the test hygiene's rest: the Manager's own reads and writes of the engine folders go through the handed folders (see the commits); the render pass too (its resolvers and writers, see the commit); the save check, create, remove, the drift read's pair and the re-key copy too (see the commit); still on the production folders: service.rs 8603, 8626, 9485, 12358, 12375, windows/entry.rs 429, manager.rs 650 and 1419 (the run-instance launcher, covered by the launch e2e), instance_cfg's other callers, the `applied` file and the state folder (the state root by design: a seam pin of a verb that clears them is an isolated phase with redirect_for_tests), the sites in manager.rs, strata_scan.rs, remove_files.rs, gateway.rs, download.rs, and observer/mod.rs:167, the manager's writes of Strata's pools, ARCHITECTURE.md "Strata as the second engine" (8), before the web UI slices S7wa to S7wd of briefs 98 to 98d, the bff routes first; S7a the gateway's Strata rows and S7b the journal unit by engine done, see the commits), S8d Strata's model files (user, 2026-12-16: before the switch of :8580; designed in ARCHITECTURE.md "Strata as the second engine" (7): prepared once per model build when the model is first added to a Strata instance profile, through `strata install` in control mode as private-ai into <ModelsDir>/strata/, a second kind of the download job; slices S8d1 to S8d8, S8d3 after the manager can write Strata's pool and Shadows; S8d8 offers to delete the llama.cpp shard the trunk view replaces; S8d7, the real prepare on the node, about 40 GB written, needs the user's go-ahead), S10 Windows. S1 to S8 run nothing on the GPUs. The user's open decisions are listed in the design.
-
-- Decided: the manager writes and launches Strata's own run config and profile (`strata serve` /
-  `strata runtime start --profile`), not `strata.conf` + `strata-start`; the first milestone runs and
-  configures (start, stop, restart; server and model keys read and saved through the manager and the web
-  UI); the Strata serving :8580 stays untouched until the user decides the switch (a separate go-ahead). One
-  Strata server holds one model, set at start (no router, no models preset).
-- First the architect's design: the engine abstraction in the manager, the run config and profile as the
-  instance's files, identities and the API key, packaging or a found install. Input: a read-only inventory of
-  Strata 0.1.60.1's parameters at `build/linux/strata-params.md` (local, not committed, mappings partly
-  guessed); open there: the engine's own flag list (its `--help` was not run), the JSON-only run-config keys,
-  health and props endpoints.
-- Also (user, 2026-11-17): bring Strata's build scripts from `/mnt/data/git/strata-framework` (`00` to `04`,
-  `.sh` and `.ps1`: the newest Strata release tag, llama.cpp at the commit Strata pins, the engine per
-  backend `hip|cuda`, the Terminal; `strata-framework-<backend>` `.deb`/`.rpm`; `/opt/strata-<backend>`) into
-  xtask, and split every phase by three product arguments: `llama.cpp`, `strata` and `pai` (today's
-  `framework`). The design decides the backend argument, the package names, Strata's licence in the packages
-  and the fate of the strata-framework repo.
-
-- SH2 (architect 2026-12-18, from each shape program's usage text, `strings -n 6`; no start yet): no hy4 or
-  inkling2 instance can start: `render_run` always sends `--pack`, which `strata-hy4` and `strata-inkling` refuse
-  as unknown, as they refuse most other flags. Coordinator's calls (overnight, user to review): each shape takes
-  only its program's keys and any other key is refused when saved, never dropped silently; no `--engram` key until
-  a start shows it is needed. Slices:
-  - SH2a (done, see the commit): the render and the model profile saves take only each shape's keys and `kv`
-    values; q4_lite renders `arch = qwen4exp_q4_lite`.
-  - SH2b done (see the commit); the `--vision FILE` form is read from the shape programs' usage text, unverified
-    until a start.
-  - SH2c done (see the commit); unverified: the Terminal's HIP launcher allows only fp16 and fp8 for inkling2
-    while `shape_kv` (the page's one source) also takes `auto`.
-  - Unverified until a start: which tokenizer serve reads for hy4 and inkling2; whether hy4 needs `--engram`.
-  - SH2d done (see the commit); its reviewer's optional pins left: a hy4 import with only its own keys reaches the
-    create; an unknown shape folder holding `strata` is refused; a default-shape import with kv fp8 is refused at
-    the import now.
-  - Known limit of SH2a: a configuration's save (`strata_cfg.rs` `entry_values`) cannot see the model's shape, so a
-    configuration key or `kv` the shape does not take is refused at the start (render), not at the save; SH2c's page
-    offers only the shape's keys, which closes it for the web UI.
-
-- SE (security, 2026-12-18): SE1 to SE5 done (see the commit): a configuration entry's values are judged by
-  `checks::model_value_text` on both engines and a second `display-name` is refused; SE6 done (see the commit):
-  Strata server profile values take the same rule, and an import's empty `allowed_hosts` writes no line. Optional pin: a llama.cpp entry
-  with `;` (the arm's second half; SE5 pins the rule on Strata's).
-- DM notes left (DM1 to DM6 done, see the commits): fe/src/PrepareDone.tsx's fallback label reads a Shadow's
-  entry id as a model id (dead while a done row carries `shadow_name`); `crates/app/src/bench/sweep.rs`
-  `place_of` not checked against Shadows with their own ids (DM2's reviewer).
-
-**13d. Hardware monitoring, metrics and log consultation** (user, 2026-11-21): the live view and history
-chart of the node's hardware and the log screen are built in part (the node page, the node history, the
-observer, LV1 to LV7). Decisions that still bind: the manager's own sampler in
-`pai-hwmon`, an in-memory 1 s ring and RRD-style history tiers in SQLite (5s:1h, 20s:4h, 2m:24h, 15m:7d,
-1h:30d, configurable in `manager.ini`), an SSE stream through the bff; every `pai` member reads instance
-logs; the disk card follows the default models folder only; logs stay on each host (journal on Linux,
-instance log files on Windows), read on demand. Not now: an OTLP export and a central log collector (OTLP,
-Fluent Bit on the nodes, VictoriaLogs behind the director; ARCHITECTURE.md 13d). Not rechecked whether the
-slices 1 to 4 are all closed.
+**13d. Hardware monitoring, metrics and log consultation** (user, 2026-11-21): built (ARCHITECTURE.md 13d, LV and M1 to M8). Decisions that
+still bind: every `pai` member reads instance logs; the disk card follows the default models folder only; logs stay on each host, read on
+demand. Not now: an OTLP export and a central log collector.
 
 **14. The router (R11's gateway)**: one OpenAI-compatible endpoint, a service of its own, with
 authentication, sending each request to the instance serving the model asked for, across instances and later
@@ -619,31 +528,15 @@ option B) are built. Rulings (user, 2026-12-03 unless noted):
   prompt or reply text, nor a key. No time field where the record goes to the journal (it stamps it); a log
   file (Windows) carries the time. The design decides the format, the place and the rotation.
 
-Open work:
+Open work (rechecked 2026-12-23; GW1 to GW5, the metrics, the keepalive and the page are built and in use on this node):
 
-- GW4's real run on the node (chat and embeddings through one address) and GW4m's first scrape after the next
-  deploy. GW4m's low leftovers: `failovers_total`'s HELP says answered though it counts a second backend
-  tried; `in_flight` has no 0 series for a backend never chosen; the scrape renders under the table lock; no
-  test of a retried stream cancelled or of a model gone from the answer mid-request.
-- GW5's leftovers: reword `Affinity::get`'s doc comment; the cap drops the oldest inserted key, as
-  ARCHITECTURE.md says, not the least recently used (the architect may revisit). The core's purge removes
-  `gateway-keys.ini`.
-- GW5e: at the 4096 cap an evicted held entry can leave a later request's hold decremented by the older slot (one stickiness miss,
-  accepted, no generation counter).
-- GQ7d, the docs of the keepalive (GQ7a and GQ7b are documented in `crates/README.md`); the Windows keepalive
-  (`SIO_KEEPALIVE_VALS`, `TCP_KEEPCNT` from 1703) is type-checked only until GW8.
-- GW6 (the two keys, `pai instance group` and `gateway-start`, the `Switcher`, `EngineSync`), GW7 (the
-  gateway obeys; the stream's keep-alive, the log fields; then the real run on this node with `llm` and a
-  second LLM in one group, the user's go-ahead), GW8 (Windows: service, file log, MSI, the pipe's SDDL for
-  its SID; type-checked, then CI), GW9 (options and tags: trusted proxies in the manager's record,
-  `tag:<tag>` and `tags` in the list), GW10 (the web UI: keys, groups, the start mark, the gateway's state,
-  designer's brief first); the slices' Done-whens are in ARCHITECTURE.md. Not rechecked whether any of
-  GW6 to GW7 is started.
-- The designer's final web review of 2026-12-12 listed small slices (the node history's times row inside
-  `.node-history-plot` with one fixed label-column width; the log screen's filter hint back inside
-  `.logs-filter` below 45em; charts in one grid row starting their plots at the same y; at least `--space-2`
-  between the axis-label column and the plot, whose column must fit the widest label, such as 131072 MiB).
-  The commit 286dd3c9 built much of that web work; not rechecked which of these remain.
+- A Strata server that also serves an image model would still list it with its text engine dead, and read as up; no key of ours
+  renders one today. The dead-engine fallback was tested against a stub, not a real crash.
+- GW6 (the two keys, `pai instance group` and `gateway-start`, the `Switcher`, `EngineSync`) and GW7 (the gateway obeys; the stream's
+  keep-alive, the log fields), not started; their real run on this node, with `llm` and a second LLM in one group, needs the
+  user's go-ahead. GW8 (Windows: service, file log, MSI, the pipe's SDDL, the keepalive), GW9 (trusted proxies, `tag:<tag>`), GW10
+  (the page's groups and start mark, a designer's brief first). The slices' Done-whens are in ARCHITECTURE.md.
+- Accepted: at the affinity's 4096 cap the oldest inserted key goes, and an evicted held entry can cost one stickiness miss.
 - The benchmark portal: slices not yet written.
 
 ### 15. A minimal install image with the manager (last)

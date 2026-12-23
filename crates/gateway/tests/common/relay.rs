@@ -94,6 +94,7 @@ pub struct Upstream {
     /// Set by `stop`: the listener is closed.
     stopped: Arc<std::sync::atomic::AtomicBool>,
     script: Arc<Mutex<Script>>,
+    listing: Arc<Mutex<String>>,
     seen: Arc<Mutex<Vec<Seen>>>,
     /// Notified (one permit) each time a `Hang` or a `Stream` sees the gateway close.
     pub gone: Arc<Notify>,
@@ -114,17 +115,17 @@ impl Upstream {
         let script = Arc::new(Mutex::new(script));
         let seen = Arc::new(Mutex::new(Vec::new()));
         let gone = Arc::new(Notify::new());
-        let listing = listing_of(models, status);
+        let listing = Arc::new(Mutex::new(listing_of(models, status)));
         let probes = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let stopped = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let (s, v, g) = (script.clone(), seen.clone(), gone.clone());
-        let p = probes.clone();
+        let (p, served) = (probes.clone(), listing.clone());
         let task = tokio::spawn(async move {
             loop {
                 let Ok((socket, _)) = listener.accept().await else {
                     return;
                 };
-                let (s, v, g, l, p) = (s.clone(), v.clone(), g.clone(), listing.clone(), p.clone());
+                let (s, v, g, l, p) = (s.clone(), v.clone(), g.clone(), served.clone(), p.clone());
                 tokio::spawn(async move { serve_conn(socket, s, v, g, l, p).await });
             }
         });
@@ -133,6 +134,7 @@ impl Upstream {
             probes,
             stopped,
             script,
+            listing,
             seen,
             gone,
             task,
@@ -141,6 +143,11 @@ impl Upstream {
 
     pub fn set(&self, script: Script) {
         *self.script.lock().unwrap() = script;
+    }
+
+    /// The body `GET /v1/models` answers from now on.
+    pub fn set_listing(&self, body: &str) {
+        *self.listing.lock().unwrap() = body.to_string();
     }
 
     pub fn seen(&self) -> Vec<Seen> {
@@ -272,14 +279,14 @@ async fn serve_conn(
     script: Arc<Mutex<Script>>,
     seen: Arc<Mutex<Vec<Seen>>>,
     gone: Arc<Notify>,
-    listing: String,
+    listing: Arc<Mutex<String>>,
     probes: Arc<std::sync::atomic::AtomicUsize>,
 ) {
     let Some(request) = read_request(&mut socket).await else {
         return;
     };
     if request.path == "/v1/models" {
-        let body = listing.into_bytes();
+        let body = listing.lock().unwrap().clone().into_bytes();
         let head = head_bytes(
             200,
             &[("Content-Type".into(), "application/json".into())],

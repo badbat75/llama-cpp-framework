@@ -1,7 +1,9 @@
 //! Which backend serves a request (ARCHITECTURE.md, "Balancing"): the healthy
 //! backends that serve the name under one profile; the model loaded or sleeping
 //! first, then loading, then the rest; the fewest requests in flight; then the one
-//! served longest ago, then the name. What a backend has in
+//! served longest ago, then the name. When no healthy backend serves the name, a
+//! Strata backend that lists nothing and is configured for it, so that the request
+//! starts its engine again. What a backend has in
 //! flight is counted by a [`Slot`], released when it is dropped.
 
 use std::net::SocketAddr;
@@ -119,6 +121,18 @@ impl Shared {
                 Some((backend, profile.profile.as_str()))
             })
             .collect();
+        // The fallback: only with no healthy backend, and never one already tried.
+        if serving.is_empty() {
+            serving = answer
+                .backends
+                .iter()
+                .filter(|backend| table.answers_empty(backend) && !tried.contains(&backend.name))
+                .filter_map(|backend| {
+                    let profile = backend.models.iter().find(|m| m.name == model)?;
+                    Some((backend, profile.profile.as_str()))
+                })
+                .collect();
+        }
         serving.sort_by(|a, b| a.0.name.cmp(&b.0.name));
         // One name on two profiles is one profile's: the first backend by name decides.
         let Some(&(_, first)) = serving.first() else {
