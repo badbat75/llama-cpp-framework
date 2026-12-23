@@ -118,3 +118,4 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
 - A figure two processes share is read by one and told to the other in the call they already make, so a change needs no restart.
 - When a time limit becomes a setting, check that raising it cannot revive entries already expired but not yet swept.
 - Before designing a channel from the gateway to the observer, consider the gateway's journal line: the observer already reads that journal, and a cursor saved with the figures counts each line exactly once across restarts.
+- Before designing a before/after comparison, run it on stretches where nothing changed: the noise decides what is worth storing. Before calling a speed difference a change of measure, compare answers of like tokens read and like context.

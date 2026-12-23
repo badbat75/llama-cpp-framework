@@ -4848,7 +4848,7 @@ unknown bff account is refused everything, as today.
 
 **Can wait**: the director's gateways on other machines, the engine's own queue (`/slots`).
 
-### The history of the engines' speeds, and the live charts (SH, `PLAN.md` step 53, user 2026-12-23): designed 2026-12-23; SH1 and SH2 (7020b09d), SH3 (6feac0af), SH5 (9e3acd44), SH4 and SH7 (2026-12-23) built, the rest not
+### The history of the engines' speeds, and the live charts (SH, `PLAN.md` step 53, user 2026-12-23): designed 2026-12-23; SH1 and SH2 (7020b09d), SH3 (6feac0af), SH5 (9e3acd44), SH4, SH7, SH8 and SH9 (2026-12-23) built; SH6 not done, SH10 designed
 
 The user: keep over time the tokens per second of prefill and of generation, for each configuration, engine and instance; in the gateway's view one chart of each
 per configuration, the last 5 minutes with a point every 5 s; a click opens the history. This is the data; the designer draws it.
@@ -5025,7 +5025,7 @@ the refused configuration in the third.
 
 A client can write nothing here: a request's text reaches the line only as its user agent, inside a JSON string of a field nobody reads.
 
-**(9) The past (SH9)**: approved by the user, designed and built 2026-12-23, not yet run on the node's store. One run of a program of the repository puts the answers before the first line with `config` into the same tables. Nothing new is installed, and the page does not change.
+**(9) The past (SH9)**: approved by the user, designed and built 2026-12-23. Run on this node with `--write` on 2026-12-23 at 22:10 for three of the four ties of the table below (`17bb7add`, `0de0c63e`, `ff9d9a4a`); `5742ca71` (Qwen4) waits for the user, and would be a second run. One run of a program of the repository puts the answers before the first line with `config` into the same tables. Nothing new is installed, and the page does not change.
 
 What the journals hold (this node, read only, 2026-12-23; keys, tokens, secrets and bearers filtered out; not a benchmark, no campaign):
 
@@ -5088,6 +5088,55 @@ Worth one small slice, no more: 17 days at most, thin for the two configurations
 - **A lost store** is rebuilt by the observer from the lines with `config` alone; the past would need this run again, while the journals last.
 - **Trust**: no new boundary. It reads what the observer's account may read and writes what it owns. Text a client can influence reaches it only as numbers and as a served name, compared and never run; an engine line counts only when the journal's own `_SYSTEMD_UNIT` is the tied instance's. Whatever does not parse is skipped.
 
+**(10) Before and after a change (SH10)**: approved by the user 2026-12-23, designed the same day, not built. Beside each change in the list: the average speed of prefill and of generation, and the average length of the conversations, before it and after it.
+
+**What was measured first** (this node, read only, 2026-12-23; the engine's own `slot print_timing` lines of `llama.cpp@e3c2f44b` from 6 December, two models, runs of one process, so nothing had changed; groups of N answers in a row, compared two by two within a run; not a benchmark, no campaign):
+
+| Difference between two groups with the same settings | Generation: half the pairs / 9 in 10 stay under | Prefill |
+| --- | --- | --- |
+| 5 answers each | 16 % / 55 % | 44 % / 162 % |
+| 20 | 17 % / 51 % | 28 % / 92 % |
+| 100 | 16 % / 35 % | 9 % / 43 % |
+| 100, the same pairs compared at like length (bands of context, each twice the one before) | 17 % / 34 % | 8 % / 42 % |
+
+(Differences are 100 times the natural logarithm of the ratio.) So with no change at all an average moves by a sixth as a matter of course, and the length is only a small part of why. What the rest is was not established (answers side by side in the slots and the drafts' luck are guesses). The page must not turn a difference into a judgement.
+
+**(a) Where the figures come from**
+
+| Option | Verdict |
+| --- | --- |
+| The rows of `speeds`, summed on each side of the change | Nothing new stored, but wrong at the edge: a mark is the **end** of the first answer after the change, and that answer's work, spread over the time it took, lies before it. Every step the edge touches must be left out, and steps widen with age: after a week a stretch under an hour, after 30 days any two changes of one day, have no figures left. The same change would say something else each month |
+| **One more row of sums for each row of `speed_marks` (chosen)** | Exact: each answer's line names the settings and the version it ran with, so nothing has to be split. The figures stay the same whatever the range and the age, and the read is one small row a mark. Costs one table |
+| Those sums in bands of length, for a comparison at like length | Refused on the measurement above: it does not bring two equal stretches nearer. The stored steps could give it only roughly, and need not |
+
+- **`speed_spans`** (`DATA-MODEL.md`): the sums of the answers given under the values of one row of `speed_marks`, in the same transaction as the cursor, so no answer is lost or counted twice.
+- **Which answers**: those whose line carries `settings`, with usable timings. The sums are those of `pai_core::speeds::spread` added up, so they equal the steps'. An answer whose line does not say its settings is in the charts and in no stretch: it could be of either side.
+
+**(b) The stretch of each side: all the answers from the change before to this one, and from this one to the next**, or to now. Not cut at the range shown and with no cap: a cap would drop answers from a figure that already moves too much. The newest change's `after` grows as answers come.
+
+- A row that is no change (a value first known, SH7) does not cut a stretch: its sums join the row before.
+- **Settings and version changed at once** are two marks of one time with the same two sides: one event.
+- **Changes minutes apart** each have their own sides, so the stretch between them has few answers and says so. Changes with no answer between them are one mark already (SH7). Comparing over several changes at once can wait: it would credit one with the work of another.
+- **Per instance**: a mark's sides are of its own instance, also where the chart is of all.
+
+**(c) When it says nothing.** A side with fewer than **20** answers gives its count and no figure. 20 is a preference, not a guarantee of anything: under it the prefill averages differ by a third and more on nothing. A phase with no work is `null`, as everywhere.
+
+**(d) The lengths** are given on both sides, not corrected, as in (3). The page says, once, that a longer conversation is slower and that averages move by themselves; it shows **no percentage, no arrow, no colour of better or worse**. A true measure of a change is `pai bench run`.
+
+**(e) The wire** (additive, no version bump). Each of `marks` gains `before` and `after`:
+
+```json
+{"t": 1798036101, "instance": "0f902a3d", "kind": "settings", "version": null,
+ "before": {"answers": 412, "prefill": {"rate": 790.2, "context": 40100}, "generation": {"rate": 43.1, "context": 39000}},
+ "after": {"answers": 7, "prefill": null, "generation": null}}
+```
+
+- `rate` and `context` as in `average`. The rule of 20 is the observer's, in one place. A side whose sums are not held is `null` whole (nothing is known), unlike `answers: 7` (too few).
+- **An older observer** sends neither, and the bff's rebuild makes them `null`; **an older bff** leaves them out. The page takes absent as `null` and shows the change as today. An older observer on a newer store leaves the table alone: the answers it counts are in no stretch, which makes the later figures ones of fewer answers, not false ones.
+- **Cost**: the read looks up one row for each mark, on the connection it has; about 200 bytes more a mark in a frame of at most 1 MiB. The minute's commit writes one row more for each series that worked.
+- **What starts when**: the sums begin at SH10's install, so the first change after it has a `before` of the answers since then. Installed soon, nothing is missing: at 21:46 of 2026-12-23 the store held no change yet, only the two starting points. The recovered past (9) names no settings and is in no stretch: a `before` never reaches into it. Not rebuilt from the journal; only a lost store is, as before.
+- **Trust**: no new crossing. The same lines, the same reader, the same bounds: the rows go with their mark (366 days) and their series (128).
+
 **Slices**, each test first. SH1 and SH2 first and soon: the record starts with them.
 - **SH1, the configuration's id on the wire** (`pai-core` `client.rs`; `pai-manager` `manager/gateway.rs`, `manager.rs` `StrataServing`). Done when: two instances of one instance profile answer the same `config`, one model in two profiles two; a renamed Shadow keeps it; Strata's row has it; an answer without it still parses.
 - **SH2, the line** (`pai-gateway` `state.rs`, `line.rs`, `log.rs`, `lib.rs` for the routes' `config`; `pai-bff` `gateway_routes.rs`). Done when, with a fake engine: an answer's five timings and `config` are in its line, streamed or not; `usage` alone gives `config` and no timing; `5.0`, `-3` and a negative `_ms` are absent; a Shadow renamed while its answer runs keeps its id; the line holds no new text; `/metrics` unchanged.
@@ -5105,9 +5154,15 @@ Worth one small slice, no more: 17 days at most, thin for the two configurations
   is the new id at once; an `applied` of three lines whose pair stands gives `config` and `settings` and no version, and one whose pair moved gives none; a `[*]` key marks, one
   the section sets again does not, nor does the port; no instance reads "restart pending" because of the upgrade; the first, second and last for Strata too.
 - **SH8, the page** (`fe`), after the designer's brief: the live charts after SH5, the window after SH4.
-- **SH9, the past** (approved by the user, 2026-12-23; (9); built, not yet run) (`crates/manager/examples/recover-speeds.rs` with its tests, `crates/manager/Cargo.toml`). Done when, on given journal lines and a store in a temporary directory: a llama.cpp answer and its gateway line give the sums the observer makes of the same answer's line with `config`; two engine lines for one gateway line, or two gateway lines for one, give none;
+- **SH9, the past** (approved by the user, 2026-12-23; (9); built, and run on this node 2026-12-23 at 22:10 for three of the four ties) (`crates/manager/examples/recover-speeds.rs` with its tests, `crates/manager/Cargo.toml`). Done when, on given journal lines and a store in a temporary directory: a llama.cpp answer and its gateway line give the sums the observer makes of the same answer's line with `config`; two engine lines for one gateway line, or two gateway lines for one, give none;
   an answer with no gateway line counts before the gateway's moment and not after; Strata gives generation with its context, and no prefill or cached token; an answer after the cut, before its tie's time, under no tie, cancelled or in error is left out and listed; the model follows a child's restart on another port; a second `--write` changes no row; the day of the cut holds both parts; without `--write` the file is untouched; the copy is there before the first write, and one already there stops the run;
   a store another process holds beyond the wait is left as it was; cursor and marks are the same after. Then on this node: the dry run read against the table of (9), `--write`, and the page shows it with the observer never restarted.
+- **SH10, before and after a change** (approved by the user, 2026-12-23; (10)). Two parts, the first before the designer's brief is needed, and soon: the sums start with it.
+  - **SH10a, the sums and the wire** (`pai-manager` `observer/speeds.rs`, `store.rs`, `history.rs`; `pai-bff` `gateway_speeds.rs`, whose lists of kept fields must name the new ones). Done when: 20 answers that read 100 tokens in 1 s, then a change and 20 that read 100 in 2 s, give a prefill of 100 and 50 t/s, also where all 40 fall in one step and the first after the change began before `t`; the lengths are weighted by time; 19 answers give `answers: 19` and no figure;
+    three changes give the middle stretch as `after` of the first and `before` of the second; both kinds at once have equal sides; a version first known does not cut a stretch; a line without `settings` is in the charts and in no side; the sides are the same at `1h` and `1y` and after the steps have expired; two instances keep their own; a batch that brings no new value adds to the stretch the store holds, across a restart of the observer;
+    a failed commit counts nothing twice; a store of today opens with everything kept and `null` sides; rows go with their mark and their series; the bff passes both sides, and `null` when the observer sends none.
+  - **SH10b, the page** (`fe`), after the designer's addition to brief 136. Done when the list shows both sides as briefed, and an answer without the fields gives today's list.
+  - **For the designer**: how the six figures and two counts of a change are laid out, down to 320 px; two marks of one time and instance as one row; the words for too few answers, for a side not known and for a phase with no work; that `after` of the newest change is still growing; that a stretch goes to the neighbouring change, which may lie outside the range; the one sentence of (d), and where it stands beside `speeds-length-note`. Not open: no judgement of better or worse.
 - Docs with SH4 and SH5: `crates/README.md` "The observer" and "The gateway", `crates/bff/README.md`, `fe/briefs/api-contract.md`, the routes of `docs/architecture/system.html`.
 
 **Can wait**: traffic that goes round the gateway, speeds in `pai`, drafts' acceptance over time, the whole card's throughput.
