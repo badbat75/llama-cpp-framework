@@ -451,7 +451,9 @@ test('DB108a.10: a refusal on a ticked field marks the box, not the disabled sel
   await within(groupOf(main, label)).findByText(text)
   expect(boxIn(main, label).checked, 'still ticked').toBe(true)
   errorUnder(boxIn(main, label), text)
-  expect(document.activeElement, 'focus on the box').toBe(boxIn(main, label))
+  await waitFor(() =>
+    expect(document.activeElement, 'focus on the box').toBe(boxIn(main, label)),
+  )
   expect(
     selectIn(main, label).getAttribute('aria-invalid'),
     'the disabled select carries no mark',
@@ -714,7 +716,7 @@ test('DB108a.10 (Strata): a refusal on a ticked Answer room marks the box, not t
   await within(groupOf(main, ROOM)).findByText(text)
   expect(boxIn(main, ROOM).checked).toBe(true)
   errorUnder(boxIn(main, ROOM), text)
-  expect(document.activeElement).toBe(boxIn(main, ROOM))
+  await waitFor(() => expect(document.activeElement).toBe(boxIn(main, ROOM)))
   expect(selectIn(main, ROOM).getAttribute('aria-invalid')).toBeNull()
 })
 

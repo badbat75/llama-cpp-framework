@@ -381,7 +381,9 @@ test.each(BAD)(
     await within(main).findByText(en('save-invalid'))
     const el = box(main, c.label)
     expectError(el, c.error, c.label)
-    expect(document.activeElement, `focus on ${c.label}`).toBe(el)
+    await waitFor(() =>
+      expect(document.activeElement, `focus on ${c.label}`).toBe(el),
+    )
     expectAlert(main, en('save-invalid'))
     expect(bff.to('PUT', PUT), 'nothing sent').toHaveLength(0)
   },
@@ -396,8 +398,10 @@ test('2h.165: two float keys fail, so the focus goes to the first of them in DOM
   const temp = box(main, TEMP)
   expectError(temp, DECIMAL, TEMP)
   expectError(box(main, TOPP), DECIMAL, TOPP)
-  expect(document.activeElement, 'focus on the first failing control').toBe(
-    temp,
+  await waitFor(() =>
+    expect(document.activeElement, 'focus on the first failing control').toBe(
+      temp,
+    ),
   )
   expectAlert(main, en('save-invalid'))
   expect(bff.to('PUT', PUT), 'nothing sent').toHaveLength(0)

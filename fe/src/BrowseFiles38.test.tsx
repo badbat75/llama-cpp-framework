@@ -441,7 +441,7 @@ for (const h of HOSTS) {
     const signIn = within(root).getByRole('button', {
       name: en('session-sign-in'),
     })
-    expect(document.activeElement).toBe(signIn)
+    await waitFor(() => expect(document.activeElement).toBe(signIn))
   })
 
   test(`38 B.11: the ${h.name} Enter in Filter submits neither the dialog nor the host form`, async () => {

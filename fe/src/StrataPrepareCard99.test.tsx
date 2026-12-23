@@ -2,7 +2,13 @@
 // prepare card, read before one button: the scan, the builds, what Strata found,
 // what is missing, the two switches, what will be written, the name and where it
 // goes. The start and its refusals are in StrataPrepareStart99.test.tsx. Names: `99 99.n:`.
-import { act, cleanup, fireEvent, within } from '@testing-library/react'
+import {
+  act,
+  cleanup,
+  fireEvent,
+  within,
+  waitFor,
+} from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { deferred, en, stubDialog } from './test/bff.ts'
 import {
@@ -76,7 +82,7 @@ test('99 99.3: from the Add form the focus stays on the select while the card op
   select.focus()
   fireEvent.change(select, { target: { value: LLAMA } })
   await within(main).findByText(en('prepare-scanned', 'Qwen 3 27B'))
-  expect(document.activeElement).toBe(select)
+  await waitFor(() => expect(document.activeElement).toBe(select))
 })
 
 test('99 99.3: a read in flight is dropped when the choice changes: its old answer is not drawn', async () => {

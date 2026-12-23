@@ -27,6 +27,7 @@ import {
   render,
   screen,
   within,
+  waitFor,
 } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import App from './App.tsx'
@@ -742,8 +743,10 @@ test('16 17f2.6: a 204 closes the form, puts the focus on the pencil, reads the 
     within(main).queryByRole('form', { name: en('instance-name-label') }),
     'the form closed',
   ).toBeNull()
-  expect(document.activeElement, 'the focus is on the pencil').toBe(
-    pencil(main),
+  await waitFor(() =>
+    expect(document.activeElement, 'the focus is on the pencil').toBe(
+      pencil(main),
+    ),
   )
   expect(status.getAttribute('role'), 'the line is a status').toBe('status')
   expect(
@@ -898,7 +901,9 @@ for (const [what, answer, text] of [
       box.getAttribute('aria-describedby'),
       'the field is described by the error',
     ).toContain(error.id)
-    expect(document.activeElement, 'the focus is in the field').toBe(box)
+    await waitFor(() =>
+      expect(document.activeElement, 'the focus is in the field').toBe(box),
+    )
     expect(
       within(main).queryByRole('form', { name: en('instance-name-label') }),
       'the form stays open',

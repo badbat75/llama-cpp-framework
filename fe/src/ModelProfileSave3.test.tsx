@@ -241,7 +241,9 @@ test('2h.142: a 422 on Pooling marks Pooling with its text, moves focus to it on
   const pooling = selectOf(main, POOLING)
   expectError(pooling, text, 'Pooling')
   // Focus moves to the control, once the error is rendered.
-  expect(document.activeElement, 'focus on Pooling').toBe(pooling)
+  await waitFor(() =>
+    expect(document.activeElement, 'focus on Pooling').toBe(pooling),
+  )
   expectAlert(main, en('save-refused', text), 'Pooling refused')
   // The edit and the unsaved state stay (30a).
   expect(selectOf(main, MODE).value, 'the edit stays').toBe('false')
@@ -283,7 +285,9 @@ test('2h.142 (150): a 422 with no field marks the field of the fallback table, a
   await within(main).findByText(en('save-refused', text))
   const pooling = selectOf(main, POOLING)
   expectError(pooling, text, 'Pooling (no field member)')
-  expect(document.activeElement, 'focus on Pooling').toBe(pooling)
+  await waitFor(() =>
+    expect(document.activeElement, 'focus on Pooling').toBe(pooling),
+  )
   expectAlert(main, en('save-refused', text), 'the args[0] fallback')
 })
 
@@ -302,7 +306,9 @@ test('2h.142: the field of the reply wins over the fallback table: it marks and 
   const mode = selectOf(main, MODE)
   expectError(mode, text, 'Embedding mode (the reply names it)')
   expectNoError(selectOf(main, POOLING), 'Pooling (args[0], the fallback)')
-  expect(document.activeElement, 'focus on Embedding mode').toBe(mode)
+  await waitFor(() =>
+    expect(document.activeElement, 'focus on Embedding mode').toBe(mode),
+  )
   expectAlert(main, en('save-refused', text), 'the reply field wins')
 })
 

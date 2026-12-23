@@ -223,7 +223,9 @@ test('22 C.4: Create with Name empty shows field-error-required under Name, mark
   expect(described(name), 'Name is described by its error').toContain(
     en('field-error-required'),
   )
-  expect(document.activeElement, 'the focus moves to Name').toBe(name)
+  await waitFor(() =>
+    expect(document.activeElement, 'the focus moves to Name').toBe(name),
+  )
   expect(within(form).queryAllByRole('alert'), 'no alert').toHaveLength(0)
   expect(posts(bff), 'nothing is sent').toHaveLength(0)
   expect(main).toBeTruthy()
@@ -261,7 +263,11 @@ test('22 C.4 (28 V2e.2): a Name is sent as typed, whatever its characters or the
       'true',
     )
     expect(described(name), `${what}: Name is described by it`).toContain(text)
-    expect(document.activeElement, `${what}: the focus is on Name`).toBe(name)
+    await waitFor(() =>
+      expect(document.activeElement, `${what}: the focus is on Name`).toBe(
+        name,
+      ),
+    )
     expect(
       within(form).queryAllByRole('alert'),
       `${what}: no alert`,
@@ -349,7 +355,9 @@ test('22 C.4: a file choice with no pick shows field-error-pick-file under Model
     'true',
   )
   expect(described(select), 'the select is described by it').toContain(text)
-  expect(document.activeElement, 'the focus is on the select').toBe(select)
+  await waitFor(() =>
+    expect(document.activeElement, 'the focus is on the select').toBe(select),
+  )
   expect(posts(bff), 'nothing is sent').toHaveLength(0)
 })
 
@@ -368,10 +376,12 @@ test('22 C.4: the checks run in their order, so an empty Name and no pick mark b
   ).toBeTruthy()
   expect(name.getAttribute('aria-invalid'), 'Name is marked').toBe('true')
   expect(box.getAttribute('aria-invalid'), 'Model file is marked').toBe('true')
-  expect(
-    document.activeElement,
-    'the focus is on the first invalid field',
-  ).toBe(name)
+  await waitFor(() =>
+    expect(
+      document.activeElement,
+      'the focus is on the first invalid field',
+    ).toBe(name),
+  )
   expect(posts(bff), 'nothing is sent').toHaveLength(0)
 })
 
@@ -399,7 +409,9 @@ test('22 C.4 (the reviewer, 22C1 G1): a picked file path holding ; or # shows fi
       'true',
     )
     expect(described(box), `Model file is described by it`).toContain(text)
-    expect(document.activeElement, 'the focus is on Model file').toBe(box)
+    await waitFor(() =>
+      expect(document.activeElement, 'the focus is on Model file').toBe(box),
+    )
     expect(
       posts(bff),
       `nothing is sent for a path holding ${mark}`,
@@ -457,7 +469,9 @@ test('22 C.5: a valid file form sends POST /api/profiles/model with the trimmed 
     level: 1,
     name: 'New-Model',
   })
-  expect(document.activeElement, '22 C.5a: its h1 takes the focus').toBe(h1)
+  await waitFor(() =>
+    expect(document.activeElement, '22 C.5a: its h1 takes the focus').toBe(h1),
+  )
   expect(
     main.querySelector('.restart-offer'),
     '22 C.5a: a new profile is off, so no restart offer follows',
@@ -514,7 +528,11 @@ test('22 C.6: a 422 with field id, field from, field model and a 409 model-profi
       'true',
     )
     expect(described(name), 'field id: Name is described by it').toContain(text)
-    expect(document.activeElement, 'field id: the focus is on Name').toBe(name)
+    await waitFor(() =>
+      expect(document.activeElement, 'field id: the focus is on Name').toBe(
+        name,
+      ),
+    )
     expect(
       within(form).queryAllByRole('alert'),
       'field id: not the alert',
@@ -611,7 +629,9 @@ test('22 C.6: a 422 with field id, field from, field model and a 409 model-profi
       'true',
     )
     expect(described(name), '409: Name is described by it').toContain(text)
-    expect(document.activeElement, '409: the focus is on Name').toBe(name)
+    await waitFor(() =>
+      expect(document.activeElement, '409: the focus is on Name').toBe(name),
+    )
     expect(
       within(form).queryAllByRole('alert'),
       '409: not the alert',

@@ -615,7 +615,9 @@ test.each(BAD_MARKERS)(
     await within(main).findByText(en('save-invalid'))
     const el = inputOf(main, MSG)
     expectError(el, MARKERS, `Budget message ${text}`)
-    expect(document.activeElement, 'focus on Budget message').toBe(el)
+    await waitFor(() =>
+      expect(document.activeElement, 'focus on Budget message').toBe(el),
+    )
     expectAlert(main, en('save-invalid'))
     expect(bff.to('PUT', PUT), 'nothing sent').toHaveLength(0)
   },
@@ -722,7 +724,9 @@ test.each(NUMBERS)(
     await within(main).findByText(en('save-invalid'))
     const el = inputOf(main, c.label)
     expectError(el, WHOLE, c.label)
-    expect(document.activeElement, `focus on ${c.label}`).toBe(el)
+    await waitFor(() =>
+      expect(document.activeElement, `focus on ${c.label}`).toBe(el),
+    )
     expectAlert(main, en('save-invalid'))
     expect(bff.to('PUT', PUT), 'nothing sent').toHaveLength(0)
   },

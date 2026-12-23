@@ -463,10 +463,12 @@ test('26.13: the field shows with a pool of the one it runs: the select holds th
   const sel = (await within(s).findByRole('combobox', {
     name: words('instance-profile-switch-label'),
   })) as HTMLSelectElement
-  expect(
-    sel.selectedOptions[0]?.textContent,
-    'the one in use is selected',
-  ).toBe('Default profile')
+  await waitFor(() =>
+    expect(
+      sel.selectedOptions[0]?.textContent,
+      'the one in use is selected',
+    ).toBe('Default profile'),
+  )
   expect(sel.options, 'one option').toHaveLength(1)
   expect(
     within(s)
@@ -503,8 +505,10 @@ test('26.13: the switch sends PUT .../profile with the chosen id alone, and on t
   ).toEqual({ instanceProfile: 'coder' })
   // 28 V2b.3: the sentence names the profile by its name.
   const sentence = words('instance-profile-switched', 'Coder profile')
-  expect(text(sectionStatus(s)), 'the status says the switch is done').toBe(
-    sentence,
+  await waitFor(() =>
+    expect(text(sectionStatus(s)), 'the status says the switch is done').toBe(
+      sentence,
+    ),
   )
   expect(
     profileSelect(s).selectedOptions[0]?.textContent,
@@ -565,8 +569,9 @@ test('26.13: the refusals go in the section alert by their own words and the sec
     choose(profileSelect(s), 'coder')
     press(profileButton(s))
     await waitFor(() => expect(sentPut(bff, PROFILE_PUT)).toHaveLength(1))
-    await flushTasks(6)
-    expect(text(alertOf(s, sentence)), sentence).toBe(sentence)
+    await waitFor(() =>
+      expect(text(alertOf(s, sentence)), sentence).toBe(sentence),
+    )
     expect(
       within(s)
         .getByRole('link', { name: words('instance-profile-open') })
@@ -583,8 +588,7 @@ test('26.13: the refusals go in the section alert by their own words and the sec
   choose(profileSelect(s), 'coder')
   press(profileButton(s))
   await waitFor(() => expect(sentPut(signed.bff, PROFILE_PUT)).toHaveLength(1))
-  await flushTasks(6)
-  press(within(s).getByRole('button', { name: en('session-sign-in') }))
+  press(await within(s).findByRole('button', { name: en('session-sign-in') }))
   await screen.findByRole('dialog', { name: en('signin-title') })
 })
 

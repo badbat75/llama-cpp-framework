@@ -323,6 +323,26 @@ test('66b-r3.3: after a 5xx the Gateway section Save is focused and scrolled int
   expect(spy.mock.contexts).toContain(save)
 })
 
+test('66b-r3.3: after a network failure the Gateway section Save is focused and scrolled into view', async () => {
+  await openGateway({
+    settingsPut: () => Promise.reject(new TypeError('Failed to fetch')),
+  })
+  fireEvent.change(gw.getByRole('textbox', { name: en('settings-port') }), {
+    target: { value: '23611' },
+  })
+  const spy = spyScroll()
+  fireEvent.click(
+    gw.getByRole('button', { name: en('settings-gateway-settings-save') }),
+  )
+  await gw.findByText(en('request-failed'))
+  const save = gw.getByRole('button', {
+    name: en('settings-gateway-settings-save'),
+  })
+  await waitFor(() => expect(document.activeElement).toBe(save))
+  expect(spy).toHaveBeenCalledWith(nearest)
+  expect(spy.mock.contexts).toContain(save)
+})
+
 test('66b-r3.3: a refusal that names a field scrolls no Save into view', async () => {
   await open({
     settingsPut: () =>

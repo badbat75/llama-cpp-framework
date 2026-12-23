@@ -362,7 +362,9 @@ test.each(['abc', '-1', '1.5', '1e3'])(
     expect(described(el), "the error is the field's description").toContain(
       words('field-error-number-min', '0'),
     )
-    expect(document.activeElement, 'focus on the cache').toBe(el)
+    await waitFor(() =>
+      expect(document.activeElement, 'focus on the cache').toBe(el),
+    )
     expect(
       within(main).getByText(words('save-invalid')).closest('[role="alert"]'),
       'save-invalid is in the alert',

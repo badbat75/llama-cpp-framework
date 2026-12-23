@@ -492,8 +492,10 @@ test.each(['x', '1e3', '-1', '0,5', '1 2', '+1', '1.2.3', '.'])(
     fireEvent.click(saveButton(main))
     await within(gpuFieldset(main)).findByText(incomplete)
     expect(bff.to('PUT', ENTRY), `GD2.6: ${bad}: nothing sent`).toHaveLength(0)
-    expect(document.activeElement, `GD2.6: ${bad}: focus on the field`).toBe(
-      weightOf(main, 'CUDA0'),
+    await waitFor(() =>
+      expect(document.activeElement, `GD2.6: ${bad}: focus on the field`).toBe(
+        weightOf(main, 'CUDA0'),
+      ),
     )
   },
 )

@@ -545,10 +545,13 @@ test('26.2: the Used by cell lists the instances that run the profile, comma-sep
     links.map((a) => a.getAttribute('href')),
     'one link per instance, in the reply order',
   ).toEqual(['#/instances/box-a', '#/instances/box-b'])
-  expect(
-    links.map((a) => text(a)),
-    'each link is named by the instance name (D4.37)',
-  ).toEqual(['Box', 'Box'])
+  // The names are the instance list's, a read the table does not wait for.
+  await waitFor(() =>
+    expect(
+      links.map((a) => text(a)),
+      'each link is named by the instance name (D4.37)',
+    ).toEqual(['Box', 'Box']),
+  )
   expect(text(used), 'the cell reads the names comma-separated').toContain(
     'Box, Box',
   )
@@ -1137,7 +1140,9 @@ test('26.2: a bad escape in the id of the route (#/profiles/instance/%zz) is the
     level: 1,
     name: en('not-found'),
   })
-  expect(document.activeElement, 'the not-found h1 takes the focus').toBe(h1)
+  await waitFor(() =>
+    expect(document.activeElement, 'the not-found h1 takes the focus').toBe(h1),
+  )
   expect(
     bff.calls.filter((c) => c.path.startsWith('/api/profiles/instance/')),
     'a name no read can answer is never read',

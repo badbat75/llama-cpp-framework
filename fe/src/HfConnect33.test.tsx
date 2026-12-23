@@ -640,8 +640,10 @@ test('33 E2.4: after the press the focus goes to the panel h3 and the status say
   await within(s).findByRole('group', { name: en('hf-wait-title') })
   const h3 = within(panelOf(s)).getByRole('heading', { level: 3 })
   expect(h3.getAttribute('tabindex')).toBe('-1')
-  expect(document.activeElement, 'the focus on the h3').toBe(h3)
-  expect(statusOf(s).textContent).toBe(en('hf-waiting'))
+  await waitFor(() =>
+    expect(document.activeElement, 'the focus on the h3').toBe(h3),
+  )
+  await waitFor(() => expect(statusOf(s).textContent).toBe(en('hf-waiting')))
 })
 
 test('33 E2.4: the panel tab order is the link, then Copy code, then Cancel', async () => {

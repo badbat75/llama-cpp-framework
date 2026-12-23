@@ -459,8 +459,10 @@ test('98 98d.2: a 422 naming a row shows its text under the row, aria-invalid, a
   const text = en('api-strata-gpu-list', 'abc')
   await within(main).findByText(text)
   errorUnder(textOf(main, 'prefill'), text)
-  expect(document.activeElement, 'focus on the control').toBe(
-    textOf(main, 'prefill'),
+  await waitFor(() =>
+    expect(document.activeElement, 'focus on the control').toBe(
+      textOf(main, 'prefill'),
+    ),
   )
 })
 

@@ -341,7 +341,7 @@ test('28 V2d.4: the line after the title row says the model name is saved, in a 
   fireEvent.keyDown(box, { key: 'Enter' })
   const line = await within(main).findByText(s('profile-name-saved', NEW_NAME))
   expect(line.closest('[role="status"]')).not.toBeNull()
-  expect(document.activeElement).toBe(pencil(main))
+  await waitFor(() => expect(document.activeElement).toBe(pencil(main)))
 })
 
 // ── 28 V2d.5: the refusals ──────────────────────────────────────────────
@@ -368,7 +368,7 @@ for (const [what, answer, text] of [
     const shown = await within(main).findByText(text())
     expect(describedBy(box)).toContain(shown)
     expect(box.getAttribute('aria-invalid')).toBe('true')
-    expect(document.activeElement).toBe(box)
+    await waitFor(() => expect(document.activeElement).toBe(box))
   })
 }
 

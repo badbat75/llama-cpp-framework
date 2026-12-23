@@ -236,7 +236,7 @@ test('22 E.5: the file choice with no file picked says field-error-pick-file at 
   await within(body()).findByText(en('field-error-pick-file'))
   expect(body().hasAttribute('hidden'), 'the card opened').toBe(false)
   expect(fileBox().getAttribute('aria-invalid')).toBe('true')
-  expect(document.activeElement).toBe(fileBox())
+  await waitFor(() => expect(document.activeElement).toBe(fileBox()))
   expect(puts(bff)).toHaveLength(0)
 })
 

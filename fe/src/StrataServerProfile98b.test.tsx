@@ -10,6 +10,7 @@ import {
   render,
   screen,
   within,
+  waitFor,
 } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import App from './App.tsx'
@@ -342,7 +343,7 @@ test('98 98b.3: with two builds and none chosen, Save is refused on the client: 
     en('field-error-choose'),
   )
   errorUnder(backend, en('field-error-choose'))
-  expect(document.activeElement).toBe(backend)
+  await waitFor(() => expect(document.activeElement).toBe(backend))
   expect(bff.to('PUT', PUT), 'nothing sent').toHaveLength(0)
 })
 
@@ -364,7 +365,11 @@ test('98 98b.3: the manager strata-backend-unset shows under the Backend select'
   const text = en('api-strata-backend-unset', 'hip', 'cuda')
   await within(row(main, 'strata-server-backend')).findByText(text)
   errorUnder(selectOf(main, 'strata-server-backend'), text)
-  expect(document.activeElement).toBe(selectOf(main, 'strata-server-backend'))
+  await waitFor(() =>
+    expect(document.activeElement).toBe(
+      selectOf(main, 'strata-server-backend'),
+    ),
+  )
 })
 
 // ── 98b.4: a manager refusal on a row ───────────────────────────────────
@@ -384,7 +389,7 @@ test('98 98b.4: a 422 naming a row shows its text under the row, aria-invalid, a
   const text = en('api-not-whole-number-in-range', 'Parallel', '6', '1', '4')
   await within(row(main, 'strata-server-parallel')).findByText(text)
   errorUnder(parallel, text)
-  expect(document.activeElement).toBe(parallel)
+  await waitFor(() => expect(document.activeElement).toBe(parallel))
 })
 
 test('98 98b.4: after a refusal the draft stays, and the other rows are untouched', async () => {
@@ -625,7 +630,7 @@ test('98 98b.4: a 422 not-one-of on AnswerRoom shows under that row, aria-invali
   const text = en('api-not-one-of', 'AnswerRoom', 'maybe', 'on, off')
   await within(row(main, 'strata-server-answer-room')).findByText(text)
   errorUnder(select, text)
-  expect(document.activeElement).toBe(select)
+  await waitFor(() => expect(document.activeElement).toBe(select))
 })
 
 // ── 98b.9: the section heading, the card title and the intro ───────────

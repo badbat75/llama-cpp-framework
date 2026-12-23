@@ -276,7 +276,9 @@ test.each(BAD_JSON)(
     await within(main).findByText(en('save-invalid'))
     const el = input(main, KWARGS)
     expectError(el, JSONOBJ, `chat kwargs ${text}`)
-    expect(document.activeElement, 'focus on Chat kwargs').toBe(el)
+    await waitFor(() =>
+      expect(document.activeElement, 'focus on Chat kwargs').toBe(el),
+    )
     expectAlert(main, en('save-invalid'))
     expect(bff.to('PUT', PUT), 'nothing sent').toHaveLength(0)
   },
@@ -296,7 +298,9 @@ test.each(BAD_MARKERS)(
     const el = input(main, KWARGS)
     expectError(el, MARKERS, `chat kwargs ${text}`)
     expect(described(el), 'not the JSON message').not.toContain(JSONOBJ)
-    expect(document.activeElement, 'focus on Chat kwargs').toBe(el)
+    await waitFor(() =>
+      expect(document.activeElement, 'focus on Chat kwargs').toBe(el),
+    )
     expect(bff.to('PUT', PUT), 'nothing sent').toHaveLength(0)
   },
 )

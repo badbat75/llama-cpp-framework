@@ -518,7 +518,7 @@ test.each([
     const message = en('field-error-number', String(F[n].min), String(F[n].max))
     await within(field(n)).findByText(message)
     expect(input(n).getAttribute('aria-invalid')).toBe('true')
-    expect(document.activeElement, 'focus').toBe(input(n))
+    await waitFor(() => expect(document.activeElement, 'focus').toBe(input(n)))
     expect(await gw.findByText(en('save-invalid'))).toBeTruthy()
     expect(puts(bff)).toHaveLength(0)
   },
@@ -545,7 +545,9 @@ test('68 GQ.6: every error is marked at once and the focus goes to the first in 
   await within(field('queueLength')).findByText(
     en('field-error-number', '0', '4096'),
   )
-  expect(document.activeElement, 'the Port comes first').toBe(port())
+  await waitFor(() =>
+    expect(document.activeElement, 'the Port comes first').toBe(port()),
+  )
 })
 
 // ── GQ.7: saving and saved ──────────────────────────────────────────────
@@ -639,7 +641,7 @@ test.each(FIELDS)(
     for (const other of FIELDS) set(other.name, String(other.def + 1))
     clickSave()
     await within(field(f.name)).findByText(en('api-other', 'gateway-refused'))
-    expect(document.activeElement).toBe(input(f.name))
+    await waitFor(() => expect(document.activeElement).toBe(input(f.name)))
     for (const other of FIELDS)
       expect(input(other.name).value, other.name).toBe(String(other.def + 1))
     expect(puts(bff)).toHaveLength(1)
@@ -660,7 +662,7 @@ test.each(FIELDS)(
     set(f.name, String(f.min + 1))
     clickSave()
     await within(field(f.name)).findByText(en(f.refusal, '99999'))
-    expect(document.activeElement).toBe(input(f.name))
+    await waitFor(() => expect(document.activeElement).toBe(input(f.name)))
   },
 )
 
@@ -725,8 +727,10 @@ test('68 GQ.9: a figure the user edited that changed elsewhere shows the clash l
       )
     ).getAttribute('role'),
   ).toBe('alert')
-  expect(document.activeElement, 'first clashing control').toBe(
-    input('inFlight'),
+  await waitFor(() =>
+    expect(document.activeElement, 'first clashing control').toBe(
+      input('inFlight'),
+    ),
   )
   fireEvent.click(use)
   expect(input('inFlight').value).toBe('64')

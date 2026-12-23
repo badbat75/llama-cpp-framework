@@ -624,7 +624,9 @@ test('DB108e.4b: a refusal on a ticked words row marks and focuses the box, neve
   const box = boxIn(groupsOf(main, r)[0]!)
   expect(box.checked, 'still ticked').toBe(true)
   expect(box.getAttribute('aria-invalid'), 'the box is marked').toBe('true')
-  expect(document.activeElement, 'focus on the box').toBe(box)
+  await waitFor(() =>
+    expect(document.activeElement, 'focus on the box').toBe(box),
+  )
   expect(spanIn(groupsOf(main, r)[0]!)?.hasAttribute('aria-invalid')).toBe(
     false,
   )

@@ -311,7 +311,7 @@ test('SH2c.8: Save is refused on the page while a marked row holds a value: no r
   expect(bff.to('PUT', MODEL_PATH), 'no request').toHaveLength(0)
   const pack = textOf(main, M.pack)
   expect(pack.getAttribute('aria-invalid')).toBe('true')
-  expect(document.activeElement).toBe(pack)
+  await waitFor(() => expect(document.activeElement).toBe(pack))
 })
 
 test('SH2c.8, SH2c.11: clearing the marked rows lets Save send, with their removal and only the changes', async () => {
@@ -352,7 +352,7 @@ test('SH2c.10: a 422 strata-shape-key on a model profile shows the alert and mar
   await within(main).findByText(en('api-strata-shape-key', 'pack', 'q4_lite'))
   const pack = textOf(main, M.pack)
   expect(pack.getAttribute('aria-invalid')).toBe('true')
-  expect(document.activeElement).toBe(pack)
+  await waitFor(() => expect(document.activeElement).toBe(pack))
 })
 
 test('SH2c.10: a 422 strata-shape-key for a key with no row on the page marks the Shape row', async () => {
@@ -373,7 +373,7 @@ test('SH2c.10: a 422 strata-shape-key for a key with no row on the page marks th
   )
   const select = selectOf(main, M.shape)
   expect(select.getAttribute('aria-invalid')).toBe('true')
-  expect(document.activeElement).toBe(select)
+  await waitFor(() => expect(document.activeElement).toBe(select))
 })
 
 // ── The configuration page ──────────────────────────────────────────────
@@ -671,14 +671,14 @@ test('SH2c.8: the configuration refuses Save on a held kv the shape does not tak
   expect(bff.to('PUT', ENTRY_PATH), 'no request').toHaveLength(0)
   const select = selectOf(main, C.kv)
   expect(select.getAttribute('aria-invalid')).toBe('true')
-  expect(document.activeElement).toBe(select)
+  await waitFor(() => expect(document.activeElement).toBe(select))
   choose(select, 'q8')
   fireEvent.click(saveButton(main))
   await within(main).findByText(en('api-strata-shape-key', 'prefill', 'hy4'))
   expect(bff.to('PUT', ENTRY_PATH), 'still no request').toHaveLength(0)
   const prefill = textOf(main, C.prefill)
   expect(prefill.getAttribute('aria-invalid')).toBe('true')
-  expect(document.activeElement).toBe(prefill)
+  await waitFor(() => expect(document.activeElement).toBe(prefill))
 })
 
 test('SH2c.8, SH2c.11: once the marked rows are cleared Save sends the changes and the removal, and no key the page did not touch', async () => {
@@ -751,7 +751,7 @@ test('SH2c.10: a 422 strata-shape-key on a configuration shows the alert and mar
   )
   const prefill = textOf(main, C.prefill)
   expect(prefill.getAttribute('aria-invalid')).toBe('true')
-  expect(document.activeElement).toBe(prefill)
+  await waitFor(() => expect(document.activeElement).toBe(prefill))
 })
 
 test('SH2c.10: a strata-shape-key for a key with no row on the configuration is the intro alert alone, marking no control', async () => {
@@ -792,7 +792,7 @@ test('SH2c.10: a 422 strata-kv-value marks and focuses the KV cache format row',
   await within(main).findByText(en('api-strata-kv-value', 'int4', 'q4_lite'))
   const select = selectOf(main, C.kv)
   expect(select.getAttribute('aria-invalid')).toBe('true')
-  expect(document.activeElement).toBe(select)
+  await waitFor(() => expect(document.activeElement).toBe(select))
 })
 
 // ── Review additions: SH2c.4a, .12 to .15 ───────────────────────────────
@@ -1044,7 +1044,7 @@ test('SH2c.4a, SH2c.10: a 422 strata-shape-key naming a row in a folded card ope
   expect(expanded(main, 'strata-model-speculation')).toBe('true')
   const spec = textOf(main, M.spec)
   expect(spec.getAttribute('aria-invalid')).toBe('true')
-  expect(document.activeElement).toBe(spec)
+  await waitFor(() => expect(document.activeElement).toBe(spec))
 })
 
 test('SH2c.4a, SH2c.8: the configuration refuses Save with a held adapt-every in the card the user folded: the card opens again and the focus lands on the marked control', async () => {

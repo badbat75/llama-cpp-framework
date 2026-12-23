@@ -64,7 +64,7 @@ test('1a.11: an empty user name and password send nothing and mark the user name
     .split(/\s+/)
     .map((id) => document.getElementById(id))
   expect(described.some((el) => el !== null && el.contains(error))).toBe(true)
-  expect(document.activeElement).toBe(username)
+  await waitFor(() => expect(document.activeElement).toBe(username))
   const passwordError = within(main).getByText(en('signin-empty-password'))
   expect(password.getAttribute('aria-invalid')).toBe('true')
   // Each error under its own field.
@@ -86,7 +86,7 @@ test('1a.11: an empty password sends nothing and marks the password', async () =
     .split(/\s+/)
     .map((id) => document.getElementById(id))
   expect(described.some((el) => el !== null && el.contains(error))).toBe(true)
-  expect(document.activeElement).toBe(password)
+  await waitFor(() => expect(document.activeElement).toBe(password))
   expect(within(main).queryByText(en('signin-empty-username'))).toBeNull()
   expect(username.getAttribute('aria-invalid')).not.toBe('true')
   expect(bff.to('POST', '/api/session')).toHaveLength(0)
@@ -299,7 +299,7 @@ test('1a.14b, 36: in the session-ended sign-in dialog the refusal shows inside i
     expect(screen.getByRole('dialog', { name: en('signin-title') })).toBe(d)
     expect(pass.value).toBe('')
     expect(user.value).toBe('bob')
-    expect(document.activeElement).toBe(user)
+    await waitFor(() => expect(document.activeElement).toBe(user))
     // The page keeps its edit.
     expect(port.value).toBe('17')
     // Cancel closes the dialog.

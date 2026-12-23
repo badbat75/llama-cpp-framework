@@ -183,7 +183,7 @@ test('112 SA112.8: with several builds the status stays prepare-scanned-many, an
   const second = within(main)
     .getAllByRole('radio')
     .find((r) => r.closest('label')?.textContent?.includes('Qwen 3 8B'))!
-  expect(document.activeElement).toBe(second)
+  await waitFor(() => expect(document.activeElement).toBe(second))
   // Picking the outside build takes it away again.
   const first = within(main)
     .getAllByRole('radio')
@@ -194,7 +194,7 @@ test('112 SA112.8: with several builds the status stays prepare-scanned-many, an
   expect(
     within(main).queryByRole('button', { name: en('prepare-start') }),
   ).toBeNull()
-  expect(document.activeElement).toBe(first)
+  await waitFor(() => expect(document.activeElement).toBe(first))
 })
 
 test("112 SA112.6 (guard): a build with missing files keeps today's card: prepare-scanned, prepare-custom, the missing notice", async () => {

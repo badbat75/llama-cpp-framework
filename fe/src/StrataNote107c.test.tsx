@@ -215,13 +215,13 @@ test('107 107.19: with llama.cpp checked the note is absent; Strata and back it 
   expect(within(form).queryByText(NOTE()), 'absent at open').toBeNull()
   press(radio('Strata'))
   await within(form).findByText(NOTE())
-  expect(document.activeElement).toBe(radio('Strata'))
+  await waitFor(() => expect(document.activeElement).toBe(radio('Strata')))
   press(radio('llama.cpp'))
   await waitFor(() => expect(within(form).queryByText(NOTE())).toBeNull())
   expect(document.activeElement).toBe(radio('llama.cpp'))
   press(radio('Strata'))
   await within(form).findByText(NOTE())
-  expect(document.activeElement).toBe(radio('Strata'))
+  await waitFor(() => expect(document.activeElement).toBe(radio('Strata')))
 })
 
 test('107 107.17: the note takes the whole control row and wraps anywhere (CSS read as text)', () => {

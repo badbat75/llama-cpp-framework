@@ -433,8 +433,10 @@ test('48.4: a 202 closes the form as Cancel does, moves the focus to the Downloa
   expect(heading.getAttribute('tabindex'), 'the heading takes the focus').toBe(
     '-1',
   )
-  expect(document.activeElement, 'the focus is on the panel heading').toBe(
-    heading,
+  await waitFor(() =>
+    expect(document.activeElement, 'the focus is on the panel heading').toBe(
+      heading,
+    ),
   )
   expect(window.location.hash, 'the page does not navigate').toBe(hash)
   expect(creates(bff), 'no profile create').toHaveLength(0)
@@ -456,7 +458,9 @@ test('48.5: 409 model-profile-name-taken marks the Name field with its words, fo
   const nameBox = boxIn(form, en('model-profile-name'))
   await within(form).findByText(en('api-model-profile-name-taken', NAME))
   expect(nameBox.getAttribute('aria-invalid'), 'marked invalid').toBe('true')
-  expect(document.activeElement, 'the focus is on Name').toBe(nameBox)
+  await waitFor(() =>
+    expect(document.activeElement, 'the focus is on Name').toBe(nameBox),
+  )
   expect(nameBox.value, 'the typed name is kept').toBe(NAME)
   expect(
     within(main).queryByRole('form', { name: en('model-profiles-new-title') }),
@@ -477,7 +481,9 @@ test('48.5: 422 invalid-model-profile-id marks the Name field with its words and
   const nameBox = boxIn(form, en('model-profile-name'))
   await within(form).findByText(en('api-invalid-model-profile-id', NAME))
   expect(nameBox.getAttribute('aria-invalid'), 'marked invalid').toBe('true')
-  expect(document.activeElement, 'the focus is on Name').toBe(nameBox)
+  await waitFor(() =>
+    expect(document.activeElement, 'the focus is on Name').toBe(nameBox),
+  )
 })
 
 // ── 48.6: busy ───────────────────────────────────────────────────────────

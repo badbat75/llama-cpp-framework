@@ -321,7 +321,7 @@ test('115 CT115.6: the focus stays on the + after the scroll (83.1)', async () =
   await within(main).findByRole('form', {
     name: en('instance-profile-models-add-title'),
   })
-  expect(document.activeElement).toBe(plus)
+  await waitFor(() => expect(document.activeElement).toBe(plus))
 })
 
 test('115 CT115.6: no later change of the open form scrolls again (the names arriving, a read settling)', async () => {

@@ -897,7 +897,11 @@ test('33 E1.10: a 504 whose re-read shows no account closes the confirm and drop
   expect(sec.querySelector('[role="group"]'), 'no confirm').toBeNull()
   // The focus was in the confirm when it closed: it went to the h2 (33 E1.11)
   // and the connected read leaves it there.
-  expect(document.activeElement, 'the focus is on the h2').toBe(headingOf(sec))
+  await waitFor(() =>
+    expect(document.activeElement, 'the focus is on the h2').toBe(
+      headingOf(sec),
+    ),
+  )
 })
 
 test("33 E1.10: the page's Read again that shows no account closes an open confirm, the focus goes to the h2; a later connected read leaves it there", async () => {
@@ -946,10 +950,12 @@ test('33 E1.11: when the confirm closes with the focus inside it, the focus goes
     within(group).getByRole('button', { name: en('hf-disconnect') }),
   )
   await within(group).findByText(en('hf-disconnecting'))
-  expect(
-    sec.contains(document.activeElement),
-    'the focus is inside the confirm',
-  ).toBe(true)
+  await waitFor(() =>
+    expect(
+      sec.contains(document.activeElement),
+      'the focus is inside the confirm',
+    ).toBe(true),
+  )
   d.resolve(reply(504, { key: 'client-timeout', args: [] }))
   await findText(sec, en('hf-none'))
   await waitFor(() =>

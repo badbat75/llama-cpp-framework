@@ -216,7 +216,7 @@ test('28 V2b.2: Read again after a read that names the profile moves the focus t
     level: 1,
     name: SERVER_NAME,
   })
-  expect(document.activeElement).toBe(h1)
+  await waitFor(() => expect(document.activeElement).toBe(h1))
 })
 
 test('28 V2b.4: Delete is aria-disabled for a profile whose name cannot be read, and its aria-describedby resolves to names-failed', async () => {
@@ -285,16 +285,17 @@ test('28 V2b.1: while the first read runs the h1 is the server profile heading, 
   const { main } = open(SERVER_HASH, {
     serverProfile: () => pending.promise,
   })
-  await within(main).findByRole('heading', {
+  const h1 = await within(main).findByRole('heading', {
     level: 1,
     name: en('server-profile-heading'),
   })
-  const focused = document.activeElement
+  // The arrival focus is an effect: it has landed before the name arrives.
+  await waitFor(() => expect(document.activeElement).toBe(h1))
   await act(async () => {
     pending.resolve(reply(200, serverDoc()))
   })
   await within(main).findByRole('heading', { level: 1, name: SERVER_NAME })
-  expect(document.activeElement).toBe(focused)
+  expect(document.activeElement).toBe(h1)
 })
 
 test('28 V2b.1: a name on the page itself wins over the names the store holds', async () => {

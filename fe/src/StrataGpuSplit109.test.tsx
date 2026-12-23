@@ -1136,7 +1136,7 @@ test('109 SG109.15: a 422 on gpu marks and focuses the first checkbox', async ()
   await within(main).findByText(en('api-strata-gpu-list', 'x'))
   const first = gpuRows(main)[0]!.querySelector('input')!
   expect(first.getAttribute('aria-invalid')).toBe('true')
-  expect(document.activeElement).toBe(first)
+  await waitFor(() => expect(document.activeElement).toBe(first))
 })
 
 test('109 SG109.15: a 422 on layer-split marks and focuses the first slider', async () => {

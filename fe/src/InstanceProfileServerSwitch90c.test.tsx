@@ -760,8 +760,10 @@ test('90.5 (refusal, field): a refusal naming the field keeps the choice, puts i
   expect(switchSelect(s).value, 'the choice is kept').toBe('fast')
   expect(off(switchButton(s)), 'the button stays on').toBe(false)
   expect(switchSelect(s).getAttribute('aria-invalid')).toBe('true')
-  expect(document.activeElement, 'the focus moves to the select').toBe(
-    switchSelect(s),
+  await waitFor(() =>
+    expect(document.activeElement, 'the focus moves to the select').toBe(
+      switchSelect(s),
+    ),
   )
 })
 

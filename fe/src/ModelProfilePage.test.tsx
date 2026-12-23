@@ -610,7 +610,9 @@ test('2d.58, 2d.63, 2d.67: after sign-in the model profile page is read, once, w
   const h1 = await heading1(main, ID)
   await waitFor(() => expect(document.activeElement).toBe(h1))
   expect(h1.getAttribute('tabindex')).toBe('-1')
-  expect(document.title).toBe(en('page-title', ID))
+  // The focus may already be on the h1 before its text is the id: the title
+  // effect of the renamed heading is waited for on its own.
+  await waitFor(() => expect(document.title).toBe(en('page-title', ID)))
   expect(window.location.hash).toBe(HASH)
   // The page sends its read from an effect that runs after the render the h1
   // appears in, so the count is read once the app is quiet.

@@ -418,8 +418,10 @@ test('22 C.4: a Hugging Face choice with no quant picked shows field-error-pick-
       `${what}: the field is marked`,
     ).toBe('true')
     expect(described(box), `${what}: described by it`).toContain(expected)
-    expect(document.activeElement, `${what}: the focus is on the field`).toBe(
-      box,
+    await waitFor(() =>
+      expect(document.activeElement, `${what}: the focus is on the field`).toBe(
+        box,
+      ),
     )
     expect(
       boxIn(form, en('model-profile-name')).getAttribute('aria-invalid'),
@@ -453,10 +455,12 @@ test('22 C.7: a sign-in after a Create 401 returns the focus to Create, also whe
   // The listing's 401: Sign in, signed in, the focus on Show quants (22 P.10).
   await within(form).findByText(en('session-ended-retry'))
   await signInDialog(form)
-  expect(
-    document.activeElement,
-    'the listing sign-in: the focus on Show quants',
-  ).toBe(button)
+  await waitFor(() =>
+    expect(
+      document.activeElement,
+      'the listing sign-in: the focus on Show quants',
+    ).toBe(button),
+  )
   // The listing read again, a quant picked, the create sent, and 401.
   press(button)
   await waitFor(() => expect(quantRadios(form).length).toBe(HF_FILES.length))
@@ -527,10 +531,12 @@ test('22 C.7: a listing 401 never signed in, then a Create 401 signed in, return
   expect(hfReads(bff), 'the listing was read twice').toHaveLength(2)
   expect(posts(bff), 'the create was sent once').toHaveLength(1)
   await signInDialog(form)
-  expect(
-    document.activeElement,
-    'the create sign-in: the focus on Create',
-  ).toBe(create)
+  await waitFor(() =>
+    expect(
+      document.activeElement,
+      'the create sign-in: the focus on Create',
+    ).toBe(create),
+  )
   expect(posts(bff), 'nothing is sent again').toHaveLength(1)
 })
 

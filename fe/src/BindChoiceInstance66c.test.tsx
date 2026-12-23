@@ -262,7 +262,7 @@ test('66c 2.2: Dynamic unticked with an empty port shows field-error-required on
   type(port(), '')
   press(save())
   await address.findByText(en('field-error-required'))
-  expect(document.activeElement, 'focus').toBe(port())
+  await waitFor(() => expect(document.activeElement, 'focus').toBe(port()))
   expect(port().getAttribute('aria-invalid')).toBe('true')
   expect(puts(bff)).toHaveLength(0)
 })
@@ -274,7 +274,7 @@ test.each(['80a', '0', '65536'])(
     type(port(), bad)
     press(save())
     await address.findByText(en('field-error-port'))
-    expect(document.activeElement, 'focus').toBe(port())
+    await waitFor(() => expect(document.activeElement, 'focus').toBe(port()))
     expect(puts(bff)).toHaveLength(0)
   },
 )
@@ -284,7 +284,9 @@ test('66c 2.2: Only these with nothing ticked shows bind-error-none on the local
   click(box('localhost'))
   press(save())
   await address.findByText(en('bind-error-none'))
-  expect(document.activeElement, 'focus').toBe(box('localhost'))
+  await waitFor(() =>
+    expect(document.activeElement, 'focus').toBe(box('localhost')),
+  )
   expect(box('localhost').getAttribute('aria-invalid')).toBe('true')
   expect(puts(bff)).toHaveLength(0)
 })
@@ -347,7 +349,9 @@ test('66c BI.5: a running instance with the choice changed opens the restart gro
     name: en('instance-bind-restart-confirm'),
   })
   expect(verb.className, 'primary').toContain('primary')
-  expect(document.activeElement, 'focus on Cancel').toBe(cancelOf(g))
+  await waitFor(() =>
+    expect(document.activeElement, 'focus on Cancel').toBe(cancelOf(g)),
+  )
   expect(puts(bff)).toHaveLength(0)
 })
 
@@ -484,7 +488,9 @@ test('66c BI.8: a stopped instance with eno1 (public 2001:db8::7) ticked asks bi
   const g = groupOf(en('bind-public-question'))
   expect(within(g).getByText(en('bind-public-instance', '2001:db8::7')))
   expect(puts(bff)).toHaveLength(0)
-  expect(document.activeElement, 'focus on Cancel').toBe(cancelOf(g))
+  await waitFor(() =>
+    expect(document.activeElement, 'focus on Cancel').toBe(cancelOf(g)),
+  )
   click(within(g).getByRole('button', { name: en('bind-confirm-save') }))
   await waitFor(() => expect(puts(bff)).toHaveLength(1))
 })
@@ -528,7 +534,7 @@ async function refused(
 test('66c BI.9: bind-interface-unknown shows its text, marks and focuses the ticked box and reads the list again', async () => {
   const bff = await refused('bind-interface-unknown', ['eno1'])
   await address.findByText(en('api-bind-interface-unknown', 'eno1'))
-  expect(document.activeElement, 'focus').toBe(box('eno1'))
+  await waitFor(() => expect(document.activeElement, 'focus').toBe(box('eno1')))
   expect(box('eno1').getAttribute('aria-invalid')).toBe('true')
   await waitFor(() => expect(bff.to('GET', IFACES)).toHaveLength(2))
 })
@@ -536,7 +542,9 @@ test('66c BI.9: bind-interface-unknown shows its text, marks and focuses the tic
 test('66c BI.9: bind-no-address shows its text on the choice and reads the list again', async () => {
   const bff = await refused('bind-no-address')
   await address.findByText(en('api-bind-no-address'))
-  expect(document.activeElement, 'focus').toBe(box('localhost'))
+  await waitFor(() =>
+    expect(document.activeElement, 'focus').toBe(box('localhost')),
+  )
   await waitFor(() => expect(bff.to('GET', IFACES)).toHaveLength(2))
 })
 
@@ -551,7 +559,7 @@ test.each([
 test('66c BI.9: invalid-port shows field-error-port on the port input', async () => {
   await refused('invalid-port')
   await address.findByText(en('field-error-port'))
-  expect(document.activeElement, 'focus').toBe(port())
+  await waitFor(() => expect(document.activeElement, 'focus').toBe(port()))
   expect(port().getAttribute('aria-invalid')).toBe('true')
 })
 
@@ -564,7 +572,7 @@ test.each([
   async (key, args, status, text) => {
     await refused(key, [...args], status)
     await address.findByText(text)
-    expect(document.activeElement, 'focus').toBe(port())
+    await waitFor(() => expect(document.activeElement, 'focus').toBe(port()))
     expect(descOf(port())).toContain(text)
   },
 )
@@ -581,7 +589,7 @@ test('66c BI.9: no-free-port shows instance-bind-no-free-port with the range on 
   press(save())
   const text = en('instance-bind-no-free-port', '23620', '23699')
   await address.findByText(text)
-  expect(document.activeElement, 'focus').toBe(dynamic())
+  await waitFor(() => expect(document.activeElement, 'focus').toBe(dynamic()))
   expect(dynamic().getAttribute('aria-invalid')).toBe('true')
   expect(descOf(dynamic())).toContain(text)
 })
@@ -597,7 +605,7 @@ test('66c BI.9: engine-ports-invalid shows its api- text on the Dynamic box', as
   press(save())
   const text = en('api-engine-ports-invalid', 'x')
   await address.findByText(text)
-  expect(document.activeElement, 'focus').toBe(dynamic())
+  await waitFor(() => expect(document.activeElement, 'focus').toBe(dynamic()))
 })
 
 test('66c BI.9: stale-revision shows save-rebased in the section alert, reads the list again and keeps the edits', async () => {
@@ -652,7 +660,7 @@ test('66c BI.10: bind "" with hostname 0.0.0.0: no mode, the Notice instance-bin
   expect(port().value).toBe('8600')
   press(save())
   await address.findByText(en('bind-error-choose'))
-  expect(document.activeElement, 'focus').toBe(radio(ALL))
+  await waitFor(() => expect(document.activeElement, 'focus').toBe(radio(ALL)))
   expect(puts(bff)).toHaveLength(0)
 })
 

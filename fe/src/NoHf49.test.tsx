@@ -332,7 +332,7 @@ test('49.5: Save with no file picked sends nothing: the Model file field is mark
     alertTexts(main).some((a) => a.includes(en('save-invalid'))),
     'the bar alert',
   ).toBe(true)
-  expect(document.activeElement).toBe(modelBox())
+  await waitFor(() => expect(document.activeElement).toBe(modelBox()))
 })
 
 test('49.5: with a file picked the body holds model, hf-repo null and hf-file null when held', async () => {

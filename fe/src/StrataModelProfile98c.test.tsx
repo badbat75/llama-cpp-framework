@@ -10,6 +10,7 @@ import {
   render,
   screen,
   within,
+  waitFor,
 } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import App from './App.tsx'
@@ -416,7 +417,7 @@ test('98 98c.4: a 422 naming a path row shows its text under the row, aria-inval
   const text = en('api-strata-model-key-missing', 'pack')
   await within(row(main, 'strata-model-pack')).findByText(text)
   errorUnder(pack, text)
-  expect(document.activeElement).toBe(pack)
+  await waitFor(() => expect(document.activeElement).toBe(pack))
   expect(textOf(main, 'strata-model-arch').value, 'the draft stays').toBe(
     'qwen35moe',
   )
@@ -441,7 +442,7 @@ test('98 98c.4: a 422 on expert-profile-save names the two folders the manager a
   )
   await within(row(main, 'strata-model-expert-save')).findByText(text)
   errorUnder(save, text)
-  expect(document.activeElement).toBe(save)
+  await waitFor(() => expect(document.activeElement).toBe(save))
   expect(text, 'the text names the models folder').toContain('models folder')
   expect(text, 'the text names the state folder').toContain('state folder')
   expect(save.value).toBe('/etc/strata/experts.json')
@@ -594,7 +595,7 @@ test('98 98c.6: a 422 on a whole-number row shows its text under that row, aria-
   const text = en('api-not-whole-number-in-range', 'spec', '0', '1', '8')
   await within(row(main, 'strata-model-spec')).findByText(text)
   errorUnder(spec, text)
-  expect(document.activeElement).toBe(spec)
+  await waitFor(() => expect(document.activeElement).toBe(spec))
 })
 
 // ── 98c.6 and 98.10: the engine not installed ───────────────────────────

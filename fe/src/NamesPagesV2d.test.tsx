@@ -413,7 +413,7 @@ for (const kind of KINDS) {
     typeIn(box, PROFILE_NEW)
     fireEvent.keyDown(box, { key: 'Enter' })
     await within(main).findByText(s('profile-name-saved', PROFILE_NEW))
-    expect(document.activeElement).toBe(pencil(main))
+    await waitFor(() => expect(document.activeElement).toBe(pencil(main)))
   })
 
   test(`28 V2d.4: ${kind} profile: the names are read again after the save, so the store follows`, async () => {
@@ -462,7 +462,7 @@ for (const kind of KINDS) {
         described.some((id) => document.getElementById(id) === shown),
       ).toBe(true)
       expect(box.getAttribute('aria-invalid')).toBe('true')
-      expect(document.activeElement).toBe(box)
+      await waitFor(() => expect(document.activeElement).toBe(box))
       expect(box.value).toBe(SERVER_NEW)
     })
   }

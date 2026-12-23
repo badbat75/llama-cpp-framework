@@ -623,10 +623,12 @@ test('16 17b.9 (as 22 D4.11 amends it): after the 409 client-server-profile-in-u
     del.getAttribute('aria-disabled'),
     '22 D4.11: the delete stays switched off',
   ).toBe('true')
-  expect(
-    document.activeElement,
-    '22 D4.11: the focus moves to the Delete',
-  ).toBe(del)
+  await waitFor(() =>
+    expect(
+      document.activeElement,
+      '22 D4.11: the focus moves to the Delete',
+    ).toBe(del),
+  )
   expect(document.activeElement, 'the focus did not drop to body').not.toBe(
     document.body,
   )
@@ -676,7 +678,9 @@ test('16 17b.9: after the 404 client-no-server-profile and the read again, the s
   const gone = await within(main).findByText(en('server-profile-gone'))
   expect(gone.tagName, 'one paragraph').toBe('P')
   expect(gone.getAttribute('tabindex'), 'a place the focus can take').toBe('-1')
-  expect(document.activeElement, 'it has the focus').toBe(gone)
+  await waitFor(() =>
+    expect(document.activeElement, 'it has the focus').toBe(gone),
+  )
   expect(document.activeElement, 'the focus did not drop to body').not.toBe(
     document.body,
   )
@@ -755,7 +759,9 @@ test('16 17b.9: a 401 shows session-ended-retry with a Sign in after it in the g
   press(signIns[0]!)
   await screen.findByRole('dialog', { name: en('signin-title') })
   await signInInDialog('alice')
-  expect(document.activeElement, 'the focus is back on the verb').toBe(del)
+  await waitFor(() =>
+    expect(document.activeElement, 'the focus is back on the verb').toBe(del),
+  )
   expect(queryConfirm(main), 'the group is still open').not.toBeNull()
   expect(bff.to('DELETE', ROUTE), 'nothing is sent again').toHaveLength(1)
 })

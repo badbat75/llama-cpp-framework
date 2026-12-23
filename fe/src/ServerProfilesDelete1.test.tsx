@@ -24,6 +24,7 @@ import {
   render,
   screen,
   within,
+  waitFor,
 } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import App from './App.tsx'
@@ -716,10 +717,12 @@ test('22 D4.6: a 204 removes the profile’s row and the confirm row, the region
   await within(second.main).findByText(
     en('server-profiles-deleted', 'qwen-27b'),
   )
-  expect(
-    document.activeElement,
-    '22 D4.6: the focus is on the next row’s −',
-  ).toBe(minusOf(second.main, 'default'))
+  await waitFor(() =>
+    expect(
+      document.activeElement,
+      '22 D4.6: the focus is on the next row’s −',
+    ).toBe(minusOf(second.main, 'default')),
+  )
   // The list’s + when no row is left (22 D4.6).
   cleanup()
   vi.unstubAllGlobals()
@@ -729,8 +732,11 @@ test('22 D4.6: a 204 removes the profile’s row and the confirm row, the region
   press(confirmIn(g3, 'confirm-delete'))
   await within(third.main).findByText(en('server-profiles-deleted', 'qwen-27b'))
   expect(dataRows(third.main), 'the pool is empty').toHaveLength(0)
-  expect(document.activeElement, '22 D4.6: the focus is on the list’s +').toBe(
-    document.getElementById('server-profiles-new'),
+  await waitFor(() =>
+    expect(
+      document.activeElement,
+      '22 D4.6: the focus is on the list’s +',
+    ).toBe(document.getElementById('server-profiles-new')),
   )
 })
 

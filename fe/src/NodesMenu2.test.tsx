@@ -402,7 +402,11 @@ test('20 N.10: at #/about the Tab path is the shell, Overview, the two instance 
     level: 1,
     name: en('about-title'),
   })
-  expect(document.activeElement, 'the page takes the focus on its h1').toBe(h1)
+  await waitFor(() =>
+    expect(document.activeElement, 'the page takes the focus on its h1').toBe(
+      h1,
+    ),
+  )
   // The About rows arrive after the h1: the Tab path is read once they are there.
   await screen.findByRole('link', { name: en('about-license-name') })
   await screen.findByRole('link', { name: en('about-source-link') })

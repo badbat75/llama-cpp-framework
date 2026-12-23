@@ -436,7 +436,7 @@ test.each(['0', '1441', '1.5', 'x', '-1'])(
     clickSave()
     await within(field()).findByText(en('field-error-number', '1', '1440'))
     expect(input().getAttribute('aria-invalid')).toBe('true')
-    expect(document.activeElement).toBe(input())
+    await waitFor(() => expect(document.activeElement).toBe(input()))
     expect(await gw.findByText(en('save-invalid'))).toBeTruthy()
     expect(puts(bff)).toHaveLength(0)
   },
@@ -467,7 +467,11 @@ test('75 AT.6: it is checked last, after Body size', async () => {
   })
   clickSave()
   await within(field()).findByText(en('field-error-number', '1', '1440'))
-  expect(document.activeElement).toBe(el('gateway-settings-body-size-control'))
+  await waitFor(() =>
+    expect(document.activeElement).toBe(
+      el('gateway-settings-body-size-control'),
+    ),
+  )
 })
 
 // ── AT.7: the refusal ───────────────────────────────────────────────────
@@ -490,7 +494,7 @@ test('75 AT.7: a 422 naming affinityTtl shows its text with the refused seconds 
   await within(field()).findByText(
     en('api-gateway-affinity-ttl-invalid', '60000'),
   )
-  expect(document.activeElement).toBe(input())
+  await waitFor(() => expect(document.activeElement).toBe(input()))
   expect(input().value).toBe('1000')
   expect(el('gateway-settings-in-flight-control').value).toBe('8')
   expect(puts(bff)).toHaveLength(1)

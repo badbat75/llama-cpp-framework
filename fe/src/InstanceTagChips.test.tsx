@@ -1021,7 +1021,9 @@ test('15 C1.7: a 422 server-bad-tags is the box error: under it, the box aria-in
   expect(described(now), 'the box is described by the text').toContain(
     BAD_TAGS_TEXT,
   )
-  expect(document.activeElement, 'the focus is on the box').toBe(now)
+  await waitFor(() =>
+    expect(document.activeElement, 'the focus is on the box').toBe(now),
+  )
   expect(now.value, 'the box keeps Fast').toBe('Fast')
   expect(tagStatus(p).textContent, 'the status line is empty').toBe('')
   expect(tagAlerts(p), 'no alert: the refusal is the input error').toEqual([])

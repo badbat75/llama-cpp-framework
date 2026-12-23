@@ -924,8 +924,10 @@ test('31 A.9: a 401 on a removal with the pill closed: after Sign in the focus i
     }),
   )
   await signInInDialog()
-  expect(document.activeElement, 'the pill closed: focus on the +').toBe(
-    addButton(p),
+  await waitFor(() =>
+    expect(document.activeElement, 'the pill closed: focus on the +').toBe(
+      addButton(p),
+    ),
   )
   expect(tagWrites(p), 'the refused write is not resent').toHaveLength(1)
 })

@@ -640,7 +640,7 @@ test('88.15: an empty name marks the name field, names the fault in it, and take
   press(addButtonOf(form))
   await within(form).findByText(en('field-error-required'))
   expect(field.getAttribute('aria-invalid')).toBe('true')
-  expect(document.activeElement).toBe(field)
+  await waitFor(() => expect(document.activeElement).toBe(field))
 })
 
 test('88.15: while the write is in flight the status says Adding and Add Shadow and every row control are aria-disabled', async () => {

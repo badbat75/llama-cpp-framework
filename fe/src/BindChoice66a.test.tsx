@@ -244,7 +244,7 @@ test('66a BC.3: each checkbox is named by its interface name alone, its line in 
   await loaded({ settings: row({ bind: 'localhost, eno1' }) })
   await gw.findByRole('checkbox', { name: 'wlan0' })
   const eno1 = gw.getByRole('checkbox', { name: 'eno1' })
-  expect(descOf(eno1)).toContain('(public)')
+  await waitFor(() => expect(descOf(eno1)).toContain('(public)'))
 })
 
 // A Windows friendly name has a space (brief 66 decision 7a); the ids built
@@ -367,7 +367,9 @@ test('66a BC.7: Only these with nothing ticked shows the none error, focuses loc
   clickSave()
   const message = await gw.findByText(en('bind-error-none'))
   expect(message.closest('[role="alert"]'), 'an alert').not.toBeNull()
-  expect(document.activeElement, 'focus').toBe(box('localhost'))
+  await waitFor(() =>
+    expect(document.activeElement, 'focus').toBe(box('localhost')),
+  )
   expect(box('localhost').getAttribute('aria-invalid')).toBe('true')
   expect(puts(bff), 'nothing sent').toHaveLength(0)
 })
@@ -377,7 +379,7 @@ test('66a BC.7: a port of 80a shows the port error on the port input and sends n
   changePort('80a')
   clickSave()
   await gw.findByText(en('field-error-port'))
-  expect(document.activeElement, 'focus').toBe(port())
+  await waitFor(() => expect(document.activeElement, 'focus').toBe(port()))
   expect(puts(bff), 'nothing sent').toHaveLength(0)
 })
 
@@ -559,7 +561,7 @@ async function refused(
 test('66a BC.10 (amended by 66b): a refused interface name shows its text, marks the box it names and reads the list again', async () => {
   const { bff } = await refused('bind-interface-unknown', ['eno1'], 'bind')
   await gw.findByText(en('api-bind-interface-unknown', 'eno1'))
-  expect(document.activeElement, 'focus').toBe(box('eno1'))
+  await waitFor(() => expect(document.activeElement, 'focus').toBe(box('eno1')))
   expect(box('eno1').getAttribute('aria-invalid')).toBe('true')
   expect(box('localhost').getAttribute('aria-invalid')).toBeNull()
   await waitFor(() => expect(bff.to('GET', IFACES)).toHaveLength(2))
@@ -568,7 +570,9 @@ test('66a BC.10 (amended by 66b): a refused interface name shows its text, marks
 test('66a BC.10: a refused choice with no address shows its text, marks the first ticked box and reads the list again', async () => {
   const { bff } = await refused('bind-no-address', [], 'bind')
   await gw.findByText(en('api-bind-no-address'))
-  expect(document.activeElement, 'focus').toBe(box('localhost'))
+  await waitFor(() =>
+    expect(document.activeElement, 'focus').toBe(box('localhost')),
+  )
   await waitFor(() => expect(bff.to('GET', IFACES)).toHaveLength(2))
 })
 
@@ -586,7 +590,7 @@ test.each([
 test('66a BC.10: a port outside 1024 to 65535 shows the range text on the port input', async () => {
   await refused('node-listen-invalid', [], 'port', '80')
   await gw.findByText(en('settings-port-out-of-range'))
-  expect(document.activeElement, 'focus').toBe(port())
+  await waitFor(() => expect(document.activeElement, 'focus').toBe(port()))
   expect(port().getAttribute('aria-invalid')).toBe('true')
 })
 
@@ -595,19 +599,19 @@ test('66a BC.10: a port in the engine range shows its text on the port input', a
   await gw.findByText(
     en('api-node-port-in-engine-range', '23601', '23620-23699'),
   )
-  expect(document.activeElement, 'focus').toBe(port())
+  await waitFor(() => expect(document.activeElement, 'focus').toBe(port()))
 })
 
 test('66a BC.10: a port nothing can listen on shows the unavailable text with the port sent', async () => {
   await refused('node-listen-unavailable', [], 'port')
   await gw.findByText(en('settings-bind-unavailable', '23601'))
-  expect(document.activeElement, 'focus').toBe(port())
+  await waitFor(() => expect(document.activeElement, 'focus').toBe(port()))
 })
 
 test('66a BC.10: a port another service holds shows its text on the port input', async () => {
   await refused('bff-port-in-use', [], 'port')
   await gw.findByText(en('api-bff-port-in-use'))
-  expect(document.activeElement, 'focus').toBe(port())
+  await waitFor(() => expect(document.activeElement, 'focus').toBe(port()))
 })
 
 test('66a BC.10: a 409 reads the section again and offers the fresh value with Use this value', async () => {
@@ -712,7 +716,9 @@ test('66a BC.11: Read again shows the rows and puts the focus on the first enabl
   await gw.findByText(en('bind-read-failed'))
   fireEvent.click(gw.getByRole('button', { name: en('bind-read-again') }))
   await gw.findByRole('checkbox', { name: 'wlan0' })
-  expect(document.activeElement, 'focus').toBe(box('localhost'))
+  await waitFor(() =>
+    expect(document.activeElement, 'focus').toBe(box('localhost')),
+  )
 })
 
 // ── Designer review of 66a (focus, pending state, verb, client URL) ─────
@@ -750,7 +756,7 @@ test('66a BC.10 (designer review): a bind refusal under All interfaces marks and
   fireEvent.click(radio(ALL))
   clickSave()
   await gw.findByText(en('api-bind-interface-unknown', 'eno1'))
-  expect(document.activeElement, 'focus').toBe(radio(ALL))
+  await waitFor(() => expect(document.activeElement, 'focus').toBe(radio(ALL)))
   expect(radio(ALL).getAttribute('aria-invalid'), 'marked').toBe('true')
   await waitFor(() => expect(bff.to('GET', IFACES)).toHaveLength(2))
   expect(document.activeElement, 'focus after the re-read').toBe(radio(ALL))

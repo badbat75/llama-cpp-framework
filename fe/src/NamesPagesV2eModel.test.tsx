@@ -227,7 +227,9 @@ test('28 V2e.4: an invalid-model-profile-id refusal with no field puts its text 
   expect(before(name, error), 'the text is under Name').toBe(true)
   expect(name.getAttribute('aria-invalid'), 'Name is marked').toBe('true')
   expect(described(name), 'Name is described by it').toContain(text)
-  expect(document.activeElement, 'the focus is on Name').toBe(name)
+  await waitFor(() =>
+    expect(document.activeElement, 'the focus is on Name').toBe(name),
+  )
   expect(within(form).queryAllByRole('alert'), 'not the alert').toHaveLength(0)
 })
 

@@ -1120,8 +1120,10 @@ test('16 17c.7a: Remove opens the confirm on its own line under the head row, na
   expect(confirmButton(main, 'confirm-cancel').textContent, 'Cancel').toBe(
     en('confirm-cancel'),
   )
-  expect(document.activeElement, 'the focus lands on Cancel').toBe(
-    confirmButton(main, 'confirm-cancel'),
+  await waitFor(() =>
+    expect(document.activeElement, 'the focus lands on Cancel').toBe(
+      confirmButton(main, 'confirm-cancel'),
+    ),
   )
   expect(sent(bff, 'DELETE'), 'nothing sent yet').toHaveLength(0)
   // Cancel closes it and returns the focus.
@@ -1130,7 +1132,9 @@ test('16 17c.7a: Remove opens the confirm on its own line under the head row, na
     if (main.querySelector('.confirm-group') === null) return
     throw new Error('the group is still open')
   })
-  expect(document.activeElement, 'the focus is back on Remove').toBe(remove)
+  await waitFor(() =>
+    expect(document.activeElement, 'the focus is back on Remove').toBe(remove),
+  )
   expect(remove.getAttribute('aria-expanded'), 'closed').toBe('false')
   // Escape, from the group, does the same.
   press(remove)
@@ -1140,7 +1144,9 @@ test('16 17c.7a: Remove opens the confirm on its own line under the head row, na
     if (main.querySelector('.confirm-group') === null) return
     throw new Error('Escape did not close it')
   })
-  expect(document.activeElement, 'the focus is back on Remove').toBe(remove)
+  await waitFor(() =>
+    expect(document.activeElement, 'the focus is back on Remove').toBe(remove),
+  )
   expect(sent(bff, 'DELETE'), 'still nothing sent').toHaveLength(0)
 })
 

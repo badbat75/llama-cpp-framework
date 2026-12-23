@@ -439,7 +439,7 @@ test('66b BW.2: Nothing ticked under Only these shows bind-error-none, focuses l
   clickSave()
   const msg = await web.findByText(en('bind-error-none'))
   expect(msg.closest('[role="alert"]')).not.toBeNull()
-  expect(document.activeElement).toBe(box('localhost'))
+  await waitFor(() => expect(document.activeElement).toBe(box('localhost')))
   expect(box('localhost').getAttribute('aria-invalid')).toBe('true')
   await quiet(bff)
   expect(webPuts(bff)).toHaveLength(0)
@@ -457,7 +457,7 @@ test.each([
     fireEvent.change(port(), { target: { value } })
     clickSave()
     await web.findByText(en(key))
-    expect(document.activeElement).toBe(port())
+    await waitFor(() => expect(document.activeElement).toBe(port()))
     expect(port().getAttribute('aria-invalid')).toBe('true')
     expect(web.queryByRole('group', { name: /Move the web UI/ })).toBeNull()
     await quiet(bff)
@@ -815,7 +815,7 @@ test('66b BW.6: bind-interface-unknown naming the saved eno1 marks and focuses e
   expect(box('localhost').checked && box('eno1').checked, 'both ticked').toBe(
     true,
   )
-  expect(document.activeElement, 'focus').toBe(box('eno1'))
+  await waitFor(() => expect(document.activeElement, 'focus').toBe(box('eno1')))
   expect(box('eno1').getAttribute('aria-invalid')).toBe('true')
   expect(box('localhost').getAttribute('aria-invalid')).toBeNull()
   await waitFor(() => expect(bff.to('GET', IFACES)).toHaveLength(2))
@@ -829,7 +829,7 @@ test('66b BW.6: bind-interface-unknown naming a box that is not ticked marks the
     field: 'web.listen',
   })
   await web.findByText(en('api-bind-interface-unknown', 'wlan9'))
-  expect(document.activeElement).toBe(box('localhost'))
+  await waitFor(() => expect(document.activeElement).toBe(box('localhost')))
   expect(box('localhost').getAttribute('aria-invalid')).toBe('true')
 })
 
@@ -853,7 +853,7 @@ test('66b BW.6: bind-interface-unknown under All marks the All radio', async () 
   const g = await ask(question('23611', en('bind-words-all')))
   fireEvent.click(moveBtn(g))
   await web.findByText(en('api-bind-interface-unknown', 'eno1'))
-  expect(document.activeElement).toBe(radio(ALL))
+  await waitFor(() => expect(document.activeElement).toBe(radio(ALL)))
   expect(radio(ALL).getAttribute('aria-invalid')).toBe('true')
   expect(bff.to('PUT', PUT_WEB)).toHaveLength(1)
 })
@@ -868,7 +868,7 @@ test.each([
     const { q } = await refusedWeb(422, { key, args, field: 'web.listen' })
     await web.findByText(en(text))
     expect(web.queryByText(q)).toBeNull()
-    expect(document.activeElement).toBe(box('localhost'))
+    await waitFor(() => expect(document.activeElement).toBe(box('localhost')))
   },
 )
 
@@ -890,7 +890,7 @@ test.each([
     const { q } = await refusedWeb(422, { key, args, field: 'web.listen' })
     await web.findByText(en(text, ...textArgs))
     expect(web.queryByText(q), 'group closed').toBeNull()
-    expect(document.activeElement).toBe(port())
+    await waitFor(() => expect(document.activeElement).toBe(port()))
     expect(port().getAttribute('aria-invalid')).toBe('true')
   },
 )
@@ -1002,7 +1002,7 @@ test('66b BW.7: Move with no mode chosen shows bind-error-choose on the All radi
   fireEvent.change(port(), { target: { value: '23611' } })
   clickSave()
   await web.findByText(en('bind-error-choose'))
-  expect(document.activeElement).toBe(radio(ALL))
+  await waitFor(() => expect(document.activeElement).toBe(radio(ALL)))
   expect(radio(ALL).getAttribute('aria-invalid')).toBe('true')
   await quiet(bff)
   expect(webPuts(bff)).toHaveLength(0)

@@ -848,7 +848,9 @@ test('198f, the model profile page: the alert going leaves the focus on the sele
   mode.focus()
   await sent(main, bff, PROFILE_PUT)
   await within(main).findByText(FAILED)
-  expect(document.activeElement, 'focus on the mode select').toBe(mode)
+  await waitFor(() =>
+    expect(document.activeElement, 'focus on the mode select').toBe(mode),
+  )
   const was = focusable()
   expect(was.length, 'the page has focusable controls').toBeGreaterThan(0)
   pick(main, MODE, AS_LOADED['embeddings'])

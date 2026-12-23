@@ -598,7 +598,7 @@ test('28 V2b.1 (review item 2): Read again on an instance profile whose name was
     level: 1,
     name: PROFILE_NAME,
   })
-  expect(document.activeElement).toBe(h1)
+  await waitFor(() => expect(document.activeElement).toBe(h1))
 })
 
 test('28 V2b.2 (review B3): Read again that still finds the name unread keeps the focus on the button', async () => {
@@ -776,7 +776,7 @@ test('28 V2b.2 (review): a failed Read again on the instance profile shows insta
   again.focus()
   fireEvent.click(again)
   await within(main).findByText(en('instance-profiles-failed'))
-  expect(document.activeElement).toBe(again)
+  await waitFor(() => expect(document.activeElement).toBe(again))
 })
 
 test('28 V2b.3 (review): while the first names read is awaited, the references show no Name not read', async () => {

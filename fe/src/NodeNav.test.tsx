@@ -15,6 +15,7 @@ import {
   render,
   screen,
   within,
+  waitFor,
 } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { StrictMode } from 'react'
@@ -169,6 +170,7 @@ test('13 N.3: a session at the start sends exactly one GET /api/version, and mov
   // Overview's version line of 13 N.10 keeps its own read beside it (AN.15).
   // Both go out from an effect that runs after the render the nav and the
   // links appear in, so the count is read once the app is quiet.
+  await waitFor(() => expect(hostReads(bff)).toBeGreaterThanOrEqual(2))
   await quiet(bff)
   expect(
     hostReads(bff),
@@ -194,6 +196,8 @@ test('13 N.3: a session at the start sends exactly one GET /api/version, and mov
     // A page that shows the host sends its own read from an effect after it
     // mounts, so the count is read once the app is quiet: that is also the
     // evidence the shell added nothing at this address.
+    // The page's own read is waited for, then the quiet shows no other follows.
+    await waitFor(() => expect(hostReads(bff)).toBeGreaterThanOrEqual(owed))
     await quiet(bff)
     expect(
       hostReads(bff),
@@ -605,7 +609,11 @@ test('13 N.11: at #/about the Tab path is the shell and its links with About las
     level: 1,
     name: en('about-title'),
   })
-  expect(document.activeElement, 'the page takes the focus on its h1').toBe(h1)
+  await waitFor(() =>
+    expect(document.activeElement, 'the page takes the focus on its h1').toBe(
+      h1,
+    ),
+  )
   // The About rows arrive after the h1: the Tab path is read once they are there.
   await screen.findByRole('link', { name: en('about-license-name') })
   await screen.findByRole('link', { name: en('about-source-link') })

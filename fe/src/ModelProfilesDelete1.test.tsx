@@ -524,10 +524,12 @@ test('22 D4.6: a 204 removes the profile’s row and the confirm row, the region
   await within(second.main).findByText(
     en('model-profiles-deleted', 'Old-Coder'),
   )
-  expect(
-    document.activeElement,
-    '22 D4.6: the focus is on the next row’s −',
-  ).toBe(minusOf(second.main, 'Qwen3-27B'))
+  await waitFor(() =>
+    expect(
+      document.activeElement,
+      '22 D4.6: the focus is on the next row’s −',
+    ).toBe(minusOf(second.main, 'Qwen3-27B')),
+  )
 })
 
 // ── 22 D4.7: refusals ───────────────────────────────────────────────────

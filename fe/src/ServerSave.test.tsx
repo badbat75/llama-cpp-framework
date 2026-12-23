@@ -392,7 +392,7 @@ test('1b.31 (5.2): an unticked auto leaves the thread box empty and focused, and
   await within(main).findByText(en('save-invalid'))
   expect(bff.to(...PUT)).toHaveLength(0)
   expectError(threads, en('field-error-number', '1', '32'), 'CPU threads')
-  expect(document.activeElement).toBe(threads)
+  await waitFor(() => expect(document.activeElement).toBe(threads))
 })
 
 test('1b.31 (5.4): ; and # are refused in Base URL, API key and Snapshot folder; focus on the first', async () => {
@@ -408,7 +408,9 @@ test('1b.31 (5.4): ; and # are refused in Base URL, API key and Snapshot folder;
   expectError(box(main, 'Base URL'), markers, 'Base URL')
   expectError(apiKey(main), markers, 'API key')
   expectError(box(main, 'Snapshot folder'), markers, 'Snapshot folder')
-  expect(document.activeElement).toBe(box(main, 'Base URL'))
+  await waitFor(() =>
+    expect(document.activeElement).toBe(box(main, 'Base URL')),
+  )
 })
 
 test('1b.31 (5.4): a field on default, auto, No key or disabled by its switch is not checked', async () => {
@@ -461,7 +463,9 @@ test('1b.34: a 422 naming a field shows its text under that field, focuses it, a
   )
   await within(main).findByText(en('save-refused', text))
   expectError(box(main, 'Batch threads'), text, 'Batch threads')
-  expect(document.activeElement).toBe(box(main, 'Batch threads'))
+  await waitFor(() =>
+    expect(document.activeElement).toBe(box(main, 'Batch threads')),
+  )
   expectAlert(main, en('save-refused', text))
   // The edit stays, and the status line says so (30a).
   expect(box(main, 'Batch threads').value).toBe('17')
@@ -539,7 +543,9 @@ test.each(FALLBACK_CASES)(
     await save(main, bff)
     await within(main).findByText(en('save-refused', text))
     expectError(box(main, field), text, what)
-    expect(document.activeElement, what).toBe(box(main, field))
+    await waitFor(() =>
+      expect(document.activeElement, what).toBe(box(main, field)),
+    )
     expectAlert(main, en('save-refused', text), what)
   },
 )
@@ -977,7 +983,11 @@ test('1b.34b: a refusal on a field disabled by its switch marks it and focuses t
     expect((control as HTMLInputElement).disabled, field).toBe(true)
     expectError(control, text, field)
     const toggle = check(main, switchField, switchName)
-    expect(document.activeElement, `${field}: focus on its switch`).toBe(toggle)
+    await waitFor(() =>
+      expect(document.activeElement, `${field}: focus on its switch`).toBe(
+        toggle,
+      ),
+    )
     expect(toggle.checked, `${field}: the switch is not turned on`).toBe(false)
     expect((control as HTMLInputElement).disabled, field).toBe(true)
     cleanup()
@@ -2547,7 +2557,9 @@ test('1b.33b, 34: a 422 landing after an edit made during the PUT keeps the edit
   )
   await within(main).findByText(en('save-refused', text))
   expectError(box(main, 'Batch threads'), text, 'Batch threads')
-  expect(document.activeElement).toBe(box(main, 'Batch threads'))
+  await waitFor(() =>
+    expect(document.activeElement).toBe(box(main, 'Batch threads')),
+  )
   expect(box(main, 'Batch threads').value).toBe('17')
   expect(box(main, 'Memory margin').value, 'the edit made during the PUT').toBe(
     '2048',
@@ -3050,8 +3062,10 @@ test('25 GT2.4: a 422 not-one-of with field RocmHostMemoryGtt shows its text und
   const text = en('api-not-one-of', 'RocmHostMemoryGtt', 'yes', 'true, false')
   await within(main).findByText(en('save-refused', text))
   expectError(gtt(main), text, 'Host memory as GTT')
-  expect(document.activeElement, 'the first error takes the focus').toBe(
-    gtt(main),
+  await waitFor(() =>
+    expect(document.activeElement, 'the first error takes the focus').toBe(
+      gtt(main),
+    ),
   )
   expectAlert(main, en('save-refused', text))
 })
@@ -3327,8 +3341,10 @@ test('97 97.8: a 422 not-one-of naming MoeCacheDirectIo shows its text under the
   const text = en('api-not-one-of', 'MoeCacheDirectIo', 'yes', 'true, false')
   await within(main).findByText(en('save-refused', text))
   expectError(moe(main), text, 'MoE cache direct I/O')
-  expect(document.activeElement, 'the first error takes the focus').toBe(
-    moe(main),
+  await waitFor(() =>
+    expect(document.activeElement, 'the first error takes the focus').toBe(
+      moe(main),
+    ),
   )
   expectAlert(main, en('save-refused', text))
   // The draft is kept.

@@ -256,7 +256,9 @@ test.each(KA_FIGURES)(
       en('field-error-number', f.min, f.max),
     )
     expect(figInput(f.id).getAttribute('aria-invalid')).toBe('true')
-    expect(document.activeElement, 'focus').toBe(figInput(f.id))
+    await waitFor(() =>
+      expect(document.activeElement, 'focus').toBe(figInput(f.id)),
+    )
     expect(await gw.findByText(en('save-invalid'))).toBeTruthy()
     expect(puts(bff)).toHaveLength(0)
   },
@@ -267,7 +269,9 @@ test('77 KA.7: an unticked empty keepalive figure shows the required error, focu
   setFig('keepalive-idle', '')
   clickSave()
   await within(idleGroup()).findByText(en('field-error-required'))
-  expect(document.activeElement, 'focus').toBe(figInput('keepalive-idle'))
+  await waitFor(() =>
+    expect(document.activeElement, 'focus').toBe(figInput('keepalive-idle')),
+  )
   expect(puts(bff)).toHaveLength(0)
 })
 
@@ -350,7 +354,9 @@ test.each(KA_FIGURES)(
     for (const other of KA_FIGURES) setFig(other.id, other.good)
     clickSave()
     await within(figGroup(f.label)).findByText(en(f.refusal, '9'))
-    expect(document.activeElement, 'focus').toBe(figInput(f.id))
+    await waitFor(() =>
+      expect(document.activeElement, 'focus').toBe(figInput(f.id)),
+    )
     for (const other of KA_FIGURES)
       if (other.name !== f.name)
         expect(figInput(other.id).value, other.id).toBe(other.good)
@@ -377,7 +383,9 @@ test('77 KA.8: a 422 on a keepalive figure of a field keepalive disabled focuses
     figInput('keepalive-idle').getAttribute('aria-invalid'),
     'the mark stays on the input',
   ).toBe('true')
-  expect(document.activeElement, 'the focus goes to On').toBe(kaOn())
+  await waitFor(() =>
+    expect(document.activeElement, 'the focus goes to On').toBe(kaOn()),
+  )
   expect(describedBy(kaOn()), 'On describes the error').toContain(error.id)
   expect(puts(bff)).toHaveLength(1)
 })
@@ -397,7 +405,7 @@ test('77 KA.8: a 422 naming the keepalive switch shows its text under the switch
   fireEvent.click(kaBox())
   clickSave()
   await within(kaField()).findByText(en('api-gateway-keepalive-invalid', 'yes'))
-  expect(document.activeElement, 'the focus').toBe(kaOn())
+  await waitFor(() => expect(document.activeElement, 'the focus').toBe(kaOn()))
   expect(kaOn().getAttribute('aria-invalid')).toBe('true')
   expect(puts(bff)).toHaveLength(1)
 })
@@ -415,7 +423,7 @@ test('77 KA.8: a 422 naming the keepalive switch shows its text under the switch
   setFig('keepalive-idle', '45')
   clickSave()
   await within(kaField()).findByText(en('api-gateway-keepalive-invalid', 'yes'))
-  expect(document.activeElement, 'the focus').toBe(kaBox())
+  await waitFor(() => expect(document.activeElement, 'the focus').toBe(kaBox()))
   expect(kaBox().getAttribute('aria-invalid')).toBe('true')
   expect(puts(bff)).toHaveLength(1)
 })
@@ -477,8 +485,10 @@ test('77 KA.9: an edited keepalive figure that changed elsewhere shows the clash
       )
     ).getAttribute('role'),
   ).toBe('alert')
-  expect(document.activeElement, 'first clashing control').toBe(
-    figInput('keepalive-idle'),
+  await waitFor(() =>
+    expect(document.activeElement, 'first clashing control').toBe(
+      figInput('keepalive-idle'),
+    ),
   )
   const use = within(idleGroup()).getByRole('button', {
     name: en('field-use-elsewhere-for', en('settings-gateway-keepalive-idle')),

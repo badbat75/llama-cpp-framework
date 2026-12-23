@@ -324,7 +324,9 @@ test('22 D.3: confirm-delete sends DELETE /api/profiles/model/<id> once, the gro
   const done = await within(main).findByText(en('model-profile-deleted', ID))
   const h1 = within(main).getByRole('heading', { level: 1, name: ID })
   expect(done.tagName, 'one paragraph').toBe('P')
-  expect(done.getAttribute('tabindex'), 'it takes the focus').toBe('-1')
+  await waitFor(() =>
+    expect(done.getAttribute('tabindex'), 'it takes the focus').toBe('-1'),
+  )
   await waitFor(() => expect(document.activeElement, 'and has it').toBe(done))
   expect(before(h1, done), 'it is the page’s content after the h1').toBe(true)
   const back = within(main).getByRole('link', {
@@ -719,7 +721,9 @@ test('22 D.7: a 401 shows session-ended-retry with a Sign in after it in the gro
   press(signIns[0]!)
   await screen.findByRole('dialog', { name: en('signin-title') })
   await signInInDialog('alice')
-  expect(document.activeElement, 'the focus is back on the verb').toBe(del)
+  await waitFor(() =>
+    expect(document.activeElement, 'the focus is back on the verb').toBe(del),
+  )
   expect(queryConfirm(main), 'the group is still open').not.toBeNull()
   expect(bff.to('DELETE', ROUTE), 'nothing is sent again').toHaveLength(1)
 })

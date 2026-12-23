@@ -535,8 +535,10 @@ test('DB108b.1 (DB108a.10): on the configuration page a refusal on a ticked row 
   await within(groupOf(main, row.label)).findByText(text)
   expect(boxIn(main, row.label).checked, 'still ticked').toBe(true)
   errorUnder(boxIn(main, row.label), text)
-  expect(document.activeElement, 'focus on the box').toBe(
-    boxIn(main, row.label),
+  await waitFor(() =>
+    expect(document.activeElement, 'focus on the box').toBe(
+      boxIn(main, row.label),
+    ),
   )
   expect(
     selectIn(main, row.label).getAttribute('aria-invalid'),
@@ -564,8 +566,10 @@ test('DB108b.1 (DB108a.10): on the model profile page a refusal on a ticked row 
   await within(groupOf(main, row.label)).findByText(text)
   expect(boxIn(main, row.label).checked, 'still ticked').toBe(true)
   errorUnder(boxIn(main, row.label), text)
-  expect(document.activeElement, 'focus on the box').toBe(
-    boxIn(main, row.label),
+  await waitFor(() =>
+    expect(document.activeElement, 'focus on the box').toBe(
+      boxIn(main, row.label),
+    ),
   )
   expect(
     selectIn(main, row.label).getAttribute('aria-invalid'),

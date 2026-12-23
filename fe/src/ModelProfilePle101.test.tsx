@@ -279,7 +279,9 @@ test('101.5: a 422 comment-markers on ple marks the field, focuses it and keeps 
     .map((id) => document.getElementById(id))
     .find((e) => e !== null && e.textContent === text)
   expect(error, 'the refusal text is shown on the field').toBeDefined()
-  expect(document.activeElement, 'focus in the field').toBe(el)
+  await waitFor(() =>
+    expect(document.activeElement, 'focus in the field').toBe(el),
+  )
   expect(el.value, 'the typed text is kept').toBe('qwen/a.gguf; note')
   expect(bff.to('PUT', PUT)).toHaveLength(1)
 })

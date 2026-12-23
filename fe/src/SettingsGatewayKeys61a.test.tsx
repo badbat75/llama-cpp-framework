@@ -681,10 +681,12 @@ test.each<[string, () => Response | Promise<Response>, string]>([
         .getByRole('button', { name: en('confirm-delete') })
         .getAttribute('aria-disabled'),
     ).toBeNull()
-    expect(
-      group.contains(document.activeElement),
-      'the focus in the group',
-    ).toBe(true)
+    await waitFor(() =>
+      expect(
+        group.contains(document.activeElement),
+        'the focus in the group',
+      ).toBe(true),
+    )
     await quiet(bff)
     expect(bff.to('GET', KEYS_PATH)).toHaveLength(1)
     expect(deleteOf(main, 'laptop')).toBeTruthy()

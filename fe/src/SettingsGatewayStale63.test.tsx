@@ -418,14 +418,21 @@ test.each([
       },
       gatewayPut: () => reply(200, unit(true, 'activating')),
     })
+    // The clock moves between the draw and the click, so the line's time tells
+    // which of the two answers the age counts from.
+    await step(2_000)
     fireEvent.click(sw())
+    const clicked = new Date(Date.now())
+    expect(clicked.getTime()).toBeGreaterThan(drawn.getTime())
     await settle()
     // The PUT's 200 is the last good answer: the read-backs age from it.
     await step(14_250)
     expect(noticeOf(), 'no line at 14.25 s (15 failed read-backs)').toBeNull()
+    expect(reads, 'the draw and 15 read-backs').toBe(16)
     await step(950)
     expect(noticeOf(), 'the line at 15.2 s (the 16th read-back)').not.toBeNull()
-    expect(timeOf()!.getAttribute('dateTime')).toBe(drawn.toISOString())
+    expect(reads, 'the draw and 16 read-backs').toBe(17)
+    expect(timeOf()!.getAttribute('dateTime')).toBe(clicked.toISOString())
     await step(950)
     expect(noticeOf(), 'the good read-back clears the line').toBeNull()
     expect(region()!.children).toHaveLength(0)

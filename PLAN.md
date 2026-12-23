@@ -164,11 +164,9 @@ Open work, by area (each small; take them as one slice per area, a designer brie
 
 - **NS6w** (user, 2026-12-11): save the models folder on Windows. The architect designs the access check per instance account (each instance its own `NT SERVICE\llama.cpp_<id>`, the manager LocalSystem, so no single account to probe as) and a write into a folder those accounts may modify without a planted junction redirecting a SYSTEM write or delete; then the manager, the bff's `readOnly` dropped, the field shown on Windows, checked in Windows CI. Then **NS8** (not designed in this file).
 - **BL leftovers**: a socket closed by a follow whose grace runs out calls `gateway.begin_shutdown()` for the whole gateway (`crates/gateway/src/listener.rs`), so requests cancelled later on the live sockets are logged as "shutdown" (`line.rs`); BL3d and BLs6 are Windows only, type-checked, a Stop during the up-to-30 s wait is refused (worth a line in the docs), checked only on a real machine (`installer/TEST-PLAN.md`).
-- **66a, 66e**: the flaky 66a BC.3 test awaiting its description; a test of the gateway's network failure.
 - **Devices (DV)**: DV1's live check; the write-time startup count in `pai server set` counts the pool on every backend, macOS-specific only in consequence; the test helper `render_bound` copied into three test modules could be one shared helper or `render_instance` made `pub(crate)`.
 - **Failed starts (BLs)**: BLs1's live check.
-- **Gateway (GQ, SL)**: GQ2c's leftover (an unreadable gateway.ini shows installed with no row and no reason, decide a reason); GQ1a's `first_byte_ms` counts from the request's start, the wait included, to note in the docs (GQ6); SL1's read-back test should move the clock between the draw and the click so it tells which answer reset the timer, and its "15 failed read-backs" message counts one too many.
-- **Tests**: flaky NodeGateway64 "64 LO.1" (suspect a leaked SettingsGateway poll timer from another file; try `--no-isolate --maxWorkers=1` on the pair); about 40 `document.activeElement` checks right after a `findBy` of an error message (BindChoice*, Downloads48a, SaveAlertClean, ServerSave, SettingsGatewayLimits68, SettingsGatewayKeys61b and others) need a per-case look.
+- **Gateway (GQ, SL)**: GQ2c's leftover (an unreadable gateway.ini shows installed with no row and no reason, decide a reason); GQ1a's `first_byte_ms` counts from the request's start, the wait included, to note in the docs (GQ6).
 
 Done when each category's keys are read and saved from its page, each save checked as `pai` checks it, and the web UI's own move ends on the new address.
 
@@ -513,11 +511,6 @@ Windows CI 51170694143 green on 32e5b8b7, macOS CI 51192866430 green on 6d61e602
   Watch: the `33 E2.9 ... no Connect button` pin was seen red once, focus on the h1 at HfConnect33 1120,
   not reproduced.
 - IP7b: the real-machine check, one short sweep on the GPUs, needs the user's go-ahead.
-- Test flakes (red under load, green alone): `HfConnect33.test.tsx` 33 E2.4, `ModelProfilePage.test.tsx` 2d.63 (title asserted before the
-  effect writes it), `NodeNav.test.tsx` ~211 (a read count), `SignInOnly.test.tsx` S1a.10,
-  `NamesPagesV2b.test.tsx` and `NamesPagesV2b2.test.tsx` 28 V2b.1, InstanceProfiles1 26.2, Instances17c
-  17c.7a, InstanceProfiles5 26.13, ServerProfilePage2 17b.9, LogScreen71a LG.6, NamesStoreV2a 28 V2a.4 round 3
-  (5 s timeout, focus on body; both 2026-12-17); fix test-side when a slice touches them.
 - Nits left by built slices, none rechecked: on a CRLF `instances.ini` the appended section is LF;
   ReadAgain's `void onRead().finally` leaves a rejection unhandled if a read throws, and a read that ends
   after a navigation focuses the new page's h1; U17d's stale entry key of a same-address arrival and the

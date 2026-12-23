@@ -392,7 +392,9 @@ test('16 17b.3: Create with an empty Name shows field-error-required under Name,
   expect(described(name), 'Name is described by its error').toContain(
     en('field-error-required'),
   )
-  expect(document.activeElement, 'the focus moves to Name').toBe(name)
+  await waitFor(() =>
+    expect(document.activeElement, 'the focus moves to Name').toBe(name),
+  )
   expect(within(form).queryAllByRole('alert'), 'no alert').toHaveLength(0)
   expect(posts(bff), 'nothing is sent').toHaveLength(0)
 })
@@ -460,7 +462,9 @@ test('16 17b.4: a valid form sends POST /api/profiles/server with the engine and
     level: 1,
     name: 'edge-box',
   })
-  expect(document.activeElement, 'its h1 takes the focus').toBe(h1)
+  await waitFor(() =>
+    expect(document.activeElement, 'its h1 takes the focus').toBe(h1),
+  )
 })
 
 test('16 17b.4: while the POST runs Cancel is aria-disabled and a click on it closes nothing, the form, its status line and the disclosure staying as they are; the 201 that lands afterwards is handled as 17b.4 says (17b review R1)', async () => {
@@ -509,7 +513,9 @@ test('16 17b.4: while the POST runs Cancel is aria-disabled and a click on it cl
     level: 1,
     name: 'edge-box',
   })
-  expect(document.activeElement, 'whose h1 takes the focus').toBe(h1)
+  await waitFor(() =>
+    expect(document.activeElement, 'whose h1 takes the focus').toBe(h1),
+  )
 })
 
 // ── 17b.5: refusals ─────────────────────────────────────────────────────
@@ -546,7 +552,9 @@ test('16 17b.5 (28 V2e.4): a profile-bad-name refusal with no field puts api-pro
     expect(before(name, error), 'the text is under Name').toBe(true)
     expect(name.getAttribute('aria-invalid'), 'Name is marked').toBe('true')
     expect(described(name), 'Name is described by it').toContain(text)
-    expect(document.activeElement, 'the focus is on Name').toBe(name)
+    await waitFor(() =>
+      expect(document.activeElement, 'the focus is on Name').toBe(name),
+    )
     expect(
       within(form).queryAllByRole('alert'),
       'the field error is not the alert',

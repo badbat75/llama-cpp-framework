@@ -13,6 +13,7 @@ import {
   render,
   screen,
   within,
+  waitFor,
 } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import App from './App.tsx'
@@ -253,7 +254,9 @@ test.each(BAD)(
     await within(main).findByText(en('save-invalid'))
     const el = box(main, c.label)
     expectError(el, c.error, c.label)
-    expect(document.activeElement, `focus on ${c.label}`).toBe(el)
+    await waitFor(() =>
+      expect(document.activeElement, `focus on ${c.label}`).toBe(el),
+    )
     expectAlert(main, en('save-invalid'))
     expect(bff.to('PUT', PUT), 'nothing sent').toHaveLength(0)
   },

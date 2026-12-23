@@ -321,7 +321,9 @@ test.each(NUMBERS)(
     await within(main).findByText(en('save-invalid'))
     const el = box(main, c.label)
     expectError(el, MIN_ONE, c.label)
-    expect(document.activeElement, `focus on ${c.label}`).toBe(el)
+    await waitFor(() =>
+      expect(document.activeElement, `focus on ${c.label}`).toBe(el),
+    )
     expect(bff.to('PUT', PUT), 'nothing sent').toHaveLength(0)
   },
 )
@@ -411,6 +413,8 @@ test('2h.157: the same bad value with mmproj present, where the field is enabled
   fireEvent.click(saveButton(main))
   await within(main).findByText(en('save-invalid'))
   expectError(el, MIN_ONE, MIN)
-  expect(document.activeElement, 'focus on the enabled field').toBe(el)
+  await waitFor(() =>
+    expect(document.activeElement, 'focus on the enabled field').toBe(el),
+  )
   expect(bff.to('PUT', PUT), 'nothing sent').toHaveLength(0)
 })

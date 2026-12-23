@@ -250,7 +250,7 @@ for (const h of HOSTS) {
     expect(d.parentElement, 'portalled into body').toBe(document.body)
     expect(d.querySelector('h2')?.textContent).toBe(T.title)
     expect(within(d).getByRole('search', { name: T.title })).toBeTruthy()
-    expect(document.activeElement).toBe(queryBox(d))
+    await waitFor(() => expect(document.activeElement).toBe(queryBox(d)))
   })
 
   test(`38 S.6: the ${h.name} 401 closes the dialog and the field shows session-ended-retry with Sign in focused`, async () => {
@@ -505,7 +505,7 @@ for (const [what, answer, text] of REFUSALS) {
     const alert = await within(d).findByRole('alert')
     expect(flat(alert)).toBe(text)
     expect(screen.queryByRole('dialog', { name: T.title })).not.toBeNull()
-    expect(document.activeElement).toBe(queryBox(d))
+    await waitFor(() => expect(document.activeElement).toBe(queryBox(d)))
   })
 }
 
@@ -515,7 +515,7 @@ test('38 S.6: a network failure shows request-failed in the alert with the focus
   })
   await search(d, 'qwen3')
   expect(flat(await within(d).findByRole('alert'))).toBe(en('request-failed'))
-  expect(document.activeElement).toBe(queryBox(d))
+  await waitFor(() => expect(document.activeElement).toBe(queryBox(d)))
 })
 
 test('38 S.7: a result opens step 2: the focus on the repo h3, one GET /api/hf/files?repo= while hf-quants-loading shows, then the quants as radios with the default checked', async () => {
@@ -526,7 +526,7 @@ test('38 S.7: a result opens step 2: the focus on the repo h3, one GET /api/hf/f
     level: 3,
     name: QWEN.repo,
   })
-  expect(document.activeElement).toBe(h3)
+  await waitFor(() => expect(document.activeElement).toBe(h3))
   expect(h3.getAttribute('tabindex')).toBe('-1')
   expect(listings(bff)).toHaveLength(1)
   expect(param(listings(bff)[0]!.path, 'repo')).toBe(QWEN.repo)
@@ -640,7 +640,9 @@ test('38 S.11: reopening shows the last query, sort and results, and the listing
   press(o.opener)
   const d3 = await screen.findByRole('dialog', { name: T.title })
   const h3 = within(d3).getByRole('heading', { level: 3, name: QWEN.repo })
-  expect(document.activeElement, 'focus on the step 2 heading').toBe(h3)
+  await waitFor(() =>
+    expect(document.activeElement, 'focus on the step 2 heading').toBe(h3),
+  )
   expect(within(d3).getAllByRole('radio').length).toBeGreaterThan(0)
 })
 
@@ -679,7 +681,9 @@ for (const h of HOSTS) {
     const btn = signInOf(root)
     expect(btn, 'a button with an id ending -sign-in').not.toBeNull()
     expect(btn!.textContent?.trim()).toBe(en('session-sign-in'))
-    expect(document.activeElement).toBe(document.getElementById(btn!.id))
+    await waitFor(() =>
+      expect(document.activeElement).toBe(document.getElementById(btn!.id)),
+    )
   })
 }
 

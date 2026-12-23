@@ -288,7 +288,9 @@ test('28 V2e.4: a profile-bad-name refusal with no field puts api-profile-bad-na
   expect(before(name, error), 'the text is under Name').toBe(true)
   expect(name.getAttribute('aria-invalid'), 'Name is marked').toBe('true')
   expect(described(name), 'Name is described by it').toContain(text)
-  expect(document.activeElement, 'the focus is on Name').toBe(name)
+  await waitFor(() =>
+    expect(document.activeElement, 'the focus is on Name').toBe(name),
+  )
   expect(within(form).queryAllByRole('alert'), 'not the alert').toHaveLength(0)
 })
 
@@ -624,7 +626,9 @@ test('28 V2e.4 (designer B1): a server comment-markers refusal marks Name, puts 
   expect(before(name, error), 'the text is under Name').toBe(true)
   expect(name.getAttribute('aria-invalid'), 'Name is marked').toBe('true')
   expect(described(name), 'Name is described by it').toContain(text)
-  expect(document.activeElement, 'the focus is on Name').toBe(name)
+  await waitFor(() =>
+    expect(document.activeElement, 'the focus is on Name').toBe(name),
+  )
   expect(within(form).queryAllByRole('alert'), 'not the alert').toHaveLength(0)
 })
 
@@ -650,7 +654,9 @@ test('28 V2e.4 (designer B1): an instance comment-markers refusal with no field 
   const error = await within(form).findByText(text)
   expect(before(name, error), 'the text is under Name').toBe(true)
   expect(name.getAttribute('aria-invalid'), 'Name is marked').toBe('true')
-  expect(document.activeElement, 'the focus is on Name').toBe(name)
+  await waitFor(() =>
+    expect(document.activeElement, 'the focus is on Name').toBe(name),
+  )
   expect(within(form).queryAllByRole('alert'), 'not the alert').toHaveLength(0)
 })
 
@@ -680,7 +686,9 @@ test('28 V2e.4 (designer B2): an instance no-server-profile-named refusal puts i
     'true',
   )
   expect(described(select), 'the select is described by it').toContain(text)
-  expect(document.activeElement, 'the focus is on the select').toBe(select)
+  await waitFor(() =>
+    expect(document.activeElement, 'the focus is on the select').toBe(select),
+  )
 })
 
 test('28 V2e (designer 4): the strings of the model list and copy read the designer wording in en_US', () => {

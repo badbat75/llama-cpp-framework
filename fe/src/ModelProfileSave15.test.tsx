@@ -655,7 +655,9 @@ test('2h.193, 2h.165: spec-draft-p-min typed 0,5 sends 0.5; typed hot is refused
   await within(second.main).findByText(en('save-invalid'))
   const el = control('spec-draft-p-min')
   expectError(el, DECIMAL, '165: spec-draft-p-min hot')
-  expect(document.activeElement, 'focus on Draft p-min').toBe(el)
+  await waitFor(() =>
+    expect(document.activeElement, 'focus on Draft p-min').toBe(el),
+  )
   expectAlert(second.main, en('save-invalid'))
   expect(second.bff.to('PUT', PUT), 'nothing sent').toHaveLength(0)
 })
@@ -667,7 +669,9 @@ test('2h.193: spec-ngram-mod-n-min 2000 blocks with field-error-number 0, 1024, 
   await within(first.main).findByText(en('save-invalid'))
   const el = control('spec-ngram-mod-n-min')
   expectError(el, RANGE_0_1024, '193: spec-ngram-mod-n-min 2000')
-  expect(document.activeElement, 'focus on Min draft').toBe(el)
+  await waitFor(() =>
+    expect(document.activeElement, 'focus on Min draft').toBe(el),
+  )
   expectAlert(first.main, en('save-invalid'))
   expect(first.bff.to('PUT', PUT), 'nothing sent').toHaveLength(0)
   cleanup()
@@ -768,7 +772,9 @@ test.each(RANGES)(
     await within(first.main).findByText(en('save-invalid'))
     const el = control(c.key)
     expectError(el, c.text, `${c.key} ${c.bad}`)
-    expect(document.activeElement, `focus on ${c.key}`).toBe(el)
+    await waitFor(() =>
+      expect(document.activeElement, `focus on ${c.key}`).toBe(el),
+    )
     expectAlert(first.main, en('save-invalid'))
     expect(first.bff.to('PUT', PUT), 'nothing sent').toHaveLength(0)
     cleanup()

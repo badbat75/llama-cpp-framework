@@ -507,7 +507,9 @@ test('65 NS6c.4: a read after the save that fails says save-saved, and the focus
   type(input(), '/srv/models')
   save(main)
   await within(fieldOf(main)).findByText(en('save-saved'))
-  expect(document.activeElement, 'focus on Save').toBe(saveOf(main))
+  await waitFor(() =>
+    expect(document.activeElement, 'focus on Save').toBe(saveOf(main)),
+  )
 })
 
 test('65 NS6c.4: after the save no restart is offered and no instance is named', async () => {

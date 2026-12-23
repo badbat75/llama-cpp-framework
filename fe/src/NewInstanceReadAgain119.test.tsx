@@ -210,7 +210,7 @@ test('119 NR119.3: a second failure shows the new words, the button active again
   await within(form).findByText(en('instance-profiles-failed'))
   const again = readAgain(form)!
   expect(again.getAttribute('aria-disabled')).not.toBe('true')
-  expect(document.activeElement).toBe(again)
+  await waitFor(() => expect(document.activeElement).toBe(again))
 })
 
 test('119 NR119.3: a 401 on the Read again shows Sign in with the focus on it, and no Read again', async () => {
@@ -291,7 +291,7 @@ test('119 NR119.3 (D1): a failed read answered by profiles with no name (unreada
   await within(form).findByText(en('instance-profiles-failed'))
   const again = readAgain(form)
   expect(again, 'the Read again is offered').not.toBeNull()
-  expect(document.activeElement).toBe(again)
+  await waitFor(() => expect(document.activeElement).toBe(again))
 })
 
 test('119 NR119.3 (D1): an unreadable pool answered by a 503 keeps the focus on a Read again', async () => {
@@ -299,7 +299,7 @@ test('119 NR119.3 (D1): an unreadable pool answered by a 503 keeps the focus on 
   await within(form).findByText(en('api-client-unavailable'))
   const again = readAgain(form)
   expect(again, 'the Read again is offered').not.toBeNull()
-  expect(document.activeElement).toBe(again)
+  await waitFor(() => expect(document.activeElement).toBe(again))
 })
 
 test('119 NR119.3 (D1): an unreadable pool still unreadable after the press keeps the focus on the button', async () => {

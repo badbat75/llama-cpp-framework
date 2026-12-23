@@ -487,7 +487,7 @@ test.each<[string, () => Promise<Response>, string, string | null]>([
     fireEvent.click(await openAndType(main, 'laptop two'))
     await within(formNow(main)).findByText(words)
     expect(nameOf(main).value).toBe('laptop two')
-    expect(document.activeElement).toBe(createOf(main))
+    await waitFor(() => expect(document.activeElement).toBe(createOf(main)))
     expect(keyReadsOf(bff), 'read again at once').toBe(2)
     expect(formNow(main).querySelector('[role="status"]')?.textContent).toBe('')
   },
@@ -511,7 +511,7 @@ test.each<[string, () => Promise<Response>]>([
     fireEvent.click(await openAndType(main, NEW_NAME))
     await within(formNow(main)).findByText(en('gateway-key-create-unknown'))
     expect(nameOf(main).value).toBe(NEW_NAME)
-    expect(document.activeElement).toBe(createOf(main))
+    await waitFor(() => expect(document.activeElement).toBe(createOf(main)))
     expect(keyReadsOf(bff), 'read again at once').toBe(2)
     expect(keyTextOf(main), 'no panel').toBeNull()
   },
