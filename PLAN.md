@@ -161,11 +161,11 @@ The specs `standard-1.0.ini` and `standard-1.1.ini` keep the old binary name in 
 Covers: R12. Built; installed here on Linux, and built, installed and removed in CI on Windows and macOS with the minimal
 engine. Left:
 
-- Nothing pins the llama.cpp release across the three build machines (`xtask/src/common/llama.rs` takes the newest tag):
-  each package says its own release; decide whether a release run names one.
+- Decided (user, 2026-12-23): nothing pins the llama.cpp release across the three build machines; a release comes out for every OS
+  at once, and the `release` skill's check that all three built the same one stays.
 - A 2.4 macOS install in `/opt/llama.cpp` is not removed (`docs/build-macos.md`): accept or fix.
 
-- Done when: both are decided and, if a fix, built.
+- Done when: the macOS point is decided and, if a fix, built.
 
 ### 14. The director governing several managers
 
