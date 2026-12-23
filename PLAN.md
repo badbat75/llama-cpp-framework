@@ -573,6 +573,13 @@ restart of the node, in step 42's order.
 - The look chosen by the user on the animated sketch (2026-12-23): the tree by path with wave lines, in place of the "Models offered"
   list (brief 132).
 - Added by the user (2026-12-23): in the box also the tokens per second of each engine (the concurrent sessions are the sketch's "N serving").
+- Asked by the user (2026-12-23), after the waves are deployed, as the last change of the live traffic: the tree opens in a window of its
+  own, as the logs do ("va aperto in una finestra separata, tieni solo un link come hai fatto per i log"); Settings > Gateway keeps only
+  the link (LT5).
+- In that window, the figures an engine exposes itself and nothing more (user, 2026-12-23: "tieni solo le metriche esposte direttamente dal
+  motore, se non le espone e ricavarle e' troppo lavoro, lascia perdere"): the tokens written so far (both engines) and the prompt read out
+  of its total where the engine gives the total (Strata's `/metrics`; llama.cpp's `/slots` does not, so there the tokens read alone).
+  Dropped: asking llama.cpp for `prompt_progress` inside a client's stream, and any guess of an answer's length (LT6).
 - Done when: each path of `/v1` shows its engines, services and models with their state, and a request is seen going in and
   its answer coming out as it happens, in the drawing and in words.
 
