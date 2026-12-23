@@ -3552,9 +3552,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             }
         }
         let mut after = pool;
-        if !after.is_empty() && !after.ends_with('\n') {
-            after.push_str(eol);
-        }
+        pai_core::ini::text::push_separator(&mut after, eol);
         after.push_str(&section);
         // The content checks of a pool write, then the write itself, and no
         // render: the new profile is listed in no entry, so it is in no
@@ -5347,9 +5345,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             section.push_str(&format!("{key} = {value}{eol}"));
         }
         let mut after = pool;
-        if !after.is_empty() && !after.ends_with('\n') {
-            after.push_str(eol);
-        }
+        pai_core::ini::text::push_separator(&mut after, eol);
         after.push_str(&section);
         // A pool a later save would refuse is never written: the same parse the save runs.
         if let Err(e) = pai_core::ini::strict_sections(&after) {
@@ -8182,9 +8178,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             .collect();
         let standing: Vec<(String, String)> = ids
             .iter()
-            .filter(|id| {
-                applied_digest(id).is_some() && applied_digest(id) == pair_digest_in(dir, id)
-            })
+            .filter(|id| applied_stands(dir, id))
             .map(|id| {
                 let old = std::fs::read_to_string(
                     crate::paths::instance_models_in(dir, id).unwrap_or_default(),
@@ -8221,7 +8215,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         // Point 8: where the old render and the new one are the same preset, the digest of a
         // running instance that was the old render's becomes the new render's.
         for (id, old) in standing {
-            let new = render_of_id(dir, &id, &instances);
+            let new = keep_blank_lines(&old, render_of_id(dir, &id, &instances));
             if !pai_core::assign::same_preset(&old, &new) {
                 continue;
             }
@@ -8632,10 +8626,12 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             // record naming no server profile the engine has a file for gives no
             // launch: the pass writes no launch file, and the launch reads the
             // profile itself, as it did before the first render.
-            let pair = (
-                render_of_id(&dir, &id, &record),
-                launch_render_in(&dir, &id),
-            );
+            let mut models = render_of_id(&dir, &id, &record);
+            if applied_stands(&dir, &id) {
+                let held = std::fs::read_to_string(&path).unwrap_or_default();
+                models = keep_blank_lines(&held, models);
+            }
+            let pair = (models, launch_render_in(&dir, &id));
             // A pair that already holds the text the pass gives stands where it
             // is: the start renders every instance every time, and a start of a
             // migrated install changes no byte and no mtime (IP2 review D1). The
@@ -12638,6 +12634,26 @@ fn launch_render_in(dir: &std::path::Path, id: &str) -> Option<String> {
             ))
         }
         None => Some(text),
+    }
+}
+
+/// Whether the pair files of instance `id` are the ones its launch recorded in `applied`.
+fn applied_stands(dir: &std::path::Path, id: &str) -> bool {
+    applied_digest(id).is_some_and(|applied| pair_digest_in(dir, id) == Some(applied))
+}
+
+/// The models render to hold where the file reads `old` and the pass gives `new`: `old` when they
+/// differ in blank lines alone. For a file [`applied_stands`] holds: the record is a digest of its
+/// bytes, so rewriting them for a separator of the pool would read as a restart pending.
+fn keep_blank_lines(old: &str, new: String) -> String {
+    fn lines(text: &str) -> impl Iterator<Item = &str> {
+        text.split_inclusive('\n')
+            .filter(|line| !line.trim().is_empty())
+    }
+    if lines(old).eq(lines(&new)) {
+        old.to_string()
+    } else {
+        new
     }
 }
 

@@ -1227,3 +1227,32 @@ model = /models/m.gguf\r\n";
         "Qwen's text after removing alpha.ctx-size: {removed:?}"
     );
 }
+
+// A create appends one blank line and the section; the delete of that last
+// section takes both, whatever blank lines the file already ended with.
+#[test]
+fn delete_of_an_appended_section_gives_the_bytes_back() {
+    for eol in ["\n", "\r\n"] {
+        for blanks in 0..3 {
+            let before = format!("[a]\nk = 1\n{}", "\n".repeat(blanks)).replace('\n', eol);
+            let created = format!("{before}{}", "\n[p]\nk = 2\n".replace('\n', eol));
+            assert_eq!(
+                text::delete_section(&created, "p").as_deref(),
+                Some(before.as_str())
+            );
+        }
+    }
+}
+
+#[test]
+fn delete_of_a_middle_section_leaves_every_other_byte() {
+    for eol in ["\n", "\r\n"] {
+        let head = "; top\n\n\n[a]\n; mine\nk = 1\n\n".replace('\n', eol);
+        let gone = "[p]\nk = 2\n\n".replace('\n', eol);
+        let tail = "[b]\n; theirs\nk = 3\n".replace('\n', eol);
+        assert_eq!(
+            text::delete_section(&format!("{head}{gone}{tail}"), "p"),
+            Some(format!("{head}{tail}"))
+        );
+    }
+}

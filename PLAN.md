@@ -548,8 +548,6 @@ manager runs and configures a Strata instance beside the llama.cpp ones.
   https://github.com/Niko1221/Strata/issues/7242#issuecomment-7970888993 (reported with the user's go-ahead) and rerun the test script
   in `~/.cache/private-ai/strata-0.2.38-hang-20261222` without the variable. Seen, not explained, in exact mode only: about 3.5 s
   before the first token on some requests that switch between a long conversation and another.
-- Deleting a profile leaves one blank line more at the end of `instance-profiles.ini` and `model-profiles.ini` than before it was
-  created (seen 2026-12-23 on the node): a create and a delete should give the same bytes back.
 - About 40 pai-manager tests still resolve the real `/etc/llama.cpp` and `/etc/strata` with no redirect (found 2026-12-22
   while fixing the 13 that read `/etc/private-ai/`: the pipe `*_as_*` and `version_*`, dv1*, cm8*, bls4, sd1, sd3, au3 and
   the observer's lv2* tests). They pass here today; one slice, with a seam rather than 40 isolated phases, and a guard

@@ -1997,6 +1997,14 @@ fn nb4_c_an_id_in_both_pools_writes_nothing_e2e() {
 }
 
 #[test]
+fn a_profile_created_and_deleted_leaves_nothing_pending_e2e() {
+    isolated(
+        "tests::a_profile_created_and_deleted_leaves_nothing_pending_e2e",
+        crate::manager::service::a_profile_created_and_deleted_leaves_nothing_pending_e2e,
+    );
+}
+
+#[test]
 fn nb4_d_every_render_is_the_same_preset_and_applied_is_restamped_e2e() {
     // ── NB4: the start-time migration to the neutral record ─────────────
     isolated(

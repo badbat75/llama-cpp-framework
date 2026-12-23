@@ -408,14 +408,10 @@ fn normalize(text: &str, eol: &'static str) -> String {
 
 /// `text` with a section `[section]` holding `lines` appended, in the file's
 /// own line-ending style `eol`, with a blank line in front when the file is
-/// not empty. Every writer here answers a file `parse` reads.
+/// not empty ([`ini::text::push_separator`]). Every writer here answers a file `parse` reads.
 fn append_section(text: &str, eol: &'static str, section: &str, lines: &[String]) -> String {
     let mut out = normalize(text, eol);
-    if !out.is_empty() {
-        out = out.trim_end_matches(['\r', '\n']).to_string();
-        out.push_str(eol);
-        out.push_str(eol);
-    }
+    ini::text::push_separator(&mut out, eol);
     out.push_str(&format!("[{section}]{eol}"));
     for line in lines {
         out.push_str(line);
@@ -1538,5 +1534,23 @@ mod tests {
             text,
             "a switch of an absent section changed the text"
         );
+    }
+
+    /// Create a profile with a placed entry, then delete both the way the
+    /// manager does (the entry first): the file is what it was.
+    #[test]
+    fn create_then_delete_a_profile_gives_the_bytes_back() {
+        for eol in ["\n", "\r\n"] {
+            for blanks in 0..3 {
+                let before = format!("[a]\nServerProfile = default\n{}", "\n".repeat(blanks))
+                    .replace('\n', eol);
+                let keys = [("device".to_string(), "Vulkan0".to_string())];
+                let created = add_entry(&add_profile(&before, "p", "default"), "p", "m");
+                let placed = set_entry_keys(&created, "p", "m", &keys);
+                let entry_gone = crate::ini::text::delete_section(&placed, "p/m").unwrap();
+                let after = crate::ini::text::delete_section(&entry_gone, "p").unwrap();
+                assert_eq!(after, before);
+            }
+        }
     }
 }

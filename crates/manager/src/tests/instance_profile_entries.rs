@@ -1279,12 +1279,19 @@ pub(crate) fn ip3b_pool_is_one_file_e2e() {
         "IP3b 7b: the retired record's bytes stand in the migration's backup, exactly as \
          the install wrote them"
     );
-    assert_eq!(
-        (bytes("models@desk.ini"), bytes("models@lab.ini")),
-        renders_before,
-        "IP3b 7b: a profile no entry lists is in no render, so its delete \
-         renders nothing"
-    );
+    // By keys and values: a render carries its pool section's trailing blank line.
+    for (name, before) in ["models@desk.ini", "models@lab.ini"]
+        .into_iter()
+        .zip([renders_before.0, renders_before.1])
+    {
+        let before = String::from_utf8(before.expect(name)).expect(name);
+        assert!(
+            pai_core::assign::same_preset(&before, &read(name)),
+            "IP3b 7b: a profile no entry lists is in no render, so its delete \
+             changes no key of {name}: {}",
+            read(name)
+        );
+    }
 }
 
 /// E2E phase: CM8. No render's `[*]` carries `dedup-cache-models`, also when

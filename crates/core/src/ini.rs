@@ -526,17 +526,35 @@ pub mod text {
         Some(content[line_start_of(content, header_pos)..next].to_string())
     }
 
-    /// `content` without the named section, or `None` when it has none.
+    /// Readies `out` for a section appended to it: the last line ended, then one
+    /// blank line; an empty text takes neither. [`delete_section`] takes that
+    /// blank line back with the section.
+    pub fn push_separator(out: &mut String, eol: &str) {
+        if out.is_empty() {
+            return;
+        }
+        if !out.ends_with('\n') {
+            out.push_str(eol);
+        }
+        out.push_str(eol);
+    }
+
+    /// `content` without the named section, or `None` when it has none. The
+    /// last section takes the blank line that separated it; every other byte
+    /// stays.
     pub fn delete_section(content: &str, section_name: &str) -> Option<String> {
         let (header_pos, header_end) = find_section_header(content, section_name)?;
         let next = next_section_start(content, header_end).unwrap_or(content.len());
-        let mut out = String::with_capacity(content.len());
-        out.push_str(&content[..line_start_of(content, header_pos)]);
-        out.push_str(&content[next..]);
-        Some(
-            out.replace("\r\n\r\n\r\n", "\r\n\r\n")
-                .replace("\n\n\n", "\n\n"),
-        )
+        let mut before = &content[..line_start_of(content, header_pos)];
+        if next == content.len() {
+            if let Some(rest) = before.strip_suffix('\n') {
+                let rest = rest.strip_suffix('\r').unwrap_or(rest);
+                if rest.ends_with('\n') {
+                    before = rest;
+                }
+            }
+        }
+        Some(format!("{before}{}", &content[next..]))
     }
 
     /// `content` with every line of `key` inside the named section dropped, its

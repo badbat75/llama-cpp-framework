@@ -14674,12 +14674,12 @@ pub(crate) fn manager_model_profile_create_e2e() {
             Ok(()),
             "a new id with a model file"
         );
-        want = format!("{want}[x]\nmodel = /m/x.gguf\n");
+        want = format!("{want}\n[x]\nmodel = /m/x.gguf\n");
         assert_eq!(
             text_of("models.ini"),
             want,
-            "the section at the end of the pool, every other byte of it kept, and \
-             no blank line added to a text that ends with an ending"
+            "the section at the end of the pool, every other byte of it kept, \
+             one blank line before it"
         );
         assert_eq!(
             bytes_of(MODELS_DISABLED_FILE),
@@ -14769,7 +14769,7 @@ pub(crate) fn manager_model_profile_create_e2e() {
              entry, so it renders nowhere and the file is judged when an entry lists it"
         );
         want = format!(
-            "{want}[nofile]\nmodel = {}\n",
+            "{want}\n[nofile]\nmodel = {}\n",
             dir.path().join("absent.gguf").to_string_lossy()
         );
         assert_eq!(text_of("models.ini"), want);
@@ -14803,7 +14803,7 @@ pub(crate) fn manager_model_profile_create_e2e() {
         );
         assert_eq!(
             text_of("models.ini"),
-            "[Hand]\r\nmodel = /m/hand.gguf\r\n[crlf]\r\nmodel = /m/crlf.gguf\r\n",
+            "[Hand]\r\nmodel = /m/hand.gguf\r\n\r\n[crlf]\r\nmodel = /m/crlf.gguf\r\n",
             "the new section takes the file's ending, and the bytes before it stand"
         );
 
@@ -14816,8 +14816,8 @@ pub(crate) fn manager_model_profile_create_e2e() {
         );
         assert_eq!(
             text_of("models.ini"),
-            "[Hand]\nmodel = /m/hand.gguf\n[noeol]\nmodel = /m/noeol.gguf\n",
-            "one ending first: the last line of the file and the new header do not share a line"
+            "[Hand]\nmodel = /m/hand.gguf\n\n[noeol]\nmodel = /m/noeol.gguf\n",
+            "the last line is ended first, then one blank line before the new header"
         );
 
         std::fs::remove_file(sys.join("models.ini")).expect("no pool");
@@ -14859,7 +14859,7 @@ pub(crate) fn manager_model_profile_create_e2e() {
             // lines left out: the separator before the next section is layout,
             // not the source's lines (MP1, ARCHITECTURE.md done-when).
             format!(
-                "{pool_on}[x-clone]\n; a note\ntemp = 0.7\n{}\n",
+                "{pool_on}\n[x-clone]\n; a note\ntemp = 0.7\n{}\n",
                 model_line_of(&pool_on)
             ),
             "the source's stay keys as they stand, under the new header: the comment and \
@@ -14938,19 +14938,19 @@ pub(crate) fn manager_model_profile_create_e2e() {
             pai_core::ini::text::section_text(&off, id).expect("the clone is there")
         };
         assert_eq!(
-            sec("from-mid")["[from-mid]\n".len()..],
-            sec("from-last")["[from-last]\n".len()..],
+            sec("from-mid")["[from-mid]\n".len()..].trim_end(),
+            sec("from-last")["[from-last]\n".len()..].trim_end(),
             "the source's trailing blank lines are layout, not its lines: a mid-file \
              source and a last-section source of the same lines clone the same bytes: {off}"
         );
         assert_eq!(
             off,
             format!(
-                "{same}[from-mid]\n; a note\ntemp = 0.3\n{model}\n[from-last]\n; a note\ntemp = 0.3\n{model}\n",
+                "{same}\n[from-mid]\n; a note\ntemp = 0.3\n{model}\n\n[from-last]\n; a note\ntemp = 0.3\n{model}\n",
                 model = model_line_of(&same)
             ),
-            "the whole file the two clones leave: each ends with one line ending, and \
-             the call's section follows the last line with no blank between"
+            "the whole file the two clones leave: one blank line \
+             before each appended section"
         );
     }
 
@@ -31862,6 +31862,78 @@ pub(crate) fn nb4_i_an_id_clash_in_another_case_stops_too_e2e() {
         "logged: {}",
         t.log()
     );
+}
+
+/// A create and a delete of a model profile after the listed one in the pool may move a
+/// blank line of the render; an instance that applied its render never reads restart pending,
+/// whether it started before the create or while the new profile existed.
+#[cfg(test)]
+pub(crate) fn a_profile_created_and_deleted_leaves_nothing_pending_e2e() {
+    let pool = "[swift]\nmodel = /models/swift.gguf\ntemp = 0.6\n";
+    let profiles =
+        "[p]\nServerProfile = seamsrv\n[p/swift]\nsame-as = swift\ndisplay-name = Swift\n";
+    let desktop = Caller(":1.42".into());
+    for started_with_the_other in [false, true] {
+        let t = Nb4::new(pool, None, profiles);
+        let put = |name: &str, text: &str| std::fs::write(t.llama.join(name), text).expect(name);
+        put(
+            "instances.ini",
+            "[7c7c7c7c]\nInstanceProfile = p\nPort = 23640\n",
+        );
+        put("server@seamsrv.ini", "[Server]\nHostname = 127.0.0.1\n");
+        let m = t.manager();
+        assert!(m.migrate_neutral(), "{}", t.log());
+        // A start: the pair rendered, then recorded as applied.
+        let start = || {
+            let failures = m.render_all_locked();
+            assert!(failures.is_empty(), "{failures:?}");
+            write_applied("7c7c7c7c").expect("applied");
+        };
+        start();
+        let pending = |at: &str| {
+            assert!(
+                !m.pending_restart("7c7c7c7c"),
+                "{at} (started with the other: {started_with_the_other}): {}",
+                std::fs::read_to_string(t.llama.join("models@7c7c7c7c.ini")).expect("render")
+            );
+        };
+
+        m.create_model_profile(
+            &desktop,
+            "other",
+            "",
+            &[("model".to_string(), "/models/other.gguf".to_string())],
+        )
+        .expect("create");
+        pending("after the create");
+        if started_with_the_other {
+            start();
+        } else {
+            let failures = m.render_all_locked();
+            assert!(failures.is_empty(), "{failures:?}");
+            pending("after a render with the other");
+        }
+
+        m.delete_model_profile(&desktop, "other").expect("delete");
+        pending("after the delete");
+
+        // Guard: a changed key beside a moved blank line is written and reads pending.
+        start();
+        m.create_model_profile(
+            &desktop,
+            "another",
+            "",
+            &[("model".to_string(), "/models/other.gguf".to_string())],
+        )
+        .expect("create");
+        let form = std::fs::read_to_string(t.llama.join("models.ini")).expect("form");
+        put("models.ini", &form.replace("swift.gguf", "swift-v2.gguf"));
+        let failures = m.render_all_locked();
+        assert!(failures.is_empty(), "{failures:?}");
+        let render = std::fs::read_to_string(t.llama.join("models@7c7c7c7c.ini")).expect("render");
+        assert!(render.contains("swift-v2.gguf"), "written: {render}");
+        assert!(m.pending_restart("7c7c7c7c"), "a changed key reads pending");
+    }
 }
 
 // ── NB9e: the start migrates ────────────────────────────────────────────
