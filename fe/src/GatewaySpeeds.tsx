@@ -66,7 +66,7 @@ export function speedsIn(body: unknown): ConfigSpeeds[] | null {
 
 /** The smallest of 1, 1.5, 2, 3, 5, 7.5 times a power of ten that is not below
  * the highest point, 10 at least (LT136.7). */
-function scaleTop(highest: number) {
+export function scaleTop(highest: number) {
   const value = Math.max(10, highest)
   const power = 10 ** Math.floor(Math.log10(value))
   return [1, 1.5, 2, 3, 5, 7.5, 10]

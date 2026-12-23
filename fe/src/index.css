@@ -5165,6 +5165,7 @@ form > ul.check-list + .save-actions {
      because the token guard pins the count of the sheet's forced-colours
      blocks, as the sign-in drawing's above. */
   .node-history-plot .node-history-avg,
+  .node-history-plot .metric-mark,
   .metric-plot .node-history-avg {
     stroke: CanvasText;
   }
@@ -6124,6 +6125,62 @@ main:has(> .metric-bar) {
   align-self: flex-start;
 }
 
+/* The speed history (brief 136, slice SH8b): a change is a dashed line on each
+   plot, and the list's configurations stand apart. */
+.metric-mark {
+  stroke: var(--control);
+  stroke-width: 1;
+  stroke-dasharray: 4 3;
+}
+
+.metric-list > li + li {
+  margin-top: var(--space-4);
+}
+
+/* A speed chart's sentence stands beside its heading (LT136.19), under it
+   below 45em, with the narrow metric chart's rules. */
+.metric-chart.speed-chart {
+  display: grid;
+  grid-template: auto 1fr auto / auto minmax(0, 1fr);
+  column-gap: var(--space-4);
+  align-items: baseline;
+}
+
+.speed-chart > div,
+.speed-chart > details {
+  grid-column: 1 / -1;
+  align-self: stretch;
+}
+
+.speed-chart > p {
+  margin: 0;
+}
+
+/* One step alone is still seen. */
+.speed-chart .node-history-avg {
+  stroke-linecap: square;
+}
+
+/* The changes' numbers, over their lines: the empty text gives the row its
+   line. */
+.speed-marks {
+  position: relative;
+  margin-left: calc(5.5rem + var(--space-2));
+  font-size: var(--fs-sm);
+  line-height: 1.25rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.speed-marks::before {
+  content: '\200b';
+}
+
+.speed-marks > span {
+  position: absolute;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+
 .metric-chart,
 .metric-chart > div {
   display: flex;
@@ -6164,6 +6221,19 @@ main:has(> .metric-bar) {
 
   .metric-chart .node-history-times {
     grid-area: 4 / 1;
+  }
+
+  .metric-chart.speed-chart {
+    display: flex;
+    align-items: stretch;
+  }
+
+  .metric-chart.speed-chart > p {
+    margin-top: var(--space-2);
+  }
+
+  .metric-chart .speed-marks {
+    margin-left: 0;
   }
 }
 

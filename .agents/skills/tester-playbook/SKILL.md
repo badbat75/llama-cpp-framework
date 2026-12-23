@@ -221,3 +221,5 @@ the isolated e2e phases, `PAI_TEST_ISOLATED_BOUND_MS`) is in `crates/README.md` 
 - A new `observer::Deps` field breaks literals in five test files: `tests`, `m2_tests`, `m3_tests`, `lv2f_tests`, `runtime_tests`.
 - In ux/check.js `count: 0` never passes (`nth(-1)`): absence is `absent: true`.
 - A test of a running instance's configuration needs a real launch record (`applied`, and `serves@` through the render pass), not only the files.
+- For per-query answers a `fakeBff` answer function can read `bff.calls.at(-1)!.path`, with no `fetch` wrapper.
+- A date-only axis end over UTC day steps is tested with the last step still filling.

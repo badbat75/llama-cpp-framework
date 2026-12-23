@@ -2612,6 +2612,38 @@ export const EN: Record<string, string> = {
     'The speeds could not be read. They are tried again every 5 seconds.',
   'speeds-history': 'Speed history',
   'speeds-history-of': 'speed history, {0}',
+  'speeds-title-of': 'Speed of {0}',
+  'speeds-all': 'All configurations',
+  'speeds-unknown': 'This address names no configuration with a history.',
+  'speeds-last-answer': 'last answer {0}',
+  'speeds-since': 'recorded since {0}',
+  'speeds-not-offered': 'not offered now',
+  'speeds-list-loading': 'Reading the configurations…',
+  'speeds-list-empty':
+    'No speed is recorded yet. Each answer that passes through the gateway is added within 2 minutes.',
+  'speeds-unavailable':
+    'The speed history is not available: the observer, which keeps it, does not answer or does not run on this system.',
+  'node-history-range-1y': '1 year',
+  'speeds-instances': 'Instance',
+  'speeds-instances-all': 'All',
+  'speeds-length': 'Conversation length',
+  'speeds-summary':
+    'Average {0} tokens/s, in conversations of {1} tokens on average.',
+  'speeds-length-note':
+    'Every model is slower in a long conversation: a speed that falls while this line rises is normal.',
+  'speeds-column': 'Speed (tokens/s)',
+  'speeds-length-column': 'Conversation (tokens)',
+  'speeds-gap': 'No answer until {0}',
+  'speeds-range-empty': 'No answer in this range. Choose a longer one.',
+  'speeds-range-empty-year': 'No answer in the last year.',
+  'speeds-empty':
+    'No history yet. An answer is added within 2 minutes of its end.',
+  'speeds-scope':
+    "The speed of one request, for the answers that passed through the gateway, up to 2 minutes ago. Requests sent straight to an instance's own port are not counted.",
+  'speeds-untimed': 'Answers without timings, not in the charts: {0}.',
+  'speeds-changes': 'Changes',
+  'speeds-change-settings': 'Settings changed',
+  'speeds-change-version': 'Engine version {0}',
   'logs-opens-window': '(opens in a new window)',
   'settings-logs-title': 'Logs',
   // Brief 133 slice 133a: Settings > System, the session timeout.
@@ -4564,6 +4596,11 @@ export type BffOptions = {
    */
   gatewaySpeeds?: Answer
   /**
+   * GET /api/gateway/speeds/configurations (brief 136 SH8b). Default: 200 with
+   * no configuration.
+   */
+  gatewaySpeedsList?: Answer
+  /**
    * DELETE /api/gateway/keys/{id} (brief 61 GK.4, 61a): the reply to every
    * delete, or a function of the request's init. Where it names none the route
    * rejects as an unknown one does.
@@ -5371,6 +5408,17 @@ async function withName(
 }
 
 /** Stubs fetch with a fake bff; returns the calls it saw. */
+/** The step of each range of GET /api/gateway/speeds (brief 136). */
+const SPEED_STEPS: Record<string, number> = {
+  '5m': 5,
+  '1h': 5,
+  '4h': 20,
+  '24h': 120,
+  '7d': 900,
+  '30d': 3600,
+  '1y': 86400,
+}
+
 export function fakeBff(options: BffOptions = {}) {
   const calls: Call[] = []
   // The real requests to a model profile's `/document` route (brief 121).
@@ -5561,9 +5609,16 @@ export function fakeBff(options: BffOptions = {}) {
     if (method === 'GET' && path.startsWith('/api/gateway/speeds?')) {
       const r = options.gatewaySpeeds
       if (r !== undefined) return answer(r, init)
+      const range = /[?&]range=([^&]+)/.exec(path)?.[1] ?? '5m'
+      const step = SPEED_STEPS[range] ?? 5
       return Promise.resolve(
-        reply(200, { range: '5m', step: 5, start: 0, configurations: [] }),
+        reply(200, { range, step, start: 0, configurations: [] }),
       )
+    }
+    if (route === 'GET /api/gateway/speeds/configurations') {
+      const r = options.gatewaySpeedsList
+      if (r !== undefined) return answer(r, init)
+      return Promise.resolve(reply(200, { configurations: [] }))
     }
     if (route === 'GET /api/gateway/routes') {
       const r = options.gatewayRoutes

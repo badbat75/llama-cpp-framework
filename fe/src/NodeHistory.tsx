@@ -2,9 +2,8 @@
 // MT.14 and MT.18 to MT.21) of a metric's window
 // (fe/briefs/130-node-live-charts.md, NC130.5 to .7); the node page's tiles
 // draw with the chart's runs and paths (NC130.20).
-import { Fragment, useId, useMemo, useState } from 'react'
+import { Fragment, useId, useMemo, useState, type ReactNode } from 'react'
 import {
-  RANGES,
   rangeLabel,
   type HistoryRange,
   type NodeHistoryPoint,
@@ -16,7 +15,7 @@ import { t } from './strings.ts'
 type Point = NonNullable<NodeHistoryPoint>
 
 /** A moment as the page's `shown` writes it (MT.18): medium date, short time. */
-function shown(sec: number): string {
+export function shown(sec: number): string {
   return new Date(sec * 1000).toLocaleString(undefined, {
     dateStyle: 'medium',
     timeStyle: 'short',
@@ -25,7 +24,11 @@ function shown(sec: number): string {
 
 /** The two times under a chart (UL131.5): the time alone at 1 h and 4 h when
  * both moments fall on one local day, else `shown` for both. */
-function ends(range: HistoryRange, from: number, to: number): [string, string] {
+export function ends(
+  range: HistoryRange,
+  from: number,
+  to: number,
+): [string, string] {
   const day = (sec: number) => new Date(sec * 1000).toDateString()
   if ((range !== '1h' && range !== '4h') || day(from) !== day(to))
     return [shown(from), shown(to)]
@@ -35,7 +38,7 @@ function ends(range: HistoryRange, from: number, to: number): [string, string] {
 }
 
 /** The UTC ISO moment a `time` element carries (MT.18, MT.21). */
-function iso(sec: number): string {
+export function iso(sec: number): string {
   return new Date(sec * 1000).toISOString()
 }
 
@@ -193,7 +196,6 @@ export function Chart({
 }) {
   const uid = useId()
   const headingId = `${uid}-heading`
-  const [open, setOpen] = useState(false)
   const isLoad = kind === 'load'
   const drawn = points.filter((p): p is Point => p !== null)
   // The runs (MT.19, MT.21) and the drawing's paths (MT.19), memoed on their
@@ -339,86 +341,117 @@ export function Chart({
               </div>
             </div>
           </div>
-          <details
-            className="node-history-figures"
-            onToggle={(e) => {
-              setOpen(e.currentTarget.open)
-              if (e.currentTarget.open) onFigures?.()
-            }}
+          <Figures
+            label={label}
+            headingId={headingId}
+            onFigures={onFigures}
+            head={[
+              t('node-history-time'),
+              t('node-history-min', unit),
+              t('node-history-avg', unit),
+              t('node-history-max', unit),
+            ]}
           >
-            <summary>
-              {t('node-history-figures')}{' '}
-              <span className="visually-hidden">{label}</span>
-            </summary>
-            {open && (
-              <div
-                className="table-scroll"
-                tabIndex={0}
-                role="region"
-                aria-labelledby={headingId}
-              >
-                <table
-                  className="node-history-table"
-                  aria-labelledby={headingId}
-                >
-                  <thead>
-                    <tr>
-                      <th>{t('node-history-time')}</th>
-                      <th>{t('node-history-min', unit)}</th>
-                      <th>{t('node-history-avg', unit)}</th>
-                      <th>{t('node-history-max', unit)}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {rows.map((row, i) =>
-                      row.kind === 'gap' ? (
-                        <tr key={i}>
-                          <td>
-                            <time dateTime={iso(row.start)}>
-                              {timeInTable(row.start)}
-                            </time>
-                          </td>
-                          <td colSpan={3}>
-                            {gapBefore}
-                            <time dateTime={iso(row.end)}>
-                              {timeInTable(row.end)}
-                            </time>
-                            {gapAfter}
-                          </td>
-                        </tr>
-                      ) : (
-                        <tr key={i}>
-                          <td>
-                            <time dateTime={iso(row.p.t)}>
-                              {timeInTable(row.p.t)}
-                            </time>
-                          </td>
-                          <td>{round(row.p.min)}</td>
-                          <td>{round(row.p.avg)}</td>
-                          <td>{round(row.p.max)}</td>
-                        </tr>
-                      ),
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </details>
+            {() =>
+              rows.map((row, i) =>
+                row.kind === 'gap' ? (
+                  <tr key={i}>
+                    <td>
+                      <time dateTime={iso(row.start)}>
+                        {timeInTable(row.start)}
+                      </time>
+                    </td>
+                    <td colSpan={3}>
+                      {gapBefore}
+                      <time dateTime={iso(row.end)}>
+                        {timeInTable(row.end)}
+                      </time>
+                      {gapAfter}
+                    </td>
+                  </tr>
+                ) : (
+                  <tr key={i}>
+                    <td>
+                      <time dateTime={iso(row.p.t)}>
+                        {timeInTable(row.p.t)}
+                      </time>
+                    </td>
+                    <td>{round(row.p.min)}</td>
+                    <td>{round(row.p.avg)}</td>
+                    <td>{round(row.p.max)}</td>
+                  </tr>
+                ),
+              )
+            }
+          </Figures>
         </>
       )}
     </section>
   )
 }
 
-/** The five ranges as radios, one tab stop (MT.14). */
-export function RangePicker({
+/** A chart's Figures (MT.21): closed until asked for, its rows then. */
+export function Figures({
+  label,
+  headingId,
+  head,
+  onFigures,
+  children,
+}: {
+  label: string
+  /** The chart's h2, which names the table and its box. */
+  headingId: string
+  head: string[]
+  onFigures?: () => void
+  children: () => ReactNode
+}) {
+  const [open, setOpen] = useState(false)
+  return (
+    <details
+      className="node-history-figures"
+      onToggle={(e) => {
+        setOpen(e.currentTarget.open)
+        if (e.currentTarget.open) onFigures?.()
+      }}
+    >
+      <summary>
+        {t('node-history-figures')}{' '}
+        <span className="visually-hidden">{label}</span>
+      </summary>
+      {open && (
+        <div
+          className="table-scroll"
+          tabIndex={0}
+          role="region"
+          aria-labelledby={headingId}
+        >
+          <table className="node-history-table" aria-labelledby={headingId}>
+            <thead>
+              <tr>
+                {head.map((cell, i) => (
+                  <th key={i}>{cell}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>{children()}</tbody>
+          </table>
+        </div>
+      )}
+    </details>
+  )
+}
+
+/** The ranges as radios, one tab stop (MT.14). */
+export function RangePicker<R extends HistoryRange | '1y'>({
+  ranges,
   range,
   onRange,
   className,
   legendClass,
 }: {
-  range: HistoryRange
-  onRange: (range: HistoryRange) => void
+  ranges: readonly R[]
+  range: R
+  onRange: (range: R) => void
   className: string
   legendClass: string
 }) {
@@ -429,7 +462,7 @@ export function RangePicker({
         <span className={legendClass}>{t('node-history-range')}</span>
       </legend>
       <div className="field-control">
-        {RANGES.map((r) => (
+        {ranges.map((r) => (
           <label key={r}>
             <input
               type="radio"

@@ -218,3 +218,4 @@ Rules are in `AGENTS.md` and the role in `.opencode/agents/designer.md`. Format 
 - In a wrapping flex strip an icon that is a sibling of the text drops onto its own line at 320 px and the UX check stays green: put the icon inside the text's span.
 - Compare a live row's height idle and busy with a 27-character label (a `:has()` margin moved the row when a figure arrived), and a bar button's focus ring against the window's top edge.
 - Measure how much of the content below stays in sight with this node's real names before setting a column's width; a name with its external-link icon wraps sooner than the name alone.
+- Review a history chart with a record a few hours old at its longest range, and with two marks a few pixels apart: an even stub series hides both.

@@ -403,7 +403,7 @@ export const STEP: Record<HistoryRange, number> = {
 }
 
 /** The picker's words for one range (MT.14). */
-export function rangeLabel(range: HistoryRange): string {
+export function rangeLabel(range: HistoryRange | '1y'): string {
   switch (range) {
     case '1h':
       return t('node-history-range-1h')
@@ -415,6 +415,8 @@ export function rangeLabel(range: HistoryRange): string {
       return t('node-history-range-7d')
     case '30d':
       return t('node-history-range-30d')
+    case '1y':
+      return t('node-history-range-1y')
   }
 }
 

@@ -643,6 +643,57 @@ def gw_speeds(mode):
     return {"range": "5m", "step": 5, "start": 1000, "configurations": out}
 
 
+# Brief 136 section 6 (SH8b): the history's windows, `speeds=` as `hist` (three
+# configurations, one not offered; charts with gaps, a mark of each kind and
+# untimed answers), `hist-two` (the first with two instances), `hist-empty` (no
+# configuration), `hist-down` (503), `hist-range-empty` (nothing in any range)
+# `hist-ended` (401 to every range but 24 hours) or `hist-nomarks` (as `hist`
+# with no change marked).
+SPEED_RANGES = {"1h": (5, 720), "4h": (20, 720), "24h": (120, 720),
+                "7d": (900, 672), "30d": (3600, 720), "1y": (86400, 366)}
+
+
+def gw_speeds_list(mode):
+    if mode == "hist-empty":
+        return {"configurations": []}
+    now = int(time.time())
+    out = []
+    for n, config in ((0, None), (1, None), (2, "cafecafe")):
+        iid, name = SPEED_MODELS[n]
+        instances = [iid, "4d5e6f70"] if n == 0 and mode == "hist-two" else [iid]
+        out.append({"config": config or gw_config(iid), "name": name, "engine": "strata",
+                    "instances": instances, "first": now - 2592000, "last": now - 3600 * (n + 1)})
+    return {"configurations": out}
+
+
+def gw_speeds_history(mode, span, config):
+    step, places = SPEED_RANGES[span]
+    start = (int(time.time()) // step - places + 1) * step
+    answer = {"range": span, "step": step, "start": start, "configurations": []}
+    if mode == "hist-range-empty":
+        return answer
+
+    def line(rate, context):
+        return [None if places // 4 <= i < places // 3 else
+                {"t": start + i * step, "rate": rate + (i % 11), "context": context + i * 40}
+                for i in range(places)]
+
+    iid, name = SPEED_MODELS[0]
+    answer["configurations"] = [{
+        "config": config, "name": name, "engine": "strata", "instances": [iid], "untimed": 3,
+        "average": {"prefill": {"rate": 790.2, "context": 40100},
+                    "generation": {"rate": 41.7, "context": 40100}},
+        "prefill": line(780.0, 9000), "generation": line(38.0, 9000),
+        "marks": [] if mode == "hist-nomarks" else [
+                  {"t": start + places * 3 // 4 * step, "instance": iid, "kind": "version",
+                   "version": "0.1.92"},
+                  {"t": start + (places // 2 + 10) * step, "instance": iid, "kind": "settings",
+                   "version": None},
+                  {"t": start + places // 2 * step, "instance": iid, "kind": "settings",
+                   "version": None}]}]
+    return answer
+
+
 def gw_routes(mode):
     swift = "Swift-Qwen4-35B-A3B-Q8_K_XL"
     embed = "Qwen3-Embedding-0.6B-Q8_0"
@@ -2655,7 +2706,20 @@ class Handler(SimpleHTTPRequestHandler):
         if p == "/api/gateway/traffic":
             return self.traffic_stream(STATE["traffic"])
         # Brief 136: the live speeds, shaped by `speeds=`.
+        if p == "/api/gateway/speeds/configurations":
+            if STATE["speeds"] == "hist-down":
+                return self.json(503, {"key": "metrics-unavailable", "args": []})
+            return self.json(200, gw_speeds_list(STATE["speeds"]))
         if p == "/api/gateway/speeds":
+            query = dict(pair.split("=", 1) for pair in
+                         self.path.partition("?")[2].split("&") if "=" in pair)
+            if query.get("range", "5m") != "5m":
+                if STATE["speeds"] == "hist-down":
+                    return self.json(503, {"key": "metrics-unavailable", "args": []})
+                if STATE["speeds"] == "hist-ended" and query["range"] != "24h":
+                    return self.json(401, {"key": "session-required", "args": []})
+                return self.json(200, gw_speeds_history(
+                    STATE["speeds"], query["range"], query.get("config")))
             if STATE["speeds"] == "failed":
                 return self.json(502, {"key": "client-other", "args": []})
             if STATE["speeds"] == "old":

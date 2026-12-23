@@ -635,8 +635,10 @@ without a request that uses it (`IDLE` in `crates/bff/src/session.rs`), the only
   needs the user's go-ahead; SH9 (the past from the journals) is his choice, asked 2026-12-23.
 - Settled (user, 2026-12-23): the speeds reach the observer through the gateway's journal lines, read once a minute, and the live 5 minutes
   stay in the gateway's memory alone, empty after its restart; no direct channel between the two services.
-- Built and reviewed: SH1, SH2, SH3 and SH5 (installed 2026-12-23, 20:41: the observer writes its first series). Under way: SH4 with SH7,
-  SH8a (the live charts). Next: SH8b (the history window), installed together with SH8a, since the charts link to it.
+- Built and reviewed 2026-12-23: SH1 to SH5, SH7, SH8a and SH8b. Left: the docs of the history window; a real chat seen in the live charts
+  and in the history; at an engine's next start, that its `applied` has a `version` line (its account must be able to read the engine's
+  version); in Firefox the axis top breaks as "tokens/" and "s" (the unit in a `white-space: nowrap` span, `SpeedChart`); SH6, SH9.
+- Proposed by the designer, asked 2026-12-23: beside each change, the average speed and conversation length before and after it.
 - The designer's brief for where it is shown (the charts most likely in the live traffic window, since
   Settings > Gateway keeps only its link) is brief 136; its page, SH8, after the traffic window (step 49).
 - Done when: after a gateway restart, the web UI still shows the prefill and generation speed of the last days for a chosen

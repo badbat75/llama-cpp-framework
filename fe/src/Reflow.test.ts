@@ -761,9 +761,9 @@ test('10 R1.8 (amended by 64 LO.8: command-word, the words of the moved command;
       c,
     )
   // Brief 136 (SH8a): the speed charts' classes; their rules are pinned in
-  // GatewaySpeeds136.test.tsx.
+  // GatewaySpeeds136.test.tsx; the two of the history (SH8b) by the UX check.
   const ofSpeeds = (c: string) =>
-    /^(gateway-speeds|speeds-head|speed-list|speed|speed-charts|speed-tile)$/.test(
+    /^(gateway-speeds|speeds-head|speed-list|speed|speed-charts|speed-tile|speed-chart|speed-marks)$/.test(
       c,
     )
   const ofTensorCard = (id: string) => /tensor|\bot\b/.test(id)

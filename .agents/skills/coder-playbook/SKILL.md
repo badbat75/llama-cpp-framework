@@ -191,3 +191,4 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills". The 
 - A one-frame bff read of the gateway that must tell `unknown-read` apart uses `logs::read_frames`; `observer::converse` folds it into `BadFrame`.
 - After a fit refusal the source files, the pair on disk and the running engine can all differ: never derive what runs from the sources or from `pair_moved` (ARCHITECTURE.md "What names the running engine").
 - Gateway `state::{Model,Backend,Answer}` are built literally in the src `*_tests.rs`: a new field there breaks them.
+- A new fe string key has no `mark`, `logo` or `hearth` segment, even if a brief names it (HearthMark H3.9). A scratch Playwright script on the UX stub needs `bypassCSP: true` to inject CSS.

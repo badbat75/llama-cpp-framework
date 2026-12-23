@@ -47,6 +47,7 @@ import NodePage from './NodePage.tsx'
 import SettingsGateway from './SettingsGateway.tsx'
 import SettingsNetwork from './SettingsNetwork.tsx'
 import SettingsSystem from './SettingsSystem.tsx'
+import SpeedHistory from './SpeedHistory.tsx'
 import { instanceHref, legacyHref, parseRoute, type Route } from './route.ts'
 import {
   readSession,
@@ -216,7 +217,8 @@ export default function App() {
   const ownWindow =
     (route.page === 'logs' ||
       route.page === 'metric' ||
-      route.page === 'traffic') &&
+      route.page === 'traffic' ||
+      route.page === 'speeds') &&
     session !== null &&
     moved === null
   // The names of the profiles the lists show (28 V2a.1): read at sign-in and on
@@ -1250,6 +1252,16 @@ function Page({
     return (
       <LogScreen
         log={route.log}
+        store={store}
+        onSignedOut={onSignedOut}
+        onRenewed={onRenewed}
+      />
+    )
+  }
+  if (route.page === 'speeds') {
+    return (
+      <SpeedHistory
+        config={route.config}
         store={store}
         onSignedOut={onSignedOut}
         onRenewed={onRenewed}

@@ -169,7 +169,7 @@ function pathIn(v: unknown): RoutePath | null {
 }
 
 /** The answer's paths, null for a body of another shape. */
-function pathsIn(body: unknown): RoutePath[] | null {
+export function pathsIn(body: unknown): RoutePath[] | null {
   if (!isRecord(body) || !Array.isArray(body.paths)) return null
   const paths = body.paths.map(pathIn)
   return paths.some((p) => p === null) ? null : (paths as RoutePath[])

@@ -1152,6 +1152,74 @@ const METRIC_STATES = [
   }),
 ]
 
+// Brief 136 section 6 (SH8b, the states `speeds-*`): the speed history's windows,
+// which have no shell.
+const SPEED_CONFIG = 'c5c87a87'
+const speedsWindow = ({ name, speeds = 'hist', hash = `#/speeds/${SPEED_CONFIG}`, expect, opens, probe }) => ({
+  name,
+  ...(probe ? { probe } : {}),
+  set: `session=admin&gwroutes=speeds&speeds=${speeds}`,
+  hash,
+  expect: [
+    { selector: '.banner', absent: true },
+    { selector: '.nav', absent: true },
+    ...expect,
+  ],
+  ...(opens ? { opens } : {}),
+})
+const speedPlots = { selector: 'main section svg[preserveAspectRatio="none"]', count: 3, message: 'three charts' }
+const speedWords = (key) => ({ selector: 'main p', text: S[key] })
+const noSpeedPlots = { selector: 'main section svg[preserveAspectRatio="none"]', absent: true }
+const SPEED_STATES = [
+  speedsWindow({
+    name: 'speeds-list',
+    hash: '#/speeds',
+    expect: [
+      { selector: 'main ul[role="list"] > li', count: 3 },
+      { selector: 'main li', text: S['speeds-not-offered'] },
+    ],
+  }),
+  speedsWindow({ name: 'speeds-list-empty', speeds: 'hist-empty', hash: '#/speeds', expect: [speedWords('speeds-list-empty')] }),
+  speedsWindow({ name: 'speeds-unavailable', speeds: 'hist-down', hash: '#/speeds', expect: [speedWords('speeds-unavailable')] }),
+  speedsWindow({
+    name: 'speeds-one',
+    probe: ['speeds-plots', 'speeds-labels'],
+    expect: [
+      speedPlots,
+      { selector: 'main h2', text: S['speeds-changes'] },
+      { selector: 'main li', text: S['speeds-change-settings'] },
+      { selector: 'main p', text: S['speeds-untimed']?.split('{0}')[0] },
+      speedWords('speeds-scope'),
+    ],
+  }),
+  speedsWindow({
+    name: 'speeds-two-instances',
+    speeds: 'hist-two',
+    expect: [speedPlots, { selector: 'main fieldset input[type="radio"]', count: 9, message: 'six ranges, All and two instances' }],
+  }),
+  speedsWindow({
+    name: 'speeds-figures',
+    expect: [speedPlots],
+    opens: [
+      { click: 'main section summary >> nth=0', then: 'main section table' },
+      { wait: 'main input[role="switch"]:not(:checked)' },
+    ],
+  }),
+  speedsWindow({ name: 'speeds-nomarks', speeds: 'hist-nomarks', probe: 'speeds-960-plots', expect: [speedPlots] }),
+  speedsWindow({ name: 'speeds-range-empty', speeds: 'hist-range-empty', expect: [speedWords('speeds-range-empty'), noSpeedPlots] }),
+  speedsWindow({
+    name: 'speeds-ended',
+    speeds: 'hist-ended',
+    probe: 'strip-icon',
+    expect: [speedPlots],
+    opens: [
+      { click: `main label:has-text("${S['node-history-range-7d']}")`, then: '#session-sign-in' },
+      METRIC_STRIP('metric-session-ended'),
+    ],
+  }),
+  speedsWindow({ name: 'speeds-unknown', hash: '#/speeds/nonsense', expect: [speedWords('speeds-unknown'), noSpeedPlots] }),
+]
+
 // Brief 130 section 8: the node page's tiles (node=live, the three cards).
 const tileCount = (count) => ({ selector: '.metric', count, message: `${count} tiles` })
 const figureLine = (text, count) => ({
@@ -1200,6 +1268,7 @@ const CHART_STATES = [
 const STATES = [
   ...METRIC_STATES,
   ...CHART_STATES,
+  ...SPEED_STATES,
   ...STRATA_STATES,
   ...ENTRY_MODEL_STATES,
   // 09 S1a.1: signed out, the sign-in page is the whole of main at every
@@ -12740,6 +12809,75 @@ async function metricTimesInside(page) {
   return bad ? ['metric-times-inside: a time leaves its chart'] : []
 }
 
+/** Brief 136 section 6: the three plots share their left and right edges. */
+async function speedsPlots(page) {
+  const sides = await page.evaluate(() =>
+    [...document.querySelectorAll('main section svg[preserveAspectRatio="none"]')].map((svg) => {
+      const r = svg.getBoundingClientRect()
+      return [r.left, r.right]
+    }),
+  )
+  if (sides.length !== 3) return [`speeds-plots: ${sides.length} plots, not 3 (136 LT136.19)`]
+  // LT136.19: the sentence beside its h2 from 45em, under it below; square caps.
+  const style = await page.evaluate(() => {
+    const wide = window.innerWidth >= 45 * 16
+    const out = []
+    for (const section of document.querySelectorAll('main section')) {
+      const h2 = section.querySelector('h2').getBoundingClientRect()
+      const p = section.querySelector('p')?.getBoundingClientRect()
+      if (p === undefined) out.push('a chart with no sentence')
+      else if (wide && (p.top >= h2.bottom || p.left < h2.right - 1)) out.push('a sentence not beside its h2')
+      else if (!wide && p.top < h2.bottom - 1) out.push('a sentence not under its h2')
+      const line = section.querySelector('svg path.node-history-avg')
+      if (line && getComputedStyle(line).strokeLinecap !== 'square') out.push('a line without square caps')
+    }
+    return out
+  })
+  if (style.length) return style.map((why) => `speeds-plots: ${why} (136 LT136.19)`)
+  return [0, 1]
+    .filter((side) => Math.max(...sides.map((s) => s[side])) - Math.min(...sides.map((s) => s[side])) > 1)
+    .map((side) => `speeds-plots: the plots' ${side ? 'right' : 'left'} edges differ (136 LT136.19)`)
+}
+
+/** Brief 136 LT136.23: the changes' numbers, on every plot and none over
+ * another. */
+async function speedsLabels(page) {
+  const why = await page.evaluate(() => {
+    const out = []
+    for (const section of document.querySelectorAll('main section')) {
+      const boxes = [...section.querySelectorAll('[aria-hidden="true"] *')]
+        .filter((e) => e.childElementCount === 0 && /^[1-9]\d*(\u2013\d+)?$/.test(e.textContent.trim()))
+        .map((e) => e.getBoundingClientRect())
+      if (boxes.length === 0) out.push('a plot with no number over its changes')
+      boxes.forEach((a, i) => {
+        for (const b of boxes.slice(i + 1))
+          if (a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom)
+            out.push('two numbers overlap')
+      })
+    }
+    const first = document.querySelector('main li > [aria-hidden="true"]')
+    if (first === null || getComputedStyle(first).fontWeight !== '700') out.push("a row's number is not in weight 700")
+    return out
+  })
+  return why.map((w) => `speeds-labels: ${w} (136 LT136.23)`)
+}
+
+/** Brief 136 LT136.19: at 960 x 860, one instance and no marks, the third
+ * plot is whole in sight at arrival. */
+async function speeds960Plots(page, width) {
+  if (width !== 1280) return []
+  const size = page.viewportSize()
+  await page.setViewportSize({ width: 960, height: 860 })
+  await page.waitForTimeout(200)
+  const bottom = await page.evaluate(() => {
+    const plots = document.querySelectorAll('main section svg[preserveAspectRatio="none"]')
+    return plots.length === 3 ? plots[2].getBoundingClientRect().bottom : null
+  })
+  await page.setViewportSize(size)
+  if (bottom === null) return ['speeds-960-plots: not three plots (136 LT136.19)']
+  return bottom <= 860 ? [] : [`speeds-960-plots: the third plot ends at ${Math.round(bottom)} px of 860 (136 LT136.19)`]
+}
+
 /** Brief 131 UL131.6: the strip icon's centre is within the first line of its text. */
 async function stripIcon(page) {
   const why = await page.evaluate(() => {
@@ -12817,6 +12955,9 @@ const PROBES = {
   'strip-icon-row': stripIconRow,
   speeds: speedsRows,
   'speeds-960': speeds960,
+  'speeds-plots': speedsPlots,
+  'speeds-labels': speedsLabels,
+  'speeds-960-plots': speeds960Plots,
   'draft-rows': draftRows,
   'ngram': ngramCard,
   'draft-quants': draftQuants,

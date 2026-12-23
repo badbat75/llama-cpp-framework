@@ -67,16 +67,19 @@ grafici si va allo storico" (in the gateway, charts of prefill and generation, t
 
 **One configuration**
 
-- **LT136.16 Who it is.** The same three reads first. `h1`: `speeds-title-of` with the name (the list's, else the routes'), focused once known, with the document title; under the bar one muted line as the list's, less the last answer, and the link `speeds-all`. In neither: LT136.13's unknown words. In the routes only (just started): the speeds are read at 24 hours as for any other, an empty answer gives LT136.22's `speeds-empty`, and the charts come by the timer.
+- **LT136.16 Who it is.** The same three reads first. `h1`: `speeds-title-of` with the name (the list's, else the routes'), focused once known, with the document title; under the bar one muted line as the list's, with `speeds-since` (the list's `first`) in place of the last answer, and the link `speeds-all` as its last item (review: a record begun this evening is a sliver at 7 days or 1 year, and the page must say why). In neither: LT136.13's unknown words. In the routes only (just started): the speeds are read at 24 hours as for any other, an empty answer gives LT136.22's `speeds-empty`, and the charts come by the timer.
 - **LT136.17 Bar.** NC130.5's: `h1`, the ranges, Updated at, Live updates (On). The ranges are 1 hour, 4 hours, 24 hours, 7 days, 30 days, **1 year**. At arrival the shortest from 24 hours up that holds `last`. No 5 minutes: that is the traffic window's.
 - **LT136.18 Instances.** Only when the configuration's `instances` are two or more: under that line a `fieldset` of radios, `speeds-instances`, with `speeds-instances-all` (checked) and one per instance; a change reads as a range change, with `instance=`. The charts of All are the mean over all their requests, not a total.
 - **LT136.19 Charts.** Three `section`s with an `h2`, one under the other, as NC130.8, their plots on the same left and right: `speeds-prefill`, `speeds-generation`, `speeds-length`. Each: its sentence, the drawing, and the first two Figures. The line filled to 0, no band, LT136.7's top with its unit; a step without work draws nothing.
   The two times under each plot are the **range's** ends (from the answer's `start`, its `step` and the number of places, so they stand when every place is `null`), the same under all three, not those of the first and last work; at 1 year dates alone, in UTC as its steps are.
+  - (Review) From 45em the sentence stands beside its `h2`, on one baseline, so at 960 x 860 with one instance the third plot is in sight: it explains the two above. Below, under it. The metric's window keeps its own layout. The line has square caps, so one step alone is still seen at 1 year.
   - The length is `context` of generation, prefill's where generation has none, in tokens.
 - **LT136.20 Its sentence.** Prefill and generation: `speeds-summary`, the average speed and average length over the whole range (section 8, gap 1), never the mean of the points. A chart with no point: `node-history-no-samples` alone. The length: `speeds-length-note`, always, plain text: it is the page's only word on the matter.
 - **LT136.21 Figures** (MT.21): Time, Speed (tokens/s), Conversation (tokens); a run of gaps one row, `speeds-gap`. Opening it turns Live updates Off, as NC130.11.
-- **LT136.22 Nothing in the range**: `speeds-range-empty` when the range (or that instance in it) has no answer; `speeds-empty` when the configuration has no history yet. Under the charts, always: `p.muted` `speeds-scope`; and `speeds-untimed` when `untimed` is above 0, also when nothing else is there.
-- **LT136.23 Changes.** Each of `marks` inside the range is a 1 px dashed vertical line, `--control`, at its step on all three plots, and a row in a list under them, `h2` `speeds-changes`, newest first: the time, then `speeds-mark-settings` or `speeds-mark-version`, and the instance's name when All shows two or more. None or no `marks` (before SH7): no line, no heading. The lines are inside the `aria-hidden` drawing; the list says it all ([1.1.1](https://www.w3.org/TR/WCAG22/#non-text-content)).
+- **LT136.22 Nothing in the range**: `speeds-range-empty` when the range (or that instance in it) has no answer; `speeds-empty` when the configuration has no history yet. That sentence stands alone: no charts, no `node-history-no-samples` (review: one fact, said once). Under the charts, always: `p.muted` `speeds-scope`; and `speeds-untimed` when `untimed` is above 0, also when nothing else is there.
+- **LT136.23 Changes.** Each of `marks` inside the range is a 1 px dashed vertical line, `--control`, at its step on all three plots, and a row in a list under them, `h2` `speeds-changes`, newest first: the time, then `speeds-change-settings` or `speeds-change-version`, and the instance's name when All shows two or more. None or no `marks` (before SH7): no line, no heading.
+  (Review) The changes' places are numbered from 1, the oldest: the number stands over its line on every plot (`--fs-sm`, a 1.25rem row inside the `aria-hidden` drawing, only when there are marks) and opens its row in the list, weight 700, `aria-hidden`. Two changes at one step share a number; numbers nearer than 6 % of the plot's width are one label, `2–4`.
+  The lines are inside the `aria-hidden` drawing; the list says it all ([1.1.1](https://www.w3.org/TR/WCAG22/#non-text-content)).
 - **LT136.24 Live.** NC130.10 with one read (`poll=1`) and its own pace: the range's step, 1 minute at least (the observer adds once a minute) and 1 hour at most. Range and instance changes, and Read again, go without `poll`.
 - **LT136.25 Failures and the session** as NC130.12 and .13, with the same words: `metric-lost`, `metric-session-ended`, Sign in, the charts kept; the retry after 30 s. 503 `metrics-unavailable` at arrival: `speeds-unavailable`.
 - **LT136.26** At 1280, 960, 480 and 320 px, 100 and 200 % text: no sideways scroll; the six ranges wrap in the bar. Forced colours: line and marks in `CanvasText`, no fill.
@@ -106,6 +109,7 @@ The bar, strip, timer and session's end are `MetricScreen.tsx`'s: shared with it
 | `speeds-all` | `All configurations` | b |
 | `speeds-unknown` | `This address names no configuration with a history.` | b |
 | `speeds-last-answer` | `last answer {0}` | b |
+| `speeds-since` | `recorded since {0}` | b |
 | `speeds-not-offered` | `not offered now` | b |
 | `speeds-list-loading` | `Reading the configurations…` | b |
 | `speeds-list-empty` | `No speed is recorded yet. Each answer that passes through the gateway is added within 2 minutes.` | b |
@@ -123,8 +127,8 @@ The bar, strip, timer and session's end are `MetricScreen.tsx`'s: shared with it
 | `speeds-scope` | `The speed of one request, for the answers that passed through the gateway, up to 2 minutes ago. Requests sent straight to an instance's own port are not counted.` | b |
 | `speeds-untimed` | `Answers without timings, not in the charts: {0}.` | b |
 | `speeds-changes` | `Changes` | b |
-| `speeds-mark-settings` | `Settings changed` | b |
-| `speeds-mark-version` | `Engine version {0}` | b |
+| `speeds-change-settings` | `Settings changed` | b |
+| `speeds-change-version` | `Engine version {0}` | b |
 
 ## 5. Pins that move
 

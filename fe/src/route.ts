@@ -24,6 +24,9 @@ export type Route =
   | { page: 'settings-system' }
   | { page: 'settings-gateway' }
   | { page: 'traffic' }
+  /** The speeds' history (brief 136): `config` null for an address that
+   *  names none, absent for the list. */
+  | { page: 'speeds'; config?: string | null }
   | { page: 'logs'; log: string }
   | { page: 'metric'; metric: Metric | null }
   | { page: 'model-profiles' }
@@ -46,6 +49,13 @@ export function parseRoute(hash: string): Route {
   if (hash === '#/settings/gateway') return { page: 'settings-gateway' }
   // The gateway's live traffic window (brief 134).
   if (hash === '#/traffic') return { page: 'traffic' }
+  // The speeds' history windows (brief 136 LT136.13).
+  if (hash === '#/speeds') return { page: 'speeds' }
+  const speeds = /^#\/speeds\/(.*)$/.exec(hash)
+  if (speeds) {
+    const config = /^[0-9a-f]{8}$/.test(speeds[1]!) ? speeds[1]! : null
+    return { page: 'speeds', config }
+  }
   // The log's window (brief 71, LG.1; brief 129): `log` is the route's rest.
   // The bare `#/logs` is rewritten to the Overview before it is read here.
   const logs = /^#\/logs\/(.*)$/.exec(hash)
