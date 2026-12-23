@@ -2036,12 +2036,18 @@ fn render_learn(
     )
 }
 
-/// The state file the learn writes and reads: `state/<id>/expert-profile.bin`, here `state/`.
-fn learn_file(root: &Path) -> String {
+/// The state file the learn writes and reads for the model profile `model`:
+/// `state/<id>/expert-profile-<model>.bin`, here `state/`.
+fn learn_file_of(root: &Path, model: &str) -> String {
     root.join("state")
-        .join("expert-profile.bin")
+        .join(format!("expert-profile-{model}.bin"))
         .to_string_lossy()
         .into_owned()
+}
+
+/// [`learn_file_of`] the model profile [`render_learn`] renders.
+fn learn_file(root: &Path) -> String {
+    learn_file_of(root, "swift-profile")
 }
 
 /// S8a.1: a `ple-io` value the engine does not take is refused, and the refusal names the key.
@@ -2151,7 +2157,7 @@ fn s8a_7_ple_io_direct_renders_after_the_conversation_cache_slots() {
     );
 }
 
-/// S8a.8: learning on with no state file renders the save into `state/expert-profile.bin` and
+/// S8a.8: learning on with no state file renders the save into the model's state file and
 /// keeps the model's `expert-profile` as the seed.
 #[test]
 fn s8a_8_learning_on_without_a_state_file_saves_there_and_keeps_the_seed() {
@@ -2174,7 +2180,7 @@ fn s8a_8_learning_on_without_a_state_file_saves_there_and_keeps_the_seed() {
     );
 }
 
-/// S8a.9: learning on with a regular file at `state/expert-profile.bin` passes that file back as
+/// S8a.9: learning on with a regular file at the model's state file passes that file back as
 /// `--expert-profile`, in place of the seed.
 #[test]
 fn s8a_9_learning_on_with_a_state_file_seeds_from_it() {
@@ -2199,7 +2205,7 @@ fn s8a_9_learning_on_with_a_state_file_seeds_from_it() {
     );
 }
 
-/// S8a.10: a symlink at `state/expert-profile.bin` is refused at the render (`strata-write-path`),
+/// S8a.10: a symlink at the model's state file is refused at the render (`strata-write-path`),
 /// fail closed: the engine writes the learnt file through it as `private-ai`, so a link there would
 /// redirect that write. (No `pai` member can plant it: `state/<id>` is under `/var/lib/private-ai`,
 /// 0751 `private-ai`; the check is for the path itself.)
@@ -2221,7 +2227,7 @@ fn s8a_10_learning_on_with_a_symlink_state_file_is_refused() {
     assert_eq!(refusal.key, "strata-write-path");
 }
 
-/// S8a.12: a directory at `state/expert-profile.bin` is not a regular file, so it is no state file:
+/// S8a.12: a directory at the model's state file is not a regular file, so it is no state file:
 /// the model's seed stays and the save goes to the learn path. (`check_write_path` refuses only a
 /// symlink, a relative path, `..` or a path outside the folders; a directory passes it.)
 #[test]
@@ -2265,6 +2271,129 @@ fn s8a_11_learning_off_ignores_the_state_file() {
         Some("/models/swift/seed.bin".to_string())
     );
     assert_eq!(value_after(&text, "--expert-profile-save"), None);
+}
+
+// CM1 (`ARCHITECTURE.md`, "Changing the model of a Shadow"): the learnt expert table is one file
+// per model profile in the instance's state folder, not one per instance.
+
+const CM1_A: &str = "0a1b2c3d";
+const CM1_B: &str = "4e5f6a7b";
+
+/// A render on one instance (one `root`, so one state folder) of a Shadow of the model profile
+/// `model`, learning on, seeded from `/models/swift/seed.bin`.
+fn cm1_render(root: &Path, install: &Path, model: &str, served: &str) -> String {
+    std::fs::create_dir_all(root.join("state")).expect("state folder");
+    let mut profile = swift_profile();
+    profile.insert(
+        "expert-profile".to_string(),
+        "/models/swift/seed.bin".to_string(),
+    );
+    let mut shadow = swift_shadow();
+    shadow.insert("display-name".to_string(), served.to_string());
+    shadow.insert("expert-profile-learn".to_string(), "on".to_string());
+    render_with(root, install, SERVER, &["hip"], &profile, &shadow, model).expect("the render")
+}
+
+/// A render with learning on of a Shadow of the model profile `original_id`, any text.
+fn render_learn_as(root: &Path, original_id: &str) -> Result<String, crate::checks::Refusal> {
+    std::fs::create_dir_all(root.join("state")).expect("state folder");
+    let install = install_tree(root, "hip");
+    let mut shadow = swift_shadow();
+    shadow.insert("expert-profile-learn".to_string(), "on".to_string());
+    render_with(
+        root,
+        &install,
+        SERVER,
+        &["hip"],
+        &swift_profile(),
+        &shadow,
+        original_id,
+    )
+}
+
+#[test]
+fn cm1_1_two_models_on_one_instance_learn_into_two_files() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let install = install_tree(root.path(), "hip");
+    for model in [CM1_A, CM1_B] {
+        let text = cm1_render(root.path(), &install, model, "served");
+        assert_eq!(
+            value_after(&text, "--expert-profile-save"),
+            Some(learn_file_of(root.path(), model)),
+            "CM1.1: the save of model {model}"
+        );
+    }
+}
+
+/// The file is named by the model profile, not by the entry: two Shadows of one model, under two
+/// served names, learn into one file.
+#[test]
+fn cm1_2_two_shadows_of_one_model_name_the_same_file() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let install = install_tree(root.path(), "hip");
+    for served in ["one", "two"] {
+        let text = cm1_render(root.path(), &install, CM1_A, served);
+        assert_eq!(
+            value_after(&text, "--expert-profile-save"),
+            Some(learn_file_of(root.path(), CM1_A)),
+            "CM1.2: the save of the Shadow `{served}`"
+        );
+    }
+}
+
+#[test]
+fn cm1_3_a_file_learnt_under_one_model_is_not_passed_for_another() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let install = install_tree(root.path(), "hip");
+    std::fs::create_dir_all(root.path().join("state")).expect("state folder");
+    std::fs::write(learn_file_of(root.path(), CM1_A), "learnt").expect("the learnt file");
+
+    let own = cm1_render(root.path(), &install, CM1_A, "served");
+    assert_eq!(
+        value_after(&own, "--expert-profile"),
+        Some(learn_file_of(root.path(), CM1_A)),
+        "CM1.3: the model it was learnt on is seeded from it"
+    );
+    let other = cm1_render(root.path(), &install, CM1_B, "served");
+    assert_eq!(
+        value_after(&other, "--expert-profile"),
+        Some("/models/swift/seed.bin".to_string()),
+        "CM1.3: another model keeps its own seed"
+    );
+}
+
+/// The one file per instance of an earlier install: whose it is cannot be known.
+#[test]
+fn cm1_4_the_old_file_per_instance_is_neither_passed_nor_touched() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let install = install_tree(root.path(), "hip");
+    let old = root.path().join("state").join("expert-profile.bin");
+    std::fs::create_dir_all(root.path().join("state")).expect("state folder");
+    std::fs::write(&old, "learnt on an unknown model").expect("the old file");
+
+    let text = cm1_render(root.path(), &install, CM1_A, "served");
+    let old_text = old.to_string_lossy().into_owned();
+    assert!(
+        !args_of(&text).contains(&old_text),
+        "CM1.4: the old file is named in the args"
+    );
+    assert_eq!(
+        value_after(&text, "--expert-profile"),
+        Some("/models/swift/seed.bin".to_string())
+    );
+    assert_eq!(
+        std::fs::read(&old).expect("the old file is still there"),
+        b"learnt on an unknown model"
+    );
+}
+
+/// The id is part of the learnt file's name, which the engine writes: one that climbs out of the
+/// state folder is refused.
+#[test]
+fn cm1_5_a_model_id_that_climbs_out_of_the_state_folder_is_refused() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let refusal = render_learn_as(root.path(), "x/../../y").expect_err("CM1.5: refused");
+    assert_eq!(refusal.key, "strata-write-path");
 }
 
 // SD1 (`ARCHITECTURE.md` (10), "The drift read of a Strata row"): `inputs_digest` of the gathered

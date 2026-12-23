@@ -820,7 +820,9 @@ pub fn render_run_for(inputs: &RunInputs, layout: Layout) -> Result<String, Refu
     if learning && profile.contains_key("expert-profile-save") {
         return Err(refusal("strata-expert-profile-save-twice", &[]));
     }
-    let learn_path = text(&inputs.state.join("expert-profile.bin"));
+    // One file per model profile: a table learnt on one model says nothing of another.
+    let learn_file = format!("expert-profile-{}.bin", inputs.original_id);
+    let learn_path = text(&inputs.state.join(learn_file));
     // The engine writes the learnt file, so a link planted there is refused, not followed.
     if learning {
         check_write_path("expert-profile-learn", &learn_path, &[inputs.state])?;

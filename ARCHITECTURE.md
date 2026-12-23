@@ -6832,7 +6832,7 @@ ambiguous `{m}`, a malformed body, each with nothing written.
 5. **docs.** `fe/briefs/api-contract.md`, `crates/bff/README.md`, `crates/README.md` (the verb, PROTOCOL 16).
    Check: docs build.
 
-### Changing the model of a Shadow (`PLAN.md` step 44, user 2026-12-23): designed 2026-12-23, not built
+### Changing the model of a Shadow (`PLAN.md` step 44, user 2026-12-23): designed 2026-12-23, CM1 built
 
 The request: "be able to change the model inside a configuration of the instance". It replaces the part of the rulings of
 2026-12-15 and 16 that kept a Shadow's `same-as` fixed. The entry `[<p>/<s>]` names another model profile; its id, its
@@ -6891,7 +6891,7 @@ place in the file, its on/off state and its hardware keys stay; its name stays u
 | Clients | They get another model under the old name: the page says so and offers the name field beside it |
 | `bench.db` | Runs keep the model profile they were recorded with. A live run between the save and the restart would be recorded under the new model while the old one answers: the window any model profile edit already has; restart first |
 | KV snapshots (`<served name>.llamastate`) | Safe: the sidecar names the weights and a mismatch is not restored (`slot_save::sidecar_text`) |
-| Strata's learnt expert table (`state/<id>/expert-profile.bin`) | **Not safe today**: one file per instance, passed back whatever model the Shadow names. The engine has an error for a table of another shape ("it is a profile for a different artifact", in the 0.1.90 binary's strings; that it stops the start was not run), and a table of the same shape would seed the wrong experts. Switching which Shadow is on already meets it. The file becomes `expert-profile-<model profile id>.bin`; the old file is not read or converted (whose it is cannot be known), so each learning instance seeds once more from the model's own table and learns again |
+| Strata's learnt expert table (`state/<id>/expert-profile.bin`) | **Not safe before CM1** (built 2026-12-23: `expert-profile-<model id>.bin`): one file per instance, passed back whatever model the Shadow names. The engine has an error for a table of another shape ("it is a profile for a different artifact", in the 0.1.90 binary's strings; that it stops the start was not run), and a table of the same shape would seed the wrong experts. Switching which Shadow is on already meets it. The file becomes `expert-profile-<model profile id>.bin`; the old file is not read or converted (whose it is cannot be known), so each learning instance seeds once more from the model's own table and learns again |
 | The old model profile | Loses this Shadow, so it can be deleted (`model-profile-assigned` counts Shadows), even while the old engine still runs it: as after removing an entry today |
 
 **Trust boundaries.** None new: the same session and `Origin` guards, the same `tune` right that can already remove the
@@ -6900,7 +6900,7 @@ key the new shape refuses.
 
 **Slices (test first, after step 10's switching slices).**
 
-1. **CM1, `pai-core`: the learnt table per model.** Done when two model profiles rendered for one instance name two files,
+1. **CM1, `pai-core`: the learnt table per model** (built 2026-12-23). Done when two model profiles rendered for one instance name two files,
    a file learnt under one is not passed for the other, and an existing `expert-profile.bin` is ignored; the symlink and
    directory refusals hold on the new name. Before CM2, or changing a learning Shadow's model can break its start.
 2. **CM2, `pai-core`, manager, bff, `pai`: `same-as` in the entry save**, with the api contract and the READMEs. Done when,
@@ -8013,7 +8013,7 @@ Qwen4. It stays the fallback if S8d's node check (slice S8d7) shows the CONTROL 
     :8580 learns into its model folder (`--expert-profile-save` = `--expert-profile`); its import (S8) must point the save
     at the instance's state folder (`strata-write-path` already allows it), and the render should then read the saved file
     when it exists: decided with S8 (2026-12-17, section (9) decision 6): a Shadow key `expert-profile-learn`, the render
-    saving to and reading from `state/<id>/expert-profile.bin`, no path typed.
+    saving to and reading from `state/<id>/expert-profile-<model id>.bin`, no path typed.
 12. **After a prepare, the offer to delete the llama.cpp copy** (user, 2026-12-16: "offer to delete it"; the model then
     runs only on Strata). What Strata no longer needs is shard 1 alone: the trunk view replaces it as `--native`, while
     shard 2 (the PLE table, `ple-gguf`) and the picture reader (`mmproj`) stay named by the Strata model profile. Of the
@@ -8416,8 +8416,8 @@ the import needs all exist (S6c, S7m): `CreateServerProfileNamed`, `ReadFile`/`W
    `expert-profile-save = <state root>/<instance id>/...` into the model profile: needs the instance id before the model
    profile, and the model profile is shared by every Shadow, so a second instance serving it writes the same file;
    (L2) **a Shadow key `expert-profile-learn` (`on`, `off`; unset is off)**: the render, when on, passes
-   `--expert-profile-save <state>/expert-profile.bin` (`RunInputs.state`, the instance's own `state/<id>`) in
-   `expert-profile-save`'s place in `args`, and passes `<state>/expert-profile.bin` as `--expert-profile` when it is a
+   `--expert-profile-save <state>/expert-profile-<model id>.bin` (`RunInputs.state`, the instance's own `state/<id>`) in
+   `expert-profile-save`'s place in `args`, and passes `<state>/expert-profile-<model id>.bin` as `--expert-profile` when it is a
    regular file (`symlink_metadata`, no link followed), else the model profile's `expert-profile` as the seed. Per instance
    by construction, no path typed, `strata-write-path` not involved. **L2.** A model profile that also sets
    `expert-profile-save` with learning on is refused at the render, `strata-expert-profile-save-twice`. The import maps
@@ -8502,7 +8502,7 @@ one line per file path outside the models folder; on failure the refusal, then w
 
 **What it keeps, moves, removes.** Keeps every verb, file, reply and PROTOCOL as they are; adds a `pai` command, a pure
 module `pai_core::strata_import`, two Shadow keys with one render rule, ten refusal keys, and the file
-`state/<id>/expert-profile.bin` (written by the engine as `private-ai`). Removes nothing; the source files and the live
+`state/<id>/expert-profile-<model id>.bin` (written by the engine as `private-ai`). Removes nothing; the source files and the live
 :8580 are untouched.
 
 **Trust boundaries.**
@@ -8517,7 +8517,7 @@ module `pai_core::strata_import`, two Shadow keys with one render rule, ten refu
 
 - **S8a the two Shadow keys (pai-core `strata_cfg`).** Done when: `ple-io = ram` renders `--ple-io ram` after
   `--conversation-cache-slots`, `ple-io = fast` is `not-one-of`; `expert-profile-learn = on` renders
-  `--expert-profile-save <state>/expert-profile.bin` and keeps the model's `--expert-profile` while the state file is
+  `--expert-profile-save <state>/expert-profile-<model id>.bin` and keeps the model's `--expert-profile` while the state file is
   missing, passes the state file as `--expert-profile` once it is a regular file, and a link there is not followed (the
   seed stays); learning on with a model `expert-profile-save` is `strata-expert-profile-save-twice`; S5's golden test passes.
 - **S8b the map (pai-core `strata_import`, pure: conf text and run config text in, the three key lists, the name and the
@@ -8610,7 +8610,7 @@ with (the tester's red pin `sd1_a_strata_row_reads_pending_restart_when_its_inpu
 after the launch). Today `pending_restart` false is set on every Strata row (section (3) decision 1).
 
 1. **What is compared: a digest of the launch's inputs, not of the render.** `render_run` reads the file system: with
-   `expert-profile-learn = on` it seeds from `state/<id>/expert-profile.bin` once that is a regular file, and the engine
+   `expert-profile-learn = on` it seeds from `state/<id>/expert-profile-<model id>.bin` once that is a regular file, and the engine
    writes that file at quit and every 10 minutes between requests. A render digest would therefore move on its own the
    first time the engine saves, and the row would read pending restart with nothing changed (and again if the file is
    deleted). Options: (a) **a digest of the gathered inputs (chosen)**: a pure `pai_core::strata_cfg::inputs_digest(&RunInputs)`,
@@ -8654,7 +8654,7 @@ after the launch). Today `pending_restart` false is set on every Strata row (sec
 
 Slices (each test first): **SD1** `inputs_digest` (pure, pai-core: a moved Shadow key, a moved port, a reordered map
 gives the same digest, a value with a newline cannot collide with two keys) and the launch writing it as line 1; **SD2**
-`strata_pending_restart` on the Strata rows (the red pin; no `applied` reads true; a learnt `expert-profile.bin`
+`strata_pending_restart` on the Strata rows (the red pin; no `applied` reads true; a learnt `expert-profile-<model id>.bin`
 appearing after the launch reads false; a missing backend reads false); **SD3** `Affected.running` of Strata's writes
 from the drift read (a Tags-only pool save offers no restart; a Shadow `prefill` save of an Active instance does; a
 stopped one does not).

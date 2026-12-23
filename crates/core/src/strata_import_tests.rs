@@ -287,7 +287,7 @@ fn strata_import_3_the_render_equals_the_fixture_args_with_ple_io_direct() {
     let rendered: Value = serde_json::from_str(&text).expect("the run config is JSON");
     let got: Vec<String> = args_of(&rendered);
     let state_file = state
-        .join("expert-profile.bin")
+        .join("expert-profile-imported.bin")
         .to_string_lossy()
         .into_owned();
     let save_at = got
@@ -297,7 +297,7 @@ fn strata_import_3_the_render_equals_the_fixture_args_with_ple_io_direct() {
     assert_eq!(
         got[save_at + 1],
         state_file,
-        "the save is the instance's own state file"
+        "the save is the model's own file in the instance's state folder"
     );
 
     let mut want = fixture_args();
