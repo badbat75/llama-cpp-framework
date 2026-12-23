@@ -49,6 +49,8 @@ pub(crate) struct RequestLine {
     /// The tag asked for, once one was resolved to `model`.
     pub tag: Option<String>,
     pub backend: Option<String>,
+    /// The configuration serving the model on that backend (SH2).
+    pub config: Option<String>,
     pub retried: Option<bool>,
     /// The time waiting for a place (GQ1a); present only when the request waited.
     pub queued_ms: Option<u128>,
@@ -96,6 +98,7 @@ impl RequestLine {
             model: None,
             tag: None,
             backend: None,
+            config: None,
             retried: None,
             queued_ms: None,
             wait: None,
@@ -171,6 +174,8 @@ impl Drop for RequestLine {
             first_byte_ms: self.first_byte_ms,
             prompt_tokens: self.prompt_tokens,
             completion_tokens: self.completion_tokens,
+            config: self.config.as_deref(),
+            timings: self.timings,
         });
         self.shared.log.line(&line);
         if outcome == "done" {

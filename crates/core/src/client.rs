@@ -750,7 +750,12 @@ pub fn gateway_config_json(cfg: &GatewayConfig) -> serde_json::Value {
             "startable": b.startable,
             "models": b.models.iter()
                 .map(|m| {
-                    json!({"name": m.name, "profile": m.profile, "tags": m.tags, "use": m.usage})
+                    let mut model =
+                        json!({"name": m.name, "profile": m.profile, "tags": m.tags, "use": m.usage});
+                    if let Some(config) = &m.config {
+                        model["config"] = json!(config);
+                    }
+                    model
                 })
                 .collect::<Vec<_>>(),
         })).collect::<Vec<_>>(),
@@ -805,7 +810,14 @@ pub fn gateway_config_of(v: &serde_json::Value) -> Option<GatewayConfig> {
                         None | Some(Value::Null) => None,
                         Some(usage) => Some(usage.as_str()?.to_string()),
                     };
+                    // SH1: an earlier manager leaves `config` out; any other value
+                    // than a text is no answer.
+                    let config = match m.get("config") {
+                        None | Some(serde_json::Value::Null) => None,
+                        Some(config) => Some(config.as_str()?.to_string()),
+                    };
                     Some(GatewayModel {
+                        config,
                         name: text(m, "name")?,
                         profile: text(m, "profile")?,
                         tags,
@@ -858,6 +870,8 @@ pub struct GatewayBackend {
 /// profile's generated id, with that profile's tags (GW9a).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct GatewayModel {
+    /// The id of the configuration (the Shadow) the model is served by.
+    pub config: Option<String>,
     pub name: String,
     pub profile: String,
     pub tags: Vec<String>,

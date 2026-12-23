@@ -33,6 +33,7 @@ fn backend(name: &str, state: BackendState, models: &[&str]) -> Backend {
                 profile: "p1".into(),
                 tags: Vec::new(),
                 usage: None,
+                config: None,
             })
             .collect(),
     }
@@ -332,4 +333,40 @@ fn lt2_each_model_of_the_synopsis_says_the_paths_it_answers() {
         vec![json!(["/v1/chat/completions", "/v1/responses"])],
         "{value}"
     );
+}
+
+/// SH2: each model of the synopsis says its configuration's id, when the source does.
+#[test]
+fn sh2_each_model_of_the_synopsis_says_its_config() {
+    use pai_core::client::{GatewayBackend, GatewayConfig, GatewayModel};
+    let model = |name: &str, config: Option<&str>| GatewayModel {
+        name: name.into(),
+        profile: "p1".into(),
+        config: config.map(str::to_string),
+        ..Default::default()
+    };
+    let config = GatewayConfig {
+        revision: "r".into(),
+        keys: vec![],
+        options: json!({}),
+        keyless: true,
+        backends: vec![GatewayBackend {
+            name: "llama.cpp-00000001".into(),
+            address: ADDRESS.into(),
+            state: "stopped".into(),
+            group: None,
+            startable: false,
+            models: vec![model("new", Some("d4e5f6a7")), model("old", None)],
+        }],
+    };
+    let shared = shared();
+    shared.install(Answer::from_config(&config).expect("installed"));
+    let value = synopsis(&shared);
+    let got: Vec<&Value> = value["backends"][0]["models"]
+        .as_array()
+        .expect("models")
+        .iter()
+        .map(|m| &m["config"])
+        .collect();
+    assert_eq!(got, vec![&json!("d4e5f6a7"), &Value::Null], "{value}");
 }

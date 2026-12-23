@@ -5,6 +5,8 @@
 
 use serde_json::{json, Map, Value};
 
+use crate::metrics::Timings;
+
 /// The most characters a route or a user agent keeps in a line.
 const VALUE_MAX_CHARS: usize = 256;
 
@@ -95,6 +97,8 @@ pub struct Request<'a> {
     pub first_byte_ms: Option<u128>,
     pub prompt_tokens: Option<u64>,
     pub completion_tokens: Option<u64>,
+    pub config: Option<&'a str>,
+    pub(crate) timings: Option<Timings>,
 }
 
 /// The line of one request, written when it ends: its route (the path only), its
@@ -147,6 +151,30 @@ pub fn request(fields: &Request) -> String {
     }
     if let Some(tokens) = fields.completion_tokens {
         out.insert("completion_tokens".into(), json!(tokens));
+    }
+    if let Some(config) = fields.config {
+        out.insert("config".into(), json!(value(config)));
+    }
+    if let Some(timings) = fields.timings {
+        // The engines' own names; a time below 0 is no time.
+        let time = |ms: Option<f64>| ms.filter(|ms| ms.is_finite() && *ms >= 0.0);
+        for (name, count) in [
+            ("prompt_n", timings.prompt_n),
+            ("cache_n", timings.cache_n),
+            ("predicted_n", timings.predicted_n),
+        ] {
+            if let Some(count) = count {
+                out.insert(name.into(), json!(count));
+            }
+        }
+        for (name, ms) in [
+            ("prompt_ms", time(timings.prompt_ms)),
+            ("predicted_ms", time(timings.predicted_ms)),
+        ] {
+            if let Some(ms) = ms {
+                out.insert(name.into(), json!(ms));
+            }
+        }
     }
     line(out)
 }

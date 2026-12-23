@@ -606,8 +606,12 @@ impl Shared {
                                 .and_then(|(engine, usage)| {
                                     pai_core::gateway_cfg::endpoints(engine, usage)
                                 });
-                        json!({"name": model.name, "listed": routed, "routed": routed,
-                               "endpoints": paths})
+                        let mut row = json!({"name": model.name, "listed": routed,
+                                             "routed": routed, "endpoints": paths});
+                        if let Some(config) = &model.config {
+                            row["config"] = json!(config);
+                        }
+                        row
                     })
                     .collect();
                 json!({

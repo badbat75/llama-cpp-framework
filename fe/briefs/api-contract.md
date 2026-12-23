@@ -337,6 +337,7 @@ engine reads changes, nothing restarts. Source: `crates/bff/tests/instance_label
   503 `client-unavailable`, 504 `client-timeout`, 502 `client-service-failed` or `client-other`.
 - `GET /api/gateway/routes` instances gain `startable` (false too while a member of its group is up or
   on its way up without the start mark, or with it but serving no model; one on its way down does not count) and `switching` as above.
+- `GET /api/gateway/routes` instances gain `config` (SH2), the id of the configuration (the Shadow) serving the model there; omitted when not known.
 
 ### The session
 

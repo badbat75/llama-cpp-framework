@@ -37,6 +37,7 @@ fn ready_shared() -> Arc<Shared> {
                 profile: "p1".into(),
                 tags: Vec::new(),
                 usage: None,
+                config: None,
             }],
         }],
         keyless: true,

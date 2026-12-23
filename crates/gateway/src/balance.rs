@@ -64,6 +64,8 @@ pub(crate) struct Chosen {
     pub address: SocketAddr,
     /// The profile the name is served under here: a retry keeps it.
     pub profile: String,
+    /// The configuration of the name here (SH2), fixed at the choice.
+    pub config: Option<String>,
     /// The generation of the backend's health when it was chosen.
     pub generation: u64,
     pub slot: Slot,
@@ -431,6 +433,11 @@ impl Shared {
             restamped = Some(Restamp { key, before });
             table.affinity.set(key, &name, Instant::now());
         }
+        let config = serving
+            .iter()
+            .find(|(backend, _)| backend.name == name)
+            .and_then(|(backend, _)| backend.models.iter().find(|m| m.name == model))
+            .and_then(|m| m.config.clone());
         let generation = table
             .health
             .get(&name)
@@ -450,6 +457,7 @@ impl Shared {
             name,
             address,
             profile: group.to_string(),
+            config,
             generation,
             restamped,
         })

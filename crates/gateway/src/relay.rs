@@ -383,7 +383,7 @@ async fn connect(
     let limits = shared.limits;
     let mut tried: Vec<String> = Vec::new();
     let mut profile: Option<String> = None;
-    let mut held: Option<(Reply, String)> = None;
+    let mut held: Option<(Reply, String, Option<String>)> = None;
     loop {
         let chosen = match shared.choose(model, &tried, profile.as_deref(), conversation) {
             Choice::Chosen(chosen) => chosen,
@@ -396,6 +396,7 @@ async fn connect(
         *hold = None;
         line.end_wait();
         line.backend = Some(chosen.name.clone());
+        line.config = chosen.config.clone();
         line.retried = Some(!tried.is_empty());
         let request = upstream_request(parts, body).ok_or(Refused::Failed)?;
         line.flow
@@ -429,7 +430,7 @@ async fn connect(
             Ok(Ok(reply)) if second || !matches!(reply.status, 502 | 503) => {
                 return Ok((reply, chosen.slot))
             }
-            Ok(Ok(reply)) => held = Some((reply, chosen.name.clone())),
+            Ok(Ok(reply)) => held = Some((reply, chosen.name.clone(), chosen.config)),
             Ok(Err(error)) => {
                 if error == client::Error::ConnectRefused {
                     // The backend is down at once, as a refused probe says.
@@ -455,13 +456,14 @@ async fn connect(
 fn give_up(
     shared: &Arc<Shared>,
     line: &mut RequestLine,
-    held: Option<(Reply, String)>,
+    held: Option<(Reply, String, Option<String>)>,
 ) -> Result<(Reply, Slot), Refused> {
-    let (reply, name) = held.ok_or(Refused::Failed)?;
+    let (reply, name, config) = held.ok_or(Refused::Failed)?;
     let slot = shared.occupy(&name);
     line.flow
         .to(unanswered(line.stream), line.model.as_deref(), Some(&name));
     line.backend = Some(name);
+    line.config = config;
     line.retried = Some(true);
     Ok((reply, slot))
 }

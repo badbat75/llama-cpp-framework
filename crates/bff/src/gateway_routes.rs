@@ -171,8 +171,9 @@ mod unix {
         health: &'a str,
         startable: bool,
         service: String,
-        /// Listed, routed and the paths (`null` when not said), by name.
-        models: HashMap<&'a str, (bool, bool, Value)>,
+        /// Listed, routed, the paths (`null` when not said) and the configuration's
+        /// id, when said, by name.
+        models: HashMap<&'a str, (bool, bool, Value, Option<&'a str>)>,
     }
 
     /// A model's `endpoints` as the gateway says them: a list of texts, else `null`.
@@ -232,6 +233,7 @@ mod unix {
                             model["listed"].as_bool() == Some(true),
                             model["routed"].as_bool() == Some(true),
                             paths_of(&model["endpoints"]),
+                            model["config"].as_str(),
                         ),
                     );
                     names.insert(name, ());
@@ -269,8 +271,8 @@ mod unix {
                     .iter()
                     .filter_map(|row| {
                         let k = kept.get(&(row.engine.as_str(), row.id.as_str()))?;
-                        let (listed, routed, endpoints) = k.models.get(name)?;
-                        Some(json!({
+                        let (listed, routed, endpoints, config) = k.models.get(name)?;
+                        let mut instance = json!({
                             "id": row.id,
                             "engine": row.engine,
                             "endpoints": endpoints,
@@ -283,7 +285,11 @@ mod unix {
                             "routed": routed,
                             "startable": k.startable && !blocked(row, rows, &kept),
                             "switching": crate::switching_value(row.switching.as_ref()),
-                        }))
+                        });
+                        if let Some(config) = config {
+                            instance["config"] = json!(config);
+                        }
+                        Some(instance)
                     })
                     .collect();
                 json!({

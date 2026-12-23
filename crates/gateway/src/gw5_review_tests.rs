@@ -43,6 +43,7 @@ fn shared_with(backends: &[(&str, &[(&str, &str)])]) -> Arc<Shared> {
                     profile: p.to_string(),
                     tags: Vec::new(),
                     usage: None,
+                    config: None,
                 })
                 .collect(),
         });

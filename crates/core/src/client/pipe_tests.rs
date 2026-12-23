@@ -2929,6 +2929,7 @@ fn gw2d_the_gateway_config_request_is_a_plain_frame_and_decodes_every_field() {
                     group: None,
                     startable: false,
                     models: vec![crate::client::GatewayModel {
+                        config: None,
                         name: "qwen".into(),
                         profile: "20000001".into(),
                         tags: Vec::new(),
@@ -3570,4 +3571,34 @@ fn gw7a1_engine_sync_sends_the_report_as_text_and_answers_the_reply_as_text() {
         sent_frames(&sent),
         vec![json!({"method": "EngineSync", "report": report})]
     );
+}
+
+/// SH1: a model's configuration id is read from the reply and written back into it.
+#[test]
+fn sh1_a_models_config_id_is_decoded_and_encoded() {
+    let mut reply = config_reply();
+    reply["backends"][0]["models"][0]["config"] = json!("d4e5f6a7");
+    let cfg = crate::client::gateway_config_of(&reply).expect("a configuration");
+    assert_eq!(
+        cfg.backends[0].models[0].config.as_deref(),
+        Some("d4e5f6a7"),
+        "decoded"
+    );
+    let again = crate::client::gateway_config_of(&crate::client::gateway_config_json(&cfg));
+    assert_eq!(again, Some(cfg), "encoded");
+}
+
+/// SH1: an earlier manager says no `config`: the answer still parses, with none.
+#[test]
+fn sh1_an_answer_without_config_still_parses() {
+    let cfg = crate::client::gateway_config_of(&config_reply()).expect("a configuration");
+    assert_eq!(cfg.backends[0].models[0].config, None);
+}
+
+/// SH1: a `config` that is no text is no answer, as `use` is.
+#[test]
+fn sh1_a_config_that_is_no_text_is_no_answer() {
+    let mut reply = config_reply();
+    reply["backends"][0]["models"][0]["config"] = json!(5);
+    assert_eq!(crate::client::gateway_config_of(&reply), None);
 }

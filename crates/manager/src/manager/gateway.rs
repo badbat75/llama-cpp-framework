@@ -390,15 +390,22 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     }
 }
 
+/// (instance profile, served name) to (original, configuration id).
+pub(super) type ServedProfiles = BTreeMap<(String, String), (String, Option<String>)>;
+
 /// The served name of each Shadow of the instance profile pool `profiles`, mapped
 /// to the id of its original model profile (STEP 31), keyed by the instance
 /// profile that holds the Shadow and the name: two profiles may serve one name,
 /// each for its own original, so an instance is matched within its own profile.
-/// The first Shadow of a name in a profile wins. Built once per read, so each
-/// instance's render is matched against it without a re-scan of the pool.
-pub(super) fn served_profiles(profiles: &str, models: &str) -> BTreeMap<(String, String), String> {
+/// The first Shadow of a name in a profile wins, a switched-on one before a
+/// switched-off one. With the original goes the id of the Shadow, the model's
+/// configuration (SH1), which a switched-off Shadow never gives. Built once per
+/// read, so each instance's render is matched against it without a re-scan of the
+/// pool.
+pub(super) fn served_profiles(profiles: &str, models: &str) -> ServedProfiles {
     let mut served = BTreeMap::new();
-    for profile in pai_core::instance_profiles::parse(profiles) {
+    for mut profile in pai_core::instance_profiles::parse(profiles) {
+        profile.entries.sort_by_key(|entry| !entry.enabled);
         for entry in profile.entries {
             let Some(original) = entry.same_as else {
                 continue;
@@ -409,7 +416,9 @@ pub(super) fn served_profiles(profiles: &str, models: &str) -> BTreeMap<(String,
             let name =
                 pai_core::assign::shadow_served_name(models, entry.name.as_deref(), &original)
                     .unwrap_or_else(|| original.clone());
-            served.entry((profile.id.clone(), name)).or_insert(original);
+            served
+                .entry((profile.id.clone(), name))
+                .or_insert((original, entry.enabled.then_some(entry.model)));
         }
     }
     served
@@ -421,6 +430,7 @@ pub(super) fn strata_models(config: &std::path::Path, record: &str, id: &str) ->
     let profile = record_key(record, id, "InstanceProfile").unwrap_or_default();
     match crate::manager::strata_serving(config, id, &profile) {
         Ok(serving) => vec![GatewayModel {
+            config: Some(serving.entry.clone()),
             name: serving.served_name(),
             profile: serving.original,
             tags: Vec::new(),
@@ -438,7 +448,7 @@ pub(super) fn strata_models(config: &std::path::Path, record: &str, id: &str) ->
 pub(super) fn gateway_models(
     id: &str,
     profile: &str,
-    served: &BTreeMap<(String, String), String>,
+    served: &ServedProfiles,
 ) -> Vec<GatewayModel> {
     let render = crate::paths::instance_models(id)
         .and_then(|path| read_record(&path).ok())
@@ -447,8 +457,9 @@ pub(super) fn gateway_models(
         .into_iter()
         .filter(|section| section.id != "*")
         .filter_map(|section| {
-            let original = served.get(&(profile.to_string(), section.id.clone()))?;
+            let (original, config) = served.get(&(profile.to_string(), section.id.clone()))?;
             Some(GatewayModel {
+                config: config.clone(),
                 name: section.id.clone(),
                 profile: original.clone(),
                 tags: Vec::new(),

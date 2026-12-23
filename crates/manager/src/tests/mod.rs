@@ -9840,3 +9840,43 @@ fn bom_a_save_keeps_the_held_key_and_the_next_one_too() {
         crate::tests::bl2_bind::bom_a_save_keeps_the_held_key_and_the_next_one_too_phase,
     );
 }
+
+#[test]
+fn sh1_two_instances_of_one_profile_answer_one_config() {
+    isolated(
+        "tests::sh1_two_instances_of_one_profile_answer_one_config",
+        crate::tests::gw2d_gateway_config::sh1_two_instances_of_one_profile_answer_one_config_phase,
+    );
+}
+
+#[test]
+fn sh1_one_model_in_two_profiles_answers_two_configs() {
+    isolated(
+        "tests::sh1_one_model_in_two_profiles_answers_two_configs",
+        crate::tests::gw2d_gateway_config::sh1_one_model_in_two_profiles_answers_two_configs_phase,
+    );
+}
+
+#[test]
+fn sh1_a_renamed_shadow_keeps_its_config() {
+    isolated(
+        "tests::sh1_a_renamed_shadow_keeps_its_config",
+        crate::tests::gw2d_gateway_config::sh1_a_renamed_shadow_keeps_its_config_phase,
+    );
+}
+
+#[test]
+fn sh1_a_switched_off_shadow_of_the_same_name_lends_no_config() {
+    isolated(
+        "tests::sh1_a_switched_off_shadow_of_the_same_name_lends_no_config",
+        crate::tests::gw2d_gateway_config::sh1_a_switched_off_shadow_of_the_same_name_lends_no_config_phase,
+    );
+}
+
+#[test]
+fn sh1_the_strata_row_carries_the_shadows_config() {
+    isolated(
+        "tests::sh1_the_strata_row_carries_the_shadows_config",
+        crate::tests::s7a_gateway_strata::sh1_the_strata_row_carries_the_shadows_config_phase,
+    );
+}

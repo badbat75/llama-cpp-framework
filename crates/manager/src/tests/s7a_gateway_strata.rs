@@ -143,7 +143,9 @@ fn strata_row(cfg: &GatewayConfig) -> Option<&GatewayBackend> {
 }
 
 fn model(name: &str, profile: &str) -> GatewayModel {
+    // Each fixture's Shadow entry id is its model profile's id.
     GatewayModel {
+        config: Some(profile.into()),
         name: name.into(),
         profile: profile.into(),
         tags: Vec::new(),
@@ -738,4 +740,21 @@ pub(crate) fn lt2_each_model_carries_its_use_phase() {
         ],
         "LT2: {json}"
     );
+}
+
+/// SH1: Strata's row carries the id of the switched-on Shadow, not the model
+/// profile's and not a switched-off Shadow's.
+pub(crate) fn sh1_the_strata_row_carries_the_shadows_config_phase() {
+    let _root = fresh_root();
+    let shadows = "[sp/aaaaaaaa]\nsame-as = swift\nenabled = false\n\
+                   [sp/d4e5f6a7]\nsame-as = swift\n";
+    seed_strata(shadows, POOL, true);
+    let cfg = answer(&mgr(&[STRATA]));
+    let row = strata_row(&cfg).expect("the row");
+    let got: Vec<(&str, Option<&str>)> = row
+        .models
+        .iter()
+        .map(|m| (m.profile.as_str(), m.config.as_deref()))
+        .collect();
+    assert_eq!(got, vec![("swift", Some("d4e5f6a7"))]);
 }

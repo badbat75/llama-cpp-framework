@@ -816,3 +816,37 @@ async fn lt2_a_gateway_that_does_not_say_the_paths_gives_null() {
         assert_eq!(instance.get("endpoints"), Some(&Value::Null), "{body}");
     }
 }
+
+/// SH2: each instance of a model says its configuration's id as the gateway does; one the
+/// gateway does not name, or names with no text, has none.
+#[tokio::test]
+async fn sh2_each_instance_of_a_model_says_its_config() {
+    let mut strata = backend("strata-0f902a3d", "running", "up", &[("M1", true, true)]);
+    strata["models"][0]["config"] = json!("d4e5f6a7");
+    let mut chat = backend("llama.cpp-b2b2b2b2", "running", "up", &[("M1", true, true)]);
+    chat["models"][0]["config"] = json!(5);
+    let plain = backend("llama.cpp-a1a1a1a1", "running", "up", &[("M1", true, true)]);
+    let app = app(Gateway::frame(synopsis(
+        &["M1"],
+        json!([strata, chat, plain]),
+    )));
+    let rep = app.read().await;
+    assert_eq!(rep.status, StatusCode::OK, "{}", rep.body);
+    let body = rep.json();
+    let got: Vec<(&str, &Value)> = body["paths"][0]["models"][0]["instances"]
+        .as_array()
+        .expect("instances")
+        .iter()
+        .map(|i| (i["id"].as_str().expect("id"), &i["config"]))
+        .collect();
+    assert_eq!(
+        got,
+        vec![
+            ("b2b2b2b2", &Value::Null),
+            ("a1a1a1a1", &Value::Null),
+            ("0f902a3d", &json!("d4e5f6a7")),
+        ],
+        "{}",
+        rep.body
+    );
+}

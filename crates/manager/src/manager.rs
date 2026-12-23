@@ -772,6 +772,8 @@ pub struct StrataServing {
     pub server: String,
     pub server_text: String,
     pub original: String,
+    /// The id of that Shadow's entry: the configuration.
+    pub entry: String,
     pub shadow_keys: std::collections::BTreeMap<String, String>,
     pub profile: std::collections::BTreeMap<String, String>,
 }
@@ -821,6 +823,10 @@ pub fn strata_serving(
     let shadow = on
         .first()
         .ok_or_else(|| strings::fill("manager-no-model-profiles", &[&profiles_file.display()]))?;
+    let entry = shadow
+        .id
+        .split_once('/')
+        .map_or_else(String::new, |(_, entry)| entry.to_string());
     let original = shadow
         .keys
         .get("same-as")
@@ -850,6 +856,7 @@ pub fn strata_serving(
         server,
         server_text,
         original,
+        entry,
         shadow_keys,
         profile,
     })

@@ -80,6 +80,7 @@ fn a_strata_backend_is_routable_once_its_probe_answer_is_strata_shape() {
             profile: "p1".into(),
             tags: Vec::new(),
             usage: None,
+            config: None,
         }],
     };
     shared.install(Answer {

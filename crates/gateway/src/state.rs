@@ -64,6 +64,8 @@ impl std::fmt::Debug for Key {
 pub struct Model {
     pub name: String,
     pub profile: String,
+    /// The configuration's id (the Shadow's), when the source says it.
+    pub config: Option<String>,
     pub tags: Vec<String>,
     /// What the model is used for, as the source says it.
     // Read by the synopsis alone, which is not on Windows yet (GW8e).
@@ -124,6 +126,7 @@ impl Answer {
                         (!model.name.is_empty() && !model.profile.is_empty()).then(|| Model {
                             name: model.name.clone(),
                             profile: model.profile.clone(),
+                            config: model.config.clone(),
                             tags: model.tags.clone(),
                             usage: model.usage.clone(),
                         })

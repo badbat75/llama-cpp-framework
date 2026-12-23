@@ -75,6 +75,7 @@ pub fn backend(
         models: models
             .iter()
             .map(|(name, profile)| GatewayModel {
+                config: None,
                 name: (*name).into(),
                 profile: (*profile).into(),
                 tags: Vec::new(),

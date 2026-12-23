@@ -172,6 +172,7 @@ fn backend<'a>(cfg: &'a pai_core::client::GatewayConfig, id: &str) -> Option<&'a
 
 fn qwen() -> GatewayModel {
     GatewayModel {
+        config: Some(MODEL.into()),
         name: "qwen".into(),
         profile: MODEL.into(),
         tags: Vec::new(),
@@ -766,6 +767,7 @@ pub(crate) fn gw2d_an_unnamed_profile_is_answered_by_its_id_phase() {
     assert_eq!(
         backend(&cfg, RUNNING).map(|row| row.models.clone()),
         Some(vec![GatewayModel {
+            config: Some(MODEL.into()),
             name: MODEL.into(),
             profile: MODEL.into(),
             tags: Vec::new(),
@@ -1544,6 +1546,7 @@ pub(crate) fn sh2g_a_shadow_is_answered_by_its_served_name_phase() {
     assert_eq!(
         running.models,
         vec![GatewayModel {
+            config: Some("d4e5f6a7".into()),
             name: "qwen-v2".into(),
             profile: MODEL.into(),
             tags: Vec::new(),
@@ -1576,6 +1579,7 @@ pub(crate) fn s35f_a_switched_off_shadow_is_not_a_gateway_model_phase() {
     assert_eq!(
         running.models,
         vec![GatewayModel {
+            config: Some("c3d4e5f6".into()),
             name: "qwen-on".into(),
             profile: MODEL.into(),
             tags: Vec::new(),
@@ -1630,6 +1634,7 @@ pub(crate) fn gw2d_same_served_name_of_two_profiles_answers_each_own_original_ph
     assert_eq!(
         backend(&cfg, RUNNING).map(|row| row.models.clone()),
         Some(vec![GatewayModel {
+            config: Some("30000001".into()),
             name: "Qwen4".into(),
             profile: MODEL.into(),
             tags: Vec::new(),
@@ -1640,6 +1645,7 @@ pub(crate) fn gw2d_same_served_name_of_two_profiles_answers_each_own_original_ph
     assert_eq!(
         backend(&cfg, STOPPED).map(|row| row.models.clone()),
         Some(vec![GatewayModel {
+            config: Some("30000002".into()),
             name: "Qwen4".into(),
             profile: ORIGINAL_B.into(),
             tags: Vec::new(),
@@ -1793,4 +1799,101 @@ pub(crate) fn gw9a_an_unreadable_tag_record_is_no_tags_and_one_line_phase() {
     let rows = row_tags(&ask(), RUNNING);
     assert!(rows.iter().all(|(_, tags)| tags.is_empty()), "{rows:?}");
     assert_eq!(logged(), quiet + 2, "GW9a: one line when it begins again");
+}
+
+// -- SH1: each model carries its configuration's id (the Shadow's) --
+
+/// The fixture's profile with the Shadows `entries`, the renders written again.
+fn seed_shadows(entries: &str) {
+    write(
+        "instance-profiles.ini",
+        &format!("[{PROFILE}]\nServerProfile = {SERVER}\n{entries}"),
+    );
+    seed_renders();
+}
+
+fn shadow_entry(id: &str, keys: &str) -> String {
+    format!("[{PROFILE}/{id}]\nsame-as = {MODEL}\n{keys}\n")
+}
+
+/// `(served name, config)` of each model of the instance `id`.
+fn configs(m: &Mgr, id: &str) -> Vec<(String, Option<String>)> {
+    let cfg = m
+        .gateway_config(&requester(GATEWAY))
+        .expect("the gateway is answered");
+    backend(&cfg, id)
+        .expect("the row")
+        .models
+        .iter()
+        .map(|model| (model.name.clone(), model.config.clone()))
+        .collect()
+}
+
+fn one(name: &str, config: &str) -> Vec<(String, Option<String>)> {
+    vec![(name.to_string(), Some(config.to_string()))]
+}
+
+/// Two instances of one instance profile answer the one configuration id: the
+/// Shadow's, not the model profile's.
+pub(crate) fn sh1_two_instances_of_one_profile_answer_one_config_phase() {
+    let _root = fresh_root();
+    seed_instances();
+    seed_shadows(&shadow_entry("d4e5f6a7", ""));
+    let m = mgr(FakeAuthority::new(true).gateway(&gateway()));
+    assert_eq!(configs(&m, RUNNING), one("qwen", "d4e5f6a7"));
+    assert_eq!(configs(&m, STOPPED), one("qwen", "d4e5f6a7"));
+}
+
+/// One model in two instance profiles is two configurations.
+pub(crate) fn sh1_one_model_in_two_profiles_answers_two_configs_phase() {
+    const SECOND: &str = "3c4d5e6f";
+    let _root = fresh_root();
+    seed_instances();
+    write(
+        "instance-profiles.ini",
+        &format!(
+            "[{PROFILE}]\nServerProfile = {SERVER}\n[{PROFILE}/30000001]\nsame-as = {MODEL}\n\
+             [{SECOND}]\nServerProfile = {SERVER}\n[{SECOND}/30000002]\nsame-as = {MODEL}\n"
+        ),
+    );
+    seed_record(&format!(
+        "[{RUNNING}]\nInstanceProfile = {PROFILE}\nPort = 8580\n\
+         [{STOPPED}]\nInstanceProfile = {SECOND}\nPort = 8581\n"
+    ));
+    let pool = read_engine("models.ini");
+    let profiles = read_engine("instance-profiles.ini");
+    for (id, profile) in [(RUNNING, PROFILE), (STOPPED, SECOND)] {
+        write(
+            &format!("models@{id}.ini"),
+            &pai_core::assign::render_profile(&pool, &profiles, profile),
+        );
+    }
+    let m = mgr(FakeAuthority::new(true).gateway(&gateway()));
+    assert_eq!(configs(&m, RUNNING), one("qwen", "30000001"));
+    assert_eq!(configs(&m, STOPPED), one("qwen", "30000002"));
+}
+
+/// A renamed Shadow keeps its configuration id.
+pub(crate) fn sh1_a_renamed_shadow_keeps_its_config_phase() {
+    let _root = fresh_root();
+    seed_instances();
+    let m = mgr(FakeAuthority::new(true).gateway(&gateway()));
+    seed_shadows(&shadow_entry("d4e5f6a7", "display-name = before"));
+    assert_eq!(configs(&m, RUNNING), one("before", "d4e5f6a7"));
+    seed_shadows(&shadow_entry("d4e5f6a7", "display-name = after"));
+    assert_eq!(configs(&m, RUNNING), one("after", "d4e5f6a7"));
+}
+
+/// A switched-off Shadow of the same served name, earlier in the pool, lends the
+/// model served by the one that is on neither its id.
+pub(crate) fn sh1_a_switched_off_shadow_of_the_same_name_lends_no_config_phase() {
+    let _root = fresh_root();
+    seed_instances();
+    seed_shadows(&format!(
+        "{}{}",
+        shadow_entry("aaaaaaaa", "display-name = twin\nenabled = false"),
+        shadow_entry("bbbbbbbb", "display-name = twin")
+    ));
+    let m = mgr(FakeAuthority::new(true).gateway(&gateway()));
+    assert_eq!(configs(&m, RUNNING), one("twin", "bbbbbbbb"));
 }
