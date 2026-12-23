@@ -4557,6 +4557,29 @@ async fn moe95_the_entry_put_refusal_of_a_moe_cache_under_tensor_marks_the_cache
     reply.assert_refused("moe-cache-with-tensor-split", &[], "moe-cache-mib");
 }
 
+/// The manager's `moe-cache-below-floor` refusal (the sent value, the floor)
+/// marks the cache field.
+#[tokio::test]
+async fn the_entry_put_refusal_of_a_moe_cache_below_the_floor_marks_the_cache_field() {
+    let app = app_for(
+        Fixture::default()
+            .with_pool()
+            .set_entry_fails(ClientError::Invalid(Refusal {
+                key: "moe-cache-below-floor",
+                values: vec!["26".to_string(), "27".to_string()],
+            })),
+    );
+    let (entry, _) = app.entry("alpha", "alpha1").await;
+    let (reply, _) = app
+        .save_entry(
+            "alpha",
+            "alpha1",
+            &json!({ "values": { "moe-cache-mib": "26" }, "revision": entry.revision() }),
+        )
+        .await;
+    reply.assert_refused("moe-cache-below-floor", &["26", "27"], "moe-cache-mib");
+}
+
 /// 95.4 (brief section 6.1): a non-whole MoE cache (`abc`) answered by the
 /// manager's range check is a 422 that marks `moe-cache-mib`. Guard: the bff
 /// already marks this key's field (`KEY_IS_FIELD`); the fake carries the

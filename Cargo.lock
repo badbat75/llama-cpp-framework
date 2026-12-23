@@ -1089,6 +1089,7 @@ version = "2.99.7"
 dependencies = [
  "if-addrs",
  "nix",
+ "regex",
  "serde_json",
  "sha2",
  "socket2",

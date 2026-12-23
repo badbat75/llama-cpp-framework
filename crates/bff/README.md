@@ -1693,7 +1693,10 @@ as on the server profile pool.
   removes the key. The page turns a typed decimal comma into a point and sends a blank as the key removed (brief 94.6).
   The entry save also refuses a positive `moe-cache-mib` under `split-mode = tensor`, judged on the values it sends
   (brief 95.9; `checks::moe_cache_split`): 422 `moe-cache-with-tensor-split` with no args, `field` `moe-cache-mib`
-  (`refused_of`).
+  (`refused_of`). A positive `moe-cache-mib` below the experts of one token of the model
+  (`pai_core::moe_cache::check_floor`, read from the model file's header) is 422
+  `moe-cache-below-floor` with `args` the sent value and the floor in MiB, `field` `moe-cache-mib`; it is
+  judged only when a key the floor depends on changes, and a header that cannot be read passes.
 - **The affected answer** is what every write that re-renders answers, read off the manager's
   `Affected`: `{"running": [<instance id>], "notConverged": [{"instance", "key", "args"}]}`, the
   running instances the write left drifting from the pair they launched with, and the instances it

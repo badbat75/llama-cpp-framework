@@ -34258,3 +34258,154 @@ pub(crate) fn nb9b_i_two_forms_with_two_values_lose_neither_e2e() {
         "logged: {log}"
     );
 }
+
+// ── The MoE cache floor on the entry save ───────────────────────────────
+// A `moe-cache-mib` below one token's experts in every group of layers is a
+// model that never loads. The fixture model: 8 layers of 3 expert tensors of
+// 128 MiB each, 128 experts, 8 used; with `n-cpu-moe = 99` every expert is in
+// RAM and the floor is 9 slots of 3 MiB, 27 MiB.
+
+fn floor_model(path: &std::path::Path) {
+    const MIB: u64 = 1 << 20;
+    let mut names = vec![("blk.0.ffn_up.weight".to_string(), 512 * MIB)];
+    for il in 1..=8 {
+        for k in ["ffn_gate_exps", "ffn_up_exps", "ffn_down_exps"] {
+            names.push((format!("blk.{il}.{k}.weight"), 128 * MIB));
+        }
+    }
+    let tensors: Vec<(&str, u64)> = names.iter().map(|(n, b)| (n.as_str(), *b)).collect();
+    write_gguf_kv(
+        path,
+        "qwen3moe",
+        &[
+            ("qwen3moe.block_count", 9),
+            ("qwen3moe.expert_count", 128),
+            ("qwen3moe.expert_used_count", 8),
+        ],
+        &tensors,
+    );
+}
+
+/// [`dv1b_seed`] with `entry` in the entry, the model profile naming the file
+/// `model` of the engine's config dir; the MoE file is `moe.gguf`.
+fn floor_seed(entry: &str, model: &str) -> std::path::PathBuf {
+    let sys = dv1b_seed(DV1B_SERVER, entry);
+    floor_model(&sys.join("moe.gguf"));
+    std::fs::write(
+        sys.join("models.ini"),
+        format!(
+            "[b2c3d4e5]\ndisplay-name = GPU model\nmodel = {}\n",
+            sys.join(model).display()
+        ),
+    )
+    .expect("models.ini");
+    sys
+}
+
+fn floor_entry_save_refused(entry: &str, value: &str) {
+    let sys = floor_seed(entry, "moe.gguf");
+    let before = dv1b_pool(&sys);
+    let got = dv1b_save(&before, &[("n-cpu-moe", "99"), ("moe-cache-mib", value)]);
+    assert_eq!(
+        got,
+        Err(ip3fix_refusal("moe-cache-below-floor", &[value, "27"]))
+    );
+    assert_eq!(dv1b_pool(&sys), before, "a refused save writes nothing");
+}
+
+#[test]
+fn entry_save_refuses_moe_cache_below_the_floor() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::entry_save_refuses_moe_cache_below_the_floor",
+        || floor_entry_save_refused("", "26"),
+    );
+}
+
+/// A stored value below the floor does not excuse a NEW one below it.
+#[test]
+fn entry_save_refuses_a_changed_moe_cache_still_below_the_floor() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::entry_save_refuses_a_changed_moe_cache_still_below_the_floor",
+        || floor_entry_save_refused("n-cpu-moe = 99\nmoe-cache-mib = 26\n", "25"),
+    );
+}
+
+/// Guard: the floor itself loads.
+#[test]
+fn entry_save_accepts_moe_cache_at_the_floor() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::entry_save_accepts_moe_cache_at_the_floor",
+        || {
+            let sys = floor_seed("", "moe.gguf");
+            let got = dv1b_save(
+                &dv1b_pool(&sys),
+                &[("n-cpu-moe", "99"), ("moe-cache-mib", "27")],
+            );
+            assert_eq!(got, Ok(()));
+        },
+    );
+}
+
+/// Guard: nothing is known of a file that is missing or is no GGUF.
+#[test]
+fn entry_save_with_an_unreadable_header_passes_any_moe_cache() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::entry_save_with_an_unreadable_header_passes_any_moe_cache",
+        || {
+            for model in ["missing.gguf", "garbage.gguf"] {
+                let sys = floor_seed("", model);
+                std::fs::write(sys.join("garbage.gguf"), b"not a model").expect("garbage");
+                let got = dv1b_save(
+                    &dv1b_pool(&sys),
+                    &[("n-cpu-moe", "99"), ("moe-cache-mib", "1")],
+                );
+                assert_eq!(got, Ok(()), "{model}");
+            }
+        },
+    );
+}
+
+/// Guard, as the device bound (DV1b): a value the entry already holds is not
+/// judged, so a save of another key lands.
+#[test]
+fn entry_save_of_another_key_is_not_blocked_by_a_stored_moe_cache_below_the_floor() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::entry_save_of_another_key_is_not_blocked_by_a_stored_moe_cache_below_the_floor",
+        || {
+            let sys = floor_seed("n-cpu-moe = 99\nmoe-cache-mib = 26\n", "moe.gguf");
+            let got = dv1b_save(
+                &dv1b_pool(&sys),
+                &[("n-cpu-moe", "99"), ("moe-cache-mib", "26"), ("fit-ctx", "4096")],
+            );
+            assert_eq!(got, Ok(()));
+            assert!(dv1b_pool(&sys).contains("fit-ctx = 4096"));
+        },
+    );
+}
+
+/// Guard: the migration moves a cache below the floor into the entry as it is.
+#[test]
+fn migration_moves_a_moe_cache_below_the_floor() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::migration_moves_a_moe_cache_below_the_floor",
+        || {
+            let dir = tempfile::tempdir().expect("tempdir");
+            crate::paths::redirect_for_tests(dir.path());
+            let sys = crate::paths::engine_config_dir();
+            let _seed = ip2_seed(dir.path(), &sys);
+            let model = dir.path().join("moe.gguf");
+            floor_model(&model);
+            std::fs::write(
+                sys.join("models.ini"),
+                format!(
+                    "[beta]\nmodel = {}\nn-cpu-moe = 99\nmoe-cache-mib = 1\n",
+                    model.display()
+                ),
+            )
+            .expect("models.ini");
+            ip2_manager().migrate_model_files();
+            let pool = std::fs::read_to_string(sys.join(INSTANCE_PROFILES_FILE)).expect("pool");
+            assert!(pool.contains("moe-cache-mib = 1"), "{pool}");
+        },
+    );
+}

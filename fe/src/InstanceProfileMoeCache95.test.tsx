@@ -609,6 +609,36 @@ test('95.9: while the refusal shows, the tensor note is hidden; editing the cach
   expect(cache(main).getAttribute('aria-invalid')).not.toBe('true')
 })
 
+// The words are a literal here: read from en_US.json they would pin whatever
+// text the file holds.
+test('95.9: a 422 moe-cache-below-floor shows its text, filled in, under the cache, marks it and moves focus to it', async () => {
+  const { bff, main } = await loaded(
+    {
+      instanceProfileModelSave: () =>
+        reply(422, {
+          key: 'moe-cache-below-floor',
+          args: ['1', '27'],
+          field: CACHE,
+        }),
+    },
+    { [CACHE]: '512', [SPLIT]: 'layer' },
+  )
+  const input = cache(main)
+  typeInto(input, '1')
+  await save(main, bff)
+  await waitFor(() =>
+    expect(input.getAttribute('aria-invalid'), 'the field is marked').toBe(
+      'true',
+    ),
+  )
+  expect(described(input), "the refusal is the cache field's error").toContain(
+    'MoE cache 1 MiB is too small: this model needs at least 27 MiB, room for the experts of one token, or llama.cpp would not load it. Raise the MoE cache, or set it to 0 for no cache.',
+  )
+  await waitFor(() =>
+    expect(document.activeElement, 'focus on the cache').toBe(input),
+  )
+})
+
 // ── 95.10: the model profile page keeps no row ──────────────────────────
 
 test('95.10: the model profile page draws no MoE cache and no MoE cache CPU share row', async () => {

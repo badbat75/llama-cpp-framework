@@ -1108,11 +1108,16 @@ pub fn run(opts: &Opts) -> Result<String, String> {
         server_version: &crate::server_version::probe().unwrap_or_default(),
     });
     println!("\n{summary}");
-    if record_digest(
-        &campaign.name,
-        &campaign_notes(&shown, &legs, &original, &applied),
-        &summary,
-    ) {
+    // A model file that cannot be read records no run: the campaign is another's.
+    if !records(&opts.model_profile) && legs.iter().any(|l| l.error.is_empty()) {
+        println!("{}", strings::t("sweep-nothing-recorded"));
+    } else if records(&opts.model_profile)
+        && record_digest(
+            &campaign.name,
+            &campaign_notes(&shown, &legs, &original, &applied),
+            &summary,
+        )
+    {
         println!("{}", strings::fill("campaign-recorded", &[&campaign.name]));
     } else {
         println!("{}", strings::t("no-campaign-recorded"));
@@ -1590,6 +1595,14 @@ pub fn campaign_notes(opts: &Opts, legs: &[Leg], original: &str, applied: &str) 
         ));
     }
     out
+}
+
+/// Whether the runs of the model profile `name` go into bench.db: its model
+/// file can be read (`record::size_bytes`).
+fn records(name: &str) -> bool {
+    let all = model_profiles::load_all();
+    model_profiles::position_named(&all, name, |p| p)
+        .is_some_and(|i| super::record::size_bytes(std::path::Path::new(&all[i].model)).is_some())
 }
 
 /// The campaign's notes and report. `false` when there is no campaign, i.e.

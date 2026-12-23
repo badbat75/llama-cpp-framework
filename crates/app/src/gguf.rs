@@ -645,13 +645,7 @@ pub fn read_mmproj_info(path: &Path) -> Option<MmprojInfo> {
 
 // ── The tensor list (the Tensor placement picker) ────────────────────────
 
-/// One tensor of a model: its GGUF name (`blk.12.ffn_up_exps.weight`) and its
-/// size in the file, which is what it takes on the device it lands on.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct TensorInfo {
-    pub name: String,
-    pub bytes: u64,
-}
+pub use pai_core::moe_cache::TensorInfo;
 
 /// Every tensor of the model at `path`, in file order. A split model
 /// (`-00001-of-00003.gguf`) keeps each shard's tensors in that shard, so every

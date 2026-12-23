@@ -1474,16 +1474,15 @@ pub fn flash_attn_mismatch(seen: &BTreeMap<String, String>) -> Option<String> {
 /// silently ran on the wrong card looks disappointing rather than wrong, so the
 /// report names what each id pointed at when the run happened.
 pub fn device_names(list: &str, devs: &[crate::devices::DeviceOption]) -> Vec<(String, String)> {
-    list.split(',')
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
+    crate::gpu_split::parse_device_list(list)
+        .iter()
         .map(|id| {
             let name = devs
                 .iter()
                 .find(|d| d.id.eq_ignore_ascii_case(id))
                 .map(|d| d.name.clone())
                 .unwrap_or_default();
-            (id.to_string(), name)
+            (id.clone(), name)
         })
         .collect()
 }

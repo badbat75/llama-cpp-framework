@@ -423,6 +423,19 @@ fn run(plan: &Plan, cancel: &Arc<AtomicBool>, emit: &impl Fn(Event)) -> Result<S
     // a run whose results would have nowhere to go.
     let mut rec = Recorder::begin(&super::db::work_path(), as_pinned, &stamp)
         .map_err(|e| strings::fill("bench-db-unwritable", &[&e]))?;
+    for p in &chosen {
+        if super::record::size_bytes(std::path::Path::new(&p.model)).is_none() {
+            let file = if p.model.is_empty() {
+                &p.hf_repo
+            } else {
+                &p.model
+            };
+            emit(Event::Progress(strings::fill(
+                "bench-model-unreadable",
+                &[&p.name, file],
+            )));
+        }
+    }
 
     // Once per run, so a sweep leg reads the entry it wrote.
     let measured = measured(&chosen)?;

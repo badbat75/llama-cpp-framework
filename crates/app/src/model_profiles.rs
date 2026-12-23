@@ -1591,7 +1591,8 @@ pub(crate) fn validate_for_save(model_profile: &ModelProfile) -> io::Result<()> 
     // no line here is "the save's own": the two rules of a line the page changed
     // (the space, the device shape) are not judged, as they are not for a value
     // read out of the file. The grammar rules run.
-    checks::override_tensor(&model_profile.override_tensor, false).map_err(refused)?;
+    crate::tensor_override::validate(&model_profile.override_tensor)
+        .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
     validate_moe_cache_split(model_profile)
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
     validate_moe_cache_floor(model_profile)
@@ -1812,31 +1813,15 @@ pub fn validate_moe_cache_split(p: &ModelProfile) -> Result<(), String> {
 }
 
 /// A positive `moe-cache-mib` below the floor of one token's experts in every
-/// group of layers (`moe_cache::floor`, read from the model's header) is a
-/// model that never loads: the context throws. The load floor is a true lower
-/// bound, so no value that could have worked is refused. 0 is "no cache", and
-/// a model whose header cannot be read (nothing known) passes.
+/// group of layers is refused: `pai_core::moe_cache::check_floor`, the rule
+/// the manager's entry save applies too.
 pub fn validate_moe_cache_floor(p: &ModelProfile) -> Result<(), String> {
-    let Some(v) = p.moe_cache_mib.filter(|&v| v > 0) else {
-        return Ok(());
-    };
-    let Ok((tensors, [expert_count, expert_used, n_layer])) =
-        crate::hf_fit::local_experts(Path::new(&p.model))
-    else {
-        return Ok(());
-    };
-    let model = crate::moe_cache::Model {
-        tensors: &tensors,
-        expert_count,
-        expert_used,
-        n_layer,
-    };
-    let floor =
-        crate::moe_cache::floor(&model, p).map_or(0, |f| crate::moe_cache::mib(f.load_bytes()));
-    if (v as u64) < floor {
-        return Err(strings::fill("moe-cache-below-floor", &[&v, &floor]));
-    }
-    Ok(())
+    pai_core::moe_cache::check_floor(
+        p.moe_cache_mib,
+        &crate::moe_cache::keys(p),
+        Path::new(&p.model),
+    )
+    .map_err(|r| r.text())
 }
 
 /// `fit-target` as llama.cpp takes it: MiB as whole numbers, one for every

@@ -296,6 +296,25 @@ fn served_name_the_entrys_name_is_sent() {
     );
 }
 
+#[cfg(unix)]
+#[test]
+fn a_sweep_that_records_nothing_touches_no_campaign() {
+    let name = "tests::a_sweep_that_records_nothing_touches_no_campaign";
+    isolated(name, || {
+        crate::bench::exec::served_name_tests::a_sweep_that_records_nothing_touches_no_campaign(
+            name,
+        )
+    });
+}
+
+#[test]
+fn an_unreadable_model_is_told_before_measuring() {
+    isolated(
+        "tests::an_unreadable_model_is_told_before_measuring",
+        crate::bench::exec::served_name_tests::an_unreadable_model_is_told_before_measuring_phase,
+    );
+}
+
 #[test]
 fn served_name_no_entry_name_sends_the_profiles_name() {
     isolated(

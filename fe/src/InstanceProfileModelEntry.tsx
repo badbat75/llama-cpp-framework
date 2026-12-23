@@ -1053,6 +1053,8 @@ const REFUSALS: RefusalTable = {
         return t('api-fit-target-format', ...args)
       case 'moe-cache-with-tensor-split':
         return t('api-moe-cache-with-tensor-split', ...args)
+      case 'moe-cache-below-floor':
+        return t('api-moe-cache-below-floor', ...args)
       case 'share-out-of-range':
         return t('api-share-out-of-range', ...args)
       case 'load-on-startup-over-max':
@@ -1107,6 +1109,7 @@ const REFUSALS: RefusalTable = {
       case 'fit-target-format':
         return 'fit-target'
       case 'moe-cache-with-tensor-split':
+      case 'moe-cache-below-floor':
         return 'moe-cache-mib'
       case 'load-on-startup-over-max':
       case 'load-on-startup-unlimited':

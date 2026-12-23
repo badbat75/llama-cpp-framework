@@ -900,6 +900,8 @@ export const EN: Record<string, string> = {
     'fit-target `{0}`: {1} as whole numbers, one value or a comma-separated list per device',
   'api-moe-cache-with-tensor-split':
     "MoE cache with GPU split mode tensor: llama.cpp's MoE cache does not support tensor parallelism and the model would not load. Set the MoE cache to 0 or pick another GPU split mode.",
+  'api-moe-cache-below-floor':
+    'MoE cache {0} MiB is too small: this model needs at least {1} MiB, room for the experts of one token, or llama.cpp would not load it. Raise the MoE cache, or set it to 0 for no cache.',
   'api-model-profile-no-model':
     '`{0}` names no model file: every model profile needs a `model` path',
   'api-override-no-pattern': 'tensor override {0} has an empty pattern',

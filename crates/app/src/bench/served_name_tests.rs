@@ -100,12 +100,33 @@ fn backend_in(
     more: &str,
     shadows: &[Shadow],
 ) -> crate::server_control::Backend {
+    backend_of(&model_file(), state, port, more, shadows)
+}
+
+/// A model file that can be read (one that cannot is not recorded), under the
+/// redirected data root.
+fn model_file() -> String {
+    let root = crate::paths::data_root();
+    std::fs::create_dir_all(&root).expect("data root");
+    let path = root.join("Big.gguf");
+    std::fs::write(&path, b"abc").expect("model file");
+    path.display().to_string()
+}
+
+/// `backend_in`, the model profile's `model` being `model`.
+fn backend_of(
+    model: &str,
+    state: InstanceState,
+    port: u16,
+    more: &str,
+    shadows: &[Shadow],
+) -> crate::server_control::Backend {
     let log = fake::log();
     let mut c = FakeClient::new(&log, state)
         .with_instance("a", "default", port)
         .with_file(
             "models.ini",
-            &format!("[0a1b2c3d]\nmodel = /models/Big.gguf\ndisplay-name = {PROFILE}\n{more}"),
+            &format!("[0a1b2c3d]\nmodel = {model}\ndisplay-name = {PROFILE}\n{more}"),
         );
     for (profile, drawn, keys) in shadows {
         c = c.with_shadow(profile, "default", drawn, "0a1b2c3d", keys);
@@ -155,6 +176,56 @@ fn measure(
     });
     let seen = seen.lock().unwrap().clone();
     (ran, seen)
+}
+
+/// A model file that cannot be read is told BEFORE anything is measured (a
+/// progress line naming the profile and the file, before the engine gets any
+/// request), the run still measures, and bench.db gets no run and no model.
+pub(crate) fn an_unreadable_model_is_told_before_measuring_phase() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    let missing = dir.path().join("gone.gguf").display().to_string();
+    let (port, seen) = router(8);
+    let plan = Plan {
+        model_profiles: vec![PROFILE.into()],
+        reps: 1,
+        max_tokens: 8,
+        prompt_file: None,
+        ..one_turn()
+    };
+    // Each progress line, with the number of requests the engine had by then.
+    let told: Mutex<Vec<(usize, String)>> = Mutex::default();
+    let b = backend_of(
+        &missing,
+        InstanceState::Active,
+        port,
+        "",
+        &[("pb", "22222222", &[])],
+    );
+    fake::scoped(b, || {
+        super::run(&plan, &Arc::new(AtomicBool::new(false)), &|e| {
+            if let super::Event::Progress(line) = e {
+                let asked = seen.lock().unwrap().len();
+                told.lock().unwrap().push((asked, line));
+            }
+        })
+    })
+    .expect("the run still measures");
+    let told = told.into_inner().unwrap();
+    assert!(
+        told.iter()
+            .any(|(asked, line)| *asked == 0 && line.contains(PROFILE) && line.contains(&missing)),
+        "no line before the first request names the profile and its file: {told:?}"
+    );
+    let conn = crate::bench::db::open(&crate::bench::db::work_path()).expect("bench.db");
+    let rows: (i64, i64) = conn
+        .query_row(
+            "SELECT (SELECT count(*) FROM run), (SELECT count(*) FROM model)",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .expect("counts");
+    assert_eq!(rows, (0, 0), "(runs, models)");
 }
 
 /// The chat requests' `model`, in order.
@@ -274,6 +345,7 @@ pub(crate) fn memory_is_read_off_the_served_names_load_phase() {
     let profile = crate::model_profiles::ModelProfile {
         id: "0a1b2c3d".into(),
         name: PROFILE.into(),
+        model: model_file(),
         ..Default::default()
     };
     fake::scoped(crate::server_control::Backend::Direct, || {
@@ -461,13 +533,14 @@ const SECTION: &str = "device = CUDA0\nubatch-size = 128\nn-gpu-layers = 99\ntem
 /// one argument a line. The inner run's output is kept from the outer one, whose
 /// `isolated` counts exactly one passing test.
 #[cfg(unix)]
-fn beside_llama_bench(name: &str, body: fn(&std::path::Path)) {
+pub(crate) fn beside_llama_bench(name: &str, body: fn(&std::path::Path)) -> Option<String> {
     use std::os::unix::fs::PermissionsExt;
     let exe = std::env::current_exe().expect("exe");
     if std::env::var_os("PAI_TEST_BESIDE_BENCH").is_some() {
         let dir = tempfile::tempdir().expect("tempdir");
         crate::paths::redirect_for_tests(dir.path());
-        return body(&exe.with_file_name("argv"));
+        body(&exe.with_file_name("argv"));
+        return None;
     }
     let dir = tempfile::tempdir_in(exe.parent().unwrap()).expect("bin dir");
     let copy = dir.path().join("pai-app-test");
@@ -495,6 +568,7 @@ fn beside_llama_bench(name: &str, body: fn(&std::path::Path)) {
         out.status.success() && stdout.contains("1 passed"),
         "the phase beside llama-bench failed:\n{stdout}\n{stderr}"
     );
+    Some(stdout.into_owned())
 }
 
 /// Instance `b`, stopped, with a Shadow switched off before the one the engine
@@ -578,8 +652,11 @@ pub(crate) fn synthetic_argv_takes_the_entrys_placement(name: &str) {
         let plan = fake::scoped(stopped_with_an_entry(), || synthetic("argv"));
         assert_eq!(
             model_args(argv, &plan).join(" "),
-            "-m /models/Big.gguf -dev ROCm0/ROCm1 -ts 3/1 -sm layer -ot a=CPU;b=ROCm0 \
-             -ngl 99 -ncmoe 4 -ctk f16 -ctv q8_0 -b 1024 -ub 512 -lm mmap"
+            format!(
+                "-m {} -dev ROCm0/ROCm1 -ts 3/1 -sm layer -ot a=CPU;b=ROCm0 \
+                 -ngl 99 -ncmoe 4 -ctk f16 -ctv q8_0 -b 1024 -ub 512 -lm mmap",
+                model_file()
+            )
         );
     });
 }
@@ -638,7 +715,7 @@ pub(crate) fn synthetic_run_records_the_entry(name: &str) {
 #[cfg(unix)]
 pub(crate) fn synthetic_argv_without_an_entry_is_the_sections(name: &str) {
     beside_llama_bench(name, |argv| {
-        let today = "-m /models/Big.gguf -dev CUDA0 -ngl 99 -ub 128";
+        let today = format!("-m {} -dev CUDA0 -ngl 99 -ub 128", model_file());
         let off = backend_in(
             InstanceState::Inactive,
             1,
@@ -652,4 +729,76 @@ pub(crate) fn synthetic_argv_without_an_entry_is_the_sections(name: &str) {
         let plan = fake::scoped(off, || synthetic("off"));
         assert_eq!(model_args(argv, &plan).join(" "), today, "no entry on");
     });
+}
+
+// ── A sweep that records nothing ─────────────────────────────────────────
+
+/// `name`'s notes and report in the working database.
+#[cfg(unix)]
+fn digest_of(name: &str) -> (Option<String>, Option<String>) {
+    let conn = crate::bench::db::open(&crate::bench::db::work_path()).expect("bench.db");
+    conn.query_row(
+        "SELECT notes, report FROM campaign WHERE name = ?1",
+        [name],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )
+    .expect("the campaign")
+}
+
+/// Legs that finish on a model file that cannot be read record nothing: a
+/// sweep into an existing campaign leaves its notes and report, and the line
+/// says the runs were not recorded, never that no leg finished.
+#[cfg(unix)]
+pub(crate) fn a_sweep_that_records_nothing_touches_no_campaign(name: &str) {
+    use std::os::unix::fs::PermissionsExt;
+    let out = beside_llama_bench(name, |argv| {
+        // The sweep lists the devices: a stand-in, never an installed engine.
+        let server = argv.with_file_name("llama-server");
+        std::fs::write(&server, "#!/bin/sh\n").expect("stand-in");
+        std::fs::set_permissions(&server, std::fs::Permissions::from_mode(0o755)).expect("mode");
+        let models = crate::paths::models_ini();
+        std::fs::create_dir_all(models.parent().expect("a folder")).expect("config");
+        let gone = crate::paths::data_root().join("gone.gguf");
+        std::fs::write(
+            &models,
+            format!("[{PROFILE}]\nmodel = {}\n", gone.display()),
+        )
+        .expect("models.ini");
+        let work = crate::bench::db::work_path();
+        std::fs::create_dir_all(work.parent().expect("a folder")).expect("bench dir");
+        let conn = crate::bench::db::open(&work).expect("bench.db");
+        crate::bench::db::campaign_id(&conn, "earlier", "why", "2026-01-01").expect("campaign");
+        crate::bench::db::set_notes(&conn, "earlier", "its notes").expect("notes");
+        crate::bench::db::set_report(&conn, "earlier", "its report").expect("report");
+        drop(conn);
+        for campaign in ["earlier", ""] {
+            let opts = crate::bench::sweep::Opts {
+                model_profile: PROFILE.into(),
+                key: None,
+                values: Vec::new(),
+                plan: Plan {
+                    mode: crate::bench::Mode::Synthetic,
+                    reps: 1,
+                    prompt_file: None,
+                    ..Plan::default()
+                },
+                apply: crate::bench::sweep::Apply::Original,
+                restore_to: None,
+                campaign: campaign.into(),
+                question: String::new(),
+            };
+            crate::bench::sweep::run(&opts).expect("the sweep runs");
+        }
+        assert_eq!(
+            digest_of("earlier"),
+            (Some("its notes".into()), Some("its report".into()))
+        );
+    });
+    let Some(out) = out else { return };
+    let said = crate::strings::t("sweep-nothing-recorded");
+    assert_eq!(out.matches(&said).count(), 2, "{said:?} per sweep:\n{out}");
+    assert!(
+        !out.contains(&crate::strings::t("no-campaign-recorded")),
+        "a leg did finish:\n{out}"
+    );
 }

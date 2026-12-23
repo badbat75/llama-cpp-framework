@@ -94,6 +94,7 @@
 //! router's own command line and shadow every model profile's.
 
 use crate::strings;
+pub use pai_core::moe_cache::{block_counts, parse_device_list, parse_weights, Layout};
 
 /// The two INI strings the table drives, always produced as a pair.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -211,16 +212,6 @@ pub fn mode_index(form_value: &str) -> i32 {
 
 // ── String ↔ selection ───────────────────────────────────────────────────
 
-/// `"ROCm1, CUDA0"` → `["ROCm1", "CUDA0"]`. Blank entries are dropped, so a
-/// trailing comma or a hand-typed `"ROCm1,"` doesn't produce a phantom device.
-pub fn parse_device_list(s: &str) -> Vec<String> {
-    s.split(',')
-        .map(str::trim)
-        .filter(|p| !p.is_empty())
-        .map(str::to_string)
-        .collect()
-}
-
 /// Whether a `device` list names both a CUDA and a ROCm device. Under split
 /// mode `tensor` that pair does not load unless `GGML_CUDA_ALLREDUCE=none`:
 /// ggml-cuda and ggml-hip share one backend guid, so each brings its direct
@@ -231,17 +222,6 @@ pub fn mixes_cuda_and_rocm(device_list: &str) -> bool {
     let devs = parse_device_list(device_list);
     let has = |prefix: &str| devs.iter().any(|d| d.starts_with(prefix));
     has("CUDA") && has("ROCm")
-}
-
-/// `"3,1"` → `[3, 1]`. A part that isn't a non-negative integer reads as 0 (the
-/// same thing llama.cpp's own `std::stof` fallback would end up with), so a
-/// malformed hand-edit degrades to "auto" rather than being rejected.
-pub fn parse_weights(s: &str) -> Vec<i32> {
-    s.split(',')
-        .map(str::trim)
-        .filter(|p| !p.is_empty())
-        .map(|p| p.parse::<i32>().unwrap_or(0).max(0))
-        .collect()
 }
 
 /// The selected devices with their weights, in split order. A device without a
@@ -282,104 +262,6 @@ fn render(picks: &[Pick]) -> GpuSelection {
 }
 
 // ── Blocks: the split as llama.cpp will actually cut it ──────────────────
-
-/// The positions one model's `--tensor-split` is resolved over.
-///
-/// llama.cpp does not split "layers" and it does not split by size: it splits
-/// `n_layer_all + 1` POSITIONS, i.e. every block in the GGUF (the nextn/MTP ones
-/// included, they are ordinary trailing blocks) plus one more for the output
-/// layer, `dev_output = get_layer_buft_list(n_layer_all)`; and it NORMALIZES the
-/// weight vector over them. So the weights are pure ratios at any scale, and the
-/// thing the user actually chose is a cut point between two blocks.
-///
-/// That is why a percentage lies by ~3 points here: with 34 positions there are
-/// only 34 places to cut, so 83 / 84 / 85% are the same launch and two of those
-/// three edits change nothing. A block count cannot misreport that.
-///
-/// Partial offload takes positions off the FRONT: the first
-/// `n_layer_all + 1 - n_gpu_layers` go to the CPU and the split runs over what is
-/// left (`i_gpu_start` / `act_gpu_layers`, llama-model.cpp), so `start` moves and
-/// `count` shrinks as the GPU-layers slider comes down, and the counts shown to
-/// the user move with it. That is the truth, not a glitch.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Layout {
-    /// First position handed to a GPU. Non-zero only under partial offload.
-    pub start: i32,
-    /// How many positions the split runs over. `start + count` is always
-    /// `n_layer_all + 1`.
-    pub count: i32,
-}
-
-impl Layout {
-    /// `n_layer_all` is the GGUF's `block_count`; `n_gpu_layers` negative means
-    /// "all", which is llama.cpp's own default (llama.h: *a negative value means
-    /// all layers*). `None` whenever there is nothing to draw (no model read
-    /// yet, or an offload of zero layers), and every caller then falls back to
-    /// plain weights.
-    pub fn new(n_layer_all: i32, n_gpu_layers: i32) -> Option<Self> {
-        if n_layer_all <= 0 {
-            return None;
-        }
-        let positions = n_layer_all + 1;
-        let ngl = if n_gpu_layers < 0 {
-            positions
-        } else {
-            n_gpu_layers.min(positions)
-        };
-        if ngl <= 0 {
-            return None;
-        }
-        Some(Self {
-            start: positions - ngl,
-            count: ngl,
-        })
-    }
-
-    /// The last position, which is the OUTPUT layer rather than a block, worth
-    /// naming because it carries `output.weight`, routinely the single biggest
-    /// tensor on its device.
-    fn output_position(self) -> i32 {
-        self.start + self.count - 1
-    }
-}
-
-/// How many positions each device ends up with, mirroring llama.cpp's assignment
-/// exactly: position `il` goes to `upper_bound(splits, (il - i_gpu_start) /
-/// act_gpu_layers)`, i.e. the first device whose cumulative share exceeds it.
-///
-/// Done in integers (`cum * count > pos * total` is that same comparison with
-/// the two divisions cleared), which is not just faster but avoids inventing a
-/// disagreement: llama.cpp's floats are exact here anyway (each side is one
-/// correctly-rounded division of small integers, so equal ratios round equal and
-/// the boundary case cannot drift between the two).
-///
-/// `None` for an all-zero vector: that is llama.cpp's auto mode, split by FREE
-/// VRAM as measured at load, which nothing here can know ahead of time.
-pub fn block_counts(weights: &[i32], layout: Layout) -> Option<Vec<i32>> {
-    if weights.is_empty() || layout.count <= 0 {
-        return None;
-    }
-    let mut cum: Vec<i64> = Vec::with_capacity(weights.len());
-    let mut acc = 0i64;
-    for &w in weights {
-        acc += i64::from(w.max(0));
-        cum.push(acc);
-    }
-    let total = acc;
-    if total <= 0 {
-        return None;
-    }
-    let count = i64::from(layout.count);
-    let mut counts = vec![0i32; weights.len()];
-    for pos in 0..count {
-        let k = cum
-            .iter()
-            .position(|&c| c * count > pos * total)
-            .unwrap_or(weights.len() - 1);
-        counts[k] += 1;
-    }
-    Some(counts)
-}
 
 /// The per-device range label that goes with `block_counts`: `blocks 0-28`,
 /// `blocks 29-32 + output`. The output layer is called out by name because it is

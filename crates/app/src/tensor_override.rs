@@ -51,15 +51,7 @@
 
 use crate::devices::DeviceOption;
 use crate::strings;
-
-/// One `<pattern>=<buffer type>` rule. `device` is a buffer-type name, i.e. a
-/// device id (`ROCm0`) or `CPU`; empty means a hand-edited INI left the `=<dev>`
-/// off, which `validate` refuses at save.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct Rule {
-    pub pattern: String,
-    pub device: String,
-}
+pub use pai_core::moe_cache::{parse_rules as parse, Rule};
 
 /// A named pattern for the "Tensor" dropdown. The last entry is always `CUSTOM`:
 /// the free-text escape hatch, which carries no canned pattern of its own.
@@ -207,13 +199,6 @@ pub const KINDS: &[Kind] = &[
     },
 ];
 
-/// Patterns this table once wrote, unanchored, read as the anchored kind they
-/// meant (and written back anchored on the next save). Only where the two match
-/// the same tensors on every model the old one was offered for:
-/// `token_embd\.weight` differs from `^token_embd\.weight` only on a model with
-/// per-layer embeddings, where the anchored one is what "Embedding table" means.
-const ALIASES: &[(&str, &str)] = &[(r"token_embd\.weight", r"^token_embd\.weight")];
-
 /// The largest layer number a range may name, and the most layers one rule may
 /// list: each becomes an alternative of the regex, and no model has more.
 const MAX_LAYER: u32 = 999;
@@ -347,36 +332,6 @@ pub fn is_custom(pattern: &str) -> bool {
 }
 
 // ── String ↔ rules ───────────────────────────────────────────────────────
-
-/// `"token_embd\.weight=ROCm0, x=CPU"` → two rules. Tolerant on purpose: a piece
-/// with no `=` (only reachable from a hand-edited INI: the table can't produce
-/// one) keeps its text as the pattern and an EMPTY device, so the row survives,
-/// shows its problem, and can be fixed instead of vanishing on the next save.
-pub fn parse(s: &str) -> Vec<Rule> {
-    s.split(',')
-        .map(str::trim)
-        .filter(|p| !p.is_empty())
-        .map(|piece| match piece.split_once('=') {
-            Some((pattern, device)) => Rule {
-                pattern: unalias(pattern.trim()),
-                device: device.trim().to_string(),
-            },
-            None => Rule {
-                pattern: unalias(piece),
-                device: String::new(),
-            },
-        })
-        .collect()
-}
-
-/// A pattern as the table reads it: an `ALIASES` entry becomes its kind's.
-fn unalias(pattern: &str) -> String {
-    ALIASES
-        .iter()
-        .find(|(old, _)| *old == pattern)
-        .map_or(pattern, |(_, new)| new)
-        .to_string()
-}
 
 /// Rules → the INI value. The inverse of `parse` for every rule the table can
 /// build (patterns are sanitized, so nothing here needs escaping).

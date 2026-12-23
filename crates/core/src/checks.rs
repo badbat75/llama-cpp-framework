@@ -43,6 +43,7 @@ pub const KEYS: &[&str] = &[
     "override-tensor-space",
     "override-bad-device",
     "moe-cache-with-tensor-split",
+    "moe-cache-below-floor",
     "not-a-number",
     "share-out-of-range",
     "not-one-of",
@@ -249,6 +250,7 @@ impl Refusal {
             "override-bad-device" => strings::fill("override-bad-device", &[&v(0), &v(1)]),
             "override-tensor-space" => strings::fill("override-tensor-space", &[&v(0)]),
             "moe-cache-with-tensor-split" => strings::t("moe-cache-with-tensor-split"),
+            "moe-cache-below-floor" => strings::fill("moe-cache-below-floor", &[&v(0), &v(1)]),
             "not-a-number" => strings::fill("not-a-number", &[&v(0), &v(1)]),
             "share-out-of-range" => strings::fill("share-out-of-range", &[&v(0), &v(1)]),
             "not-one-of" => strings::fill("not-one-of", &[&v(0), &v(1), &v(2)]),
@@ -1266,7 +1268,7 @@ pub fn tensor_split(value: &str) -> Result<(), Refusal> {
 /// `--tensor-split`): one run is one separator, a run at the start leaves an
 /// empty first piece (`std::stof` throws on it) and a run at the end ends the
 /// list, so `3,,1`, `3//1` and `3,1,` are the two weights 3 and 1.
-fn split_weights(value: &str) -> Vec<&str> {
+pub(crate) fn split_weights(value: &str) -> Vec<&str> {
     let mut out: Vec<&str> = Vec::new();
     let mut start = 0;
     let mut in_run = false;

@@ -56,6 +56,8 @@ pub mod migrate_model;
 // (pure, MT1; ARCHITECTURE.md "Tags on model profiles").
 pub mod model_pool;
 pub mod model_tags;
+// The `--moe-cache-mib` floors of a model, shared by `pai` and the manager's save.
+pub mod moe_cache;
 pub mod net_ifaces;
 pub mod neutral;
 pub mod node_sample;

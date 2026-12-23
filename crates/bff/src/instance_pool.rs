@@ -1672,7 +1672,7 @@ fn refused_of(status: StatusCode, refusal: &Refusal) -> Response {
             "instance-profile-bad-id" => Some("id"),
             "no-model-profile-named" => Some("model"),
             "model-profile-device-outside" => refusal.values.get(2).map(String::as_str),
-            "moe-cache-with-tensor-split" => Some("moe-cache-mib"),
+            "moe-cache-with-tensor-split" | "moe-cache-below-floor" => Some("moe-cache-mib"),
             key if KEY_IS_FIELD.contains(&key) => refusal.values.first().map(String::as_str),
             _ => None,
         },

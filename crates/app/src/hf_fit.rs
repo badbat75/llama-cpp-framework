@@ -242,7 +242,7 @@ use crate::hf::{self, Candidate, Fetch, HfError, Token};
 // The header reader and the shape of a model's weights live in `pai-core`, so
 // the manager's memory check and the configurator's placement read the same
 // bytes the same way. They are named here as they always were.
-use pai_core::gguf_shape::{kv_per_token, read_local_header, tensor_bytes, MAX_HEADER};
+use pai_core::gguf_shape::{kv_per_token, read_local_header, MAX_HEADER};
 pub use pai_core::gguf_shape::{
     local_shape, parse_header, shape_of, Header, Kv, Layer, ParseError, Shape, ShapeResult,
     GPU_RESERVE, REF_CTX,
@@ -608,42 +608,7 @@ pub fn local_draft_shape(path: &Path) -> Result<DraftShape, String> {
     draft_shape_of(&[(read_local_header(path, size)?, size)])
 }
 
-/// What the MoE placement floor needs of a model on disk, every shard's
-/// header read locally (no llama.cpp library): each tensor with its bytes
-/// and the header's `<arch>.expert_count`, `<arch>.expert_used_count` and
-/// `<arch>.block_count` (0 when missing).
-pub fn local_experts(first: &Path) -> Result<(Vec<crate::gguf::TensorInfo>, [u32; 3]), String> {
-    let mut tensors = Vec::new();
-    let mut counts = None;
-    for p in crate::linked_files::shard_set(first) {
-        let size = std::fs::metadata(&p)
-            .map_err(|e| format!("{}: {e}", p.display()))?
-            .len();
-        let h = read_local_header(&p, size)?;
-        if let Some(Kv::Str(arch)) = h.kvs.get("general.architecture") {
-            let int = |k: &str| {
-                h.kvs
-                    .get(&format!("{arch}.{k}"))
-                    .and_then(Kv::as_u64)
-                    .and_then(|v| u32::try_from(v).ok())
-                    .unwrap_or(0)
-            };
-            counts = Some([
-                int("expert_count"),
-                int("expert_used_count"),
-                int("block_count"),
-            ]);
-        }
-        tensors.extend(tensor_bytes(&h, size)?.into_iter().map(|(name, bytes)| {
-            crate::gguf::TensorInfo {
-                name: name.to_string(),
-                bytes,
-            }
-        }));
-    }
-    let counts = counts.ok_or_else(|| strings::t("gguf-no-arch"))?;
-    Ok((tensors, counts))
-}
+pub use pai_core::moe_cache::local_experts;
 
 /// The files a download brings beside the model, as the estimate counts
 /// them (module header, "The extras").

@@ -6021,6 +6021,9 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         let who = who.as_requester();
         let run = || -> Result<Affected, ManagerError> {
             self.authorize_as(&who, Action::Tune)?;
+            // Read before the lock: a model's header is up to 128 MiB a shard.
+            // `revision` is the pool's text, or the save is refused below.
+            let moe_floor = check_entry_moe_floor(&self.dirs(), revision, profile, model, values);
             // A poisoned lock is taken over: it guards no data of its own.
             let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
             // The profile's own engine decides: its pool (S7m6).
@@ -6086,6 +6089,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                     &values,
                 )
                 .map_err(ManagerError::Invalid)?;
+                moe_floor.map_err(ManagerError::Invalid)?;
             }
             // The entry as the page sent it, written whole: every key it
             // carried and is not sent is gone, and the entry holds exactly what
@@ -11191,6 +11195,55 @@ fn check_entry_device_bound(
         });
     }
     Ok(())
+}
+
+/// The entry save's MoE cache floor ([`pai_core::moe_cache::check_floor`]) on
+/// the values sent, against the model file of the model profile the entry is of
+/// (its `same-as`, else its id). A Strata entry's file has no such header, and
+/// its keys are none of the floor's.
+/// Judged only when a key the floor depends on differs from the one the entry
+/// section `[profile/model]` of `pool` holds, so a stored value below it does
+/// not block a save of another key.
+fn check_entry_moe_floor(
+    dirs: EngineDirs<'_>,
+    pool: &str,
+    profile: &str,
+    model: &str,
+    values: &[(String, String)],
+) -> Result<(), pai_core::checks::Refusal> {
+    let sent = |key: &str| {
+        values
+            .iter()
+            .find(|(k, _)| k == key)
+            .map(|(_, value)| value.trim().to_string())
+    };
+    let stored = pai_core::ini::section_keys(pool, &format!("{profile}/{model}"));
+    let held = |key: &str| {
+        stored
+            .iter()
+            .rev()
+            .find(|(k, _)| k.eq_ignore_ascii_case(key))
+            .map(|(_, value)| value.trim().to_string())
+    };
+    if pai_core::moe_cache::DEPENDS_ON
+        .iter()
+        .all(|key| sent(key) == held(key))
+    {
+        return Ok(());
+    }
+    let original = held(pai_core::instance_profiles::SAME_AS).unwrap_or_else(|| model.to_string());
+    let models = read_models_pool_of(dirs, Engine::LlamaCpp).unwrap_or_default();
+    let file = pai_core::ini::section_keys(&models, &original)
+        .into_iter()
+        .rev()
+        .find(|(k, _)| k.eq_ignore_ascii_case("model"))
+        .map(|(_, value)| value)
+        .unwrap_or_default();
+    pai_core::moe_cache::check_floor(
+        sent("moe-cache-mib").and_then(|v| pai_core::ini::parse_int(&v)),
+        &pai_core::moe_cache::Keys::from_get(sent),
+        std::path::Path::new(&file),
+    )
 }
 
 /// The pool text `text` with the entry `[profile/model]` written whole: its

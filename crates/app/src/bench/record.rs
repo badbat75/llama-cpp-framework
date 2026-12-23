@@ -20,6 +20,7 @@ use super::db::{self, Sample};
 use super::{Mode, Plan, Point};
 use crate::server_control::{self, ConfigFile};
 use crate::{gguf, model_profiles, runstate, server_cfg};
+use pai_core::gguf_shape::shard_set;
 
 /// Which campaign a run lands in, and under which label. `None` in the plan
 /// means "a campaign of its own", named after the run's stamp.
@@ -63,7 +64,8 @@ struct Pending {
     started_utc: String,
     /// When the last sample landed: the run's end, read off the clock.
     ended_utc: String,
-    model: db::Model,
+    /// `None` for a model file that cannot be read: the run is not recorded.
+    model: Option<db::Model>,
     params: Vec<(&'static str, Vec<(String, String)>)>,
     gpus: Vec<(String, String)>,
     samples: Vec<Sample>,
@@ -225,6 +227,9 @@ impl Recorder {
         if p.samples.is_empty() {
             return Ok(());
         }
+        let Some(model) = &p.model else {
+            return Ok(());
+        };
         let mut conn = db::open(&self.path)?;
         let e = |e: rusqlite::Error| format!("{}: {e}", self.path.display());
         let tx = conn.transaction().map_err(e)?;
@@ -232,7 +237,7 @@ impl Recorder {
             db::campaign_id(&tx, &self.spec.name, &self.spec.question, &self.started).map_err(e)?;
         let machine = db::machine_id(&tx, &self.machine).map_err(e)?;
         let software = db::software_id(&tx, &self.software).map_err(e)?;
-        let model = db::model_id(&tx, &p.model).map_err(e)?;
+        let model = db::model_id(&tx, model).map_err(e)?;
         let prompt = match self.plan.mode {
             Mode::Live => {
                 Some(db::prompt_id(&tx, &prompt_name(&self.plan), &self.plan.prompt).map_err(e)?)
@@ -611,33 +616,16 @@ pub fn plan_params(plan: &Plan) -> Vec<(String, String)> {
     out
 }
 
-/// `X-00001-of-00003.gguf` and its siblings: every shard of a split model.
-fn shards(first: &Path) -> Vec<PathBuf> {
-    let name = first
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    let Some(pos) = name.find("-00001-of-") else {
-        return vec![first.to_path_buf()];
-    };
-    let (head, tail) = (&name[..pos], &name[pos + "-00001".len()..]);
-    let dir = first.parent().unwrap_or(Path::new("."));
-    let mut out: Vec<PathBuf> = std::fs::read_dir(dir)
-        .map(|d| {
-            d.flatten()
-                .map(|e| e.path())
-                .filter(|p| {
-                    p.file_name()
-                        .and_then(|n| n.to_str())
-                        .is_some_and(|n| n.starts_with(head) && n.ends_with(tail))
-                })
-                .collect()
-        })
-        .unwrap_or_default();
-    if out.is_empty() {
-        out.push(first.to_path_buf());
-    }
-    out
+/// The bytes of the model at `path`, every shard of a split one; `None` when
+/// there is no such file or one of them cannot be read by this user, so a size
+/// is never a part of the model's.
+pub(super) fn size_bytes(path: &Path) -> Option<u64> {
+    shard_set(path).iter().try_fold(0, |sum, shard| {
+        // The kind first: opening a FIFO waits for a writer.
+        let meta = std::fs::metadata(shard).ok().filter(|m| m.is_file())?;
+        std::fs::File::open(shard).ok()?;
+        Some(sum + meta.len())
+    })
 }
 
 /// `27B` into 27.0; `35B-A3B` into 35.0. `None` for anything else.
@@ -653,16 +641,12 @@ pub fn params_b(size_label: &str) -> Option<f64> {
     num.parse::<f64>().ok().map(|v| v * mult)
 }
 
-pub fn model_row(path: &Path) -> db::Model {
+pub fn model_row(path: &Path) -> Option<db::Model> {
+    let size_bytes = size_bytes(path)?;
     let file = path
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
-    let size_bytes: u64 = shards(path)
-        .iter()
-        .filter_map(|p| std::fs::metadata(p).ok())
-        .map(|m| m.len())
-        .sum();
     let stem = file.trim_end_matches(".gguf");
     let name = match stem.find("-00001-of-") {
         Some(i) => &stem[..i],
@@ -671,7 +655,7 @@ pub fn model_row(path: &Path) -> db::Model {
     .to_string();
     let info = gguf::read_model_info(path);
     let opt = |s: &str| (!s.is_empty()).then(|| s.to_string());
-    db::Model {
+    Some(db::Model {
         file,
         size_bytes: size_bytes as i64,
         name,
@@ -687,7 +671,7 @@ pub fn model_row(path: &Path) -> db::Model {
             s
         }),
         mtp: info.as_ref().is_some_and(|i| i.nextn_predict_layers > 0),
-    }
+    })
 }
 
 /// One llama-bench jsonl row into one sample per repetition (`samples_ts`),
@@ -999,14 +983,20 @@ mod tests {
         let mut rec = Recorder::begin(&dir.path().join("bench.db"), &plan, "20260901-180000")
             .expect("a temp database opens");
         let log = fake::log();
+        // A model file that can be read: one that cannot is not recorded.
+        let model = dir.path().join("Fast.gguf");
+        std::fs::write(&model, b"abc").expect("model");
         let c = FakeClient::new(&log, InstanceState::Inactive).with_file(
             "models.ini",
-            "[0a1b2c3d]\nmodel = /models/Fast.gguf\ndisplay-name = Fast\n",
+            &format!(
+                "[0a1b2c3d]\nmodel = {}\ndisplay-name = Fast\n",
+                model.display()
+            ),
         );
         let profile = model_profiles::ModelProfile {
             id: "0a1b2c3d".into(),
             name: "Fast".into(),
-            model: "/models/Fast.gguf".into(),
+            model: model.display().to_string(),
             ..model_profiles::ModelProfile::default()
         };
         fake::scoped(fake::backend(c), || {
@@ -1050,6 +1040,82 @@ mod tests {
                 .iter()
                 .all(|(k, _)| !pai_core::profile_ids::is_name_key(k)),
             "{preset:?}"
+        );
+    }
+
+    // ── A model file that cannot be read is not recorded ─────────────────
+    // bench.db is public and keys a model by (file, size_bytes): a size of 0,
+    // or of the shards that happen to be there, is a row that lies for good.
+
+    const FIRST: &str = "Split-00001-of-00002.gguf";
+    const SECOND: &str = "Split-00002-of-00002.gguf";
+
+    /// Record one finished run of a profile whose `model` is `FIRST`, the
+    /// folder holding `files`: the number of runs in the database and the
+    /// `size_bytes` of every model row.
+    fn recorded_with(files: &[(&str, &[u8])]) -> (i64, Vec<i64>) {
+        use crate::server_control::fake::{self, FakeClient};
+        use pai_core::client::InstanceState;
+        let dir = tempfile::tempdir().expect("tempdir");
+        for (name, bytes) in files {
+            std::fs::write(dir.path().join(name), bytes).expect("model file");
+        }
+        let path = dir.path().join("bench.db");
+        let mut rec = Recorder::begin(&path, &Plan::default(), "20260901-180000")
+            .expect("a temp database opens");
+        let log = fake::log();
+        let c = FakeClient::new(&log, InstanceState::Inactive);
+        let profile = model_profiles::ModelProfile {
+            id: "0a1b2c3d".into(),
+            name: "Split".into(),
+            model: dir.path().join(FIRST).display().to_string(),
+            ..model_profiles::ModelProfile::default()
+        };
+        fake::scoped(fake::backend(c), || {
+            rec.start(
+                &profile,
+                &server_cfg::ServerConfig::default(),
+                &[("GPU0".to_string(), "Test GPU".to_string())],
+                "2026-09-01 18:00:00",
+            );
+            rec.sample(Sample {
+                rep: 1,
+                decode_tps: Some(1.0),
+                ..Sample::default()
+            });
+        });
+        // What `commit` answers is the coder's choice; the database is the pin.
+        let _ = rec.commit("", &[]);
+        let conn = db::open(&path).expect("bench.db");
+        let runs = conn
+            .query_row("SELECT count(*) FROM run", [], |r| r.get(0))
+            .expect("runs");
+        let sizes = conn
+            .prepare("SELECT size_bytes FROM model")
+            .expect("query")
+            .query_map([], |r| r.get(0))
+            .expect("rows")
+            .map(|r| r.expect("size"))
+            .collect();
+        (runs, sizes)
+    }
+
+    #[test]
+    fn a_model_file_that_cannot_be_read_records_nothing() {
+        assert_eq!(recorded_with(&[]), (0, Vec::new()));
+    }
+
+    #[test]
+    fn a_missing_later_shard_is_not_a_smaller_size() {
+        assert_eq!(recorded_with(&[(FIRST, b"abc")]), (0, Vec::new()));
+    }
+
+    /// Guard: with every shard there, the row holds their sum.
+    #[test]
+    fn a_readable_split_model_records_the_sum_of_its_shards() {
+        assert_eq!(
+            recorded_with(&[(FIRST, b"abc"), (SECOND, b"defgh")]),
+            (1, vec![8])
         );
     }
 }
