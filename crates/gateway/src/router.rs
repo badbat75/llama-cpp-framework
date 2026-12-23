@@ -210,11 +210,15 @@ fn models(shared: &Shared) -> Response {
 
 /// A refusal in the design's error shape; `message` is a text of `cli.toml`.
 pub(crate) fn refusal(status: StatusCode, kind: &str, code: &str, message: String) -> Response {
-    let body = json!({"error": {
+    (status, Json(error_body(kind, code, message))).into_response()
+}
+
+/// The design's error shape.
+pub(crate) fn error_body(kind: &str, code: &str, message: String) -> Value {
+    json!({"error": {
         "message": message,
         "type": kind,
         "param": null,
         "code": code,
-    }});
-    (status, Json(body)).into_response()
+    }})
 }

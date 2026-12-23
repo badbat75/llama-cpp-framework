@@ -14,7 +14,7 @@ use pai_core::strings::t;
 use tokio::sync::OwnedSemaphorePermit;
 
 use crate::balance::Stance;
-use crate::line::RequestLine;
+use crate::line::{RequestLine, Waiting};
 use crate::router::refusal;
 use crate::Shared;
 
@@ -36,21 +36,25 @@ pub(crate) struct Held {
     came_silent: bool,
     /// The manager's answers before the hold: a later one's refusal binds it.
     answers: u64,
+    /// Says for as long as this lives that the request is held.
+    waiting: Arc<Waiting>,
 }
 
 impl Held {
-    fn new(shared: &Arc<Shared>, profile: String, key: Option<String>) -> Held {
+    fn new(shared: &Arc<Shared>, profile: String, line: &RequestLine) -> Held {
+        line.waiting.held.store(true, Ordering::SeqCst);
         let mut table = shared.lock();
         let came_silent = table
             .gate
             .silent(Instant::now(), shared.limits.manager_silence);
         let held = Held {
             shared: shared.clone(),
-            want: (profile, key),
+            want: (profile, line.key.clone()),
             slot: None,
             grace: None,
             came_silent,
             answers: table.gate.answers(),
+            waiting: line.waiting.clone(),
         };
         shared.holding.fetch_add(1, Ordering::SeqCst);
         let new = table.want(&held.want);
@@ -81,6 +85,7 @@ impl Drop for Held {
     fn drop(&mut self) {
         let ended = self.shared.lock().unwant(&self.want);
         self.shared.holding.fetch_sub(1, Ordering::SeqCst);
+        self.waiting.held.store(false, Ordering::SeqCst);
         // The manager keeps a refusal while the want lasts: it is told at once,
         // before a client that asks again keeps it alive.
         if ended {
@@ -119,7 +124,7 @@ pub(crate) async fn wait(
             }
             return None;
         };
-        let hold = held.get_or_insert_with(|| Held::new(shared, profile.clone(), line.key.clone()));
+        let hold = held.get_or_insert_with(|| Held::new(shared, profile.clone(), line));
         hold.rewant(profile);
         let (refused, silent, since) = {
             let table = shared.lock();

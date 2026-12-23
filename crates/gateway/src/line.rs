@@ -24,6 +24,16 @@ const CLIENT_GONE_STATUS: u16 = 499;
 #[derive(Clone)]
 pub(crate) struct Cut(pub Arc<AtomicBool>);
 
+/// What a held request and whoever answers its client tell each other.
+#[derive(Default)]
+pub(crate) struct Waiting {
+    /// The request is held for an engine now.
+    pub held: AtomicBool,
+    /// The client has its 200 already (GW7b1): the line's status, whatever the
+    /// end turns out to be.
+    pub kept: AtomicBool,
+}
+
 pub(crate) struct RequestLine {
     shared: Arc<Shared>,
     pub started: Instant,
@@ -31,6 +41,7 @@ pub(crate) struct RequestLine {
     user_agent: Option<String>,
     client: Option<String>,
     cut: Option<Cut>,
+    pub waiting: Arc<Waiting>,
     pub key: Option<String>,
     pub model: Option<String>,
     pub backend: Option<String>,
@@ -70,6 +81,7 @@ impl RequestLine {
                 .map(str::to_string),
             client,
             cut: parts.extensions.get::<Cut>().cloned(),
+            waiting: Arc::default(),
             key: None,
             model: None,
             backend: None,
@@ -115,6 +127,7 @@ impl Drop for RequestLine {
             },
         };
         let status = match outcome {
+            _ if self.waiting.kept.load(Ordering::SeqCst) => Some(200),
             "client-closed" => self.status.or(Some(CLIENT_GONE_STATUS)),
             _ => self.status,
         };

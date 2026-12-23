@@ -11,6 +11,7 @@ mod affinity;
 mod auth;
 mod balance;
 mod client;
+mod comments;
 #[cfg(test)]
 #[path = "gw5_review_tests.rs"]
 mod gw5_review_tests; // GW5 review
@@ -89,6 +90,10 @@ pub struct Limits {
     /// How long with no good `EngineSync` answer before nothing stays closed and
     /// nothing held; the longest a request arriving then is held.
     pub manager_silence: Duration,
+    /// How long after its arrival a streaming request still held is answered 200.
+    pub stream_after: Duration,
+    /// The pace of the comments that keep it alive after that.
+    pub comment_every: Duration,
 }
 
 impl Limits {
@@ -117,6 +122,8 @@ impl Limits {
         hold: Duration::from_secs(15 * 60),
         close_grace: Duration::from_secs(5),
         manager_silence: Duration::from_secs(15),
+        stream_after: Duration::from_secs(10),
+        comment_every: Duration::from_secs(15),
     };
 }
 

@@ -5,6 +5,7 @@
 
 use std::future::Future;
 use std::pin::Pin;
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::task::{Context, Poll};
 use std::time::Duration;
@@ -26,6 +27,7 @@ use tokio::time::{Instant, Sleep};
 use crate::affinity::ConversationKey;
 use crate::balance::{Choice, Slot};
 use crate::client::{self, Reply};
+use crate::comments;
 use crate::hold::{self, Held};
 use crate::line::RequestLine;
 use crate::metrics::{Timings, Usage};
@@ -35,6 +37,9 @@ use crate::Shared;
 
 /// The most bytes of an answer kept to read its token counts from.
 const SNIFF_BYTES: usize = 1024 * 1024;
+
+/// The routes whose held stream is kept alive with comments (GW7b1).
+const KEPT_ROUTES: &[&str] = &["/v1/chat/completions", "/v1/completions", "/v1/responses"];
 
 /// What the relay reads of a request's body: the model it names and whether it
 /// asks for a stream.
@@ -212,14 +217,68 @@ pub(crate) async fn forward(
         parts.uri.path(),
         &bytes,
     );
-    let mut place = Some(permit);
+    let connected = connect(
+        shared,
+        &mut line,
+        &head.model,
+        parts,
+        &bytes,
+        conversation,
+        &mut None,
+    )
+    .await;
+    if !matches!(connected, Err(Refused::Hold)) {
+        return respond(line, connected, Some(permit), limits.first_byte);
+    }
+    let kept = head.stream && KEPT_ROUTES.contains(&parts.uri.path());
+    let (waiting, started) = (line.waiting.clone(), Instant::from_std(line.started));
+    let mut answered = Box::pin(held_answer(
+        shared.clone(),
+        line,
+        parts.clone(),
+        head.model,
+        bytes,
+        conversation,
+        Some(permit),
+    ));
+    if kept {
+        // The answer first: its first poll is what tells that the request is held.
+        tokio::select! {
+            biased;
+            response = &mut answered => return response,
+            () = tokio::time::sleep_until(started + limits.stream_after) => {}
+        }
+        // Let go by now, it is relayed like any other, however long the engine takes.
+        if waiting.held.load(Ordering::SeqCst) {
+            waiting.kept.store(true, Ordering::SeqCst);
+            return comments::keep(answered, limits.comment_every);
+        }
+    }
+    answered.await
+}
+
+/// The answer to a request only an engine that is not serving could give at its
+/// arrival: held, then relayed or refused. It owns all it needs, so that it can
+/// go on inside the body of an answer already begun.
+async fn held_answer(
+    shared: Arc<Shared>,
+    mut line: RequestLine,
+    parts: Parts,
+    model: String,
+    bytes: Bytes,
+    conversation: Option<ConversationKey>,
+    mut place: Option<OwnedSemaphorePermit>,
+) -> Response<Body> {
     let mut held = None;
     let connected = loop {
+        if let Some(refused) = hold::wait(&shared, &mut line, &model, &mut place, &mut held).await {
+            return line.send(refused);
+        }
         let connected = connect(
-            shared,
+            &shared,
             &mut line,
-            &head.model,
-            parts,
+            &model,
+            &parts,
             &bytes,
             conversation,
             &mut held,
@@ -228,15 +287,21 @@ pub(crate) async fn forward(
         if !matches!(connected, Err(Refused::Hold)) {
             break connected;
         }
-        let model = &head.model;
-        if let Some(refused) = hold::wait(shared, &mut line, model, &mut place, &mut held).await {
-            return line.send(refused);
-        }
     };
+    respond(line, connected, place, shared.limits.first_byte)
+}
+
+/// The client's answer to what `connect` gave.
+fn respond(
+    mut line: RequestLine,
+    connected: Result<(Reply, Slot), Refused>,
+    place: Option<OwnedSemaphorePermit>,
+    first_byte: Duration,
+) -> Response<Body> {
     match connected {
         // A backend is chosen only with a place: the first one, or `wait`'s.
         Ok((reply, slot)) => match place {
-            Some(permit) => answer(line, reply, slot, permit, limits.first_byte),
+            Some(permit) => answer(line, reply, slot, permit, first_byte),
             None => upstream_failed(line),
         },
         // `connect` answered `Hold` above.
@@ -436,6 +501,10 @@ fn answer(
         .get(CONTENT_TYPE)
         .and_then(|value| value.to_str().ok())
         .is_some_and(|text| text.starts_with("text/event-stream"));
+    // A client that has its 200 was promised a stream (GW7b1).
+    if reply.status == 200 && !events && line.waiting.kept.load(Ordering::SeqCst) {
+        line.outcome = Some("upstream-error");
+    }
     *response.body_mut() = Body::new(Relayed {
         reply,
         line,
