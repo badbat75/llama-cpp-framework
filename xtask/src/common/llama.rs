@@ -27,7 +27,7 @@ fn git(dir: &Path) -> Command {
 }
 
 /// A failing `git apply --check` is an ANSWER here, not an error.
-fn can_apply(dir: &Path, reverse: bool, patch: &Path) -> bool {
+pub(crate) fn can_apply(dir: &Path, reverse: bool, patch: &Path) -> bool {
     let mut c = git(dir);
     c.args(["apply", "--check"]);
     if reverse {
@@ -36,11 +36,25 @@ fn can_apply(dir: &Path, reverse: bool, patch: &Path) -> bool {
     succeeds(c.arg("--").arg(patch))
 }
 
-fn patch_name(p: &Path) -> String {
+pub(crate) fn patch_name(p: &Path) -> String {
     p.file_name()
         .unwrap_or_default()
         .to_string_lossy()
         .into_owned()
+}
+
+/// The *.patch files of a folder in name order; none when the folder is missing.
+pub(crate) fn patch_files(dir: &Path) -> Vec<PathBuf> {
+    let mut patches: Vec<PathBuf> = std::fs::read_dir(dir)
+        .map(|rd| {
+            rd.flatten()
+                .map(|e| e.path())
+                .filter(|p| p.extension().map(|x| x == "patch").unwrap_or(false))
+                .collect()
+        })
+        .unwrap_or_default();
+    patches.sort();
+    patches
 }
 
 pub fn selected_ref(newest: Option<&str>, requested: Option<&str>) -> Result<String> {
@@ -75,15 +89,7 @@ pub fn checkout(dir: &Path, revision: Option<&str>) -> Result<()> {
     // onto the fresh tag, and FATAL when one applies in neither direction
     // (patches/llama.cpp/README.md).
     let patch_dir = util::repo_root().join("patches/llama.cpp");
-    let mut patches: Vec<PathBuf> = std::fs::read_dir(&patch_dir)
-        .map(|rd| {
-            rd.flatten()
-                .map(|e| e.path())
-                .filter(|p| p.extension().map(|x| x == "patch").unwrap_or(false))
-                .collect()
-        })
-        .unwrap_or_default();
-    patches.sort();
+    let patches = patch_files(&patch_dir);
 
     let newest = if revision.is_none() {
         Some(util::newest_release_tag(dir).with_context(|| {

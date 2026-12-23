@@ -4,7 +4,7 @@
 
 use super::config;
 use crate::common::dists::dist_version;
-use crate::common::llama::SccacheDaemon;
+use crate::common::llama::{can_apply, patch_files, patch_name, SccacheDaemon};
 use crate::common::strata::{
     check_section, collect_libs_command, cuda_engine_command, engine_ok, engine_version,
     hip_engine_command, hip_rocm_flags, hip_variant, layout, llama_commit_pin, lto_flags,
@@ -43,7 +43,7 @@ pub fn run(backend: Backend) -> Result<()> {
 
     ui::say("");
     ui::warn("  === Strata ===");
-    let src = source(&layout)?;
+    let src = source(&layout, &util::repo_root().join("patches/strata"))?;
     llama_checkout(&layout, &src.llama_commit)?;
 
     let inputs = Inputs {
@@ -168,8 +168,9 @@ fn git(dir: &Path) -> Command {
     c
 }
 
-/// The Strata clone at its newest release tag (never main), and the commit and versions of that tag.
-fn source(layout: &StrataLayout) -> Result<Source> {
+/// The Strata clone at its newest release tag (never main) with `patches` applied, and the commit and
+/// versions of that tag.
+fn source(layout: &StrataLayout, patches: &Path) -> Result<Source> {
     let clone = &layout.clone;
     if !clone.join(".git").is_dir() {
         ui::warn(format!(
@@ -197,23 +198,7 @@ fn source(layout: &StrataLayout) -> Result<Source> {
             clone.display()
         )
     })?;
-    if util::output(git(clone).args(["status", "--porcelain", "--untracked-files=no"]))
-        .is_some_and(|s| !s.is_empty())
-    {
-        run_cmd(
-            git(clone)
-                .args(["stash", "push", "--quiet", "--message"])
-                .arg(format!(
-                    "xtask build strata: local changes before checking out {tag}"
-                )),
-        )?;
-        ui::warn(format!(
-            "Stashed local changes in the Strata clone (git -C {} stash list)",
-            clone.display()
-        ));
-    }
-    ui::head(format!("Checking out Strata release tag: {tag}"));
-    run_cmd(git(clone).args(["checkout", "--quiet", "--detach", &tag]))?;
+    patched_checkout(clone, &tag, patches)?;
     let commit = util::output(git(clone).args(["rev-parse", "HEAD"]))
         .context("the Strata clone names no commit")?;
 
@@ -238,6 +223,71 @@ fn source(layout: &StrataLayout) -> Result<Source> {
         version,
         llama_commit,
     })
+}
+
+/// Checks out `tag` and applies the patches in name order. The clone's `.git/xtask-patches` keeps a
+/// copy of what was applied and the diff it left: while both and HEAD still match, no file is written,
+/// so nothing is compiled again. Otherwise the recorded patches are reverted (a changed or removed one
+/// leaves no trace), what is left of local changes is stashed, never discarded, and the tree is
+/// patched afresh.
+fn patched_checkout(clone: &Path, tag: &str, patches: &Path) -> Result<()> {
+    let record = clone.join(".git/xtask-patches");
+    let diff_file = record.join("diff");
+    let rev = |name: &str| util::output(git(clone).args(["rev-parse", name]));
+    let diff = || util::output(git(clone).args(["diff", "HEAD"])).unwrap_or_default();
+    let texts = |files: &[PathBuf]| -> Result<Vec<_>> {
+        files
+            .iter()
+            .map(|p| Ok((patch_name(p), fs::read(p)?)))
+            .collect()
+    };
+    let wanted = patch_files(patches);
+    let applied = patch_files(&record);
+    if rev("HEAD") == rev(&format!("{tag}^{{commit}}"))
+        && texts(&wanted)? == texts(&applied)?
+        && diff() == fs::read_to_string(&diff_file).unwrap_or_default()
+    {
+        return Ok(());
+    }
+
+    for p in applied.iter().rev() {
+        if can_apply(clone, true, p) {
+            run_cmd(git(clone).args(["apply", "--reverse", "--"]).arg(p))?;
+        }
+    }
+    if util::output(git(clone).args(["status", "--porcelain", "--untracked-files=no"]))
+        .is_some_and(|s| !s.is_empty())
+    {
+        run_cmd(
+            git(clone)
+                .args(["stash", "push", "--quiet", "--message"])
+                .arg(format!(
+                    "xtask build strata: local changes before checking out {tag}"
+                )),
+        )?;
+        ui::warn(format!(
+            "Stashed local changes in the Strata clone (git -C {} stash list)",
+            clone.display()
+        ));
+    }
+    if record.exists() {
+        fs::remove_dir_all(&record)?;
+    }
+    ui::head(format!("Checking out Strata release tag: {tag}"));
+    run_cmd(git(clone).args(["checkout", "--quiet", "--detach", tag]))?;
+
+    fs::create_dir_all(&record)?;
+    for p in &wanted {
+        let name = patch_name(p);
+        run_cmd(git(clone).args(["apply", "--"]).arg(p)).with_context(|| {
+            format!("patches/strata/{name} does not apply to {tag}: refresh or delete it; a file git names as already existing in the clone is to be moved away")
+        })?;
+        // Recorded one by one: a later patch that fails leaves this one to be reverted.
+        fs::copy(p, record.join(&name))?;
+        ui::head(format!("Applied patch: patches/strata/{name}"));
+    }
+    fs::write(&diff_file, diff())?;
+    Ok(())
 }
 
 /// llama.cpp at the commit Strata pins, in its own checkout (never the framework's clone).
@@ -833,3 +883,7 @@ fn build_info_text(backend: &str, src: &Source, engine: &Engine, archive: &Path)
 #[cfg(test)]
 #[path = "build_strata_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "build_strata_patch_tests.rs"]
+mod patch_tests;
