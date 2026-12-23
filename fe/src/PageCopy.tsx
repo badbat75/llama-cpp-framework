@@ -12,6 +12,14 @@ function collapse(text: string | null): string {
   return (text ?? '').replace(/\s+/g, ' ').trim()
 }
 
+/** An element's text without its visually hidden words. */
+function seen(element: Element): string {
+  const copy = element.cloneNode(true) as Element
+  for (const hidden of copy.querySelectorAll('.visually-hidden'))
+    hidden.remove()
+  return collapse(copy.textContent)
+}
+
 /** The rows of one list: a term and its value as `<dt>: <dd>`, a value with
  * no term on a line of its own. */
 function listLines(list: Element, out: string[]) {
@@ -40,7 +48,7 @@ function pageLines(root: Element, out: string[]) {
     if (child.tagName === 'DL') {
       listLines(child, out)
     } else if (/^(H1|H2|H3|P)$/.test(child.tagName)) {
-      const line = collapse(child.textContent)
+      const line = seen(child)
       if (line !== '') out.push(line)
     } else {
       pageLines(child, out)

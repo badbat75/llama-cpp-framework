@@ -146,6 +146,7 @@ function h3s(main: HTMLElement): string[] {
     .getAllByRole('heading', { level: 3 })
     .filter((h) => h.closest('section') === null)
     .map((h) => (h.textContent ?? '').trim())
+    .filter((h) => !h.startsWith(en('node-usage-gpu-pci', '')))
 }
 
 /** The node of the brief, with these GPUs, and this over the rest. */
@@ -173,7 +174,10 @@ function gpuSection(main: HTMLElement): HTMLElement[] {
   // up, so the Usage history section follows them now.
   for (let el = h2.nextElementSibling; el; el = el.nextElementSibling) {
     if (el.tagName === 'H2' || el.tagName === 'SECTION') break
-    out.push(el)
+    // 130 NC130.16: the tiles' grid, and the blocks of the sample's cards that
+    // no row has (after the rows' own), are pinned in NodeCharts130.
+    if (el.textContent?.startsWith(en('node-usage-gpu-pci', ''))) break
+    if (el.querySelector(':scope > div.metric') === null) out.push(el)
   }
   // Every element of main is an HTMLElement: the page builds it in the document.
   return out as HTMLElement[]
@@ -462,8 +466,8 @@ test("18 AN.8 (amended by 64 LO.2, 79 NM.1): the engines of the brief sit under 
     // 79 NM.1: the GPUs h2 right after Usage.
     'H2 ' + en('node-gpus'),
     'H3 ' + en('node-gpu-title', '1', 'AMD Radeon AI PRO R9700'),
-    // 79 NM.2: the Memory row of the matching card first, then the four rows.
-    `DL ${en('node-gpu-memory-label')}2210 MiB used of 32624 MiB${en('node-gpu-vendor')}AMD${en('node-gpu-pci')}0000:03:00.0${en('node-gpu-driver')}amdgpu 7.1.9.31600000${en('node-gpu-vulkan')}radv Mesa 25.2.0`,
+    // 130 NC130.16: the four rows alone, the memory being a tile.
+    `DL ${en('node-gpu-vendor')}AMD${en('node-gpu-pci')}0000:03:00.0${en('node-gpu-driver')}amdgpu 7.1.9.31600000${en('node-gpu-vulkan')}radv Mesa 25.2.0`,
   ])
   const engines = engineLists(main)
   expect(engines.length, 'one engine list').toBe(1)
@@ -661,9 +665,10 @@ test('18 AN.8 (as 24 A10.1 amends it): the page is text: its focusable elements 
   await waitFor(() =>
     expect(document.activeElement, 'the h1 keeps it').toBe(h1),
   )
+  // 130 NC130.28: the tiles' links are pinned in NodeCharts130.
   const focusable = Array.from(
     main.querySelectorAll('a, button, input, select, textarea, [tabindex]'),
-  )
+  ).filter((el) => el.closest('.metric') === null)
   // 24 A10.1: Read again under the h1; the default fixture's probe read fails,
   // so the GPU memory section (24 A5.1) carries a second one (A9.2).
   // 17 U17f: the Copy this page button sits after the first Read again.
@@ -673,22 +678,7 @@ test('18 AN.8 (as 24 A10.1 amends it): the page is text: its focusable elements 
   expect(
     focusable.map((el) => el.tagName),
     'no link, the Live updates switch (70 MT.12) the one input, the h1 and the section h2 as the tabindexes, and only buttons besides',
-  ).toEqual([
-    'H1',
-    'BUTTON',
-    'BUTTON',
-    'INPUT',
-    // 70 M6B1 review: the history section's h2 has tabindex -1 (the Read again
-    // focus, MT.23), so it sits before the range group's radios.
-    'H2',
-    // 70 MT.14: the Usage history range group, five radios (one tab stop).
-    'INPUT',
-    'INPUT',
-    'INPUT',
-    'INPUT',
-    'INPUT',
-    'H2',
-  ])
+  ).toEqual(['H1', 'BUTTON', 'BUTTON', 'INPUT', 'H2'])
   expect(
     focusable
       .filter((el) => el.tagName === 'BUTTON')
@@ -705,7 +695,8 @@ test('18 AN.8 (amended by 64 LO.2): the page uses no class beside the ones of th
     for (const c of Array.from(el.classList))
       // 64 LO.2 (amended): the Gateway row's state shape is the StateShape of
       // the instance tiles, its classes shape and shape-<state>.
-      if (!/^shape(-|$)/.test(c)) classes.add(c)
+      // 130 NC130.17: the tiles' classes are their own namespace.
+      if (!/^(shape|metric)(-|$)/.test(c)) classes.add(c)
   // 33 E1.2: the Hugging Face section adds its status line, the boot-status class
   // every status line of the app carries; the section adds no other class.
   // 33 E5: the section's own class, hf-account, the rule that spaces its status line.
@@ -717,36 +708,19 @@ test('18 AN.8 (amended by 64 LO.2): the page uses no class beside the ones of th
       'assets',
       'boot-status',
       'check',
-      // 70 MT.14: the Usage history range group, the Radio group of DESIGN 5.2.
-      'field',
-      'field-control',
-      'field-label',
       'hf-account',
       'icon',
       'memory-row',
-      // 79 NM.2: the dd of a card's Memory row, its text over its meter.
-      'memory-value',
       'mono',
       'muted',
-      // 70 MT.26, MT.19, MT.18, MT.21: the history charts' grid, chart section,
-      // plot and its band, edges, avg line and two rules, the axis labels, the
-      // range times and the Figures details (the table is rendered only open).
+      // 130 NC130.20: the tiles draw with the chart's line and fill.
       'node-history-avg',
-      'node-history-axis-top',
-      'node-history-axis-zero',
       'node-history-band',
-      'node-history-chart',
-      'node-history-edge',
-      'node-history-figures',
-      'node-history-grid',
-      'node-history-plot',
-      'node-history-rule',
-      'node-history-times',
       'page-actions',
       'secondary',
       'stale-state',
       'usage-updated',
-      // 70 MT.21: the chart's name in the Figures summary.
+      // 130 NC130.22: the hidden words of a tile's link.
       'visually-hidden',
     ]
       .filter((c) => c === 'boot-status' || classes.has(c))
@@ -867,7 +841,7 @@ test.each(NODE_FAILURES)(
 
 // ── 18 AN.10: one block per GPU ─────────────────────────────────────────────
 
-test('18 AN.10: the three GPUs of section 7 stand under the h2 as three blocks, in the reply order, each an h3 and a dl.assets of the four rows, the headings numbered from 1; the block of the card with a reading opens with its Memory row (79 NM.2), the others keep the four alone (79 NM.4)', async () => {
+test('18 AN.10: the three GPUs of section 7 stand under the h2 as three blocks, in the reply order, each an h3 and a dl.assets of the four rows, the headings numbered from 1; the block of the card with a reading holds no Memory row, its memory being a tile (130 NC130.16)', async () => {
   const { main } = await open()
   await settled(main)
   expect(GPUS.length, 'the fake answers the three rows the stub sends').toBe(3)
@@ -890,20 +864,10 @@ test('18 AN.10: the three GPUs of section 7 stand under the h2 as three blocks, 
       dl.classList.contains('assets'),
       `GPU ${i + 1}: the Value list`,
     ).toBe(true)
-  expect(
-    rows(on[0]!).map(([term]) => term),
-    'GPU 1: the Memory row of the matching card first, then the four rows',
-  ).toEqual([
-    en('node-gpu-memory-label'),
-    en('node-gpu-vendor'),
-    en('node-gpu-pci'),
-    en('node-gpu-driver'),
-    en('node-gpu-vulkan'),
-  ])
-  for (const [i, dl] of [...on.entries()].slice(1))
+  for (const [i, dl] of on.entries())
     expect(
       rows(dl).map(([term]) => term),
-      `GPU ${i + 1}: no card of the sample matches, so the four rows of the brief alone`,
+      `GPU ${i + 1}: the four rows of the brief alone (130 NC130.16)`,
     ).toEqual([
       en('node-gpu-vendor'),
       en('node-gpu-pci'),
@@ -911,7 +875,6 @@ test('18 AN.10: the three GPUs of section 7 stand under the h2 as three blocks, 
       en('node-gpu-vulkan'),
     ])
   expect(rows(on[0]!), 'the AMD row, as the brief reads it').toEqual([
-    [en('node-gpu-memory-label'), '2210 MiB used of 32624 MiB'],
     [en('node-gpu-vendor'), 'AMD'],
     [en('node-gpu-pci'), '0000:03:00.0'],
     [en('node-gpu-driver'), 'amdgpu 7.1.9.31600000'],
@@ -970,9 +933,7 @@ test.each(VENDORS)(
     const { main } = await open({ node: nodeGpus([gpu({ vendor: sent })]) })
     await settled(main)
     const dl = gpuLists(main)[0]!
-    // 79 NM.2: the matching card's Memory row opens the list, so the vendor is
-    // the second row.
-    expect(rows(dl)[1], `${sent}: the vendor row`).toEqual([
+    expect(rows(dl)[0], `${sent}: the vendor row`).toEqual([
       en('node-gpu-vendor'),
       want,
     ])
@@ -987,10 +948,7 @@ test('18 AN.10: the PCI address is a mono value, and null reads Unknown muted', 
   const { main } = await open({ node: nodeGpus([gpu(), gpu({ pci: null })]) })
   await settled(main)
   const on = gpuLists(main)
-  // 79 NM.2: the first block opens with the Memory row of the matching card,
-  // so its PCI address is the third row; the second block matches no card and
-  // keeps the PCI address as its second row.
-  expect(rows(on[0]!)[2], 'the address as sent').toEqual([
+  expect(rows(on[0]!)[1], 'the address as sent').toEqual([
     en('node-gpu-pci'),
     '0000:03:00.0',
   ])
@@ -1161,9 +1119,7 @@ test.each(VULKANS)(
     })
     await settled(main)
     const dl = gpuLists(main)[0]!
-    // 79 NM.2: the matching card's Memory row opens the list, so the Vulkan
-    // row is the fifth.
-    expect(rows(dl)[4], 'the Vulkan row').toEqual([en('node-gpu-vulkan'), want])
+    expect(rows(dl)[3], 'the Vulkan row').toEqual([en('node-gpu-vulkan'), want])
     expect(
       classesOf(valueOf(dl, en('node-gpu-vulkan'))),
       'a value is mono; a word for a missing fact is muted',

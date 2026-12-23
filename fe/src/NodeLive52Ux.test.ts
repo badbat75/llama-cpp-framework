@@ -124,7 +124,7 @@ describe('52.12 (amended by MT.27 and 79 NM.12): fe/ux/check.js node memory stat
     },
   )
 
-  test('MT.27 (79 NM.6, NM.12): node-gpu-memory (probe) keeps the probe line before its rows and reads them in the used words; node-gpu-memory-live no longer has the live line and proves its three block meters', () => {
+  test('MT.27 (79 NM.6, NM.12): node-gpu-memory (probe) keeps the probe line before its rows and reads them in the used words; node-gpu-memory-live no longer has the live line and proves its eight tiles (130)', () => {
     const block = state('node-gpu-memory')
     expect(block, 'the probe reads the node').toContain('probe=node')
     expect(block, 'the probe line, as the words before {0}').toContain(
@@ -148,16 +148,15 @@ describe('52.12 (amended by MT.27 and 79 NM.12): fe/ux/check.js node memory stat
     expect(
       state('node-gpu-memory-live'),
       'one meter in each of the three blocks (79 NM.2)',
-    ).toContain('selector: \'dl.assets [role="meter"]\', count: 3')
+    ).toContain("selector: '.metric', count: 8")
   })
 
-  test('52.12 (79 NM.12): node-gpu-memory-mixed (node=mixed) has one meter in the blocks and two no-source sentences in their dds', () => {
+  test('52.12 (79 NM.12): node-gpu-memory-mixed (node=mixed) has six tiles (130) and two no-source sentences in their dds', () => {
     const block = state('node-gpu-memory-mixed')
     expect(block).toContain('node=mixed')
-    expect(
-      block,
-      'the one card with a reading has its meter in its block',
-    ).toContain('selector: \'dl.assets [role="meter"]\', count: 1')
+    expect(block, 'the one card with a reading has its Memory tile').toContain(
+      "selector: '.metric', count: 6",
+    )
     expect(block, 'the no-source sentence in each of the two blocks').toContain(
       "selector: 'dd',\n        text: S['node-gpu-memory-no-source'],\n        count: 2",
     )
@@ -175,13 +174,10 @@ describe('52.12 (amended by MT.27 and 79 NM.12): fe/ux/check.js node memory stat
     )
   })
 
-  test('MT.27 (79 NM.12): node-long (metrics=long) has 34 meters, 32 of them in the blocks: the CPU, the RAM and one per row with a reading', () => {
+  test('MT.27 (130 section 8): node-long (metrics=long) has 66 tiles: the CPU, the RAM, and each of the 32 cards’ Use and Memory', () => {
     const block = state('node-long')
     expect(block).toContain('metrics=long')
-    expect(block).toContain('selector: \'[role="meter"]\', count: 34')
-    expect(block, 'one meter in each of the 32 blocks').toContain(
-      'selector: \'dl.assets [role="meter"]\', count: 32',
-    )
+    expect(block).toContain("selector: '.metric', count: 66")
   })
 })
 

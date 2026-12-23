@@ -207,3 +207,4 @@ Rules are in `AGENTS.md` and the role in `.opencode/agents/designer.md`. Format 
 - A plain `<p>` in `.field-control` sits beside the control at 1280 px: a line meant to stand under it needs `field-hint`; the UX check does not see the difference.
 - Test a stick-to-end box with steps smaller than its slack (10 px wheel, ArrowUp) in all 3 browsers: one big wheel step hides a snap-back.
 - Test "On again at the end" with a filter that hides the new lines while old ones are dropped: scroll anchoring looks like the reader scrolling down.
+- The stub keeps no On request write, so the next list read undoes it: to review a change, switch `turns=` through `/__set` when the PUT goes out.

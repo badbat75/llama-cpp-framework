@@ -6,7 +6,7 @@
 // Gateway row reads the gateway's state from GET /api/gateway/enabled beside
 // it (fe/briefs/64-small-leftovers.md, 64 LO.1).
 import { call, isRecord, sessionEnded, sessionRevoked } from './api.ts'
-import type { HistoryRange } from './NodeHistory.tsx'
+import { t } from './strings.ts'
 
 /** One GPU backend package: its suffix, and its version, null when unknown. */
 export type NodeBackend = { name: string; version: string | null }
@@ -233,7 +233,14 @@ export type NodeMetricsCard = {
   pci: string
   reading: NodeGpuMemory | null
   reason: string | null
+  /** The GPU's use in per mille (brief 130 NC130.17). */
+  busy: NodeSensor
+  tempC: NodeSensor
+  vramTempC: NodeSensor
 }
+
+/** One sensor's answer: the value, or null and the reason there is none. */
+export type NodeSensor = { value: number | null; reason: string | null }
 
 /** One metrics sample, what GET /api/node/metrics answers before its first
  * sentence: `readAt` the moment of the sample or `null` before the first one,
@@ -246,6 +253,8 @@ export type NodeMetricsSample = {
   ramReason: string | null
   cpu: number | null
   cpuReason: string | null
+  cpuTempC: NodeSensor
+  ramTempC: NodeSensor
 }
 
 /** What GET /api/node/metrics answered (MT.1): the sample, `unavailable` for
@@ -258,6 +267,26 @@ export type NodeMetricsRead =
   | { kind: 'ended' }
   | { kind: 'revoked' }
 
+/** A sensor's two fields: a value out of `valid` is a failed read, and no
+ * value with no reason has not been measured yet (NC130.19). */
+function sensorIn(
+  value: unknown,
+  reason: unknown,
+  valid: (v: number) => boolean,
+  failed: string,
+): NodeSensor {
+  if (typeof value === 'number' && Number.isFinite(value) && valid(value))
+    return { value, reason: null }
+  return {
+    value: null,
+    reason: value != null ? failed : (textIn(reason) ?? 'sensor-pending'),
+  }
+}
+
+function temperatureIn(value: unknown, reason: unknown): NodeSensor {
+  return sensorIn(value, reason, () => true, 'temperature-read-failed')
+}
+
 /** One card of a sample: the item with a text PCI address, its reading only
  * when both its figures are of one, its reason; null for an item that is not
  * an object or has no text PCI address (MT.1). */
@@ -265,7 +294,19 @@ function cardIn(value: unknown): NodeMetricsCard | null {
   if (!isRecord(value)) return null
   const pci = textIn(value.pci)
   if (pci === null) return null
-  return { pci, reading: memoryIn(value), reason: textIn(value.reason) }
+  return {
+    pci,
+    reading: memoryIn(value),
+    reason: textIn(value.reason),
+    busy: sensorIn(
+      value.busyPermille,
+      value.busyReason,
+      (v) => v >= 0 && v <= 1000,
+      'busy-read-failed',
+    ),
+    tempC: temperatureIn(value.tempC, value.tempReason),
+    vramTempC: temperatureIn(value.vramTempC, value.vramTempReason),
+  }
 }
 
 /** The cards of a sample, in the reply's order, the items without a text PCI
@@ -302,6 +343,8 @@ function sampleIn(body: Record<string, unknown>): NodeMetricsSample {
     ramReason: textIn(body.ramReason),
     cpu: busyIn(body.cpu),
     cpuReason: textIn(body.cpuReason),
+    cpuTempC: temperatureIn(body.cpuTempC, body.cpuTempReason),
+    ramTempC: temperatureIn(body.ramTempC, body.ramTempReason),
   }
 }
 
@@ -341,6 +384,38 @@ export function needsProbe(read: NodeMetricsRead): boolean {
       !read.sample.gpus.some((card) => card.reading !== null)
     )
   return read.kind === 'unavailable' || read.kind === 'failed'
+}
+
+/** The five ranges the picker offers, in the order it shows them (MT.14). */
+export const RANGES = ['1h', '4h', '24h', '7d', '30d'] as const
+
+/** One of the five ranges (MT.14). */
+export type HistoryRange = (typeof RANGES)[number]
+
+/** The bucket width in seconds each range draws with (brief 70 section 0):
+ * every range is one tier, so the checked range names it. */
+export const STEP: Record<HistoryRange, number> = {
+  '1h': 5,
+  '4h': 20,
+  '24h': 120,
+  '7d': 900,
+  '30d': 3600,
+}
+
+/** The picker's words for one range (MT.14). */
+export function rangeLabel(range: HistoryRange): string {
+  switch (range) {
+    case '1h':
+      return t('node-history-range-1h')
+    case '4h':
+      return t('node-history-range-4h')
+    case '24h':
+      return t('node-history-range-24h')
+    case '7d':
+      return t('node-history-range-7d')
+    case '30d':
+      return t('node-history-range-30d')
+  }
 }
 
 /** One bucket of a history series (MT.1): `t` the bucket's start in epoch
@@ -415,7 +490,8 @@ function rangeIn(value: unknown): HistoryRange | null {
 
 /**
  * The metrics history of one range (fe/briefs/70-node-metrics.md, MT.1):
- * `GET /api/node/metrics/history?range=<range>`. `ended` and `revoked` are the
+ * `GET /api/node/metrics/history?range=<range>`, with `series` for one series
+ * alone and `poll` for a read a timer makes, which renews no session. `ended` and `revoked` are the
  * session's two answers (401, 403 `session-not-administrator`); `unavailable`
  * is the 503 `metrics-unavailable` of an observer that did not answer; `failed`
  * is any other failure: another status or key (the 400 `metrics-bad-range`
@@ -423,10 +499,16 @@ function rangeIn(value: unknown): HistoryRange | null {
  * failure, the 15 s GET limit. The history carries the range the reply names
  * when it is one of the five, null when the reply names none of them.
  */
-export async function readHistory(range: string): Promise<NodeHistoryRead> {
+export async function readHistory(
+  range: string,
+  one?: string,
+  poll = false,
+): Promise<NodeHistoryRead> {
   try {
     const reply = await call(
-      `/api/node/metrics/history?range=${encodeURIComponent(range)}`,
+      `/api/node/metrics/history?range=${encodeURIComponent(range)}` +
+        (one === undefined ? '' : `&series=${encodeURIComponent(one)}`) +
+        (poll ? '&poll=1' : ''),
     )
     if (sessionEnded(reply)) return { kind: 'ended' }
     if (sessionRevoked(reply)) return { kind: 'revoked' }

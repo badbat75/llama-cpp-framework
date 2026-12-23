@@ -140,7 +140,8 @@ function nodeText(readAt: string, updated: string, asOf: string): string {
     // NM.11): every memory bar reads used of total, and the GPUs section
     // follows Usage now (NM.1); in probe mode the blocks hold no Memory row
     // (NM.5).
-    'Usage',
+    // 130 NC130.15, .27: System; each tile is its label and its figure.
+    'System',
     `Updated at ${updated}`,
     'CPU load',
     '25 % busy',
@@ -155,16 +156,22 @@ function nodeText(readAt: string, updated: string, asOf: string): string {
     '229 MiB used of 8129 MiB',
     'GPUs',
     'GPU 1: AMD Radeon AI PRO R9700',
+    'Use',
+    'Not measured yet.',
     'Vendor: AMD',
     'PCI address: 0000:03:00.0',
     'Driver: amdgpu 7.1.9.31600000',
     'Vulkan driver: radv Mesa 25.2.0',
     'GPU 2: NVIDIA GeForce RTX 5090',
+    'Use',
+    'Not measured yet.',
     'Vendor: NVIDIA',
     'PCI address: 0000:0a:00.0',
     'Driver: nvidia 580.95.05',
     'Vulkan driver: NVIDIA 580.95.05',
     'GPU 3: Intel Arc B580',
+    'Use',
+    'Not measured yet.',
     'Vendor: Intel',
     'PCI address: 0000:0f:00.0',
     "Driver: xe (part of the kernel, so its version is the kernel's)",

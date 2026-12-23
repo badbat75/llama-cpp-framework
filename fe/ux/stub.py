@@ -139,9 +139,10 @@ STATE = {
     # Brief 127 (the On request states of check.js, GW10.23): `turns=none` (no
     # group, no mark; the default), `set` (two Strata and one llama.cpp instance
     # in one group, two marked, the embedder outside), `blocked` (the same, the
-    # unmarked one running), `unmarked` (the three in one group, none marked, so
-    # the page's offer is shown with two ticked), `unread` (the marks could not
-    # be read) or `boot`
+    # unmarked one running), `unmarked` (the page's row marked and the three
+    # others, the embedder included, in its group without the mark, so the offer
+    # names three), `off` (as `set` with the page's row unmarked), `unread` (the
+    # marks could not be read) or `boot`
     # (as `set`, and PUT .../turns answers 409 exclusive-group-boot), or `wait`,
     # `stop`, `start` (as `set`, with a switch to 0f902a3d in that phase, the
     # page's row being the one stopped).
@@ -232,8 +233,16 @@ STATE = {
     # Brief 70 part B (MT.27): GET /api/node/metrics/history, the node page's
     # Usage history. `ok` (the default) the five series of 720 points, a run of
     # 30 gaps in the middle, `step` 120; `empty` no series; `failed` the 502;
-    # `down` the observer not answering.
+    # `down` the observer not answering. A read naming one `series=` (the
+    # metric window, brief 130) gets that series at its `range=`'s step;
+    # `late` answers those reads, then 502 to the timer's (`poll=1`), and
+    # `401` answers them, then 401.
     "history": "ok",
+    # Brief 130 section 8: the sensors of GET /api/node/metrics. `ok` (the
+    # default) each card's use and temperatures, the third card without a VRAM
+    # sensor and no RAM temperature; `idle` the first card idle; `failed` every
+    # reading failed; `none` no source for any; `pending` not measured yet.
+    "sensors": "ok",
     # Brief 33 (the states `hf-*` of check.js; fe/briefs/33-hf-account.md,
     # section 8): the node's Hugging Face account, as GET /api/hf/account
     # answers it. `none` (the app id set, no account), `unconfigured` (no app
@@ -810,10 +819,10 @@ def turns_rows(first):
     blocked = "active" if STATE["turns"] == "blocked" else "inactive"
     marked = STATE["turns"] != "unmarked"
     rows = [
-        {**first, "group": "turns-0f902a3d", "startOnRequest": marked, "switching": None},
+        {**first, "group": "turns-0f902a3d", "startOnRequest": STATE["turns"] != "off", "switching": None},
         other("0f902a3d", "strata", LONG_LABEL if STATE["unfitname"] == "long" else "NemoChonk Strata", 8580, "inactive", "turns-0f902a3d", marked),
         other("5b1e09aa", "strata", "Swift Strata", 8581, blocked, "turns-0f902a3d", False),
-        other("39740683", "llama.cpp", "Embedder", 23621, "active", None, False),
+        other("39740683", "llama.cpp", "Embedder", 23621, "active", None if marked else "turns-0f902a3d", False),
     ]
     phase = SWITCH_PHASES.get(STATE["turns"])
     if phase is not None:
@@ -2187,15 +2196,106 @@ METRICS_CARDS = {
 }
 
 
+# (busyPermille, tempC, vramTempC) by the card's place, a null a missing sensor.
+CARD_SENSORS = [(420, 61, 70), (980, 74, 82), (50, 45, null)]
+
+
+def sensor(field, value, mode, idle, family):
+    """One reading's two fields, its value or the reason by `sensors=`."""
+    reason_field = field.removesuffix("Permille").removesuffix("C") + "Reason"
+    if mode == "failed":
+        value, reason = None, f"{family}-read-failed"
+    elif mode == "none" or value is None:
+        value, reason = None, f"{family}-no-source"
+    elif mode == "pending":
+        value, reason = None, "sensor-pending"
+    elif idle:
+        value, reason = None, "card-idle"
+    else:
+        reason = None
+    return {field: value, reason_field: reason}
+
+
+def with_sensors(cards):
+    mode = STATE["sensors"]
+    out = []
+    for index, card in enumerate(cards):
+        busy, temp, vram = CARD_SENSORS[index % len(CARD_SENSORS)]
+        idle = mode == "idle" and index == 0
+        out.append(
+            dict(
+                card,
+                **sensor("busyPermille", busy, mode, idle, "busy"),
+                **sensor("tempC", temp, mode, idle, "temperature"),
+                **sensor("vramTempC", vram, mode, idle, "temperature"),
+            )
+        )
+    return out
+
+
 def metrics_doc(cards, read_at=METRICS_READ_AT):
+    mode = STATE["sensors"]
+    cpu = sensor("cpuTempC", 58, mode, False, "temperature")
+    ram = sensor("ramTempC", None, mode, False, "temperature")
     return {
+        **cpu,
+        **ram,
         "readAt": read_at,
-        "gpus": cards,
+        "gpus": with_sensors(cards),
         "ram": {"totalMib": 65536, "usedMib": 21000},
         "ramReason": None,
         "cpu": {"busyPermille": 250},
         "cpuReason": None,
     }
+
+# Brief 130 (the states `metric-*`): one series of 720 points at the range's
+# step, a load per mille, a memory in MiB, a temperature in degrees; this node
+# has no RAM temperature, so `ram-temp` holds no series.
+HISTORY_STEPS = {"1h": 5, "4h": 20, "24h": 120, "7d": 900, "30d": 3600}
+HISTORY_BASES = {"cpu": 100, "ram": 20000, "gpu": 400, "vram": 16000}
+
+
+def metric_history(name, span):
+    step = HISTORY_STEPS[span]
+    kind = name.split(":")[0]
+    base = 55 if kind.endswith("-temp") else HISTORY_BASES[kind]
+    points = [
+        None
+        if 345 <= i < 375
+        else {
+            "t": 1796980440 + i * step,
+            "min": base,
+            "avg": base + 5 + (i // 60) % 3 * 5,
+            "max": base + 20,
+        }
+        for i in range(720)
+    ]
+    series = [] if kind == "ram-temp" else [{"name": name, "points": points}]
+    return {"range": span, "step": step, "series": series}
+
+
+def recent_history(cards):
+    """The node page's tiles (brief 130): 60 buckets of 5 s for the CPU, the
+    RAM and each card's use and memory, a few missing."""
+    rows = [("cpu", 250, 120), ("ram", 21000, 1500)]
+    for index, card in enumerate(cards):
+        used = card.get("usedMib", 0)
+        busy = CARD_SENSORS[index % len(CARD_SENSORS)][0]
+        rows.append((f"gpu:{card['pci']}", busy, 200))
+        rows.append((f"vram:{card['pci']}", used, used // 8))
+    series = []
+    for name, base, swing in rows:
+        points = []
+        for i in range(60):
+            v = max(0, base - swing + swing * ((i // 7) % 3) // 2)
+            points.append(
+                None
+                if 20 <= i < 23
+                else {"t": 1796980440 + i * 5, "min": v, "avg": v, "max": v}
+            )
+        series.append({"name": name, "points": points})
+    return {"range": "5m", "step": 5, "series": series}
+
 
 # GET /api/hf/account (brief 33 section 2, api-contract.md M5c): the body of
 # the state `hf=`, or None where the manager did not answer (the 503 route).
@@ -2450,12 +2550,22 @@ class Handler(SimpleHTTPRequestHandler):
         # (ARCHITECTURE.md M5 "The wire"), a bucket with no sample a null point.
         if p == "/api/node/metrics/history":
             mode = STATE["history"]
+            query = {k: v[0] for k, v in parse_qs(url.query).items()}
+            if "poll" in query and mode == "late":
+                return self.json(502, {"key": "client-other", "args": []})
+            if "poll" in query and mode == "401":
+                return self.json(401, {"key": "session-required", "args": []})
             if mode == "failed":
                 return self.json(502, {"key": "client-other", "args": []})
             if mode == "down":
                 return self.json(503, {"key": "metrics-unavailable", "args": []})
             if mode == "empty":
                 return self.json(200, {"range": "24h", "step": 120, "series": []})
+            if query.get("range") == "5m" and "series" not in query:
+                cards = METRICS_CARDS.get(STATE["node"], METRICS_CARDS["ok"])
+                return self.json(200, recent_history(cards))
+            if "series" in query:
+                return self.json(200, metric_history(query["series"], query["range"]))
             # mode "ok" (the default): the five series of node=live's cards
             # (cpu, ram and a vram series per card), 720 points at step 120
             # over the 24 h up to the live sample, a run of 30 gaps (the
@@ -2514,7 +2624,7 @@ class Handler(SimpleHTTPRequestHandler):
             # profile and its address, which the page's two new sections read.
             # Brief 67 SF.12: `failure=` gives the row its reason (BLs4's pair).
             row = {"id": "default", "engine": STATE["instengine"], "state": STATE["inst"], "port": 9931, "hostname": ADDR_HOSTS[STATE["addr"]], "instanceProfile": STATE["iprofile"], "tags": tags, "instanceTags": profile, "boot": True, "serverProfile": "qwen-27b", "label": LONG_LABEL if STATE["unfitname"] == "long" else None, "removable": STATE["removable"] == "1", **unfit_fields(), **failure_fields()}
-            if STATE["turns"] in ("set", "blocked", "boot", "unmarked", *SWITCH_PHASES):
+            if STATE["turns"] in ("set", "blocked", "boot", "unmarked", "off", *SWITCH_PHASES):
                 return self.json(200, turns_rows(row))
             return self.json(200, turns_fields([row]))
         # The boot row of the tiles and the instance page's boot field

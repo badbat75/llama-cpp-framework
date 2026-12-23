@@ -2634,22 +2634,6 @@ h3 button:has(> .card-changed) {
   font-weight: 700;
 }
 
-/* The Memory row of a GPU block (79 NM.2, NM.10): the used text above the
-   meter, one column with a --space-1 gap between them, the text without the
-   p rule's margin. The meter is a flex item, so the stretch keeps it at the
-   dd's width. The class declares no size, so the sheet's frozen size list
-   is unchanged. From 45em the value list's grid places the term beside the
-   row; below 45em the term, the text and the meter stack. */
-.memory-value {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-}
-
-.memory-value > p {
-  margin: 0;
-}
-
 /* The Updated line of the node page's Usage section with the Live updates
    Switch (brief 70 MT.12, DESIGN.md 5.2 "Switch"): one wrapping flex row, the
    Updated line one item and the switch another (.check, the switch, its label
@@ -5149,7 +5133,8 @@ form > ul.check-list + .save-actions {
      unprefixed rule here would lose the cascade. The rules join this block
      because the token guard pins the count of the sheet's forced-colours
      blocks, as the sign-in drawing's above. */
-  .node-history-plot .node-history-avg {
+  .node-history-plot .node-history-avg,
+  .metric-plot .node-history-avg {
     stroke: CanvasText;
   }
 
@@ -5157,7 +5142,8 @@ form > ul.check-list + .save-actions {
     stroke: GrayText;
   }
 
-  .node-history-plot .node-history-band {
+  .node-history-plot .node-history-band,
+  .metric-plot .node-history-band {
     fill: none;
   }
 }
@@ -5711,28 +5697,9 @@ main:has(> .logs-bar) > button {
 
 /* ── Usage history (brief 70, MT.18 to MT.26) ─────────────────────────── */
 
-/* The charts sit in a grid (MT.26): as many columns of at least 20rem as the
-   column holds, two at 1280 px in the 880 px column and one at 320 px, and the
-   skeleton boxes of the loading state stand in the same grid (MT.16). The
-   fieldset's own padding ends the picker; the grid takes --space-4 after it. */
-.node-history-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr));
-  gap: var(--space-5);
-  margin-top: var(--space-4);
-}
-
-/* One chart: a grid item, so it shrinks and a GPU label of 256 unbroken
-   characters wraps inside it (MT.26); a subgrid of the history grid (NH1), so
-   its parts stand on the grid's own rows and the charts of one row keep the
-   same y whatever height their summary lines wrap to. The parts stand
-   --space-2 apart by the margin rule below (the row gap is 0), whatever
-   margins the sheet's headings and paragraphs carry. */
+/* One chart of the metric window: a GPU label of 256 unbroken characters wraps
+   inside it (MT.26), and its parts stand --space-2 apart. */
 .node-history-chart {
-  display: grid;
-  grid-template-rows: subgrid;
-  grid-row: span 4;
-  row-gap: 0;
   min-width: 0;
   overflow-wrap: anywhere;
 }
@@ -5840,6 +5807,135 @@ main:has(> .logs-bar) > button {
 .node-history-table td:not(:first-child) {
   text-align: right;
   font-variant-numeric: tabular-nums;
+}
+
+/* ── The node page's tiles (fe/briefs/130-node-live-charts.md, slice B) ───
+   One grid for the System section and each card, so their tiles stand on the
+   same columns (NC130.18). */
+.metric-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr));
+  gap: var(--space-5);
+  margin-bottom: var(--space-4);
+}
+
+.metric {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.metric-name,
+.metric-figures {
+  margin: 0;
+}
+
+.metric-name {
+  font-weight: 700;
+}
+
+.metric-figures {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--space-4);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The link covers its tile (NC130.23), and the focus ring goes with the cover. */
+.metric a {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.metric a::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
+.metric a:focus-visible {
+  outline: none;
+}
+
+.metric a:focus-visible::after {
+  outline: var(--ring-w) solid var(--accent);
+  outline-offset: 2px;
+}
+
+.metric-plot {
+  display: block;
+  width: 100%;
+  height: 3rem;
+  border: 1px solid var(--line);
+}
+
+.metric:hover .metric-plot {
+  border-color: var(--accent);
+}
+
+/* ── A metric's window (fe/briefs/130-node-live-charts.md, slice A) ───────
+   The log window's bar and strip, over a column at least the window high
+   (NC130.8): the charts share what the bar leaves, and past their floor the
+   page scrolls. */
+main:has(> .metric-bar) {
+  height: auto;
+  min-height: 100dvh;
+}
+
+/* The label and the switch wrap apart at large text (1.4.10). */
+.metric-bar > .check {
+  flex-wrap: wrap;
+}
+
+.metric-updated {
+  margin: 0;
+  font-size: var(--fs-sm);
+  color: var(--muted);
+}
+
+.metric-charts,
+.metric-skeleton {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.metric-charts {
+  padding: var(--space-4);
+}
+
+.metric-charts > * {
+  margin: 0;
+}
+
+.metric-charts > button {
+  align-self: flex-start;
+}
+
+.metric-chart,
+.metric-chart > div {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+}
+
+/* One axis-label column, so the two plots start at the same x. The svg takes
+   no size from its viewBox: it is as high as the row the window leaves it. */
+.metric-chart .node-history-plot {
+  flex: 1 0 auto;
+  grid-template-columns: 5.5rem 1fr;
+  grid-template-rows: 1fr 1fr auto;
+}
+
+.metric-chart .node-history-plot > svg {
+  contain: size;
+  align-self: stretch;
+  height: auto;
+  min-height: 8rem;
 }
 
 /* The Strata prepare card (brief 106, 106.1 to 106.7): the Download panel's

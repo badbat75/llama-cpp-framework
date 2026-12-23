@@ -94,33 +94,6 @@ const tracks = (value: string): string[] => {
   return out
 }
 
-// ── NH1 1: the chart is a subgrid of the history grid ─────────────────────
-
-test('NH1 1: .node-history-chart is a subgrid of the history grid: display: grid, grid-template-rows: subgrid, grid-row: span 4, row-gap: 0, and the parts keep standing --space-2 apart by the margin rule', () => {
-  const chart = topBy('.node-history-chart', 'the chart rule')
-  expect(
-    norm(prop(chart.body, 'display')),
-    'the chart is a grid whose rows the parent grid lays out (NH1 1)',
-  ).toBe('grid')
-  expect(
-    norm(prop(chart.body, 'grid-template-rows')),
-    "the chart's rows (the h3, the summary p, the plot's wrapper div, the Figures details; two without samples) are the grid's own rows, so the plots of one row start at the same y whatever height the summary lines wrap to (NH1 1)",
-  ).toBe('subgrid')
-  expect(
-    norm(prop(chart.body, 'grid-row')),
-    'the chart spans the four rows of the grid it sits in (NH1 1)',
-  ).toBe('span 4')
-  expect(
-    norm(prop(chart.body, 'row-gap')),
-    'no row gap of its own: the space between the parts stays the margin rule below (NH1 1)',
-  ).toBe('0')
-  const spacing = topBy('.node-history-chart > * + *', 'the parts spacing rule')
-  expect(
-    norm(prop(spacing.body, 'margin-top')),
-    'the rule NH1 keeps: with the row gap at 0 it still sets the spacing between the parts (NH1 1)',
-  ).toBe('var(--space-2)')
-})
-
 // ── NH1 2: the plot's label column keeps its width and gains a gap ────────
 
 test('NH1 2: .node-history-plot keeps its first column minmax(4.5rem, auto) and gains column-gap: var(--space-2) between the label column and the plot', () => {
@@ -144,22 +117,9 @@ test('NH1 2: .node-history-plot keeps its first column minmax(4.5rem, auto) and 
 
 // ── NH1 3: the two rules stand at every width ──────────────────────────────
 
-test('NH1 3: the chart and the plot rules are one rule each at the top level, so they apply at 1280 px and 320 px alike, and the grid keeps its grid-template-columns', () => {
-  for (const [sel, what] of [
-    ['.node-history-chart', 'the chart rule'],
-    ['.node-history-plot', 'the plot rule'],
-  ] as const)
-    expect(
-      RULES.filter((r) => r.compact === sel).map((r) => r.depth),
-      `${what}: one rule, at the top level, where it applies at 1280 px and 320 px alike (a media block adds none); a copy inside a media query would undo the alignment at that width (NH1 3)`,
-    ).toEqual([0])
+test('NH1 3: the plot rule is one rule at the top level, so it applies at 1280 px and 320 px alike', () => {
   expect(
-    norm(
-      prop(
-        topBy('.node-history-grid', 'the grid rule').body,
-        'grid-template-columns',
-      ),
-    ),
-    'the grid keeps the columns MT.26 gave it: NH1 changes what the charts do inside it, not the grid (NH1 3)',
-  ).toBe('repeat(auto-fill, minmax(min(100%, 20rem), 1fr))')
+    RULES.filter((r) => r.compact === '.node-history-plot').map((r) => r.depth),
+    'one rule, at the top level: a copy inside a media query would undo the alignment at that width (NH1 3)',
+  ).toEqual([0])
 })

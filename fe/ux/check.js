@@ -1048,7 +1048,144 @@ const ENTRY_MODEL_STATES = [
   },
 ]
 
+// Brief 130 section 8 (the states `metric-*`): a metric's window, which has
+// no shell. The stub's history answers the series each asks for.
+const metric = ({ name, hash, expect, history = 'ok', opens }) => ({
+  name,
+  set: `session=admin&node=live&history=${history}`,
+  hash,
+  expect: [
+    { selector: '.banner', absent: true },
+    { selector: '.nav', absent: true },
+    ...expect,
+  ],
+  ...(opens ? { opens } : {}),
+})
+const metricCharts = (count) => ({
+  selector: '.metric-chart svg',
+  count,
+  message: `${count} charts`,
+})
+const noMetricChart = { selector: '.metric-chart', absent: true }
+const metricWords = (key) => ({ selector: 'main p', text: S[key] })
+const METRIC_STRIP = (key) => ({
+  wait: `.logs-strip:has-text("${S[key]?.split('{0}')[0]}")`,
+  timeout: 12000,
+})
+const METRIC_BAR = [
+  { selector: '.metric-bar h1' },
+  { selector: '.metric-bar input[type="radio"]', count: 5, message: 'the ranges' },
+  { selector: '.metric-bar input[type="radio"]:checked', count: 1, message: '1 hour' },
+  { selector: '#metric-live' },
+]
+const METRIC_STATES = [
+  metric({ name: 'metric-cpu', hash: '#/metrics/cpu', expect: [...METRIC_BAR, metricCharts(2)] }),
+  metric({ name: 'metric-gpu', hash: '#/metrics/gpu/0000:03:00.0', expect: [...METRIC_BAR, metricCharts(2)] }),
+  metric({
+    name: 'metric-ram',
+    hash: '#/metrics/ram',
+    expect: [
+      metricCharts(1),
+      { selector: `h2:has-text("${S['metric-temperature']}")`, absent: true },
+    ],
+  }),
+  metric({
+    name: 'metric-figures',
+    hash: '#/metrics/cpu',
+    expect: [metricCharts(2)],
+    opens: [
+      { click: 'main section.metric-chart:first-of-type summary', then: '.node-history-table' },
+      { wait: '#metric-live:not(:checked)' },
+      { wait: `main [role="status"]:text-is("${S['metric-figures-paused']}")` },
+    ],
+  }),
+  metric({
+    name: 'metric-lost',
+    hash: '#/metrics/cpu',
+    expect: [metricCharts(2)],
+    history: 'late',
+    opens: [METRIC_STRIP('metric-lost')],
+  }),
+  metric({
+    name: 'metric-session-ended',
+    hash: '#/metrics/cpu',
+    expect: [metricCharts(2)],
+    history: '401',
+    opens: [METRIC_STRIP('metric-session-ended'), { wait: '#session-sign-in' }],
+  }),
+  metric({
+    name: 'metric-empty',
+    hash: '#/metrics/cpu',
+    expect: [metricWords('node-history-empty'), noMetricChart],
+    history: 'empty',
+  }),
+  metric({
+    name: 'metric-failed',
+    hash: '#/metrics/cpu',
+    expect: [metricWords('node-history-failed'), noMetricChart],
+    history: 'failed',
+  }),
+  metric({
+    name: 'metric-unavailable',
+    hash: '#/metrics/cpu',
+    expect: [metricWords('node-usage-unavailable'), noMetricChart],
+    history: 'down',
+  }),
+  metric({
+    name: 'metric-unknown',
+    hash: '#/metrics/none',
+    expect: [metricWords('metric-unknown'), noMetricChart],
+  }),
+]
+
+// Brief 130 section 8: the node page's tiles (node=live, the three cards).
+const tileCount = (count) => ({ selector: '.metric', count, message: `${count} tiles` })
+const figureLine = (text, count) => ({
+  selector: 'p.metric-figures',
+  text,
+  count,
+})
+const charts = ({ name, set = '', expect }) => ({
+  name,
+  set: `session=admin&node=live&metrics=live${set}`,
+  hash: '#/node',
+  expect: [{ selector: 'h2', text: S['node-usage-title'] }, ...expect],
+})
+const CHART_STATES = [
+  charts({ name: 'node-charts', set: '', expect: [
+    tileCount(8),
+    { selector: '.metric a', count: 8 },
+    { selector: 'p.metric-figures:has-text("61 °C")' },
+    { selector: '.metric:has(a[href="#/metrics/ram"]) p.metric-figures:has-text("°C")', absent: true },
+    { selector: '.metric-plot path.node-history-avg', message: 'the charts are drawn' },
+    { selector: 'p', text: S['node-charts-note'] },
+  ] }),
+  charts({ name: 'node-charts-idle', set: '&sensors=idle', expect: [tileCount(8), figureLine(S['node-gpu-idle'], 1)] }),
+  charts({ name: 'node-charts-failed', set: '&sensors=failed', expect: [
+    tileCount(8),
+    { selector: `p.metric-figures:has-text("${S['node-gpu-use-read-failed']}")`, count: 3 },
+    { selector: `p.metric-figures:has-text("${S['node-temp-failed']}")`, count: 8 },
+  ] }),
+  charts({ name: 'node-charts-none', set: '&sensors=none', expect: [tileCount(5)] }),
+  charts({ name: 'node-charts-pending', set: '&sensors=pending', expect: [
+    tileCount(8),
+    { selector: `p.metric-figures:has-text("${S['node-sensor-pending']}")`, count: 3 },
+  ] }),
+  charts({ name: 'node-charts-gaps', set: '&history=empty', expect: [
+    tileCount(8),
+    { selector: '.metric-plot', count: 8 },
+    { selector: '.metric-plot path', absent: true },
+  ] }),
+  charts({ name: 'node-charts-unread', set: '&history=failed', expect: [
+    tileCount(8),
+    { selector: '.metric-plot', count: 8 },
+    { selector: 'p', text: S['node-charts-failed'] },
+  ] }),
+]
+
 const STATES = [
+  ...METRIC_STATES,
+  ...CHART_STATES,
   ...STRATA_STATES,
   ...ENTRY_MODEL_STATES,
   // 09 S1a.1: signed out, the sign-in page is the whole of main at every
@@ -1426,6 +1563,25 @@ const STATES = [
     probe: 'offer-beside-box',
     textProbe: 'offer-beside-box',
     expect: [{ selector: 'main section#on-request h2', text: S['on-request-title'] }],
+  },
+  {
+    name: 'instance-on-request-about',
+    set: 'session=admin&turns=set',
+    hash: '#/instances/default',
+    expect: [{ selector: 'main section#on-request h2', text: S['on-request-title'] }],
+    opens: ['start', 'turns'].map((field) => (
+      { click: `main section#on-request fieldset[aria-labelledby$="-${field}-label"] button.about`, then: `main [id$="-request-${field}-hint"] p` }
+    )),
+  },
+  {
+    name: 'instance-on-request-off',
+    set: 'session=admin&turns=off',
+    hash: '#/instances/default',
+    expect: [
+      { selector: 'main [id="on-request-turns-need-start"]', text: S['on-request-turns-need-start'] },
+      { selector: 'main section#on-request label.check:has(input:checked:not([aria-disabled]))', text: 'NemoChonk Strata' },
+      { selector: 'main [id="on-request-effects"] li', text: S['on-request-effect-blocks'].split('{0}')[0] },
+    ],
   },
   {
     name: 'instance-on-request-boot',
@@ -5207,9 +5363,9 @@ const STATES = [
   },
   {
     name: 'node',
-    // 18 AN.8, in 79 NM.1's order: the host's top list, then the Usage
+    // 18 AN.8, in 79 NM.1's order: the host's top list, then the System
     // section, then the `node-gpus` heading with one block per GPU, then the
-    // history and the Hugging Face account, and last the `node-engines`
+    // Hugging Face account, and last the `node-engines`
     // heading with one list per engine. The stub's node has one engine and
     // three GPUs: five `dl.assets`.
     set: 'session=admin&node=ok',
@@ -5287,32 +5443,29 @@ const STATES = [
     ],
   },
   {
-    // Brief 52 (52.12), as brief 70 (MT.3, MT.6) revises it and brief 79
-    // (NM.1, NM.2, NM.12): node=live with `metrics=live`, the stub's three
-    // metrics cards of the host, each with its reading in its GPU block's
-    // Memory row: a meter in each of the three `dl.assets`, and the GPUs
-    // heading up right after Usage (NM.1's order).
+    // Brief 52 (52.12), as brief 130 (NC130.16) revises it: node=live with
+    // `metrics=live`, the stub's three metrics cards of the host, each with its
+    // Use and Memory tiles beside the CPU's and the RAM's.
     name: 'node-gpu-memory-live',
     set: 'session=admin&node=live&metrics=live',
     hash: '#/node',
     expect: [
       { selector: 'h2', text: S['node-usage-title'] },
       { selector: 'h2', text: S['node-gpus'] },
-      { selector: 'dl.assets [role="meter"]', count: 3, message: 'one meter in each GPU block (79 NM.2)' },
+      { selector: '.metric', count: 8, message: 'CPU, RAM and two tiles a card' },
     ],
   },
   {
     // Brief 52 (52.12), as brief 70 (MT.3, MT.6) revises it and brief 79
     // (NM.2, NM.3, NM.12): node=mixed with `metrics=live`, the stub's metrics
-    // cards: the R9700 with a reading in its block and two with no source: one
-    // meter in the `dl.assets`, and the two no-source sentences in their
-    // blocks' muted dds.
+    // cards: the R9700 with a reading and two with no source, whose words stand
+    // in their blocks' muted dds (NC130.19).
     name: 'node-gpu-memory-mixed',
     set: 'session=admin&node=mixed&metrics=live',
     hash: '#/node',
     expect: [
       { selector: 'h2', text: S['node-usage-title'] },
-      { selector: 'dl.assets [role="meter"]', count: 1, message: 'the one card with a reading, in its block (79 NM.2)' },
+      { selector: '.metric', count: 6, message: 'CPU, RAM, the three Use tiles and the one Memory tile' },
       {
         selector: 'dd',
         text: S['node-gpu-memory-no-source'],
@@ -5365,24 +5518,20 @@ const STATES = [
     // check's own scrollWidth read, and the 200 % text pass, prove no sideways
     // scroll at 320 px. Brief 70 (MT.3) and brief 79 (NM.2, NM.12):
     // `metrics=long` gives the stub's 32 metrics cards, each at a row's PCI
-    // address, a live reading, so the page holds 34 meters: the CPU, the RAM
-    // and one in each of the 32 blocks' Memory rows, every block's text inside
-    // its column.
+    // address, a live reading: 66 tiles, every block's text inside its column.
     set: 'session=admin&node=long&metrics=long',
     hash: '#/node',
     expect: [
       { selector: '#page-heading', text: HOST },
       { selector: 'h2', text: S['node-gpus'] },
       { selector: 'h3', count: 32, message: 'one heading per GPU row' },
-      { selector: '[role="meter"]', count: 34, message: 'the CPU, the RAM and one meter per GPU row with a reading' },
-      { selector: 'dl.assets [role="meter"]', count: 32, message: 'one meter in each of the 32 blocks (79 NM.2)' },
+      { selector: '.metric', count: 66, message: 'CPU, RAM and two tiles a card' },
     ],
   },
   {
-    // Brief 70 (MT.9, MT.24, MT.27): the observer down (`metrics=down`,
-    // `history=down`): the Usage section says so with the probe's rows and no
-    // poll runs, and the Usage history section is left out entirely, its h2
-    // included.
+    // Brief 70 (MT.9) and brief 130 (NC130.26): the observer down
+    // (`metrics=down`, `history=down`): the System section says so with the
+    // probe's rows and no poll runs, with no tile and no link to a metric.
     name: 'node-usage-unavailable',
     set: 'session=admin&metrics=down&history=down&probe=node',
     hash: '#/node',
@@ -5390,77 +5539,9 @@ const STATES = [
       { selector: 'h2', text: S['node-usage-title'] },
       { selector: 'p', text: S['node-usage-unavailable'] },
       { selector: '[role="meter"]', count: 3, message: 'the probe rows' },
-      {
-        selector: `h2:has-text("${S['node-history-title']}")`,
-        absent: true,
-        message: 'the history section is left out (MT.24)',
-      },
+      { selector: '.metric', absent: true },
+      { selector: 'a[href^="#/metrics"]', absent: true },
     ],
-  },
-  {
-    // Brief 70 (MT.14 to MT.21, MT.27): node=live with `history=ok`, the
-    // stub's five series (cpu, ram and a vram series per card of the node),
-    // each a chart with its h3, its summary, its drawing and its closed
-    // Figures, the range picker above with 24 h checked at arrival.
-    name: 'node-history',
-    set: 'session=admin&node=live&history=ok',
-    hash: '#/node',
-    expect: [
-      { selector: 'h2', text: S['node-history-title'] },
-      { selector: 'input[type="radio"]', count: 5, message: 'the range picker' },
-      { selector: 'input[type="radio"]:checked', count: 1, message: '24 h checked at arrival' },
-      { selector: '.node-history-chart', count: 5, message: 'one chart per series of the answer' },
-      { selector: 'h3', text: S['node-usage-cpu'] },
-      { selector: '.node-history-chart p', count: 5, message: 'the summary under each h3' },
-      { selector: '.node-history-chart svg', count: 5, message: 'the drawing of each chart' },
-      { selector: '.node-history-figures summary', text: S['node-history-figures'], count: 5, message: 'each chart closes its Figures' },
-      { selector: 'main .node-history-table', absent: true, message: 'the table renders only while open' },
-    ],
-  },
-  {
-    // Brief 70 (MT.22, MT.27): `history=empty`, the stub answers no series:
-    // the empty sentence under the picker and no chart.
-    name: 'node-history-empty',
-    set: 'session=admin&node=live&history=empty',
-    hash: '#/node',
-    expect: [
-      { selector: 'h2', text: S['node-history-title'] },
-      { selector: 'p', text: S['node-history-empty'] },
-      { selector: '.node-history-chart', absent: true },
-    ],
-  },
-  {
-    // Brief 70 (MT.23, MT.27): `history=failed`, the stub answers the 502
-    // client-other: the failure paragraph under the picker and the page's Read
-    // again, which re-reads the history only.
-    name: 'node-history-failed',
-    set: 'session=admin&node=live&history=failed',
-    hash: '#/node',
-    expect: [
-      { selector: 'h2', text: S['node-history-title'] },
-      { selector: 'p', text: S['node-history-failed'] },
-      {
-        selector: `main button:has-text("${S['read-again']}")`,
-        message: 'Read again follows the failure',
-      },
-    ],
-  },
-  {
-    // Brief 70 (MT.21, MT.27): the CPU chart's Figures opened by a click on
-    // its summary: the table shows once open, and only then (the closed state
-    // proves it absent above the click).
-    name: 'node-history-figures',
-    set: 'session=admin&node=live&history=ok',
-    hash: '#/node',
-    expect: [
-      { selector: 'h2', text: S['node-history-title'] },
-      { selector: '.node-history-figures summary', text: S['node-history-figures'], count: 5, message: 'each chart closes its Figures' },
-      { selector: 'main .node-history-table', absent: true, message: 'the table renders only while open' },
-    ],
-    open: {
-      click: 'main section.node-history-chart:first-of-type summary',
-      then: 'main .node-history-table',
-    },
   },
   {
     // Brief 33, slice E1 (fe/briefs/33-hf-account.md, section 3 and 8): the
@@ -11939,7 +12020,7 @@ async function load(page, state, base) {
   const wanted = size && size.width === 320 && state.narrowHeight ? state.narrowHeight : HEIGHT
   if (size && size.height !== wanted) await page.setViewportSize({ width: size.width, height: wanted })
   for (const q of [
-    'session=admin&list=one&tags=few&load=fast&node=ok&hf=none&hffiles=ok&hfsearch=ok&files=few&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&edevice=keep&failure=none&settings=ok&settingsput=none&ifaces=ok&gatewayput=none&names=ok&pname=short&unfitname=short&conflict=0&moved=0&main=file&projector=rows&draft=file&ple=0&mtp=0&draftput=none&draftlist=none&spec=default&specput=0&allreduce=default&ifname=none&downloads=none&linked=none&origin=none&dlpost=accept&dlread=none&restart2=0&gwkeys=two&gwroutes=two&gwlive=none&stale=off&gwopen=no&gwrow=default&ram=ok&metrics=live&gqput=none&logs=lines&logstream=lines&history=ok&shadows=none&ename=ok&rfail=0&strataactive=0&copygone=0&inst=active&iprofile=default&key=withheld&pool=short&placement=default&removable=0&unfit=0&disabled=none&enable=ok&engines=one&instengine=llama.cpp&strpack=set&stratacfg=none&stratasplit=none&stratashape=none&scan=ready&arch=known&modelpool=rows&discard=ok&copy=none&sharedfile=none&stratamodels=none&strbuilds=one&twoforms=off&dput=off&turns=none&siblings=0&pickread=ok&same=ok',
+    'session=admin&list=one&tags=few&load=fast&node=ok&hf=none&hffiles=ok&hfsearch=ok&files=few&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&edevice=keep&failure=none&settings=ok&settingsput=none&ifaces=ok&gatewayput=none&names=ok&pname=short&unfitname=short&conflict=0&moved=0&main=file&projector=rows&draft=file&ple=0&mtp=0&draftput=none&draftlist=none&spec=default&specput=0&allreduce=default&ifname=none&downloads=none&linked=none&origin=none&dlpost=accept&dlread=none&restart2=0&gwkeys=two&gwroutes=two&gwlive=none&stale=off&gwopen=no&gwrow=default&ram=ok&metrics=live&gqput=none&logs=lines&logstream=lines&history=ok&sensors=ok&shadows=none&ename=ok&rfail=0&strataactive=0&copygone=0&inst=active&iprofile=default&key=withheld&pool=short&placement=default&removable=0&unfit=0&disabled=none&enable=ok&engines=one&instengine=llama.cpp&strpack=set&stratacfg=none&stratasplit=none&stratashape=none&scan=ready&arch=known&modelpool=rows&discard=ok&copy=none&sharedfile=none&stratamodels=none&strbuilds=one&twoforms=off&dput=off&turns=none&siblings=0&pickread=ok&same=ok',
     state.set,
   ]) {
     const res = await fetch(`${base}/__set?${q}`)

@@ -1009,8 +1009,10 @@ export const EN: Record<string, string> = {
     'Not changed: {0} takes turns with this instance and already starts with the system. Turn that off first.',
   // Brief 127 (GW10b): the instance page's On request section.
   'on-request-title': 'On request',
-  'on-request-hint':
-    'A client asks the gateway for a model by its name. When no running instance serves it, the server can start one that does, and first stop the ones it takes turns with. Use turns for instances that do not fit in the GPUs together; leave out those that can run beside them. A request stops only instances with Start on request on, and each comes back at its next request. Start, Stop and Start at boot stay yours. In pai: "pai instance gateway-start" and "pai instance group".',
+  'on-request-start-hint':
+    'Clients ask the gateway for a model by its name. With this ticked, a request for a model that no running instance serves can start this instance, if it has that model. The client waits while it starts.\nThe tick also lets requests stop this instance, but only to make room for one it takes turns with. Its next request starts it again.\nUnticked, no request starts or stops it, and no new turns can be set below. Start, Stop and Start at boot stay yours.\nIn pai: "pai instance gateway-start".',
+  'on-request-turns-hint':
+    'Tick the instances that do not fit in the GPUs together with this one: requests then run only one of them at a time. Leave out those that can run beside it.\nWhen a client asks for a model of a stopped one, the server stops the running one and starts the other in its place. The running one is not cut off: it runs for at least 2 minutes, and goes on serving its own clients until it has nothing left to answer. The new request waits at most 15 minutes, then its client is told to try again later.\nThe one that stopped is not lost: the next request for one of its models brings it back, in the same way.\nA tick counts in both directions, so it shows on the other instance\'s page too, and all the ticked ones take turns with each other.\nTurns alone start and stop nothing, so a box can be ticked only with Start on request on, and the other instances need it on too. An instance without it is never stopped by a request, and while it runs no request can start the others. Turning it off here keeps the saved turns for that reason; untick them and save to end it.\nIn pai: "pai instance group".',
   'on-request-load-failed':
     'Whether requests start this instance could not be read.',
   'on-request-start-label': 'Start on request',
@@ -1021,6 +1023,8 @@ export const EN: Record<string, string> = {
   'on-request-start-off': 'Requests no longer start or stop this instance.',
   'on-request-turns-label': 'Takes turns with',
   'on-request-turns-already': 'Takes turns with {0}',
+  'on-request-turns-need-start':
+    'To tick an instance here, first turn on Start on request.',
   'on-request-turns-alone': 'This node has no other instance.',
   'on-request-turns-save': 'Save turns',
   'on-request-turns-saved':
@@ -2303,8 +2307,6 @@ export const EN: Record<string, string> = {
   'node-gpus-probed': 'As of {0}',
   // Brief 52 (52.3, 52.5 to 52.7): the live reading of each card and the words
   // that say which kind of figure the section shows.
-  'node-gpu-memory-host': 'GPU {0}: {1} ({2})',
-  'node-gpu-memory-host-unnamed': 'GPU {0} ({1})',
   'node-gpu-memory-probed':
     "Measured by the engine's probe at {0}: not a live reading.",
   'node-gpu-memory-no-source':
@@ -2313,8 +2315,32 @@ export const EN: Record<string, string> = {
   'node-gpu-memory-live-failed':
     "The cards' memory could not be read live, so the engine's probe is shown.",
   // Brief 70 (M6, section 2): the node page's Usage section and its history.
-  'node-usage-title': 'Usage',
+  'node-usage-title': 'System',
+  // Brief 130 slice B (the node page's tiles, NC130.14 to .28).
+  'node-charts-note':
+    'Each chart shows the last 5 minutes. Its top edge is 100 %.',
+  'node-charts-failed':
+    'The charts could not be read. They are tried again every 5 seconds.',
+  'node-chart-history': 'history',
+  'node-gpu-idle': 'Idle: not measured, so the card can sleep.',
+  'node-gpu-use-read-failed': "This card's use could not be read.",
+  'node-sensor-pending': 'Not measured yet.',
+  'node-temp-failed': 'Temperature not read',
   'node-usage-updated': 'Updated at {0}',
+  // Brief 130 slice A (the metric window, NC130.1 to .13).
+  'metric-gpu-use': 'Use of {0}',
+  'metric-gpu-memory': 'Memory of {0}',
+  'metric-temperature': 'Temperature',
+  'metric-unknown-title': 'Metric',
+  'metric-unknown': 'This address names no metric of this node.',
+  'metric-figures-paused':
+    'Live updates are off now, so the figures stay still while you read them.',
+  'metric-lost':
+    'No new figures since {0}: the history could not be read. It is tried again by itself.',
+  'metric-session-ended':
+    'Your session has ended. Sign in to go on from here; the charts are kept.',
+  'node-gpu-use-label': 'Use',
+  'node-history-summary-temp': 'Average {0} °C, lowest {1} °C, highest {2} °C.',
   'node-usage-live': 'Live updates',
   'node-usage-live-on': 'On',
   'node-usage-live-off': 'Off',
@@ -2333,7 +2359,6 @@ export const EN: Record<string, string> = {
     'Live figures and their history are not available: the observer service did not answer. On Windows there is none yet.',
   'node-usage-failed': 'The live figures could not be read.',
   // Brief 70 part B (MT.14 to MT.27): the node page's Usage history.
-  'node-history-title': 'Usage history',
   'node-history-range': 'Range',
   'node-history-range-1h': '1 hour',
   'node-history-range-4h': '4 hours',

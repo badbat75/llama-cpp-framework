@@ -538,6 +538,8 @@ test('H2b.6: the notice and the alert keep their border and --radius, the banner
     '.tile-id:hover',
     '.ot-add:not(.inactive):hover',
     '.ot-add.ot-delete:not(.inactive):hover',
+    // Brief 130 NC130.23: the frame of a tile under the pointer.
+    '.metric:hover .metric-plot',
   ])
 })
 

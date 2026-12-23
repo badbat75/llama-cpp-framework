@@ -142,8 +142,9 @@ function memorySection(main: HTMLElement): HTMLElement[] {
     if (el.tagName === 'H2') break
     out.push(el as HTMLElement)
   }
-  const ram = out.findIndex(
-    (el) => el.querySelector('p')?.textContent === en('node-usage-ram'),
+  // The System's tiles stand before the probe's rows (130 NC130.15).
+  const ram = out.findLastIndex(
+    (el) => el.matches('.metric') || el.querySelector('.metric') !== null,
   )
   return out.slice(ram + 1)
 }

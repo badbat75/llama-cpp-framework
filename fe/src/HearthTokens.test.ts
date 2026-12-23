@@ -797,7 +797,10 @@ test('H1a.12 guard: the sizes that moved are the controls, and H2a draws with th
       !/\.ot-|tensor|placement/.test(s) &&
       // 28 V2f.3 and V2f.5: the name and Used by cells of the Server profiles
       // list are pinned by the cascade at each width (NamesPagesV2fCss.test.ts).
-      !/server-profiles td:(first-child|nth-child\(3\))/.test(s),
+      !/server-profiles td:(first-child|nth-child\(3\))/.test(s) &&
+      // Brief 130 NC130.8: the metric window's 100dvh column and its plots'
+      // 8rem floor, pinned by MetricWindow130.test.tsx.
+      !/metric[^:]*: min-height: (100dvh|8rem)$/.test(s),
   )
   expect(
     rest,

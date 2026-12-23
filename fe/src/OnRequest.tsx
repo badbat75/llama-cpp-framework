@@ -5,7 +5,7 @@
 // read, never "off". The text is in strings/en_US.json.
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import { apiError, call, isRecord, sessionRevoked } from './api.ts'
-import { Check, CheckboxField, GroupField, Hint, HintToggle } from './Field.tsx'
+import { Check, CheckboxField, GroupField } from './Field.tsx'
 import { instanceName, type Instance } from './Instances.tsx'
 import { instanceHref } from './route.ts'
 import { failureText } from './run.ts'
@@ -96,7 +96,6 @@ export function OnRequest({
   onReread: () => Promise<unknown>
   onDirty: (dirty: boolean) => void
 }) {
-  const [about, setAbout] = useState(false)
   const [busy, setBusy] = useState(false)
   const writing = useRef(false)
   // What the Start on request box was asked, while its write runs.
@@ -130,13 +129,22 @@ export function OnRequest({
       ? []
       : rows.filter((row) => row.id !== of.id && row.group === of.group)
   const saved = others.filter(inSelfGroup).map((row) => row.id)
+  // With the mark off no new tick is made (GW10.32), and the unsaved ones go.
+  const off = self?.startOnRequest === false
+  if (off && edited?.some((one) => !saved.includes(one)))
+    setEdited(edited.filter((one) => saved.includes(one)))
+  const locked = (row: Instance) => off && !saved.includes(row.id)
+  const needStart = others.some(locked)
+  const needStartId = 'on-request-turns-need-start'
   const ticked = others.filter((row) => (edited ?? saved).includes(row.id))
   const tickedIds = ticked.map((row) => row.id)
   if (edited !== null && sameSet(tickedIds, saved)) setEdited(null)
   // This one and the ticked ones, in the list's order.
   const set = rows.filter((row) => row.id === id || tickedIds.includes(row.id))
-  const unmarked = set.filter((row) => row.startOnRequest === false)
-  const offerShown = ticked.length > 0 && unmarked.length > 0
+  const unmarked = set.filter(
+    (row) => row.id !== id && row.startOnRequest === false,
+  )
+  const offerShown = self?.startOnRequest === true && unmarked.length > 0
   // Not during a save: a poll sent before it can answer the old rows.
   if (offered && !offerShown && !busy) setOffered(false)
   const offer = offered && offerShown
@@ -289,20 +297,7 @@ export function OnRequest({
 
   return (
     <section id="on-request">
-      <h2>
-        {t('on-request-title')}{' '}
-        <HintToggle
-          label={t('on-request-title')}
-          open={about}
-          hintId={`${fieldId}-hint`}
-          onToggle={() => setAbout((open) => !open)}
-        />
-      </h2>
-      <Hint
-        id={`${fieldId}-hint`}
-        text={about ? t('on-request-hint') : ''}
-        open={about}
-      />
+      <h2>{t('on-request-title')}</h2>
       {self.startOnRequest === null ? (
         <p>{t('on-request-load-failed')}</p>
       ) : (
@@ -310,6 +305,7 @@ export function OnRequest({
           <CheckboxField
             id={`${fieldId}-start`}
             label={t('on-request-start-label')}
+            hint={t('on-request-start-hint')}
             toggle={t('on-request-start-toggle')}
             checked={asked ?? self.startOnRequest}
             inactive={busy}
@@ -323,7 +319,13 @@ export function OnRequest({
           <GroupField
             id={`${fieldId}-turns`}
             label={t('on-request-turns-label')}
+            hint={t('on-request-turns-hint')}
           >
+            {needStart && (
+              <p id={needStartId} className="field-hint">
+                {t('on-request-turns-need-start')}
+              </p>
+            )}
             {others.length === 0 ? (
               <p>{t('on-request-turns-alone')}</p>
             ) : (
@@ -333,20 +335,24 @@ export function OnRequest({
                     (one) => one.id !== id && !inSelfGroup(one),
                   )
                   const already = `on-request-already-${row.id}`
+                  const describedBy = [
+                    ...(outside.length > 0 ? [already] : []),
+                    ...(locked(row) ? [needStartId] : []),
+                  ].join(' ')
                   return (
                     <li key={row.id}>
                       <Check
                         id={`${fieldId}-box-${row.id}`}
                         text={instanceName(row)}
                         checked={tickedIds.includes(row.id)}
-                        inactive={busy}
+                        inactive={busy || locked(row)}
                         aria={
-                          outside.length > 0
-                            ? { 'aria-describedby': already }
+                          describedBy !== ''
+                            ? { 'aria-describedby': describedBy }
                             : undefined
                         }
                         onChange={(on) => {
-                          if (writing.current) return
+                          if (writing.current || locked(row)) return
                           setEdited(
                             on
                               ? [...tickedIds, row.id]

@@ -225,3 +225,11 @@ share their two columns' left and right edges.
   observer keeps the history and one sign-in brings it back, and every window that renews it is one more forgotten
   window that leaves the administration open. The other choice: an open, live metric window renews it too.
 - Preferences, not facts: 120 °C as the top, 1 h at arrival, the average line alone on the page.
+
+## 10. After the review (2026-12-23): proposed, not built
+
+- **NC130.29 The frame.** `.metric-plot`'s border is `--control` in place of `--line`, `--accent` on hover as now: `--line` is about 1.2:1 on
+  the page's background, so the tile does not read as one thing to click and an empty chart almost vanishes. Amends NC130.17.
+- **NC130.30 Level charts.** `.metric-plot` takes `margin-top: auto`: when one tile's words wrap and its neighbour's do not, the two charts of a row
+  keep the same top edge (measured 26 px apart with a failed use reading at 1280 px, 0 with the rule).
+- The temperature under a long memory figure at 320 px stays: the pair is 290 to 301 px wide in 288 px, and nothing is cut or lost.

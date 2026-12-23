@@ -5,14 +5,11 @@
 // host, read from GET /api/node at every arrival, since an engine upgrade does
 // not restart the web service, and from GET /api/gateway/enabled beside it for
 // the Gateway row (64 LO.1). The read asks the manager, which may spawn its
-// Vulkan child, so the skeleton (17a.4) is seen. The Usage section (brief 70)
-// reads the live figures from GET /api/node/metrics and polls them every 5 s
-// while the tab is visible and the Live updates switch is on; brief 79 moves
-// each card with a reading into its GPUs block as the block's Memory row (NM.2
-// to NM.4) and turns every memory bar's text into used of total (NM.6). The
-// Usage history section (brief 70 part B) reads its range from
-// GET /api/node/metrics/history at arrival, at a range change and at Read
-// again, never on a timer.
+// Vulkan child, so the skeleton (17a.4) is seen. The System section and the
+// GPUs blocks show the live tiles (fe/briefs/130-node-live-charts.md, slice B,
+// NC130.14 to .28): the figures from GET /api/node/metrics and the 5 minutes of
+// GET /api/node/metrics/history, read together every 5 s while the tab is
+// visible and the Live updates switch is on.
 import {
   Fragment,
   useCallback,
@@ -32,19 +29,19 @@ import {
   type NodeBackend,
   type NodeGpu,
   type NodeGpuVulkan,
-  type NodeHistoryRead,
   type NodeInfo,
-  type NodeMetricsCard,
   type NodeMetricsRead,
   type NodeMetricsSample,
   type NodeOs,
   type NodeVulkan,
 } from './node.ts'
 import HfAccount from './HfAccount.tsx'
-import NodeHistory, {
-  type HistoryRange,
-  type HistoryView,
-} from './NodeHistory.tsx'
+import {
+  CardTiles,
+  SystemTiles,
+  hasMemoryTile,
+  type Charts,
+} from './NodeTiles.tsx'
 import PageCopy from './PageCopy.tsx'
 import PageHeading from './PageHeading.tsx'
 import { ReadAgain, focusHeading } from './ReadAgain.tsx'
@@ -55,7 +52,7 @@ import { StaleLine, useStaleState } from './StaleState.tsx'
 import { t } from './strings.ts'
 import { joined, Value } from './Value.tsx'
 
-/** How often the Usage section reads the metrics while the tab is visible and
+/** How often the page reads the metrics and the charts while the tab is visible and
  * the switch is on (MT.11), counted from the previous answer. */
 const POLL_MS = 5_000
 
@@ -190,42 +187,56 @@ function Vulkan({
   return <dd className="muted">{vulkanWord(node)}</dd>
 }
 
-/** One GPU: its heading, the Memory row of the live card with its PCI address
- * when the sample carries one (79 NM.2 to NM.4), and the four facts the page
- * always shows, each a word when the reply has none (18 AN.10 to AN.12). */
+/** One GPU: its heading, its tiles, and the four facts the page always shows,
+ * each a word when the reply has none (18 AN.10 to AN.12). A card whose driver
+ * reports no memory keeps that word in the list's Memory row (130 NC130.19). */
 function Gpu({
   gpu,
   index,
   vulkan,
-  card,
+  sample,
+  charts,
 }: {
   gpu: NodeGpu
   /** The row's place in the reply, from 0. */
   index: number
   /** What the node's Vulkan device list answered. */
   vulkan: NodeVulkan | null
-  /** The metrics card with this row's PCI address, null when the live sample
-   * carries none for it (79 NM.4): its Memory row opens the list. */
-  card: NodeMetricsCard | null
+  /** The live sample, null when the page shows none. */
+  sample: NodeMetricsSample | null
+  charts: Charts
 }) {
   // The heading is numbered from 1 in the reply's order, so two cards of the
   // same model read apart in a screen reader's heading list (WCAG 2.4.6).
   const number = String(index + 1)
-  // The heading and the Memory term name the block's meter (79 NM.9).
-  const headingId = useId()
-  const termId = useId()
+  const card = sample?.gpus.find((c) => c.pci === gpu.pci)
   return (
     // The rows are siblings of the heading, as the engine's (H40).
     <Fragment>
-      <h3 id={headingId}>
+      <h3>
         {gpu.name === null
           ? t('node-gpu-title-unnamed', number)
           : t('node-gpu-title', number, gpu.name)}
       </h3>
+      {sample !== null && card !== undefined && (
+        <CardTiles
+          card={card}
+          name={t('node-gpu-title-unnamed', number)}
+          sample={sample}
+          charts={charts}
+        />
+      )}
       <dl className="assets">
-        {card !== null && (
-          <GpuMemoryRow card={card} headingId={headingId} termId={termId} />
-        )}
+        {sample !== null &&
+          card !== undefined &&
+          hasMemoryTile(sample) &&
+          card.reading === null &&
+          card.reason === 'memory-no-source' && (
+            <Fragment>
+              <dt>{t('node-gpu-memory-label')}</dt>
+              <dd className="muted">{t('node-gpu-memory-no-source')}</dd>
+            </Fragment>
+          )}
         <dt>{t('node-gpu-vendor')}</dt>
         <Vendor vendor={gpu.vendor} />
         <dt>{t('node-gpu-pci')}</dt>
@@ -239,90 +250,58 @@ function Gpu({
   )
 }
 
-/** The Memory row of a GPU block (79 NM.2, NM.3): the used text and a meter of
- * the used share for a card with a reading, the meter named by the heading and
- * the term and carrying the visible text as its value; one muted sentence, no
- * meter, for a card whose driver reports no memory or whose read failed. The
- * used figure is held within the total: used above the total reads the total. */
-function GpuMemoryRow({
-  card,
-  headingId,
-  termId,
-}: {
-  card: NodeMetricsCard
-  headingId: string
-  termId: string
-}) {
-  if (card.reading === null)
-    return (
-      <Fragment>
-        <dt id={termId}>{t('node-gpu-memory-label')}</dt>
-        <dd className="muted">
-          {card.reason === 'memory-no-source'
-            ? t('node-gpu-memory-no-source')
-            : t('node-gpu-memory-read-failed')}
-        </dd>
-      </Fragment>
-    )
-  const { totalMib: total, usedMib: used } = card.reading
-  const now = Math.min(total, Math.max(0, used))
-  const text = t('node-memory-used', String(now), String(total))
-  return (
-    <Fragment>
-      <dt id={termId}>{t('node-gpu-memory-label')}</dt>
-      <dd className="memory-value">
-        <p>{text}</p>
-        <div
-          role="meter"
-          aria-labelledby={`${headingId} ${termId}`}
-          aria-valuemin={0}
-          aria-valuemax={total}
-          aria-valuenow={now}
-          aria-valuetext={text}
-        >
-          <span
-            style={{ width: total === 0 ? '0%' : `${(now / total) * 100}%` }}
-          />
-        </div>
-      </dd>
-    </Fragment>
-  )
-}
-
 /** Under the GPUs heading (18 AN.13): one block per row, the word for a node
  * with none, and the words for the manager's facts that did not arrive. A
- * paragraph, never an alert: nobody acted. 79 NM.1 to NM.4: a block whose row
- * the live sample carries a card for opens with that card's Memory row; in
- * probe mode and in every other view the blocks keep their rows alone. */
-function GpuSection({ node, view }: { node: NodeInfo; view: MetricsView }) {
-  if (node.gpus === null)
-    return (
-      <p>
-        {node.nodeInfoKey === 'client-unavailable'
-          ? t('node-info-unavailable')
-          : t('node-info-failed')}
-      </p>
-    )
-  if (node.gpus.length === 0) return <p>{t('node-gpus-none')}</p>
-  // The Memory rows sit in the blocks only while the GPU part is live: a card
-  // of the sample has a reading (79 NM.2 to NM.5), the condition the Usage
-  // section's GPU part branches on.
-  const cards =
-    view.kind === 'live' &&
-    view.sample.gpus.some((card) => card.reading !== null)
-      ? view.sample.gpus
-      : []
+ * paragraph, never an alert: nobody acted. A card of the sample that no row
+ * has is a block after them, named by its PCI address (130 NC130.16). */
+function GpuSection({
+  node,
+  view,
+  charts,
+}: {
+  node: NodeInfo
+  view: MetricsView
+  charts: Charts
+}) {
+  const sample = view.kind === 'live' ? view.sample : null
+  const loose =
+    sample?.gpus.filter(
+      (card) => !node.gpus?.some((gpu) => gpu.pci === card.pci),
+    ) ?? []
   return (
     <>
-      {node.gpus.map((gpu, i) => (
-        <Gpu
-          key={i}
-          gpu={gpu}
-          index={i}
-          vulkan={node.vulkan}
-          card={cards.find((card) => card.pci === gpu.pci) ?? null}
-        />
-      ))}
+      {node.gpus === null ? (
+        <p>
+          {node.nodeInfoKey === 'client-unavailable'
+            ? t('node-info-unavailable')
+            : t('node-info-failed')}
+        </p>
+      ) : node.gpus.length === 0 ? (
+        <p>{t('node-gpus-none')}</p>
+      ) : (
+        node.gpus.map((gpu, i) => (
+          <Gpu
+            key={i}
+            gpu={gpu}
+            index={i}
+            vulkan={node.vulkan}
+            sample={sample}
+            charts={charts}
+          />
+        ))
+      )}
+      {sample !== null &&
+        loose.map((card) => (
+          <Fragment key={card.pci}>
+            <h3>{t('node-usage-gpu-pci', card.pci)}</h3>
+            <CardTiles
+              card={card}
+              name={t('node-usage-gpu-pci', card.pci)}
+              sample={sample}
+              charts={charts}
+            />
+          </Fragment>
+        ))}
     </>
   )
 }
@@ -407,118 +386,6 @@ type MetricsView =
   | { kind: 'live'; sample: NodeMetricsSample }
   | { kind: 'unavailable' }
   | { kind: 'failed' }
-
-/** The CPU row (MT.4): the load as a percentage of the meter named by the
- * label, its text the meter's `aria-valuetext`, or the muted sentence for the
- * reason there is no reading. */
-function CpuRow({ sample }: { sample: NodeMetricsSample }) {
-  const labelId = useId()
-  if (sample.cpu === null)
-    return (
-      <div className="memory-row">
-        <p id={labelId}>{t('node-usage-cpu')}</p>
-        <p className="muted">
-          {sample.cpuReason === 'cpu-no-baseline'
-            ? t('node-usage-cpu-no-baseline')
-            : t('node-usage-cpu-failed')}
-        </p>
-      </div>
-    )
-  const pct = Math.round(sample.cpu / 10)
-  const text = t('node-usage-cpu-busy', String(pct))
-  return (
-    <div className="memory-row">
-      <p id={labelId}>{t('node-usage-cpu')}</p>
-      <p>{text}</p>
-      <div
-        role="meter"
-        aria-labelledby={labelId}
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={pct}
-        aria-valuetext={text}
-      >
-        <span style={{ width: `${pct}%` }} />
-      </div>
-    </div>
-  )
-}
-
-/** The system memory row (MT.5): the used and total MiB in the used words
- * (79 NM.6) with a meter of the used part carrying that text, or the muted
- * failed sentence. */
-function RamRow({ sample }: { sample: NodeMetricsSample }) {
-  const labelId = useId()
-  if (sample.ram === null)
-    return (
-      <div className="memory-row">
-        <p id={labelId}>{t('node-usage-ram')}</p>
-        <p className="muted">{t('node-usage-ram-failed')}</p>
-      </div>
-    )
-  const { totalMib: total, usedMib: used } = sample.ram
-  const now = Math.min(total, Math.max(0, used))
-  const text = t('node-memory-used', String(now), String(total))
-  return (
-    <div className="memory-row">
-      <p id={labelId}>{t('node-usage-ram')}</p>
-      <p>{text}</p>
-      <div
-        role="meter"
-        aria-labelledby={labelId}
-        aria-valuemin={0}
-        aria-valuemax={total}
-        aria-valuenow={now}
-        aria-valuetext={text}
-      >
-        <span
-          style={{ width: total === 0 ? '0%' : `${(now / total) * 100}%` }}
-        />
-      </div>
-    </div>
-  )
-}
-
-/** One card the node does not list, as a row of the Usage section (MT.6, 79
- * NM.4): named by its PCI address, the used and total MiB in the used words
- * with a meter of the used part carrying that text, or the muted sentence for
- * the reason there is no reading (52.6). A card the node lists sits in the
- * Memory row of its GPUs block instead (79 NM.2). */
-function UsageGpuRow({ card }: { card: NodeMetricsCard }) {
-  const labelId = useId()
-  if (card.reading === null)
-    return (
-      <div className="memory-row">
-        <p id={labelId}>{t('node-usage-gpu-pci', card.pci)}</p>
-        <p className="muted">
-          {card.reason === 'memory-no-source'
-            ? t('node-gpu-memory-no-source')
-            : t('node-gpu-memory-read-failed')}
-        </p>
-      </div>
-    )
-  const { totalMib: total, usedMib: used } = card.reading
-  const now = Math.min(total, Math.max(0, used))
-  const text = t('node-memory-used', String(now), String(total))
-  return (
-    <div className="memory-row">
-      <p id={labelId}>{t('node-usage-gpu-pci', card.pci)}</p>
-      <p>{text}</p>
-      <div
-        role="meter"
-        aria-labelledby={labelId}
-        aria-valuemin={0}
-        aria-valuemax={total}
-        aria-valuenow={now}
-        aria-valuetext={text}
-      >
-        <span
-          style={{ width: total === 0 ? '0%' : `${(now / total) * 100}%` }}
-        />
-      </div>
-    </div>
-  )
-}
 
 /** The state of the engine's probe read (MT.7): none, no read sent yet or the
  * GPU part turned live and back; reading; done, the page holds a probe; or
@@ -613,33 +480,20 @@ function ProbePart({
   )
 }
 
-/** The GPU part of the Usage section (MT.6, MT.7): in live mode the cards the
- * node does not list, each a row of its own (79 NM.4); the cards it lists sit
- * in the Memory rows of their GPUs blocks (79 NM.2), and every card stays a
- * row when the manager answered no GPU rows. The engine's probe otherwise. */
+/** The probe's part of the System section (MT.6, MT.7): shown in live mode
+ * only while no card has a reading. */
 function UsageGpus({
   sample,
-  node,
   probe,
   probeState,
   onRead,
 }: {
   sample: NodeMetricsSample
-  node: NodeInfo
   probe: GpuProbe | null
   probeState: ProbeState
   onRead: () => Promise<void>
 }) {
-  if (sample.gpus.some((card) => card.reading !== null))
-    return (
-      <>
-        {sample.gpus
-          .filter((card) => !node.gpus?.some((gpu) => gpu.pci === card.pci))
-          .map((card, i) => (
-            <UsageGpuRow key={i} card={card} />
-          ))}
-      </>
-    )
+  if (hasMemoryTile(sample)) return null
   return (
     <ProbePart
       readFailed={sample.gpus.some(
@@ -654,7 +508,7 @@ function UsageGpus({
 
 /** The Usage section (MT.3): the h2, then the state's own words. Live: the
  * Updated line and the Live updates switch on one row, the Stale state line,
- * the CPU and RAM rows and the GPU part. No sample yet: one sentence.
+ * the charts' note, the CPU and RAM tiles and the probe's part. No sample yet: one sentence.
  * Unavailable or failed: the sentence and the probe's rows. The section is
  * also the probe's live region's home (M6Af): the region is one keyed element
  * the section holds from its first render, in the DOM and empty before the
@@ -666,6 +520,8 @@ function UsageGpus({
 function Usage({
   view,
   node,
+  charts,
+  chartsFailed,
   probe,
   probeState,
   liveOn,
@@ -679,6 +535,9 @@ function Usage({
   /** The node reply: undefined while its read is open, null when it failed
    * (the section is left out then). */
   node: NodeInfo | null | undefined
+  charts: Charts
+  /** The charts' latest read failed (NC130.25). */
+  chartsFailed: boolean
   probe: GpuProbe | null
   probeState: ProbeState
   liveOn: boolean
@@ -749,11 +608,12 @@ function Usage({
             </label>
           </div>
           <StaleLine since={stale} />
-          <CpuRow sample={view.sample} />
-          <RamRow sample={view.sample} />
+          <p className="muted" data-copy="skip">
+            {chartsFailed ? t('node-charts-failed') : t('node-charts-note')}
+          </p>
+          <SystemTiles sample={view.sample} charts={charts} />
           <UsageGpus
             sample={view.sample}
-            node={node}
             probe={probe}
             probeState={probeState}
             onRead={onRead}
@@ -798,23 +658,11 @@ export default function NodePage({
   // The kind of the view the page last showed (MT.9): the poll's callbacks
   // read it from the ref, and an unavailable view starts no poll.
   const viewKind = useRef<MetricsView['kind'] | null>(null)
-  // The Usage history section's view (MT.14 to MT.25): the read the section
-  // shows; the loading view holds until the arrival's answer lands (MT.16).
-  const [history, setHistory] = useState<HistoryView>({
-    kind: 'loading',
-    n: 0,
-    boxes: 2,
-  })
-  // The range the picker has checked (MT.14): 24 h at every arrival. The state
-  // is what the picker shows, the ref what the reads take.
-  const [historyRange, setHistoryRange] = useState<HistoryRange>('24h')
-  const historyRangeRef = useRef<HistoryRange>('24h')
-  // Orders the history reads (MT.15): an answer whose number the counter has
-  // moved past is dropped, as the page's own reads are.
-  const historySeq = useRef(0)
-  // The section's element, for the focus the section's unavailability takes
-  // with it (MT.24).
-  const historySection = useRef<HTMLElement>(null)
+  // The tiles' 5 minutes (NC130.20): the last good answer, and whether the
+  // latest one failed (NC130.25). The number orders the reads.
+  const [charts, setCharts] = useState<Charts>({ series: [], step: 5 })
+  const [chartsFailed, setChartsFailed] = useState(false)
+  const chartsSeq = useRef(0)
   // The probe of the engine's devices, null when its read answered nothing
   // (23 A5.1), and the moment both reads were made (23 A10.1).
   const [probe, setProbe] = useState<GpuProbe | null>(null)
@@ -933,8 +781,24 @@ export default function NodePage({
     arm()
   }, [stopPolls])
 
-  /** The poll's read (MT.11): the metrics alone, started only when no read
-   * runs, so a Read again and a poll never overlap. A good sample replaces the
+  /** The charts' read (NC130.21), counted among the reads in flight. A
+   * timer's read by its query, it renews no session. A failed one keeps the
+   * last drawing; an answer a newer read passed is dropped. */
+  const readCharts = useCallback(async () => {
+    const n = ++chartsSeq.current
+    readsInFlight.current += 1
+    const res = await readHistory('5m', undefined, true)
+    readsInFlight.current -= 1
+    if (!mounted.current || chartsSeq.current !== n) return
+    if (res.kind === 'ended' || res.kind === 'revoked') onSignedOut(res.kind)
+    else {
+      if (res.kind === 'ok') setCharts(res.history)
+      setChartsFailed(res.kind !== 'ok')
+    }
+  }, [onSignedOut])
+
+  /** The poll's read (MT.11, NC130.21): the metrics and the charts, started
+   * only when no read runs, so a Read again and a poll never overlap. A good sample replaces the
    * figures and the Updated line; a failed answer keeps them and ages the
    * Stale state line; the session's two answers sign out. The probe is read
    * only from the state none when the sample needs it (MT.7), and a sample
@@ -944,6 +808,7 @@ export default function NodePage({
   const poll = async () => {
     if (readsInFlight.current > 0 || !mounted.current) return
     const seq = readSeq.current
+    const charted = readCharts()
     readsInFlight.current += 1
     let m: NodeMetricsRead
     try {
@@ -973,7 +838,8 @@ export default function NodePage({
       // MT.9, MT.10: the figures stay on screen; only the line ages.
       failed()
     }
-    schedulePoll()
+    await charted
+    if (mounted.current && readSeq.current === seq) schedulePoll()
   }
 
   useEffect(() => {
@@ -982,60 +848,8 @@ export default function NodePage({
     }
   })
 
-  /** Takes one history read (MT.15, MT.23 to MT.25): the loading view while
-   * the read runs, then the answer. A later read's number drops this one's
-   * answer, and a read that lands after the page left touches nothing.
-   * `unavailable` leaves the section out (MT.24), and the focus moves to the
-   * page's h1 only when the focus was in the section. The session's two
-   * answers sign out as the page's own read does (MT.25). A failure after a
-   * range change or the section's Read again is an alert (MT.23). */
-  const takeHistory = useCallback(
-    (
-      read: Promise<NodeHistoryRead>,
-      why: 'arrival' | 'range' | 'again' | 'page',
-    ): Promise<void> => {
-      const n = ++historySeq.current
-      setHistory((last) => ({
-        kind: 'loading',
-        n,
-        boxes: last.kind === 'ok' ? last.series.length : 2,
-      }))
-      return read.then((res) => {
-        if (!mounted.current || historySeq.current !== n) return
-        if (res.kind === 'ended') {
-          onSignedOut('ended')
-          return
-        }
-        if (res.kind === 'revoked') {
-          onSignedOut('revoked')
-          return
-        }
-        if (res.kind === 'unavailable') {
-          if (historySection.current?.contains(document.activeElement))
-            focusHeading()
-          setHistory({ kind: 'unavailable' })
-          return
-        }
-        if (res.kind === 'failed') {
-          setHistory({
-            kind: 'failed',
-            alert: why === 'range' || why === 'again',
-          })
-          return
-        }
-        setHistory({
-          kind: 'ok',
-          series: res.history.series,
-          range: res.history.range,
-          step: res.history.step,
-        })
-      })
-    },
-    [onSignedOut],
-  )
-
   /** The page's reads (MT.2, MT.13): the node, the gateway, the metrics and
-   * the history go out together, before any answers; the node, the gateway and
+   * the charts go out together, before any answers; the node, the gateway and
    * the metrics are set as they answer and the probe is read only after them,
    * only when the GPU part needs it, its answer filling the GPU rows when it
    * lands. A reread that fails keeps what the page last showed; the Date when
@@ -1047,12 +861,13 @@ export default function NodePage({
       try {
         const gw = readGateway()
         const m = readMetrics()
-        // MT.2, MT.13: the history goes out with them, at the range the picker
-        // has checked (24 h at the arrival); its answer is the section's.
-        void takeHistory(
-          readHistory(historyRangeRef.current),
-          again ? 'page' : 'arrival',
-        )
+        // NC130.21: the charts go out with them and nothing waits for them;
+        // the next poll is armed once both have answered.
+        const charted = readCharts()
+        const arm = () =>
+          void charted.then(() => {
+            if (mounted.current && readSeq.current === seq) schedulePoll()
+          })
         const r = readNode()
         const km = await m
         if (!mounted.current || readSeq.current !== seq) return null
@@ -1074,7 +889,7 @@ export default function NodePage({
           // 52.9, 24 A10.1: a reread that fails keeps the page; the poll
           // carries on from the metrics answer, unless the observer is
           // unavailable (MT.9: an unavailable answer starts no poll).
-          if (km.kind !== 'unavailable') schedulePoll()
+          if (km.kind !== 'unavailable') arm()
           return null
         }
         const now = new Date()
@@ -1091,7 +906,7 @@ export default function NodePage({
         // MT.13: the next poll is 5 s from the metrics answer, not from the
         // gateway's, so a gateway that answers late does not hold it back;
         // MT.9: an unavailable answer starts no poll.
-        if (km.kind !== 'unavailable') schedulePoll()
+        if (km.kind !== 'unavailable') arm()
         const g = await gw
         if (!mounted.current || readSeq.current !== seq) return null
         setGateway((last) => (again && g === null ? last : g))
@@ -1111,7 +926,7 @@ export default function NodePage({
         readsInFlight.current -= 1
       }
     },
-    [onSignedOut, schedulePoll, good, readProbe, showMetrics, takeHistory],
+    [onSignedOut, schedulePoll, good, readProbe, showMetrics, readCharts],
   )
 
   // MT.2: the arrival sends the four reads together; the skeleton holds for
@@ -1147,24 +962,6 @@ export default function NodePage({
     if (pollable()) pollRead.current()
     else if (readsInFlight.current > 0) schedulePoll()
   }
-
-  /** The range picker's change (MT.14, MT.15): the check moves and the history
-   * reads with it; a failure after it is an alert (MT.23). */
-  const changeHistoryRange = useCallback(
-    (range: HistoryRange) => {
-      historyRangeRef.current = range
-      setHistoryRange(range)
-      void takeHistory(readHistory(range), 'range')
-    },
-    [takeHistory],
-  )
-
-  /** The section's Read again (MT.23): the history alone, at the checked
-   * range; a failure after it is an alert. */
-  const readHistoryAgain = useCallback(
-    () => takeHistory(readHistory(historyRangeRef.current), 'again'),
-    [takeHistory],
-  )
 
   /** Read again (23 A10.1, 52.9, MT.13): the page stays on screen while the
    * read runs, a second press while one runs sends none, and a status line says
@@ -1263,6 +1060,8 @@ export default function NodePage({
             : metrics
         }
         node={node}
+        charts={charts}
+        chartsFailed={chartsFailed}
         probe={probe}
         probeState={probeState}
         liveOn={liveOn}
@@ -1285,21 +1084,10 @@ export default function NodePage({
         </>
       ) : (
         <>
-          {/* 79 NM.1: the GPUs section stands right after the Usage section,
-              before the history, the Hugging Face account and the engines. */}
+          {/* 79 NM.1: the GPUs section stands right after the System section,
+              before the Hugging Face account and the engines. */}
           <h2>{t('node-gpus')}</h2>
-          <GpuSection node={node} view={metrics} />
-          {metrics.kind !== 'unavailable' && (
-            <NodeHistory
-              view={history}
-              range={historyRange}
-              gpus={node.gpus}
-              sample={metrics.kind === 'live' ? metrics.sample : null}
-              onRange={changeHistoryRange}
-              onReadAgain={readHistoryAgain}
-              sectionRef={historySection}
-            />
-          )}
+          <GpuSection node={node} view={metrics} charts={charts} />
           <HfAccount
             key="hf-account"
             onSignedOut={onSignedOut}

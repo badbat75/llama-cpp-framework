@@ -1,6 +1,20 @@
 // The page's hash routes (fe/DESIGN.md, section 2.3): the bff serves only /
 // and /assets/*, so the fe routes on the fragment.
 
+/** What a metric window shows (brief 130, NC130.1): `pci` for a card's. */
+export type Metric =
+  { kind: 'cpu' | 'ram'; pci: null } | { kind: 'gpu' | 'vram'; pci: string }
+
+/** The metric `#/metrics/<rest>` names, null when it names none. */
+function metricOf(rest: string): Metric | null {
+  if (rest === 'cpu' || rest === 'ram') return { kind: rest, pci: null }
+  const card =
+    /^(gpu|vram)\/([0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-7])$/.exec(
+      rest.replace(/%3A/gi, ':'),
+    )
+  return card && { kind: card[1] as 'gpu' | 'vram', pci: card[2]! }
+}
+
 export type Route =
   | { page: 'overview' }
   | { page: 'sign-in' }
@@ -10,6 +24,7 @@ export type Route =
   | { page: 'settings-system' }
   | { page: 'settings-gateway' }
   | { page: 'logs'; log: string }
+  | { page: 'metric'; metric: Metric | null }
   | { page: 'model-profiles' }
   | { page: 'model-profile'; id: string }
   | { page: 'server-profiles' }
@@ -32,6 +47,8 @@ export function parseRoute(hash: string): Route {
   // The bare `#/logs` is rewritten to the Overview before it is read here.
   const logs = /^#\/logs\/(.*)$/.exec(hash)
   if (logs) return { page: 'logs', log: logs[1]! }
+  const metric = /^#\/metrics\/(.*)$/.exec(hash)
+  if (metric) return { page: 'metric', metric: metricOf(metric[1]!) }
   if (hash === '#/profiles/model') return { page: 'model-profiles' }
   if (hash === '#/profiles/server') return { page: 'server-profiles' }
   if (hash === '#/profiles/instance') return { page: 'instance-profiles' }
@@ -104,6 +121,8 @@ export function legacyHref(hash: string): string | null {
   if (hash === '#/models') return '#/profiles/model'
   // The bare log address has no page (129 LW129.10): the Overview.
   if (hash === '#/logs') return '#/'
+  // The bare metric address has none either (130 NC130.1): the node's page.
+  if (hash === '#/metrics') return '#/node'
   const rest = /^#\/models\/(.*)$/.exec(hash)
   return rest === null ? null : `#/profiles/model/${rest[1]}`
 }

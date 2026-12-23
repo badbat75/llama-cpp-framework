@@ -6,14 +6,7 @@
 // geometry is the UX check's (NM.12); jsdom pins the class hook only.
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
-import {
-  act,
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  within,
-} from '@testing-library/react'
+import { act, cleanup, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import App from './App.tsx'
 import strings from './strings/en_US.json'
@@ -29,6 +22,7 @@ import {
   startAt,
   type BffOptions,
 } from './test/bff.ts'
+import { labelOf, textOf, tilesUnder } from './test/metrics.ts'
 
 beforeEach(() => startAt('#/'))
 
@@ -181,31 +175,20 @@ function usageRows(main: HTMLElement): HTMLElement[] {
     section.push(el as HTMLElement)
   }
   return section.flatMap((el) =>
-    el.matches('div.memory-row')
+    el.matches('div.memory-row, div.metric')
       ? [el]
-      : [...el.querySelectorAll<HTMLElement>('div.memory-row')],
+      : [...el.querySelectorAll<HTMLElement>('div.memory-row, div.metric')],
   )
 }
 
-const labelOf = (row: HTMLElement) => row.querySelector('p')?.textContent ?? ''
-const textOf = (row: HTMLElement) =>
-  row.querySelectorAll('p')[1]?.textContent ?? ''
 const meterOf = (row: HTMLElement) =>
   row.querySelector<HTMLElement>('[role="meter"]')
 
-/** A meter's accessible name, resolved the way NodeLive52 resolves it: the
- * aria-labelledby chain through the document. */
-function nameOf(el: HTMLElement): string {
-  const labelled = el.getAttribute('aria-labelledby')
-  if (labelled)
-    return labelled
-      .split(/\s+/)
-      .map((id) => document.getElementById(id)?.textContent ?? '')
-      .join(' ')
-      .replace(/\s+/g, ' ')
-      .trim()
-  return (el.getAttribute('aria-label') ?? '').trim()
-}
+/** The cards' Memory tiles, in page order (130 NC130.16). */
+const memoryTiles = () =>
+  [
+    ...screen.getByRole('main').querySelectorAll<HTMLElement>('div.metric'),
+  ].filter((t) => labelOf(t) === en('node-gpu-memory-label'))
 
 // ── NM.3: a card with a reason, in its block (the failure paths first) ───────
 
@@ -226,8 +209,8 @@ test('NM.3: a card whose driver reports no memory: its block opens with the Memo
   expect(dd!.querySelector('[role="meter"]'), 'no meter').toBeNull()
 })
 
-test('NM.3: any other or a missing reason reads the read-failed sentence in the block, no meter and no used figure', async () => {
-  const { main } = await open({
+test('NM.3 (130 NC130.19): any other or a missing memory reason reads the read-failed sentence on the Memory tile, with no used figure', async () => {
+  await open({
     metrics: sample({
       gpus: [
         { pci: PCI[0], totalMib: 32624, usedMib: 2210, reason: null },
@@ -236,18 +219,11 @@ test('NM.3: any other or a missing reason reads the read-failed sentence in the 
       ],
     }),
   })
-  for (const i of [1, 2]) {
-    const dd = memoryDD(blocks(main)[i]!)
-    expect(dd, `card ${i + 1}: a Memory row`).toBeTruthy()
-    expect(dd!.classList.contains('muted'), `card ${i + 1}: muted`).toBe(true)
-    expect(dd!.textContent, `card ${i + 1}: the failed sentence`).toBe(
-      en('node-gpu-memory-read-failed'),
-    )
-    expect(
-      dd!.querySelector('[role="meter"]'),
-      `card ${i + 1}: no meter`,
-    ).toBeNull()
-  }
+  expect(memoryTiles().map(textOf)).toEqual([
+    en('node-memory-used', '2210', '32624'),
+    en('node-gpu-memory-read-failed'),
+    en('node-gpu-memory-read-failed'),
+  ])
 })
 
 // ── NM.7: one sentence for a failed live read ────────────────────────────────
@@ -394,27 +370,20 @@ test('NM.5: a poll that turns the section live adds the Memory rows and drops th
     regionsOf().map((s) => s.textContent),
     'and announces nothing',
   ).toEqual(expect.not.arrayContaining([expect.stringMatching(/\S/)]))
-  expect(
-    blocks(main).filter((dl) => memoryDD(dl) !== undefined),
-    'the Memory rows are in the blocks',
-  ).toHaveLength(3)
+  expect(memoryTiles(), 'the Memory tiles are there').toHaveLength(3)
   expect(
     usageRows(main).map(labelOf),
     'the probe rows are gone, the CPU and RAM rows stay',
   ).toEqual([en('node-usage-cpu'), en('node-usage-ram')])
 })
 
-test('NM.5: a poll that turns the section back to the probe removes the Memory rows', async () => {
+test('NM.5: a poll that turns the section back to the probe removes the Memory tiles', async () => {
   const { main } = await open({
     metrics: seq(sample(), sample({ gpus: NO_READING })),
   })
-  expect(
-    blocks(main).filter((dl) => memoryDD(dl) !== undefined),
-    'live at arrival',
-  ).toHaveLength(3)
+  expect(memoryTiles(), 'live at arrival').toHaveLength(3)
   await step(5000)
-  for (const dl of blocks(main))
-    expect(memoryDD(dl), 'the Memory rows are gone').toBeUndefined()
+  expect(memoryTiles(), 'the Memory tiles are gone').toEqual([])
   expect(usageRows(main).map(labelOf)).toEqual([
     en('node-usage-cpu'),
     en('node-usage-ram'),
@@ -423,179 +392,36 @@ test('NM.5: a poll that turns the section back to the probe removes the Memory r
   ])
 })
 
-test('NM.5: a failed poll keeps the last Memory rows', async () => {
-  const { main } = await open({
+test('NM.5: a failed poll keeps the last Memory figures', async () => {
+  await open({
     metrics: seq(sample(), () => reply(500, { key: 'client-other', args: [] })),
   })
-  const first = memoryDD(blocks(main)[0]!)
-  expect(first, 'the last reading at arrival').toBeTruthy()
-  expect(first!.textContent).toContain('2210 MiB used of 32624 MiB')
+  const figure = () => textOf(memoryTiles()[0]!)
+  expect(figure(), 'the last reading at arrival').toBe(
+    en('node-memory-used', '2210', '32624'),
+  )
   await step(5000)
-  expect(
-    memoryDD(blocks(main)[0]!)?.textContent,
-    'the failed poll keeps it',
-  ).toContain('2210 MiB used of 32624 MiB')
-})
-
-// ── NM.2: a card with a reading, in its block ────────────────────────────────
-
-test('NM.2: a card with a reading: its block opens with the Memory term and one dd.memory-value holding the used text and a meter of the used share, named by the heading and the term', async () => {
-  const { main } = await open()
-  const dl = blocks(main)[1]!
-  expect(
-    dl.firstElementChild?.tagName,
-    'the Memory row is the first of the list',
-  ).toBe('DT')
-  expect((dl.firstElementChild?.textContent ?? '').trim(), 'the term').toBe(
-    en('node-gpu-memory-label'),
+  expect(figure(), 'the failed poll keeps it').toBe(
+    en('node-memory-used', '2210', '32624'),
   )
-  const dd = memoryDD(dl)
-  expect(dd, 'its value').toBeTruthy()
-  expect(dd!.classList.contains('memory-value'), 'the dd class').toBe(true)
-  expect(
-    [...dd!.querySelectorAll('p')].map((p) => p.textContent),
-    'one p with the used text',
-  ).toEqual(['30100 MiB used of 32624 MiB'])
-  const meter = dd!.querySelector('[role="meter"]')
-  expect(meter, 'then a meter').toBeTruthy()
-  expect(
-    dd!.querySelector('p')!.compareDocumentPosition(meter!) &
-      Node.DOCUMENT_POSITION_FOLLOWING,
-    'the meter follows the text',
-  ).toBeTruthy()
-  const h3 = dl.previousElementSibling as HTMLElement
-  expect(h3.id, 'the heading has an id').toBeTruthy()
-  expect(
-    meter!.getAttribute('aria-labelledby'),
-    'the heading and the term name it',
-  ).toBe(`${h3.id} ${dd!.previousElementSibling!.id}`)
-  expect(meter!.getAttribute('aria-valuemin')).toBe('0')
-  expect(meter!.getAttribute('aria-valuemax')).toBe('32624')
-  expect(meter!.getAttribute('aria-valuenow')).toBe('30100')
-  expect(meter!.getAttribute('aria-valuetext')).toBe(
-    '30100 MiB used of 32624 MiB',
-  )
-  expect(
-    parseFloat((meter!.firstElementChild as HTMLElement).style.width),
-    'the fill is the used share, 92.3 %',
-  ).toBeCloseTo((30100 / 32624) * 100, 1)
 })
 
-test('NM.2: used above the total reads the total at a full meter, and a total of 0 reads 0 with an empty fill', async () => {
-  const { main } = await open({
-    metrics: sample({
-      gpus: [
-        { pci: PCI[0], totalMib: 32624, usedMib: 2210, reason: null },
-        { pci: PCI[1], totalMib: 32624, usedMib: 40000, reason: null },
-        { pci: PCI[2], totalMib: 0, usedMib: 0, reason: null },
-      ],
-    }),
-  })
-  const over = memoryDD(blocks(main)[1]!)
-  expect(over, 'the over-usage card holds a Memory row').toBeTruthy()
-  expect(over!.textContent).toContain('32624 MiB used of 32624 MiB')
-  expect(
-    over!.querySelector('[role="meter"]')?.getAttribute('aria-valuenow'),
-    'held at the total',
-  ).toBe('32624')
-  const empty = memoryDD(blocks(main)[2]!)
-  expect(empty, 'the zero-total card holds a Memory row').toBeTruthy()
-  expect(empty!.textContent).toContain('0 MiB used of 0 MiB')
-  expect(
-    empty!.querySelector('[role="meter"]')?.getAttribute('aria-valuenow'),
-  ).toBe('0')
-  expect(
-    empty
-      ?.querySelector('[role="meter"]')
-      ?.firstElementChild?.getAttribute('style') ?? '',
-    'no NaN in the fill',
-  ).not.toContain('NaN')
-})
-
-test('NM.2: Vendor, PCI address, Driver and Vulkan driver follow the Memory row as today', async () => {
-  const { main } = await open()
-  const dl = blocks(main)[0]!
-  const terms = [...dl.querySelectorAll('dt')].map((dt) =>
-    (dt.textContent ?? '').trim(),
-  )
-  expect(terms).toEqual([
-    en('node-gpu-memory-label'),
-    en('node-gpu-vendor'),
-    en('node-gpu-pci'),
-    en('node-gpu-driver'),
-    en('node-gpu-vulkan'),
-  ])
-})
-
-// ── NM.4: what stays in Usage in live mode ───────────────────────────────────
-
-test('NM.4: a card whose PCI matches no node row stays a Usage row labelled "GPU at {pci}", with the used text and a meter', async () => {
-  const { main } = await open({
-    metrics: sample({
-      gpus: [
-        { pci: PCI[0], totalMib: 32624, usedMib: 2210, reason: null },
-        { pci: '0000:ff:00.0', totalMib: 10, usedMib: 1, reason: null },
-      ],
-    }),
-  })
-  const rows = usageRows(main).filter((r) => labelOf(r).startsWith('GPU at '))
-  expect(rows, 'one unmatched row').toHaveLength(1)
-  expect(labelOf(rows[0]!)).toBe(en('node-usage-gpu-pci', '0000:ff:00.0'))
-  expect(textOf(rows[0]!)).toBe('1 MiB used of 10 MiB')
-  const meter = meterOf(rows[0]!)
-  expect(meter, 'its meter').toBeTruthy()
-  expect(meter!.getAttribute('aria-valuetext')).toBe('1 MiB used of 10 MiB')
-  expect(
-    blocks(main).filter((dl) => memoryDD(dl) !== undefined),
-    'the matched card is in its block alone',
-  ).toHaveLength(1)
-})
-
-test('NM.4: every card stays a Usage row when the node reply has no gpus', async () => {
-  const { main } = await open({
-    node: {
-      ...HOST,
-      gpus: null,
-      nodeInfo: { key: 'client-unavailable', args: [] },
-    },
-  })
-  expect(usageRows(main).map(labelOf)).toEqual([
-    en('node-usage-cpu'),
-    en('node-usage-ram'),
-    ...PCI.map((pci) => en('node-usage-gpu-pci', pci)),
-  ])
-  for (const row of usageRows(main).slice(2)) {
-    expect(textOf(row)).toContain('MiB used of')
-    expect(meterOf(row), 'each keeps its meter').toBeTruthy()
-  }
-})
-
-test('NM.4: a node row with no card in the sample gets no Memory row', async () => {
-  const { main } = await open({
+test('NM.4 (130 NC130.16): a node row with no card in the sample gets no tile', async () => {
+  await open({
     metrics: sample({
       gpus: [{ pci: PCI[1], totalMib: 32624, usedMib: 30100, reason: null }],
     }),
   })
-  const on = blocks(main)
-  expect(on).toHaveLength(3)
-  expect(memoryDD(on[0]!), 'no card, no Memory row').toBeUndefined()
-  expect(memoryDD(on[1]!), 'the one card').toBeTruthy()
-  expect(memoryDD(on[2]!), 'no card, no Memory row').toBeUndefined()
+  const under = (heading: string) =>
+    tilesUnder(screen.getByRole('main'), heading).length
+  expect([
+    under(en('node-gpu-title', '1', R9700)),
+    under(en('node-gpu-title', '2', R9700)),
+    under(en('node-gpu-title', '3', IGPU)),
+  ]).toEqual([0, 2, 0])
 })
 
 // ── NM.6: used of total on every memory bar ──────────────────────────────────
-
-test('NM.6: the RAM row reads used of total, and its meter carries the same text as its value text', async () => {
-  const { main } = await open()
-  const row = usageRows(main).find((r) =>
-    labelOf(r).includes(en('node-usage-ram')),
-  )
-  expect(row, 'the RAM row').toBeTruthy()
-  expect(textOf(row!)).toBe('21000 MiB used of 65536 MiB')
-  expect(meterOf(row!)!.getAttribute('aria-valuetext')).toBe(
-    '21000 MiB used of 65536 MiB',
-  )
-})
 
 test('NM.6: the probe rows read used of total, the used the total minus the free clamped, with the same text as the value text', async () => {
   const { main } = await open({ metrics: sample({ gpus: NO_READING }) })
@@ -613,93 +439,11 @@ test('NM.6: the probe rows read used of total, the used the total minus the free
   )
 })
 
-test('NM.6: the CPU row is unchanged', async () => {
-  const { main } = await open()
-  const row = usageRows(main).find((r) =>
-    labelOf(r).includes(en('node-usage-cpu')),
-  )
-  expect(textOf(row!)).toBe('25 % busy')
-  expect(meterOf(row!)!.getAttribute('aria-valuetext')).toBe('25 % busy')
-})
-
 // ── NM.1: the order ──────────────────────────────────────────────────────────
-
-test('NM.1: the h2s come in the order Usage, GPUs, history, Hugging Face, Engines', async () => {
-  const { main } = await open()
-  const heads = [...main.querySelectorAll('h2')].map((h) =>
-    (h.textContent ?? '').trim(),
-  )
-  expect(heads).toEqual([
-    en('node-usage-title'),
-    en('node-gpus'),
-    en('node-history-title'),
-    en('hf-title'),
-    en('node-engines'),
-  ])
-})
 
 // ── NM.9: keyboard and screen reader ─────────────────────────────────────────
 
-test('NM.9: each block meter is named "GPU n: name Memory" and carries the visible text as its value', async () => {
-  const { main } = await open()
-  const names = [
-    `${en('node-gpu-title', '1', R9700)} ${en('node-gpu-memory-label')}`,
-    `${en('node-gpu-title', '2', R9700)} ${en('node-gpu-memory-label')}`,
-    `${en('node-gpu-title', '3', IGPU)} ${en('node-gpu-memory-label')}`,
-  ]
-  const meters = blocks(main).flatMap((dl) => [
-    ...dl.querySelectorAll<HTMLElement>('[role="meter"]'),
-  ])
-  expect(meters.map(nameOf), 'the block meters, in order').toEqual(names)
-  for (const meter of meters) {
-    const dd = meter.closest('dd')!
-    expect(
-      meter.getAttribute('aria-valuetext'),
-      'the value text is the visible text',
-    ).toBe(dd.querySelector('p')!.textContent)
-  }
-})
-
-test('NM.9: the Memory rows add no focusable element to the blocks', async () => {
-  const { main } = await open()
-  for (const dl of blocks(main))
-    expect(
-      dl.querySelectorAll(
-        'a, button, input, select, textarea, summary, [tabindex]:not([tabindex="-1"])',
-      ),
-      'no focusable in a block',
-    ).toHaveLength(0)
-})
-
 // ── NM.11: the copy ──────────────────────────────────────────────────────────
-
-test("NM.11: the copy writes each block's Memory row before its Vendor row, in the used words, and no free figure anywhere", async () => {
-  const writeText = vi.fn<(text: string) => Promise<void>>(() =>
-    Promise.resolve(),
-  )
-  Object.defineProperty(navigator, 'clipboard', {
-    value: { writeText },
-    configurable: true,
-  })
-  const { main } = await open()
-  fireEvent.click(within(main).getByRole('button', { name: en('page-copy') }))
-  await settle(3)
-  expect(writeText).toHaveBeenCalledTimes(1)
-  const lines = writeText.mock.calls[0]![0].split('\n')
-  const rows = [
-    ['2210 MiB used of 32624 MiB', 'AMD'],
-    ['30100 MiB used of 32624 MiB', 'AMD'],
-    ['391 MiB used of 2048 MiB', 'AMD'],
-  ] as const
-  for (const [text, vendor] of rows) {
-    const at = lines.indexOf(`${en('node-gpu-memory-label')}: ${text}`)
-    expect(at, `the Memory line of ${text}`).toBeGreaterThanOrEqual(0)
-    expect(lines[at + 1], 'right before its Vendor').toBe(
-      `${en('node-gpu-vendor')}: ${vendor}`,
-    )
-  }
-  expect(lines.join('\n'), 'no free figure').not.toContain('free of')
-})
 
 // ── NM.8: the strings ────────────────────────────────────────────────────────
 

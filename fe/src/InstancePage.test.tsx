@@ -1163,9 +1163,8 @@ const TAB_PATH_INSTANCE = [
   en('instance-profile-switch-label'),
   en('instance-profile-switch'),
   en('instance-profile-open'),
-  // 127 GW10.5: the About of the On request section, between the two (the
-  // fixture's row carries no mark, so it has no control: GW10.6).
-  `${en('field-about')} ${en('on-request-title')}`,
+  // 127 GW10.27: the On request section between the two adds no stop (the
+  // fixture's row carries no mark, so it has neither control nor About: GW10.6).
   // 26.14, 66c: the Address section, the page's last: the Bind choice, the
   // Port group's Dynamic box and input, then Save address. The helper lists
   // both radios of the choice (it does not model the browser's one stop per

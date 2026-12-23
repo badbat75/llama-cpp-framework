@@ -123,6 +123,9 @@ Open work, by area (each small; take them as one slice per area, a designer brie
 - **BL leftovers**: BL3d and BLs6 are Windows only, type-checked, a Stop during the up-to-30 s wait is refused (worth a line in the docs), checked only on a real machine (`installer/TEST-PLAN.md`).
 - **Devices (DV)**: DV1 seen live 2026-12-23 for a model's own pin (no server profile sets `Devices` here, so its bound was not); the write-time startup count in `pai server set` counts the pool on every backend, macOS-specific only in consequence.
 - **Failed starts (BLs)**: BLs1 seen live 2026-12-23 (a held port reads `failed` after 2.1 s, with the reason). `pai` now says starting, and `pai instance list` shows each instance's state.
+- **Metric window** (built 2026-12-23; the designer's advice): at 320 px the axis labels above and below the plot, and the strip's
+  warning icon on one line with its text (`.logs-strip`, shared with the log window); at 1 h and 4 h the axis with times only; one order
+  for the Live updates switch and its label, on the page and in the window.
 
 Done when each category's keys are read and saved from its page, each save checked as `pai` checks it, and the web UI's own move ends on the new address.
 
@@ -567,23 +570,15 @@ for that metric with the history of its use.
   The page shows a RAM temperature only where the kernel gives one.
 - Designed: ARCHITECTURE.md "GPU use, temperatures and the 5-minute charts", slices GM1 to GM4; the page's brief:
   `fe/briefs/130-node-live-charts.md`. GM1 to GM4 done (GM4,
-  2026-12-23: 72.41 t/s without the sampling, 72.40 with it). Left: the brief's slices A and B.
+  2026-12-23: 72.41 t/s without the sampling, 72.40 with it), the brief's slices A and B too. Left before the release: NC130.29 and
+  .30 (a chart's frame that shows it can be clicked, a row's two charts aligned).
 - Uses the log windows' `WindowLink` (brief 129).
 - Done when: the page shows the four live charts and the temperatures the machine can read, no history; a click opens the metric's
   window with its history; the speed of a generation is the same with and without the sampling.
 
-### 48. An About on Start on request and on Takes turns with (user, 2026-12-23)
-
-Covers: the web UI's On request section (brief 127). The user could not tell how "Takes turns with" works: each of the two fields gets
-its own About. Before the release 2.99.8.
-
-- With Start on request off no new turn can be ticked, and a line says why (user, 2026-12-23: turns make no sense without it); saved
-  turns stay, since they keep a request from starting an instance that does not fit beside this one.
-- Done when: the two fields' own texts explain them without the section's title, and the rule above holds on the page.
-
 ### 47. Release 2.99.8 (user, 2026-12-23)
 
-The user's go-ahead of 2026-12-23 covers preparing it and publishing it on GitHub, tag included, once steps 46 and 48 are closed.
+The user's go-ahead of 2026-12-23 covers preparing it and publishing it on GitHub, tag included, once step 46 is closed.
 
 - With the `release` skill; `xtask test` first, once, on a clean main. Only engine versions that work on this node go in it.
 - Done when: the release 2.99.8 is on GitHub with its packages, and this node runs it.

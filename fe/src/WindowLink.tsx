@@ -18,7 +18,7 @@ export function WindowLink({
   href: string
   /** The window's name: one window a name. */
   target: string
-  icon: IconName
+  icon?: IconName
   className?: string
   children: ReactNode
 }) {
@@ -32,7 +32,7 @@ export function WindowLink({
   }
   return (
     <a className={className} href={href} target={target} onClick={open}>
-      <Icon name={icon} />
+      {icon !== undefined && <Icon name={icon} />}
       {children}{' '}
       <span className="visually-hidden">{t('logs-opens-window')}</span>
       <Icon name="external-link" />

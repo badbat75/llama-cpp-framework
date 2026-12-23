@@ -1027,6 +1027,8 @@ test('section 4 (1.4.12): every fixed height is a box without text, and the cont
     '.logs-box',
     // Brief 71 LG.25: the same scroll box, shorter while Jump shows under it.
     '.logs-box:has(+ button)',
+    // Brief 130 NC130.17: a tile's drawing, an aria-hidden svg 3rem high.
+    '.metric-plot',
     // Brief 70 MT.19: the node history's chart is an svg drawn at a fixed height.
     '.node-history-plot > svg',
   ]

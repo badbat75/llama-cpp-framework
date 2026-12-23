@@ -10,9 +10,6 @@ import { describe, expect, test } from 'vitest'
 const uxDir = join(import.meta.dirname, '..', 'ux')
 const stub = readFileSync(join(uxDir, 'stub.py'), 'utf8')
 const check = readFileSync(join(uxDir, 'check.js'), 'utf8')
-const en = JSON.parse(
-  readFileSync(join(import.meta.dirname, 'strings', 'en_US.json'), 'utf8'),
-) as Record<string, string>
 
 /** The state of check.js named `name`, from its `name:` to its closing brace. */
 function state(name: string): string {
@@ -84,67 +81,12 @@ describe('70 MT.27: fe/ux/stub.py /api/node/metrics/history', () => {
 })
 
 describe('70 MT.27: fe/ux/check.js states', () => {
-  const cases: [string, string][] = [
-    ['node-history', 'history=ok'],
-    ['node-history-empty', 'history=empty'],
-    ['node-history-failed', 'history=failed'],
-    ['node-history-figures', 'history=ok'],
-  ]
-  for (const [name, setting] of cases) {
-    test(`${name}: hash #/node, set ${setting}, admin session`, () => {
-      const s = state(name)
-      expect(s).toContain("hash: '#/node'")
-      expect(s).toMatch(/set: '[^']*session=admin/)
-      expect(s).toMatch(new RegExp(`set: '[^']*${setting}`))
-      expect(s, 'it expects something').toMatch(/expect: \[/)
-    })
-  }
-
-  test('the history states run on node=live, so the cards have series', () => {
-    for (const n of [
-      'node-history',
-      'node-history-empty',
-      'node-history-failed',
-      'node-history-figures',
-    ])
-      expect(state(n), n).toMatch(/set: '[^']*node=live/)
-  })
-
   test('node-usage-unavailable sets metrics=down&history=down&probe=node', () => {
     const s = state('node-usage-unavailable')
     expect(s).toContain("hash: '#/node'")
     expect(s).toMatch(/set: '[^']*metrics=down/)
     expect(s).toMatch(/set: '[^']*history=down/)
     expect(s).toMatch(/set: '[^']*probe=node/)
-  })
-
-  test('each history state expects its text from en_US.json', () => {
-    expect(state('node-history')).toContain("S['node-history-title']")
-    expect(state('node-history-empty')).toContain("S['node-history-empty']")
-    expect(state('node-history-failed')).toContain("S['node-history-failed']")
-    expect(state('node-history-figures')).toContain("S['node-history-figures']")
-  })
-
-  test('node-history expects a chart per series (h3 of the CPU) and the summary', () => {
-    const s = state('node-history')
-    expect(s).toContain("S['node-usage-cpu']")
-  })
-
-  test('node-history-figures opens the CPU Figures details by a click', () => {
-    const s = state('node-history-figures')
-    expect(s).toMatch(/open:\s*\{[^}]*click:[^}]*(details|summary)/s)
-    expect(s, 'the table shows once open').toMatch(/table/)
-  })
-
-  test('the keys the states name exist in en_US.json', () => {
-    for (const k of [
-      'node-history-title',
-      'node-history-empty',
-      'node-history-failed',
-      'node-history-figures',
-      'node-usage-cpu',
-    ])
-      expect(en[k], k).toBeTruthy()
   })
 
   test('the reset query of load() puts history=ok back for the next state', () => {

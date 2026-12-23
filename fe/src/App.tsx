@@ -34,6 +34,7 @@ import {
   useInstanceNames,
 } from './Instances.tsx'
 import LogScreen from './LogScreen.tsx'
+import MetricScreen from './MetricScreen.tsx'
 import { Mark } from './Mark.tsx'
 import ModelProfiles, { type Sort } from './ModelProfiles.tsx'
 import NotFound from './NotFound.tsx'
@@ -208,19 +209,23 @@ export default function App() {
   // the bar moves.
   const at = session && hash === '#/sign-in' ? '#/' : hash
   const route = parseRoute(at)
-  // A log's window (129 LW129.8): main with the log and nothing else, so the
-  // shell's own reads are not made. Signed out it is the usual sign-in page.
-  const logWindow = route.page === 'logs' && session !== null && moved === null
+  // A log's window (129 LW129.8) and a metric's (130 NC130.2): main with it and
+  // nothing else, so the shell's own reads are not made. Signed out it is the
+  // usual sign-in page.
+  const ownWindow =
+    (route.page === 'logs' || route.page === 'metric') &&
+    session !== null &&
+    moved === null
   // The names of the profiles the lists show (28 V2a.1): read at sign-in and on
   // each page change. The moved web UI sends no request any more (brief 57
   // WA.8), so the read stops with the moved state.
   const names = useNamesStore(
-    session !== null && session !== undefined && moved === null && !logWindow,
+    session !== null && session !== undefined && moved === null && !ownWindow,
     at,
   )
   // The engines the node runs (brief 98.1): read at sign-in, and by Read again.
   const engines = useEnginesStore(
-    session !== null && session !== undefined && moved === null && !logWindow,
+    session !== null && session !== undefined && moved === null && !ownWindow,
   )
 
   // The address in the bar when the app opens: an old bookmark is rewritten
@@ -281,7 +286,7 @@ export default function App() {
       hostSeen.current = null
       return
     }
-    if (logWindow || hostSeen.current === user) return
+    if (ownWindow || hostSeen.current === user) return
     hostSeen.current = user
     readVersionInfo().then(({ info }) => {
       if (hostNow.current !== user) return
@@ -289,7 +294,7 @@ export default function App() {
         info === null || info.name === null ? null : { user, name: info.name },
       )
     })
-  }, [session, logWindow])
+  }, [session, ownWindow])
   const host = hostFor && session?.user === hostFor.user ? hostFor.name : null
 
   /**
@@ -319,13 +324,13 @@ export default function App() {
       gatewaySeen.current = null
       return
     }
-    if (logWindow || gatewaySeen.current === user) return
+    if (ownWindow || gatewaySeen.current === user) return
     gatewaySeen.current = user
     readGatewayInstalled().then((show) => {
       if (gatewayNow.current !== user) return
       setGatewayFor({ user, show })
     })
-  }, [session, logWindow])
+  }, [session, ownWindow])
   // The entry is in the nav once the read answered for the session on screen:
   // absent while the read is pending, and when it answered installed false.
   // The answer as a page reads it (brief 127, the instance page's requests):
@@ -612,9 +617,9 @@ export default function App() {
 
   return (
     <FocusRequest.Provider value={focus}>
-      {/* A log's window has no shell (129 LW129.8): only main, the same
+      {/* A window of its own has no shell (129 LW129.8): only main, the same
           node as in the shell, so a session's end keeps it. */}
-      {!logWindow && (
+      {!ownWindow && (
         <>
           <a
             className="skip-link"
@@ -663,7 +668,7 @@ export default function App() {
       <div className="layout">
         {/* The moved web UI (brief 57 WA.7): the nav is gone, main spans the
             row as when signed out (.layout > main:only-child). */}
-        {session && moved === null && !logWindow && (
+        {session && moved === null && !ownWindow && (
           <nav
             id="nav"
             className={menuOpen ? 'nav open' : 'nav'}
@@ -1234,6 +1239,15 @@ function Page({
       <LogScreen
         log={route.log}
         store={store}
+        onSignedOut={onSignedOut}
+        onRenewed={onRenewed}
+      />
+    )
+  }
+  if (route.page === 'metric') {
+    return (
+      <MetricScreen
+        metric={route.metric}
         onSignedOut={onSignedOut}
         onRenewed={onRenewed}
       />
