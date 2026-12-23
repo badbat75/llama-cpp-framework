@@ -455,6 +455,7 @@ Waiting for a start, a measurement or upstream:
   stop here or look for the cause (`patches/llama.cpp/README.md`, `next/0009`).
 - **At the next llama.cpp release, patch 0006 needs one context line refreshed** (`hparams.n_embd_out()` is `n_embd_nextn()` upstream, seen at
   b13550 on 2026-12-23): it was left out of this node's `+pai5+b13550` build for that (user), and is back, refreshed, in `+pai6+b13550`.
+- Settled (user, 2026-12-23): Strata's engine package stays one per backend, never split by model shape or number of cards.
 - **At the next llama.cpp or Strata release, first the newest SDKs** (user, 2026-12-23; not in 2.99.8): seen that day CUDA 13.5.1 (here
   13.5.0), NCCL 2.32.7 (2.32.6), Vulkan SDK 1.4.370.0 (1.4.363.1); ROCm 10.2.0 is the newest. Look again then: `xtask prereq`, `xtask
   configure`, rebuild, and a run on the GPUs before the packages go out.
