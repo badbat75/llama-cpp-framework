@@ -174,7 +174,8 @@ pub struct ListenValue {
 }
 
 /// `pai node set gateway`'s value (GQ4, GW5c, GQ7b): the gateway's address,
-/// its five figures, the keepalive switch and its three figures. Each flag is
+/// its five figures, the keepalive switch, its three figures and the switching
+/// figures. Each flag is
 /// one member of the value the write sends; the flags
 /// left out are left out of the value, so the file's lines stay.
 #[derive(Args, Debug, Default)]
@@ -238,6 +239,96 @@ pub struct GatewayValue {
     /// `default`.
     #[arg(long, value_parser = figure_flag)]
     pub keepalive_count: Option<FigureFlag>,
+    #[command(flatten)]
+    pub switch: SwitchFlags,
+}
+
+/// The nine switching figures' flags, in the order of
+/// [`SWITCH_KEYS`](pai_core::gateway_cfg::SWITCH_KEYS): each its long name,
+/// its help and the key of its `node show` line.
+const SWITCH_FLAGS: [(&str, &str, &str); 9] = [
+    (
+        "switch-stay",
+        "Seconds a started engine runs before a switch may stop it",
+        "node-show-gateway-switch-stay",
+    ),
+    (
+        "switch-idle",
+        "Seconds an engine must have had no work before a switch",
+        "node-show-gateway-switch-idle",
+    ),
+    (
+        "switch-cooling",
+        "Seconds before a target that failed is tried again",
+        "node-show-gateway-switch-cooling",
+    ),
+    (
+        "switch-close",
+        "Seconds of the close that confirms an engine is idle",
+        "node-show-gateway-switch-close",
+    ),
+    (
+        "switch-stop",
+        "Seconds to wait for the engines to stop",
+        "node-show-gateway-switch-stop",
+    ),
+    (
+        "switch-start",
+        "Seconds to wait for the target to be ready",
+        "node-show-gateway-switch-start",
+    ),
+    (
+        "switch-wait",
+        "Seconds a request is held at most",
+        "node-show-gateway-switch-wait",
+    ),
+    (
+        "switch-held",
+        "Requests that may be held without a place",
+        "node-show-gateway-switch-held",
+    ),
+    (
+        "switch-retry-after",
+        "Seconds of the Retry-After of a switching refusal",
+        "node-show-gateway-switch-retry-after",
+    ),
+];
+
+/// The switching figures given, in the order of [`SWITCH_FLAGS`]; built from
+/// that table, so no flag is written out.
+#[derive(Debug, Default)]
+pub struct SwitchFlags([Option<FigureFlag>; 9]);
+
+impl clap::Args for SwitchFlags {
+    fn augment_args(cmd: clap::Command) -> clap::Command {
+        SWITCH_FLAGS.iter().fold(cmd, |cmd, &(name, help, _)| {
+            cmd.arg(
+                clap::Arg::new(name)
+                    .long(name)
+                    .value_name("N")
+                    .help(format!("{help}: a whole number, or `default`"))
+                    .value_parser(figure_flag)
+                    .group("form"),
+            )
+        })
+    }
+
+    fn augment_args_for_update(cmd: clap::Command) -> clap::Command {
+        Self::augment_args(cmd)
+    }
+}
+
+impl clap::FromArgMatches for SwitchFlags {
+    fn from_arg_matches(matches: &clap::ArgMatches) -> Result<Self, clap::Error> {
+        Ok(Self(
+            SWITCH_FLAGS.map(|(name, ..)| matches.get_one(name).copied()),
+        ))
+    }
+
+    fn update_from_arg_matches(&mut self, matches: &clap::ArgMatches) -> Result<(), clap::Error> {
+        *self = Self::from_arg_matches(matches)?;
+        Ok(())
+    }
 }
 
 /// One of the gateway's figures as `pai node set gateway` takes it (GQ4): a
@@ -1307,6 +1398,17 @@ fn run_node_show(b: &server_control::Backend) -> Result<()> {
                 &[&figures.keepalive_count.effective]
             )
         );
+        // The switching figures, each with its default.
+        for ((.., line), (key, figure)) in SWITCH_FLAGS.iter().zip(
+            pai_core::gateway_cfg::SWITCH_KEYS
+                .iter()
+                .zip(&figures.switch),
+        ) {
+            println!(
+                "{}",
+                strings::fill(line, &[&figure.effective, &key.default])
+            );
+        }
     }
     Ok(())
 }
@@ -1448,7 +1550,7 @@ fn write_gateway(
 /// The `gateway` value the write sends (GQ4, GW5c, GQ7b): one JSON text, the
 /// members in the order bind, port, inFlight, queueLength, queueWait,
 /// bodySize, affinityTtl, keepalive, keepaliveIdle, keepaliveInterval,
-/// keepaliveCount, only the flags given, a figure's `default` as `null` and
+/// keepaliveCount, then the switching figures, only the flags given, a figure's `default` as `null` and
 /// the switch's `default` as `null` (no
 /// serde_json in this crate:
 /// the text is built by hand as the bind form builds it, the bind text
@@ -1494,13 +1596,17 @@ fn gateway_value(a: &GatewayValue) -> String {
     ] {
         figure(&mut members, name, flag);
     }
+    for (key, flag) in pai_core::gateway_cfg::SWITCH_KEYS.iter().zip(a.switch.0) {
+        figure(&mut members, key.member, flag);
+    }
     format!("{{{}}}", members.join(","))
 }
 
 /// Whether the flags given change anything the CLI can see (GQ4b), so the
 /// write restarts an active gateway: each figure against the `gateway` row's
 /// saved `value` ([`figure_changed`]), the switch against the row's saved
-/// boolean ([`switch_changed`]), the address against the
+/// boolean ([`switch_changed`]), the switching figures never (the gateway takes
+/// them without a restart), the address against the
 /// `gateway.listen` row's saved `bind` and `port`, a row with none counting as
 /// a change (as the BL5s web.listen moved check reads it). The value is sent
 /// in every case; the manager judges it.

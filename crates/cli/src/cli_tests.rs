@@ -11772,3 +11772,192 @@ fn st2_pai_node_show_prints_the_session_idle() {
     );
     assert!(stdout.contains("web.session-idle  45"), "ST2: {stdout}");
 }
+
+// ── SW5: the switching figures on the command line (ARCHITECTURE.md "The
+// switching figures as settings").
+
+/// Flag, member of the `gateway` value, the label `node show` prints (the web
+/// UI's, brief 133), an effective value that does not contain the default, and
+/// the default; all figures in the key's own unit.
+const SW5: [(&str, &str, &str, u32, u32); 9] = [
+    (
+        "--switch-stay",
+        "switchStay",
+        "Minimum running time",
+        77,
+        120,
+    ),
+    (
+        "--switch-idle",
+        "switchIdle",
+        "Quiet time after the last answer",
+        41,
+        0,
+    ),
+    (
+        "--switch-cooling",
+        "switchCooling",
+        "Pause after a failed start",
+        777,
+        600,
+    ),
+    (
+        "--switch-close",
+        "switchClose",
+        "Last check before a stop",
+        9,
+        5,
+    ),
+    (
+        "--switch-stop",
+        "switchStop",
+        "Time limit to stop",
+        499,
+        340,
+    ),
+    (
+        "--switch-start",
+        "switchStart",
+        "Time limit to start",
+        88,
+        670,
+    ),
+    (
+        "--switch-wait",
+        "switchWait",
+        "Longest wait for an instance",
+        955,
+        900,
+    ),
+    (
+        "--switch-held",
+        "switchHeld",
+        "Requests waiting for an instance",
+        99,
+        16,
+    ),
+    (
+        "--switch-retry-after",
+        "switchRetryAfter",
+        "Retry advice to clients",
+        44,
+        30,
+    ),
+];
+
+/// SW5: each of the nine flags sends its one member, `default` as `null`; a
+/// text that is no number is refused with nothing written.
+#[test]
+fn sw5_each_flag_sends_its_member_and_refuses_a_non_number() {
+    for (flag, member, ..) in SW5 {
+        let base = ["node", "set", "gateway", flag];
+        for (given, sent) in [("61", "61"), ("default", "null")] {
+            let args = [&base[..], &[given]].concat();
+            assert_eq!(
+                gq4_write(&args),
+                format!("gateway|{{\"{member}\":{sent}}}|gq4-rev"),
+                "SW5: {flag} {given}"
+            );
+        }
+        let args = [&["pai"][..], &base[..], &["many"]].concat();
+        assert!(
+            Cli::try_parse_from(args).is_err(),
+            "SW5: {flag} many is a usage error"
+        );
+    }
+}
+
+/// SW5: the manager's refusal of a switching figure prints its text, naming
+/// the field.
+#[test]
+fn sw5_a_refused_figure_names_the_field() {
+    let mut fake = NodeSettingsFake::new(gq4_reply());
+    fake.refuse = Some(pai_core::client::ClientError::Invalid(
+        pai_core::checks::Refusal {
+            key: "gateway-switch-invalid",
+            values: pai_core::gateway_cfg::SWITCH_KEYS[0].refusal_values("90000"),
+        },
+    ));
+    let err = ns4b_run(fake, &["node", "set", "gateway", "--switch-stay", "90000"])
+        .expect_err("SW5: a refused figure fails the command");
+    let text = format!("{err:#}");
+    assert!(
+        text.contains("switchStay"),
+        "SW5: names the field: {text:?}"
+    );
+    assert!(text.contains("90000"), "SW5: names the value: {text:?}");
+    assert!(
+        !text.contains("gateway-switch-invalid"),
+        "SW5: not the bare key: {text:?}"
+    );
+}
+
+/// SW5: switching figures alone print no restart line on an active gateway;
+/// with another figure changed beside them, it prints.
+#[test]
+fn sw5_the_restart_line_is_not_printed_for_switching_figures_alone() {
+    const PATH: &str =
+        "cli::tests::sw5_the_restart_line_is_not_printed_for_switching_figures_alone";
+    let run = |args: Vec<&'static str>| {
+        move |g| {
+            let mut reply = gq4_reply();
+            reply.gateway = g;
+            ns4b_run(NodeSettingsFake::new(reply), &args).expect("SW5: the write answers ok");
+        }
+    };
+    let mut alone = vec!["node", "set", "gateway"];
+    for (flag, ..) in SW5 {
+        alone.extend([flag, "61"]);
+    }
+    let mut mixed = alone.clone();
+    mixed.extend(["--in-flight", "8"]);
+    // Two cases, so each body's output is read apart; both gateways active.
+    if let Some(out) = nk3_stdout(PATH, "loopback", true, run(alone)) {
+        assert!(!out.contains(GQ4_RESTARTED), "SW5: no restart: {out}");
+    }
+    if let Some(out) = nk3_stdout(PATH, "no", true, run(mixed)) {
+        assert!(out.contains(GQ4_RESTARTED), "SW5: restarts: {out}");
+    }
+}
+
+/// SW5: `node show` prints each switching figure, its value in use and its
+/// default, on one line.
+#[test]
+fn sw5_node_show_prints_each_figure_with_its_default() {
+    const PATH: &str = "cli::tests::sw5_node_show_prints_each_figure_with_its_default";
+    let run = |g| {
+        let mut reply = gq4_reply();
+        reply.gateway = g;
+        let row = reply.gateway_row.as_mut().expect("the gateway row");
+        for (key, figure) in pai_core::gateway_cfg::SWITCH_KEYS
+            .iter()
+            .zip(row.switch.iter_mut())
+        {
+            let (.., value, default) = SW5
+                .into_iter()
+                .find(|case| case.1 == key.member)
+                .expect("a case for each key");
+            assert_eq!(default, key.default, "SW5: the table's default");
+            figure.value = Some(value.to_string());
+            figure.effective = value;
+        }
+        ns4b_run(NodeSettingsFake::new(reply), &["node", "show"]).expect("SW5: show answers");
+    };
+    if let Some(out) = nk3_stdout(PATH, "no", false, run) {
+        for (_, _, label, value, default) in SW5 {
+            let line = out
+                .lines()
+                .find(|l| l.contains(label))
+                .unwrap_or_else(|| panic!("SW5: a line labelled {label:?}: {out}"));
+            let numbers: Vec<&str> = line
+                .split(|c: char| !c.is_ascii_digit())
+                .filter(|n| !n.is_empty())
+                .collect();
+            assert_eq!(
+                numbers,
+                [value.to_string(), default.to_string()],
+                "SW5: {label:?} shows the value in use, then the default: {line:?}"
+            );
+        }
+    }
+}

@@ -942,6 +942,17 @@ node-show-gateway-keepalive-idle = "Keepalive idle: {0} s"
 node-show-gateway-keepalive-interval = "Keepalive interval: {0} s"
 # `pai node show`'s keepalive probe count line (GQ7b); {0} is the count.
 node-show-gateway-keepalive-count = "Keepalive count: {0}"
+# `pai node show`'s switching lines: {0} is the figure in use, {1} its
+# default, both in seconds but for the held line, which counts requests.
+node-show-gateway-switch-stay = "Minimum running time: {0} s (default {1} s)"
+node-show-gateway-switch-idle = "Quiet time after the last answer: {0} s (default {1} s)"
+node-show-gateway-switch-cooling = "Pause after a failed start: {0} s (default {1} s)"
+node-show-gateway-switch-close = "Last check before a stop: {0} s (default {1} s)"
+node-show-gateway-switch-stop = "Time limit to stop: {0} s (default {1} s)"
+node-show-gateway-switch-start = "Time limit to start: {0} s (default {1} s)"
+node-show-gateway-switch-wait = "Longest wait for an instance: {0} s (default {1} s)"
+node-show-gateway-switch-held = "Requests waiting for an instance: {0} (default {1})"
+node-show-gateway-switch-retry-after = "Retry advice to clients: {0} s (default {1} s)"
 # The line `pai node set gateway` (and the bind form of `pai node set
 # gateway-listen`) prints once when the gateway was active and the write
 # restarts it (GQ4).
