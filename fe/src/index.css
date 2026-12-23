@@ -3281,6 +3281,50 @@ ul.check-list {
   margin-inline-start: calc(1.5rem + var(--space-2));
 }
 
+/* The On request section (brief 127): who an instance already takes turns with
+   is a line of its own under its name; the effects keep their bullets at the
+   control column's edge, and their links a 24 px target. */
+.check-list > li > p[id^='on-request-already-'] {
+  flex-basis: 100%;
+  margin-inline-start: calc(1.5rem + var(--space-2));
+}
+
+[id='on-request-effects'] {
+  margin: 0;
+  padding-inline-start: 1.25rem;
+}
+
+[id='on-request-effects'] a {
+  padding-block: var(--space-1);
+}
+
+/* A long label wraps beside its box, the box on the first line's centre. */
+[id='on-request'] label.check {
+  flex-wrap: nowrap;
+  align-items: flex-start;
+}
+
+[id='on-request'] .check input {
+  font: inherit;
+  flex-shrink: 0;
+  margin-top: calc((1lh - 1.5rem) / 2);
+}
+
+/* The offer and the button stand off the effects above them. */
+[id='on-request'] div.field > .check-list,
+[id='on-request'] div.field > .field-control {
+  margin-top: var(--space-3);
+}
+
+/* The line under a name sits with its box, and apart from the next one. */
+[id='on-request'] .check-list > li {
+  row-gap: 0;
+}
+
+[id='on-request'] li:has(> p[id^='on-request-already-']):not(:last-child) {
+  margin-bottom: var(--space-2);
+}
+
 /* CM7c (brief 48, 48.24 to 48.33): the delete's file fieldset on the two
    model profile confirms: --space-3 under the question and above the
    buttons; a row is a grid of the box's column and the text column, so a

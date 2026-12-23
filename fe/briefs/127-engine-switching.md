@@ -1,6 +1,6 @@
 # Brief 127: instances started on request, and instances that take turns (GW10)
 
-Criteria **GW10.1** to **GW10.25**; test names cite them so. No em-dashes. Design: `ARCHITECTURE.md`
+Criteria **GW10.1** to **GW10.26**; test names cite them so. No em-dashes. Design: `ARCHITECTURE.md`
 "Switching engines". Three sub-slices, each read on its own with sections 1 to 3: **GW10a** the API
 (section 3), **GW10b** the instance page (section 4), **GW10c** the tiles, the switch in progress and the
 gateway page (section 5). GW10b and GW10c ship only once the gateway obeys (GW7a): until then the texts
@@ -99,7 +99,7 @@ a Name that has alternatives **outside** this instance's own group, `--muted` an
 **GW10.10 What requests do.** A `ul` (`role="list"`) labelled by the visible `on-request-effects-label`, computed from the **ticks as
 they are now**, saved or not, and from the marks, the offer of GW10.25 counting as given while it is ticked.
 Items in this order, each only when its condition holds (T the ticked instances, TM those of T that are
-marked, TU those that are not):
+marked, TU those that are not; one whose mark is null is in neither, and then nothing is said of all of them: no "No other instance stops", no "requests can start each of them"):
 
 | Condition | Key |
 | --- | --- |
@@ -110,20 +110,20 @@ marked, TU those that are not):
 | marked, TM not empty | `on-request-effect-stops-this`, `{0}` TM |
 | TU not empty | `on-request-effect-unmarked`, `{0}` TU, each an instance link |
 | marked, TU not empty | `on-request-effect-blocked`, right after the line above, whose names it speaks of |
-| marked, TM not empty | `on-request-effect-wait`, then `on-request-effect-back` |
+| marked, TM not empty | `on-request-effect-wait` |
 | T empty and two or more saved alternatives | `on-request-effect-rest`, `{0}` the saved alternatives |
 | a ticked one leaves alternatives that are not ticked and not in this group | `on-request-effect-moves`, `{0}` it, `{1}` those; one item each |
 
 It is not a live region: Save turns has `aria-describedby` on the `ul`, so it is heard before the write.
 The list comes **before** Save turns, drawn and in the DOM (1.3.2).
 
-**GW10.25 The offer.** Between the effects and Save turns, one checkbox labelled `on-request-turns-mark`,
+**GW10.25 The offer.** Between the effects and Save turns, one checkbox labelled `on-request-turns-also`,
 `{0}` the names joined of the instances without the mark among T and this one, shown only while T and those are
 both not empty; not ticked at first, and unticked again when it goes away. Ticked, Save turns first sends
 `PUT .../turns` (left out when the set is unchanged), then, after its 204, `PUT .../start-on-request`
 `{"enabled": true}` for each named instance, one after the other in the list's order. Not atomic on purpose:
 a mark missing only blocks, and the offer then names what is left. If one fails, the rest are not sent:
-alert `on-request-turns-mark-failed`, `{0}` those left (after a 401, `session-ended-retry` with Sign in), the
+alert `on-request-turns-also-failed`, `{0}` those left (after a 401, `session-ended-retry` with Sign in), the
 instances read again and the box still ticked, so Save turns retries.
 
 **GW10.11 Save turns.** `button.secondary` `on-request-turns-save`, `aria-disabled` while the ticks equal
@@ -145,6 +145,8 @@ of section 6 (its copies: `fe/src/test/bff.ts`; the test: `Boot.test.tsx`).
 **GW10.15 Keyboard and size.** Tab: About, Start on request, the turns boxes in order, the links of
 `on-request-effect-unmarked`, the offer, Save turns (2.4.3). Each box and link at least 24 by 24 px (2.5.8). At 320 px
 and at 200 % text a 64-character label wraps beside its box, no sideways scroll (1.4.10, 1.4.4).
+A label never drops under its box, at any width: its lines start at one left edge, 8 px after the box, whose centre
+is the first line's. The offer names three instances in the user's own case, so this shows at 1280 px too.
 
 ## 5. The tile, the switch, the gateway page (GW10c)
 
@@ -194,6 +196,13 @@ becomes blocked is "no longer available".
 **GW10.22 Old answers.** `startable` absent is false, `switching` absent or of another shape is `null`, and an
 answer whose instances all lack `startable` is read by `available` and `routed` alone, as today.
 
+**GW10.26 The way to it.** On the gateway page, one paragraph `p.muted#gateway-routes-on-request-hint`,
+`gateway-routes-on-request-hint`, right after `gateway-routes-intro` in the Models offered section, shown when the
+last good answer lists at least one instance, whatever its state or marks: the answer does not say which running
+instances are marked, and a line that came and went at each switch would move the list. Not shown while loading,
+with no model offered, or with the gateway off or starting. No link of its own (the instance names below are
+links), not a live region.
+
 **GW10.23 UX check states**, 1280 and 320 px, light and dark, axe, no sideways scroll. Stub `turns=`:
 `none` (no group, no mark, `switching` null; the default), `set` (two Strata and one llama.cpp instance in one group, two marked,
 the embedder outside), `blocked` (the same, the unmarked one running), `wait`, `start`, `unread`, `boot` (the PUT answers 409). States:
@@ -203,7 +212,8 @@ the embedder outside), `blocked` (the same, the unmarked one running), `wait`, `
 check their chains.
 
 **GW10.24 Composition** (for the review, from screenshots): boxes, status lines and effects share the
-control column's left edge; the tile's turns names wrap in the box without widening it; the tiles of a
+control column's left edge, the effects' bullets inside it (at 320 px and 200 % text too); `--space-3` between the
+effects, the offer and Save turns; a `on-request-turns-already` line is nearer to its own Name than to the next box; the tile's turns names wrap in the box without widening it; the tiles of a
 row keep their run buttons whole.
 
 ## 6. Strings (`fe/src/strings/en_US.json`)
@@ -222,9 +232,9 @@ row keep their run buttons whole.
 | `on-request-turns-alone` | `This node has no other instance.` |
 | `on-request-turns-save` | `Save turns` |
 | `on-request-turns-saved` | `Saved: this instance takes turns with {0}. Nothing was stopped.` |
-| `on-request-turns-mark` | `also turn on Start on request for: {0}` |
+| `on-request-turns-also` | `also turn on Start on request for: {0}` |
 | `on-request-turns-saved-marked` | `Saved: this instance takes turns with {0}, and requests can start each of them.` |
-| `on-request-turns-mark-failed` | `The turns are saved, but Start on request could not be turned on for: {0}. Save turns tries again.` |
+| `on-request-turns-also-failed` | `The turns are saved, but Start on request could not be turned on for: {0}. Save turns tries again.` |
 | `on-request-turns-none` | `Saved: this instance takes turns with no other.` |
 | `on-request-turns-boot` | `Not saved: only one of the instances that take turns can start with the system, and {0} already does. Turn off Start at boot on all but one.` |
 | `on-request-turns-gone` | `Not saved: one of these instances is no longer there. The list was read again.` |
@@ -236,8 +246,7 @@ row keep their run buttons whole.
 | `on-request-effect-stops-this` | `A request for a model of these can stop this instance: {0}.` |
 | `on-request-effect-unmarked` | `No request starts or stops these, because Start on request is off on them: {0}.` |
 | `on-request-effect-blocked` | `While one of them runs, no request can start this instance.` |
-| `on-request-effect-wait` | `The running instance keeps answering, new requests too. It stops as soon as it has nothing to answer, at least 2 minutes after its start. A request for the other one waits at most 15 minutes, then the client is told to try again later. Steady use of one instance can keep the other waiting that long every time.` |
-| `on-request-effect-back` | `A stopped instance is not lost: the next request for one of its models waits in the same way and brings it back.` |
+| `on-request-effect-wait` | `The running instance first finishes what it is answering, and runs for at least 2 minutes. A request for another waits up to 15 minutes, then the client is told to try again later; steady use can cause that.` |
 | `on-request-effect-rest` | `These still take turns with each other: {0}.` |
 | `on-request-effect-moves` | `{0} no longer takes turns with {1}.` |
 | `switching-waits` | `A client asked for it: it starts once {0} has nothing left to answer and has stopped.` |
@@ -246,6 +255,7 @@ row keep their run buttons whole.
 | `switching-stops` | `Stopping so that {0} can start.` |
 | `gateway-routes-on-request` | `On request` |
 | `gateway-routes-startable` | `A request starts it.` |
+| `gateway-routes-on-request-hint` | `To let requests start a stopped instance, open its page and see On request.` |
 | `gateway-routes-blocked` | `Cannot start on request: an instance it takes turns with is running, and requests cannot stop that one.` |
 | `api-exclusive-group-boot` (changed) | `Not changed: {0} takes turns with this instance and already starts with the system. Turn that off first.` |
 

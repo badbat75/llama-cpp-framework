@@ -136,6 +136,15 @@ LINKED_FILES = {
 
 STATE = {
     "session": "admin",
+    # Brief 127 (the On request states of check.js, GW10.23): `turns=none` (no
+    # group, no mark; the default), `set` (two Strata and one llama.cpp instance
+    # in one group, two marked, the embedder outside), `blocked` (the same, the
+    # unmarked one running), `unmarked` (the three in one group, none marked, so
+    # the page's offer is shown with two ticked), `unread` (the marks could not
+    # be read) or `boot`
+    # (as `set`, and PUT .../turns answers 409 exclusive-group-boot).
+    # `unfitname=long` gives one of the others a 64-character label.
+    "turns": "none",
     # Brief 98 (the Strata states of check.js): `engines` is one (llama.cpp alone,
     # the default), two (Strata installed too) or gone (Strata uninstalled after its
     # objects were made: GET /api/engines lists llama.cpp alone and the objects say
@@ -753,6 +762,27 @@ def settings_read(body):
     if isinstance(out.get("gateway"), dict):
         out["gateway"]["open"] = STATE["gwopen"]
     return out
+
+def turns_fields(rows):
+    """The three fields of brief 127 on every row, as `turns=none` answers them."""
+    read = STATE["turns"] != "unread"
+    return [{"group": None, "startOnRequest": False if read else None, "switching": None, **row} for row in rows]
+
+
+def turns_rows(first):
+    """The list of `turns=set`, `blocked` and `boot`: `first` is the page's row."""
+    def other(pid, engine, label, port, state, group, marked):
+        return {"id": pid, "engine": engine, "state": state, "port": port, "tags": [], "instanceTags": [], "boot": False, "serverProfile": None, "label": label, "removable": False, "group": group, "startOnRequest": marked, "switching": None}
+
+    blocked = "active" if STATE["turns"] == "blocked" else "inactive"
+    marked = STATE["turns"] != "unmarked"
+    return [
+        {**first, "group": "turns-0f902a3d", "startOnRequest": marked, "switching": None},
+        other("0f902a3d", "strata", LONG_LABEL if STATE["unfitname"] == "long" else "NemoChonk Strata", 8580, "inactive", "turns-0f902a3d", marked),
+        other("5b1e09aa", "strata", "Swift Strata", 8581, blocked, "turns-0f902a3d", False),
+        other("39740683", "llama.cpp", "Embedder", 23621, "active", None, False),
+    ]
+
 
 # How long a held read stays open, for the loading states of brief 17 U17a:
 # long past the 300 ms the skeleton needs, and long past the axe run, so the
@@ -2376,12 +2406,12 @@ class Handler(SimpleHTTPRequestHandler):
             # Brief 102 section 7.3: `list=strata` is `default` (llama.cpp, active) beside
             # the Strata row 0f902a3d at :8580, inactive and removable.
             if STATE["list"] == "strata":
-                return self.json(200, [
+                return self.json(200, turns_fields([
                     {"id": "default", "engine": "llama.cpp", "state": "active", "port": 9931, "hostname": ADDR_HOSTS[STATE["addr"]], "instanceProfile": STATE["iprofile"], "tags": [], "instanceTags": [], "boot": True, "serverProfile": "qwen-27b", "label": None, "removable": False},
                     {"id": "0f902a3d", "engine": "strata", "state": "active" if STATE["strataactive"] == "1" else "inactive", "port": 8580, "hostname": ADDR_HOSTS[STATE["addr"]], "instanceProfile": STATE["iprofile"], "tags": [], "instanceTags": [], "boot": False, "serverProfile": None, "label": None, "removable": True},
-                ])
+                ]))
             if STATE["list"] == "many":
-                return self.json(200, INSTANCES_MANY)
+                return self.json(200, turns_fields(INSTANCES_MANY))
             # The one instance of the page the check opens: its port, its tags
             # (brief 15, `tags=`) where the profile brings one the instance does
             # not carry (12), its boot (13 N.1), on, as its /boot read says, and
@@ -2394,7 +2424,10 @@ class Handler(SimpleHTTPRequestHandler):
             # Brief 26 IP6f (26.13, 26.14): the record carries its instance
             # profile and its address, which the page's two new sections read.
             # Brief 67 SF.12: `failure=` gives the row its reason (BLs4's pair).
-            return self.json(200, [{"id": "default", "engine": STATE["instengine"], "state": STATE["inst"], "port": 9931, "hostname": ADDR_HOSTS[STATE["addr"]], "instanceProfile": STATE["iprofile"], "tags": tags, "instanceTags": profile, "boot": True, "serverProfile": "qwen-27b", "label": LONG_LABEL if STATE["unfitname"] == "long" else None, "removable": STATE["removable"] == "1", **unfit_fields(), **failure_fields()}])
+            row = {"id": "default", "engine": STATE["instengine"], "state": STATE["inst"], "port": 9931, "hostname": ADDR_HOSTS[STATE["addr"]], "instanceProfile": STATE["iprofile"], "tags": tags, "instanceTags": profile, "boot": True, "serverProfile": "qwen-27b", "label": LONG_LABEL if STATE["unfitname"] == "long" else None, "removable": STATE["removable"] == "1", **unfit_fields(), **failure_fields()}
+            if STATE["turns"] in ("set", "blocked", "boot", "unmarked"):
+                return self.json(200, turns_rows(row))
+            return self.json(200, turns_fields([row]))
         # The boot row of the tiles and the instance page's boot field
         # (08-hearth-h6-overview.md section 3): on for default, off for every
         # other instance.
@@ -3267,6 +3300,17 @@ class Handler(SimpleHTTPRequestHandler):
         # saves the label here, and the bff's reply is 204. The check opens the
         # form and reads it; it never presses Save, so the answer is a plain 204.
         if p.startswith("/api/instances/") and p.count("/") == 4 and p.endswith("/label"):
+            self.send_response(204)
+            self.end_headers()
+            return
+        # Brief 127 (the On request states of check.js): the mark is echoed, and
+        # the turns are written unless `turns=boot` refuses them. The stub's
+        # rows are fixed, so the next read answers them as before.
+        if p.startswith("/api/instances/") and p.count("/") == 4 and p.endswith("/start-on-request"):
+            return self.json(200, {"enabled": json.loads(body or b"{}").get("enabled")})
+        if p.startswith("/api/instances/") and p.count("/") == 4 and p.endswith("/turns"):
+            if STATE["turns"] == "boot":
+                return self.json(409, {"key": "exclusive-group-boot", "args": ["NemoChonk Strata", "turns-0f902a3d"]})
             self.send_response(204)
             self.end_headers()
             return

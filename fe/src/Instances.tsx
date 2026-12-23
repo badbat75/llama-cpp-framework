@@ -112,6 +112,11 @@ export type Instance = {
    * the row is failed and the list gives a reason the page knows: the
    * engine's line or a keyed result. */
   failure: Failure | null
+  /** The word of the instances it takes turns with (brief 127), null when it
+   * has none or it was not read. */
+  group: string | null
+  /** Whether requests start and stop it (brief 127), null when not read. */
+  startOnRequest: boolean | null
 }
 
 /**
@@ -248,6 +253,16 @@ function removableIn(item: Item): boolean {
   return item.removable === true
 }
 
+/** `group` of an item: a non-empty string, else null (brief 127). */
+function groupIn(item: Item): string | null {
+  return typeof item.group === 'string' && item.group !== '' ? item.group : null
+}
+
+/** `startOnRequest` of an item: the boolean, else null (GW10.6). */
+function startOnRequestIn(item: Item): boolean | null {
+  return typeof item.startOnRequest === 'boolean' ? item.startOnRequest : null
+}
+
 /** The instance an item of the reply describes. */
 function instanceOf(item: Item): Instance {
   return {
@@ -271,6 +286,8 @@ function instanceOf(item: Item): Instance {
     // 67 SF.1: the reason only a failed row can hold, and only as one of the
     // five keys with args an array of strings.
     failure: item.state === 'failed' ? failureIn(item.failure) : null,
+    group: groupIn(item),
+    startOnRequest: startOnRequestIn(item),
   }
 }
 

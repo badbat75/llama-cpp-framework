@@ -1667,7 +1667,10 @@ test('16 17c.1a: the headings the bare rule moved keep the sheet’s own room: e
   const tops = (root: HTMLElement) =>
     Object.fromEntries(
       [...root.querySelectorAll('h2')].map((h) => [
-        h.textContent ?? '',
+        // 127 GW10.5: a heading's About is not part of its title.
+        (h.textContent ?? '')
+          .replace(h.querySelector('button')?.textContent ?? '', '')
+          .trim(),
         marginTop(h, TOP),
       ]),
     )
@@ -1700,6 +1703,7 @@ test('16 17c.1a: the headings the bare rule moved keep the sheet’s own room: e
   ).toEqual({
     [en('instance-profile-title')]: 'var(--space-6)',
     [en('instance-address-title')]: 'var(--space-6)',
+    [en('on-request-title')]: 'var(--space-6)',
   })
   const h3rule = TOP.filter((r) =>
     partsOf(r.sel).some(

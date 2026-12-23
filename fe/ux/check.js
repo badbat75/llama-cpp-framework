@@ -1273,6 +1273,64 @@ const STATES = [
       { selector: 'h2', text: S['instance-profile-title'] },
     ],
   },
+  // Brief 127 (GW10.23, slice GW10b): the instance page's On request section.
+  {
+    name: 'instance-on-request',
+    set: 'session=admin',
+    hash: '#/instances/default',
+    expect: [{ selector: 'main section#on-request h2', text: S['on-request-title'] }],
+  },
+  {
+    name: 'instance-on-request-set',
+    set: 'session=admin&turns=set',
+    hash: '#/instances/default',
+    expect: [{ selector: 'main section#on-request h2', text: S['on-request-title'] }, { selector: 'main [id="on-request-effects"] li', text: S['on-request-effect-stops-others'].split('{0}')[0] }],
+  },
+  {
+    name: 'instance-on-request-offer',
+    set: 'session=admin&turns=set',
+    hash: '#/instances/default',
+    expect: [{ selector: 'main section#on-request h2', text: S['on-request-title'] }],
+    opens: [
+      { click: `main section#on-request label:has-text("${S['on-request-turns-also'].split('{0}')[0]}")`, then: `main section#on-request label:has-text("${S['on-request-turns-also'].split('{0}')[0]}") input:checked` },
+    ],
+  },
+  {
+    name: 'instance-on-request-offer-three',
+    set: 'session=admin&turns=unmarked',
+    hash: '#/instances/default',
+    probe: 'offer-beside-box',
+    textProbe: 'offer-beside-box',
+    expect: [{ selector: 'main section#on-request h2', text: S['on-request-title'] }],
+  },
+  {
+    name: 'instance-on-request-boot',
+    set: 'session=admin&turns=boot',
+    hash: '#/instances/default',
+    expect: [{ selector: 'main section#on-request h2', text: S['on-request-title'] }],
+    opens: [
+      { click: 'main section#on-request label:has-text("Embedder")', then: 'main section#on-request label:has-text("Embedder") input:checked' },
+      { click: `main section#on-request button:text-is("${S['on-request-turns-save']}")`, then: 'main section#on-request p[role="alert"]' },
+    ],
+  },
+  {
+    name: 'instance-on-request-unread',
+    set: 'session=admin&turns=unread',
+    hash: '#/instances/default',
+    expect: [{ selector: 'main section#on-request p', text: S['on-request-load-failed'] }],
+  },
+  {
+    name: 'instance-on-request-long',
+    set: 'session=admin&turns=set&unfitname=long',
+    hash: '#/instances/default',
+    expect: [{ selector: 'main section#on-request h2', text: S['on-request-title'] }],
+  },
+  {
+    name: 'instance-on-request-blocked',
+    set: 'session=admin&turns=blocked',
+    hash: '#/instances/default',
+    expect: [{ selector: 'main section#on-request h2', text: S['on-request-title'] }, { selector: 'main [id="on-request-effects"] li', text: S['on-request-effect-unmarked'].split('{0}')[0] }],
+  },
   {
     // Brief 90, slice 90a (90.1, 90.2 a, 90.3, 90.7, 90.8): the instance page's
     // Instance profile section at rest. The select labelled "Profile in use"
@@ -11390,12 +11448,33 @@ async function originButtonRoom(page, width) {
   }, width)
 }
 
+/** The offer of the On request section (brief 127): its words start right of
+ *  its box, on the box's line, and do not drop under it. */
+async function offerBesideBox(page) {
+  const at = await page.evaluate((start) => {
+    const label = [...document.querySelectorAll('section#on-request label.check')]
+      .find((one) => one.textContent.startsWith(start))
+    if (label === undefined) return null
+    const box = label.querySelector('input').getBoundingClientRect()
+    const range = document.createRange()
+    range.selectNodeContents(label)
+    range.setStartAfter(label.querySelector('input'))
+    const text = range.getClientRects()[0]
+    return { boxRight: box.right, boxBottom: box.bottom, textLeft: text.left, textTop: text.top }
+  }, S['on-request-turns-also'].split('{0}')[0])
+  if (at === null) return ['offer-beside-box: no offer']
+  return at.textLeft >= at.boxRight && at.textTop < at.boxBottom
+    ? []
+    : ['offer-beside-box: the text does not start right of its box']
+}
+
 const PROBES = {
   'origin-button-room': originButtonRoom,
   'default-box': defaultBox,
   'configurations-actions-stacked': configurationsActionsStacked,
   'strata-tile-mark': strataTileMark,
   'choice-centred': choiceCentred,
+  'offer-beside-box': offerBesideBox,
   'split-track-steady': splitTrackSteady,
   'backend-select-options': backendSelectOptions,
   'show-log-on-state-line': showLogOnStateLine,
@@ -11487,6 +11566,7 @@ const TEXT_PROBES = {
   'origin-button-room': (page) => originButtonRoom(page, TEXT_WIDTH),
   // Brief 120 FU120.1, .2: the boxes stay centred on their first lines at 200 % text.
   'choice-centred': (page) => choiceCentred(page, TEXT_WIDTH),
+  'offer-beside-box': offerBesideBox,
   'dialog-text': dialogText,
   'local-notice-text': localNoticeText,
   // Brief 108e (DB108e.4b): the default words wrap at 200 % text and with the 1.4.12 spacing.
@@ -11528,7 +11608,7 @@ async function load(page, state, base) {
   const wanted = size && size.width === 320 && state.narrowHeight ? state.narrowHeight : HEIGHT
   if (size && size.height !== wanted) await page.setViewportSize({ width: size.width, height: wanted })
   for (const q of [
-    'session=admin&list=one&tags=few&load=fast&node=ok&hf=none&hffiles=ok&hfsearch=ok&files=few&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&edevice=keep&failure=none&settings=ok&settingsput=none&ifaces=ok&gatewayput=none&names=ok&pname=short&unfitname=short&conflict=0&moved=0&main=file&projector=rows&draft=file&ple=0&mtp=0&draftput=none&draftlist=none&spec=default&specput=0&allreduce=default&ifname=none&downloads=none&linked=none&origin=none&dlpost=accept&dlread=none&restart2=0&gwkeys=two&gwroutes=two&gwlive=none&stale=off&gwopen=no&gwrow=default&ram=ok&metrics=live&gqput=none&logs=lines&logstream=lines&history=ok&shadows=none&ename=ok&rfail=0&strataactive=0&copygone=0&inst=active&iprofile=default&key=withheld&pool=short&placement=default&removable=0&unfit=0&disabled=none&enable=ok&engines=one&instengine=llama.cpp&strpack=set&stratacfg=none&stratasplit=none&stratashape=none&scan=ready&arch=known&modelpool=rows&discard=ok&copy=none&sharedfile=none&stratamodels=none&strbuilds=one&twoforms=off&dput=off',
+    'session=admin&list=one&tags=few&load=fast&node=ok&hf=none&hffiles=ok&hfsearch=ok&files=few&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&edevice=keep&failure=none&settings=ok&settingsput=none&ifaces=ok&gatewayput=none&names=ok&pname=short&unfitname=short&conflict=0&moved=0&main=file&projector=rows&draft=file&ple=0&mtp=0&draftput=none&draftlist=none&spec=default&specput=0&allreduce=default&ifname=none&downloads=none&linked=none&origin=none&dlpost=accept&dlread=none&restart2=0&gwkeys=two&gwroutes=two&gwlive=none&stale=off&gwopen=no&gwrow=default&ram=ok&metrics=live&gqput=none&logs=lines&logstream=lines&history=ok&shadows=none&ename=ok&rfail=0&strataactive=0&copygone=0&inst=active&iprofile=default&key=withheld&pool=short&placement=default&removable=0&unfit=0&disabled=none&enable=ok&engines=one&instengine=llama.cpp&strpack=set&stratacfg=none&stratasplit=none&stratashape=none&scan=ready&arch=known&modelpool=rows&discard=ok&copy=none&sharedfile=none&stratamodels=none&strbuilds=one&twoforms=off&dput=off&turns=none',
     state.set,
   ]) {
     const res = await fetch(`${base}/__set?${q}`)

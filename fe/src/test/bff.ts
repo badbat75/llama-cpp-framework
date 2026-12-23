@@ -1006,7 +1006,54 @@ export const EN: Record<string, string> = {
   'boot-label': 'Start at boot',
   // PLAN GW6a: the 409 of the boot switch on an exclusive group.
   'api-exclusive-group-boot':
-    'Not changed: another instance of the same group, {0}, already starts with the system. Turn that off first.',
+    'Not changed: {0} takes turns with this instance and already starts with the system. Turn that off first.',
+  // Brief 127 (GW10b): the instance page's On request section.
+  'on-request-title': 'On request',
+  'on-request-hint':
+    'A client asks the gateway for a model by its name. When no running instance serves it, the server can start one that does, and first stop the ones it takes turns with. Use turns for instances that do not fit in the GPUs together; leave out those that can run beside them. A request stops only instances with Start on request on, and each comes back at its next request. Start, Stop and Start at boot stay yours. In pai: "pai instance gateway-start" and "pai instance group".',
+  'on-request-load-failed':
+    'Whether requests start this instance could not be read.',
+  'on-request-start-label': 'Start on request',
+  'on-request-start-toggle':
+    'start it when a client asks the gateway for one of its models',
+  'on-request-start-on':
+    'Requests for its models now start this instance when it is stopped.',
+  'on-request-start-off': 'Requests no longer start or stop this instance.',
+  'on-request-turns-label': 'Takes turns with',
+  'on-request-turns-already': 'Takes turns with {0}',
+  'on-request-turns-alone': 'This node has no other instance.',
+  'on-request-turns-save': 'Save turns',
+  'on-request-turns-saved':
+    'Saved: this instance takes turns with {0}. Nothing was stopped.',
+  'on-request-turns-also': 'also turn on Start on request for: {0}',
+  'on-request-turns-saved-marked':
+    'Saved: this instance takes turns with {0}, and requests can start each of them.',
+  'on-request-turns-also-failed':
+    'The turns are saved, but Start on request could not be turned on for: {0}. Save turns tries again.',
+  'on-request-turns-none': 'Saved: this instance takes turns with no other.',
+  'on-request-turns-boot':
+    'Not saved: only one of the instances that take turns can start with the system, and {0} already does. Turn off Start at boot on all but one.',
+  'on-request-turns-gone':
+    'Not saved: one of these instances is no longer there. The list was read again.',
+  'on-request-effects-label': 'What requests do',
+  'on-request-effect-never':
+    'No request starts or stops this instance: its models answer only while it runs.',
+  'on-request-effect-blocks':
+    'While this instance runs, no request can start these: {0}.',
+  'on-request-effect-starts':
+    'A request for one of its models starts this instance when it is stopped. No other instance stops.',
+  'on-request-effect-stops-others':
+    'A request for one of its models starts this instance when it is stopped. Whichever of these is running stops first: {0}.',
+  'on-request-effect-stops-this':
+    'A request for a model of these can stop this instance: {0}.',
+  'on-request-effect-unmarked':
+    'No request starts or stops these, because Start on request is off on them: {0}.',
+  'on-request-effect-blocked':
+    'While one of them runs, no request can start this instance.',
+  'on-request-effect-wait':
+    'The running instance first finishes what it is answering, and runs for at least 2 minutes. A request for another waits up to 15 minutes, then the client is told to try again later; steady use can cause that.',
+  'on-request-effect-rest': 'These still take turns with each other: {0}.',
+  'on-request-effect-moves': '{0} no longer takes turns with {1}.',
   // Slice H6b (08-hearth-h6-overview.md, H6b.5): the two words of the boot row
   // of a tile. New keys; the label of the pair is `boot-label`, reused.
   'instances-boot-on': 'On',
@@ -2899,6 +2946,11 @@ export type Instance = {
   bind?: string | null
   /** Whether the manager draws the port (brief 66 P1). */
   dynamicPort?: boolean
+  /** Brief 127: the group's word, the Start on request mark (`null` when not
+   * read) and the switch in progress. The default fixtures leave them out. */
+  group?: string | null
+  startOnRequest?: boolean | null | string
+  switching?: unknown
   /** The URLs the record's bind answers on (brief 66 P2). */
   urls?: string[]
   /** Whether the settings the list answers for this instance have applied
@@ -4610,6 +4662,16 @@ export type BffOptions = {
    * PUT (from 1), given the parsed body, default 200 with the body's
    * `enabled` echoed.
    */
+  /** PUT /api/instances/{id}/start-on-request (brief 127): the reply to the
+   * n-th PUT (from 1), default 200 with the body's `enabled` echoed. */
+  startOnRequest?: (
+    body: unknown,
+    id: string,
+    n: number,
+  ) => Response | Promise<Response>
+  /** PUT /api/instances/{id}/turns (brief 127): the reply to the n-th PUT
+   * (from 1), default 204. */
+  turns?: (body: unknown, id: string, n: number) => Response | Promise<Response>
   boot?: {
     read?: (
       id: string,
@@ -5868,6 +5930,24 @@ export function fakeBff(options: BffOptions = {}) {
         options.run
           ? options.run(action, decodeURIComponent(run[1]!), n, init)
           : reply(204),
+      )
+    }
+    const turns =
+      /^PUT \/api\/instances\/([^/]+)\/(start-on-request|turns)$/.exec(route)
+    if (turns) {
+      const id = decodeURIComponent(turns[1]!)
+      const n = calls.filter(
+        (c) => c.method === 'PUT' && c.path.endsWith(`/${turns[2]}`),
+      ).length
+      if (turns[2] === 'turns')
+        return Promise.resolve(
+          options.turns ? options.turns(body, id, n) : reply(204),
+        )
+      const enabled = (body as { enabled?: unknown } | undefined)?.enabled
+      return Promise.resolve(
+        options.startOnRequest
+          ? options.startOnRequest(body, id, n)
+          : reply(200, { enabled }),
       )
     }
     const boot = /^(GET|PUT) \/api\/instances\/([^/]+)\/boot$/.exec(route)

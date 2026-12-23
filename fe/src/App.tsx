@@ -1276,6 +1276,7 @@ function Page({
       onSignedOut={onSignedOut}
       onRenewed={onRenewed}
       onDirty={onDirty}
+      gatewayInstalled={gatewayInstalled}
     />
   )
 }

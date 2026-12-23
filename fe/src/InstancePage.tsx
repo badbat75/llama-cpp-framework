@@ -45,6 +45,7 @@ import {
   type TagsRefusal,
 } from './Instances.tsx'
 import { useNameEdit } from './NameEdit.tsx'
+import { OnRequest } from './OnRequest.tsx'
 import PageHeading from './PageHeading.tsx'
 import {
   actionDeadline,
@@ -117,18 +118,23 @@ export default function InstancePage({
   onSignedOut,
   onRenewed,
   onDirty,
+  gatewayInstalled,
 }: {
   id: string
   store: InstancesStore
   onSignedOut: (reason: SignedOut) => void
   onRenewed: (session: Session) => boolean
   onDirty: (dirty: boolean) => void
+  /** Whether the gateway is installed, null while that read is pending. */
+  gatewayInstalled: boolean | null
 }) {
   const uid = useId()
   // The answer of the read asked at opening; undefined while it is awaited.
   const [answer, setAnswer] = useState<Answer | undefined>(undefined)
   // The latest state of this instance, once the header is shown.
   const [instance, setInstance] = useState<Instance | undefined>(undefined)
+  // Every instance of the list, for the On request section (brief 127).
+  const [rows, setRows] = useState<Instance[]>([])
   const [next, setNext] = useState<Next | null>(null)
   const [busy, setBusy] = useState<Action | null>(null)
   const [status, setStatus] = useState('')
@@ -151,13 +157,22 @@ export default function InstancePage({
   const [removedName, setRemovedName] = useState('')
   // The Sign in whose dialog is open (43a, 45e).
   const [asking, setAsking] = useState<
-    'run' | 'boot' | 'tags' | 'label' | 'profile' | 'address' | 'remove' | null
+    | 'run'
+    | 'boot'
+    | 'tags'
+    | 'label'
+    | 'profile'
+    | 'address'
+    | 'request'
+    | 'remove'
+    | null
   >(null)
   // The control of the Instance profile section and of the Address section a
   // write was made with, so the page puts the focus back on it when its dialog
   // answers (26.13, 26.14).
   const profileControl = useRef('')
   const addressControl = useRef('')
+  const requestControl = useRef('')
   const [runs, setRuns] = useState<Runs>({ started: 0, settled: 0 })
   // The run actions answered 2xx (56 RO.14): the two sections' restart lines
   // end on one clicked after the line appeared, so this moves at the answer
@@ -168,10 +183,11 @@ export default function InstancePage({
   // for the new session; the Model profiles section reads again on that count.
   const [signIns, setSignIns] = useState({ rereads: 0, kept: 0 })
   const clicked = useRef<Action>('start')
-  // The page's unsaved changes: its tags' and its address's (12 T1.13, 30 N1.8),
-  // kept per part by `trackPart` below, so leaving asks for either.
+  // The page's unsaved changes: its tags', its address's and its turns'
+  // (12 T1.13, 30 N1.8, GW10.12), kept per part by `trackPart` below, so
+  // leaving asks for any of them.
   const dirty = useRef(false)
-  const parts = useRef({ tags: false, address: false })
+  const parts = useRef({ tags: false, address: false, request: false })
 
   // The stale-state line (brief 63 SL2): the last good answer's moment and
   // the line's showing. The page's reads of the list feed it: an answer that
@@ -211,6 +227,14 @@ export default function InstancePage({
       live = false
     }
   }, [store, id, onSignedOut, goodAnswer, failedRead])
+
+  useEffect(
+    () =>
+      store.watch((a) => {
+        if (Array.isArray(a)) setRows(a)
+      }),
+    [store],
+  )
 
   // The polls (41b, 41c): one timer, then one read; a new `next` (or null at
   // a click) cancels the timers and ignores a read still in flight. An action
@@ -315,14 +339,14 @@ export default function InstancePage({
     }
   }, [next, store, id, goodAnswer, failedRead, gate])
 
-  /** The page is dirty while its tags (12 T1.13) or its address (30 N1.8) are,
-   * and the app hears about it only when that changes. Each field arms the
+  /** The page is dirty while its tags (12 T1.13), its address (30 N1.8) or its
+   * turns (GW10.12) are, and the app hears about it only when that changes. Each field arms the
    * browser's own ask for itself. */
   const trackPart = useCallback(
-    (part: 'tags' | 'address', d: boolean) => {
+    (part: 'tags' | 'address' | 'request', d: boolean) => {
       if (parts.current[part] === d) return
       parts.current[part] = d
-      const any = parts.current.tags || parts.current.address
+      const any = Object.values(parts.current).some(Boolean)
       if (dirty.current === any) return
       dirty.current = any
       onDirty(any)
@@ -335,6 +359,10 @@ export default function InstancePage({
   )
   const trackAddress = useCallback(
     (d: boolean) => trackPart('address', d),
+    [trackPart],
+  )
+  const trackRequest = useCallback(
+    (d: boolean) => trackPart('request', d),
     [trackPart],
   )
 
@@ -447,9 +475,11 @@ export default function InstancePage({
               ? profileControl.current
               : from === 'address'
                 ? addressControl.current
-                : from === 'remove'
-                  ? `${uid}-remove-sign-in`
-                  : `${uid}-sign-in`
+                : from === 'request'
+                  ? requestControl.current
+                  : from === 'remove'
+                    ? `${uid}-remove-sign-in`
+                    : `${uid}-sign-in`
     document.getElementById(signIn)?.focus()
   }
 
@@ -476,9 +506,11 @@ export default function InstancePage({
               ? profileControl.current
               : from === 'address'
                 ? addressControl.current
-                : from === 'remove'
-                  ? 'confirm-remove'
-                  : `${uid}-${clicked.current}`
+                : from === 'request'
+                  ? requestControl.current
+                  : from === 'remove'
+                    ? 'confirm-remove'
+                    : `${uid}-${clicked.current}`
     document.getElementById(control)?.focus()
   }
 
@@ -803,6 +835,22 @@ export default function InstancePage({
               onSwitched={reread}
               nameOf={nameIn}
             />
+            {/* Start on request and the turns (brief 127, GW10.5): with no
+                gateway there are no requests, and no section. */}
+            {gatewayInstalled === true && (
+              <OnRequest
+                id={id}
+                fieldId={`${uid}-request`}
+                rows={rows}
+                renewals={signIns.rereads + signIns.kept}
+                onSignIn={(control) => {
+                  requestControl.current = control
+                  setAsking('request')
+                }}
+                onReread={rereadAddress}
+                onDirty={trackRequest}
+              />
+            )}
             <InstanceAddress
               id={id}
               fieldId={`${uid}-address`}
