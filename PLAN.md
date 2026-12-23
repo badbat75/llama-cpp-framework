@@ -641,6 +641,10 @@ without a request that uses it (`IDLE` in `crates/bff/src/session.rs`), the only
   metrics.db.before-sh9 moved first); then the program and the copy are removed.
 - Settled (user, 2026-12-23): the speeds reach the observer through the gateway's journal lines, read once a minute, and the live 5 minutes
   stay in the gateway's memory alone, empty after its restart; no direct channel between the two services.
+- **Requirement changed (user, 2026-12-23, late):** "se e' il motore che offre i numeri, perche' e' il gateway a prenderseli. oltretutto
+  potrebbe essere su un altro host": the speeds belong to the instance and are collected on the instance's own node, by the observer,
+  whether or not a request came through a gateway and wherever the gateway runs. It replaces the settled point above. The architect redesigns the source
+  (SH11); what is built stays in use until then.
 - Built and reviewed 2026-12-23: SH1 to SH5, SH7, SH8a and SH8b. Installed 21:37 from
   81468c95 with the engines left running; the first 28 real answers of NemoChonk are in metrics.db with the journal's own sums. Left: the user
   sees them in the live charts and in the history window; at an engine's next start, that its `applied` has a `version` line (its account must be able to read the engine's
