@@ -92,7 +92,7 @@ No run in bench.db is on v0.9.0 or later. What was checked among the out-of-tree
 
 ### 42. The order of work (user, 2026-12-23)
 
-After the release 2.99.8 (step 47) and the user's restart of the node: step 50 first, then close 13f, 10 and 49, in this order (35 closed 2026-12-23). Every
+Step 50 first, then close 13f, 10 and 49, in this order; the release 2.99.8 and step 35 are closed (2026-12-23). Every
 other step waits for the user. Remove this section when the list is done.
 
 ### 13f. A Settings menu for PAI's own components (user, 2026-12-04)
@@ -394,8 +394,8 @@ Covers: R11. Started once the steps the coordinator can do alone were done (user
 released work is in `git log` and the guides (`crates/bff/README.md`, `fe/DESIGN.md`, `fe/briefs/`); this
 step keeps only what is open and the rulings that still bind it.
 
-**Latest release: 2.99.7 on 2026-12-23** (tag `2.99.7`, Linux pre-release, twenty packages, Strata's four among them;
-Windows CI 51170694143 green on 32e5b8b7, macOS CI 51192866430 green on 6d61e602, the release's code). The earlier 2.99 releases are Linux-only pre-releases too
+**Latest release: 2.99.8 on 2026-12-23** (tag `2.99.8` on 6ed46ab2, Linux pre-release, twenty-two packages, Strata's four and the shared
+ROCm libraries' two among them; Windows CI 51350374437 green on bdac1c3d; the macOS CI got no hosted runner, last green 51192866430 on 6d61e602). The earlier 2.99 releases are Linux-only pre-releases too
 (Windows and macOS installers have run only in CI with a minimal engine).
 
 **Left from the 2.99.6 list:** the runs on real Windows and macOS machines (below).
@@ -553,19 +553,6 @@ the helper of step 14's "manager without root" (P1 to P6); the GPU drivers and r
 how the first administrator is created (the group `pai`) and how the node is reached before the web UI is
 installed.
 
-
-### 47. Release 2.99.8 (user, 2026-12-23)
-
-The user's go-ahead of 2026-12-23 covers preparing it and publishing it on GitHub, tag included; steps 46 and 48, which it waited for, are closed.
-
-- With the `release` skill; `xtask test` first, once, on a clean main. Only engine versions that work on this node go in it.
-- Done 2026-12-23: the release commit 6ed46ab2, the full suite green, the packages built and the framework's installed here. **Left, after the
-  user's restart (15:25):** Windows CI run 51350374437 green, then tag `2.99.8` on 6ed46ab2 and `gh release create --prerelease` with the
-  message and notes in `~/.cache/private-ai/release-2.99.8/` and the 22 packages in `~/.cache/private-ai/wt-deploy/dist/`; then the
-  "Latest release" line above, `cargo clean` of the crates, and that worktree removed.
-- Done when: the release 2.99.8 is on GitHub with its packages, and this node runs it.
-- After it (user, 2026-12-23): let every pending job end and start no new one, everything committed and pushed; then tell the user the
-  node is free, since he restarts it to activate its updates. The remaining steps go on after his restart.
 
 ### 49. Who answers each path of the gateway, live (user, 2026-12-23)
 
