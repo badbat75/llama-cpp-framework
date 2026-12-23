@@ -1,0 +1,957 @@
+//! GW6b: the `Switcher`'s table (ARCHITECTURE.md "Switching engines").
+//!
+//! The interface the tests need:
+//! - `Switcher::new(now)`: the manager's own start. `now` is a monotonic `Duration`.
+//! - `step(now, node, slots)`: the thread's second. `Node::members` gives each instance
+//!   (backend `name`, `group`, `gateway_start`, `rekeying`, `profiles`, unit `state`);
+//!   `Node::start` and `stop` only ask. `Slots::is_processing` is `/slots`.
+//! - `report(now, {session, epoch, wanted, in_flight}, node) -> {epoch, closed, verdicts}`:
+//!   the verb; `verdicts` holds one `Ready`, `Wait` or `Refused{key, retry_after}` per
+//!   wanted profile.
+//! - `person_stopped(name)`: the manager's Stop verb tells the switcher.
+//!
+//! The mark decides who may be started, the group who may be stopped (`PLAN.md` item 14):
+//! an unmarked running member is stopped like any other, and started again when the switch
+//! fails; a marked ungrouped instance starts, stopping nothing.
+//!
+//! - a wanted profile no eligible instance serves is `refused` `engine-not-startable`;
+//! - a multi-member stop that fails in part starts nothing but the members it stopped.
+//!
+//! Pinned where the design is silent (do nothing):
+//! - a member already activating, an unreadable node and an epoch from the future
+//!   start, stop and end nothing;
+//! - after a person's Stop of the target, a want that never ended starts nothing again.
+
+use std::cell::Cell;
+use std::collections::{BTreeMap, BTreeSet};
+use std::time::Duration;
+
+use super::*;
+
+/// The manager's start, away from zero so "from its own start" is not "from zero".
+const T0: u64 = 5000;
+
+fn at(t: u64) -> Duration {
+    Duration::from_secs(T0 + t)
+}
+
+#[derive(Default)]
+struct Fake {
+    members: Vec<Member>,
+    calls: Vec<String>,
+    refuse: BTreeSet<String>,
+    unreadable: Cell<bool>,
+}
+
+impl Node for Fake {
+    fn members(&self) -> Result<Vec<Member>, ServiceError> {
+        if self.unreadable.get() {
+            return Err(ServiceError("unreadable".into()));
+        }
+        Ok(self.members.clone())
+    }
+    fn start(&mut self, name: &str) -> Result<(), ServiceError> {
+        self.ask("start", name, UnitState::Activating)
+    }
+    fn stop(&mut self, name: &str) -> Result<(), ServiceError> {
+        self.ask("stop", name, UnitState::Deactivating)
+    }
+}
+
+impl Fake {
+    fn ask(&mut self, verb: &str, name: &str, state: UnitState) -> Result<(), ServiceError> {
+        let call = format!("{verb} {name}");
+        self.calls.push(call.clone());
+        if self.refuse.contains(&call) {
+            return Err(ServiceError("refused".into()));
+        }
+        self.set(name, state);
+        Ok(())
+    }
+    fn set(&mut self, name: &str, state: UnitState) {
+        for m in self.members.iter_mut().filter(|m| m.name == name) {
+            m.state = state;
+        }
+    }
+}
+
+#[derive(Default)]
+struct Busy(BTreeSet<String>);
+
+impl Slots for Busy {
+    fn is_processing(&self, name: &str) -> bool {
+        self.0.contains(name)
+    }
+}
+
+/// A marked, stopped member of group `llms` serving `profile`.
+fn member(name: &str, profile: &str) -> Member {
+    Member {
+        name: name.into(),
+        group: Some("llms".into()),
+        gateway_start: true,
+        rekeying: false,
+        profiles: vec![profile.into()],
+        state: UnitState::Inactive,
+    }
+}
+
+fn running(name: &str, profile: &str) -> Member {
+    Member {
+        state: UnitState::Active,
+        ..member(name, profile)
+    }
+}
+
+struct Rig {
+    sw: Switcher,
+    node: Fake,
+    slots: Busy,
+    /// The epoch last answered to each session.
+    epochs: BTreeMap<String, u64>,
+    /// The epoch `g` last reported, which `peek` repeats.
+    reported: u64,
+}
+
+impl Rig {
+    fn new(members: Vec<Member>) -> Self {
+        Rig {
+            sw: Switcher::new(at(0)),
+            node: Fake {
+                members,
+                ..Fake::default()
+            },
+            slots: Busy::default(),
+            epochs: BTreeMap::new(),
+            reported: 0,
+        }
+    }
+
+    /// `a` runs and serves `small`; `b` is stopped and serves `big`.
+    fn pair() -> Self {
+        Rig::new(vec![running("a", "small"), member("b", "big")])
+    }
+
+    fn send(&mut self, t: u64, report: Report) -> Answer {
+        self.sw.report(at(t), &report, &self.node)
+    }
+
+    fn sync(&mut self, t: u64, session: &str, wanted: &[&str], flying: &[(&str, u64)]) -> Answer {
+        let report = Report {
+            session: session.into(),
+            epoch: self.epochs.get(session).copied().unwrap_or(0),
+            wanted: wanted
+                .iter()
+                .map(|p| Want {
+                    profile: (*p).into(),
+                    key_id: Some("k1".into()),
+                })
+                .collect(),
+            in_flight: flying.iter().map(|(n, c)| ((*n).into(), *c)).collect(),
+        };
+        if session == "g" {
+            self.reported = report.epoch;
+        }
+        let answer = self.send(t, report);
+        self.epochs.insert(session.into(), answer.epoch);
+        answer
+    }
+
+    fn step(&mut self, t: u64) {
+        self.sw.step(at(t), &mut self.node, &self.slots);
+    }
+
+    /// Each second of `from..=to`: one sync of session `g`, then one step.
+    fn run(&mut self, from: u64, to: u64, wanted: &[&str]) {
+        for t in from..=to {
+            self.sync(t, "g", wanted, &[]);
+            self.step(t);
+        }
+    }
+
+    /// Past the stay with `big` wanted: `a` is closed, `g` has not yet reported it.
+    fn draining() -> Self {
+        let mut r = Rig::pair();
+        r.run(0, 121, &["big"]);
+        assert_eq!(r.peek(121).closed, ["a"], "draining");
+        assert_eq!(r.calls(), [""; 0]);
+        r
+    }
+
+    /// Reads the answer: `g` wants `big` and repeats the epoch it last reported, so
+    /// looking never confirms a new one.
+    fn peek(&mut self, t: u64) -> Answer {
+        let report = Report {
+            session: "g".into(),
+            epoch: self.reported,
+            wanted: vec![Want {
+                profile: "big".into(),
+                key_id: None,
+            }],
+            in_flight: BTreeMap::new(),
+        };
+        self.send(t, report)
+    }
+
+    /// Drained, `a` stopped, `b` asked to start at second 123.
+    fn starting() -> Self {
+        let mut r = Rig::draining();
+        r.run(122, 122, &["big"]);
+        r.node.set("a", UnitState::Inactive);
+        r.run(123, 123, &["big"]);
+        assert_eq!(r.calls(), ["stop a", "start b"]);
+        r
+    }
+
+    fn calls(&self) -> &[String] {
+        &self.node.calls
+    }
+}
+
+fn verdict(answer: &Answer, profile: &str) -> Verdict {
+    answer
+        .verdicts
+        .iter()
+        .find(|(p, _)| p == profile)
+        .unwrap_or_else(|| panic!("no verdict for {profile}: {answer:?}"))
+        .1
+}
+
+fn assert_refused(answer: &Answer, profile: &str, want: &str) {
+    match verdict(answer, profile) {
+        Verdict::Refused { key, retry_after } => {
+            assert_eq!(key, want);
+            assert!(retry_after > 0, "a Retry-After");
+        }
+        other => panic!("{profile}: {other:?}, not refused {want}"),
+    }
+}
+
+// Idle
+
+#[test]
+fn gw6b_idle_a_served_profile_is_ready_and_switches_nothing() {
+    // `c` serves `small` too and is stopped: a running server is preferred.
+    let mut r = Rig::new(vec![running("a", "small"), member("c", "small")]);
+    r.run(0, 200, &["small"]);
+    let answer = r.sync(201, "g", &["small"], &[]);
+    assert_eq!(verdict(&answer, "small"), Verdict::Ready);
+    assert!(answer.closed.is_empty());
+    assert_eq!(r.calls(), [""; 0]);
+}
+
+#[test]
+fn gw6b_idle_the_mark_decides_who_starts_and_the_group_who_stops() {
+    let target = |edit: fn(&mut Member)| {
+        let mut b = member("b", "big");
+        edit(&mut b);
+        vec![running("a", "small"), b]
+    };
+    let with = |extra: Member| vec![running("a", "small"), member("b", "big"), extra];
+    let unmarked_running = Member {
+        gateway_start: false,
+        ..running("d", "other")
+    };
+    let starting_by_hand = Member {
+        state: UnitState::Activating,
+        ..member("d", "other")
+    };
+    type Row<'a> = (&'a str, Vec<Member>, &'a [&'a str]);
+    let table: [Row; 7] = [
+        ("unmarked target", target(|b| b.gateway_start = false), &[]),
+        ("ungrouped target", target(|b| b.group = None), &["start b"]),
+        ("target being re-keyed", target(|b| b.rekeying = true), &[]),
+        ("no instance serves it", target(|b| b.profiles.clear()), &[]),
+        (
+            "unmarked running member",
+            with(unmarked_running),
+            &["stop a", "stop d"],
+        ),
+        ("a member starting by hand", with(starting_by_hand), &[]),
+        ("eligible", target(|_| ()), &["stop a"]),
+    ];
+    for (row, members, expected) in table {
+        let mut r = Rig::new(members);
+        r.run(0, 200, &["big"]);
+        let mut calls = r.calls().to_vec();
+        calls.sort();
+        assert_eq!(calls, expected, "{row}");
+    }
+}
+
+#[test]
+fn gw6b_idle_a_profile_no_eligible_instance_serves_is_refused() {
+    type Edit = fn(&mut Member);
+    let table: [(&str, Edit); 3] = [
+        ("unmarked", |b| b.gateway_start = false),
+        ("being re-keyed", |b| b.rekeying = true),
+        ("served by none", |b| b.profiles.clear()),
+    ];
+    for (row, edit) in table {
+        let mut b = member("b", "big");
+        edit(&mut b);
+        let mut r = Rig::new(vec![running("a", "small"), b]);
+        r.run(0, 2, &["big"]);
+        let answer = r.sync(3, "g", &["big", "small"], &[]);
+        assert_eq!(verdict(&answer, "small"), Verdict::Ready, "{row}");
+        assert_refused(&answer, "big", "engine-not-startable");
+        assert_eq!(r.calls(), [""; 0], "{row}");
+    }
+}
+
+#[test]
+fn gw6b_an_ungrouped_or_other_group_instance_is_never_stopped() {
+    let ungrouped = Member {
+        group: None,
+        ..running("c", "embed")
+    };
+    let other = Member {
+        group: Some("rerank".into()),
+        ..running("d", "rank")
+    };
+    let mut r = Rig::new(vec![
+        running("a", "small"),
+        member("b", "big"),
+        ungrouped,
+        other,
+    ]);
+    r.run(0, 130, &["big"]);
+    assert_eq!(r.calls(), ["stop a"]);
+}
+
+#[test]
+fn gw6b_an_unreadable_node_starts_and_stops_nothing() {
+    let mut r = Rig::draining();
+    r.node.unreadable.set(true);
+    r.run(122, 140, &["big"]);
+    assert_eq!(r.calls(), [""; 0]);
+    r.node.unreadable.set(false);
+    r.run(141, 143, &["big"]);
+    assert_eq!(r.calls(), ["stop a"]);
+}
+
+#[test]
+fn gw6b_nothing_to_stop_starts_at_once_and_is_ready_when_active() {
+    let mut r = Rig::new(vec![member("a", "small"), member("b", "big")]);
+    r.run(0, 3, &["big"]);
+    assert_eq!(r.calls(), ["start b"]);
+    assert_eq!(
+        verdict(&r.sync(4, "g", &["big"], &[]), "big"),
+        Verdict::Wait
+    );
+    r.node.set("b", UnitState::Active);
+    r.step(4);
+    assert_eq!(
+        verdict(&r.sync(5, "g", &["big"], &[]), "big"),
+        Verdict::Ready
+    );
+    assert_eq!(r.calls(), ["start b"]);
+}
+
+#[test]
+fn gw6b_the_stay_counts_from_the_managers_start_or_the_first_sight_of_active() {
+    let mut r = Rig::pair();
+    r.run(0, 119, &["big"]);
+    assert!(r.peek(119).closed.is_empty(), "inside the stay");
+    r.run(120, 121, &["big"]);
+    assert_eq!(r.peek(121).closed, ["a"]);
+
+    let mut r = Rig::new(vec![member("a", "small"), member("b", "big")]);
+    r.run(0, 49, &[]);
+    r.node.set("a", UnitState::Active);
+    r.run(50, 169, &["big"]);
+    assert!(r.peek(169).closed.is_empty(), "active for 119 s");
+    r.run(170, 171, &["big"]);
+    assert_eq!(r.peek(171).closed, ["a"]);
+}
+
+// Which target
+
+#[test]
+fn gw6b_the_profile_wanted_longest_by_the_managers_clock_wins() {
+    let node = || vec![member("a", "alpha"), member("z", "zeta")];
+    // `zeta` first; `alpha` later, though listed first.
+    let mut r = Rig::new(node());
+    r.sync(1, "g", &["zeta"], &[]);
+    r.sync(2, "g", &["alpha", "zeta"], &[]);
+    r.step(2);
+    assert_eq!(r.calls(), ["start z"]);
+    // A want that ended and came back is young again.
+    let mut r = Rig::new(node());
+    r.sync(1, "g", &["zeta"], &[]);
+    r.sync(2, "g", &["alpha"], &[]);
+    r.sync(3, "g", &["alpha", "zeta"], &[]);
+    r.step(3);
+    assert_eq!(r.calls(), ["start a"]);
+}
+
+#[test]
+fn gw6b_among_instances_the_fewest_stops_then_the_lowest_id() {
+    let other = |name: &str| Member {
+        group: Some("other".into()),
+        ..member(name, "big")
+    };
+    let mut r = Rig::new(vec![
+        running("a", "small"),
+        member("b", "big"),
+        other("d"),
+        other("c"),
+    ]);
+    r.run(0, 2, &["big"]);
+    assert_eq!(r.calls(), ["start c"]);
+}
+
+#[test]
+fn gw6b_one_switch_at_a_time() {
+    let other = Member {
+        group: Some("other".into()),
+        ..member("c", "rank")
+    };
+    let mut r = Rig::new(vec![member("a", "small"), member("b", "big"), other]);
+    r.run(0, 0, &["big"]);
+    r.run(1, 5, &["big", "rank"]);
+    assert_eq!(r.calls(), ["start b"]);
+    let answer = r.sync(6, "g", &["big", "rank"], &[]);
+    assert_eq!(verdict(&answer, "rank"), Verdict::Wait);
+    r.node.set("b", UnitState::Active);
+    r.run(6, 8, &["big", "rank"]);
+    assert_eq!(r.calls(), ["start b", "start c"]);
+}
+
+// Draining
+
+#[test]
+fn gw6b_draining_closes_the_members_and_raises_the_epoch() {
+    let mut r = Rig::pair();
+    let before = r.sync(0, "g", &["big"], &[]).epoch;
+    r.run(1, 121, &["big"]);
+    let answer = r.sync(122, "g", &["big", "small"], &[("a", 1)]);
+    assert_eq!(answer.closed, ["a"]);
+    assert!(answer.epoch > before, "{answer:?}");
+    assert_eq!(verdict(&answer, "big"), Verdict::Wait);
+    assert_eq!(
+        verdict(&answer, "small"),
+        Verdict::Wait,
+        "closed is not ready"
+    );
+}
+
+#[test]
+fn gw6b_draining_ends_only_on_the_new_epoch_with_nothing_in_flight() {
+    let mut r = Rig::draining();
+    let new = r.peek(121).epoch;
+    let report = |epoch: u64, flying: u64| Report {
+        session: "g".into(),
+        epoch,
+        wanted: vec![Want {
+            profile: "big".into(),
+            key_id: None,
+        }],
+        in_flight: BTreeMap::from([("a".into(), flying)]),
+    };
+    let table = [
+        ("an old epoch", new - 1, 0),
+        ("an epoch never answered", new + 5, 0),
+        ("one in flight", new, 1),
+        ("a nonsense count", new, u64::MAX),
+    ];
+    for (t, (row, epoch, flying)) in (122..).zip(table) {
+        r.send(t, report(epoch, flying));
+        r.step(t);
+        assert_eq!(r.calls(), [""; 0], "{row}");
+    }
+    r.send(130, report(new, 0));
+    r.step(130);
+    assert_eq!(r.calls(), ["stop a"]);
+}
+
+#[test]
+fn gw6b_draining_a_report_of_zero_does_not_cut_a_busy_slot() {
+    let mut r = Rig::draining();
+    r.slots.0.insert("a".into());
+    r.run(122, 140, &["big"]);
+    assert_eq!(r.calls(), [""; 0]);
+    r.slots.0.clear();
+    r.run(141, 141, &["big"]);
+    assert_eq!(r.calls(), ["stop a"]);
+}
+
+#[test]
+fn gw6b_draining_waits_for_every_live_session_and_a_silent_one_is_gone_after_15_s() {
+    let mut r = Rig::draining();
+    // `h` holds a request on `a`, wants nothing, and is last heard at 122.
+    r.sync(122, "h", &[], &[("a", 1)]);
+    r.run(122, 136, &["big"]);
+    assert_eq!(r.calls(), [""; 0], "silent for 14 s");
+    r.run(137, 139, &["big"]);
+    assert_eq!(r.calls(), ["stop a"]);
+}
+
+#[test]
+fn gw6b_draining_reopens_when_no_one_wants_the_target() {
+    // The report says so.
+    let mut r = Rig::draining();
+    r.sync(122, "g", &[], &[("a", 1)]);
+    r.step(122);
+    assert!(r.sync(123, "g", &[], &[]).closed.is_empty());
+    r.run(123, 130, &[]);
+    assert_eq!(r.calls(), [""; 0]);
+
+    // The only session falls silent (a gateway that died or hangs).
+    let mut r = Rig::draining();
+    for t in 122..=140 {
+        r.step(t);
+        if t < 136 {
+            assert_eq!(r.calls(), [""; 0], "not yet gone at {t}");
+        }
+    }
+    assert_eq!(r.calls(), [""; 0]);
+    assert!(r.sync(141, "h", &[], &[]).closed.is_empty());
+}
+
+#[test]
+fn gw6b_draining_gives_up_after_300_s_and_holds_the_group_60_s() {
+    let mut r = Rig::draining();
+    r.slots.0.insert("a".into());
+    r.run(122, 418, &["big"]);
+    assert_eq!(r.peek(418).closed, ["a"], "under 300 s");
+    r.run(419, 422, &["big"]);
+    let answer = r.sync(423, "g", &["big", "small"], &[]);
+    assert!(answer.closed.is_empty(), "{answer:?}");
+    assert_refused(&answer, "big", "engine-busy");
+    assert_eq!(verdict(&answer, "small"), Verdict::Ready);
+    r.slots.0.clear();
+    r.run(423, 478, &["big"]);
+    assert!(r.peek(478).closed.is_empty(), "held for 60 s");
+    assert_eq!(r.calls(), [""; 0]);
+    r.run(479, 486, &["big"]);
+    assert_eq!(r.calls(), ["stop a"]);
+}
+
+// Stopping
+
+#[test]
+fn gw6b_stopping_starts_the_target_only_when_the_others_are_inactive() {
+    let mut r = Rig::draining();
+    r.run(122, 130, &["big"]);
+    assert_eq!(r.calls(), ["stop a"], "still deactivating");
+    assert_eq!(r.peek(130).closed, ["a"]);
+    // A unit that ends failed is stopped too.
+    r.node.set("a", UnitState::Failed);
+    r.run(131, 132, &["big"]);
+    assert_eq!(r.calls(), ["stop a", "start b"]);
+}
+
+#[test]
+fn gw6b_stopping_completes_the_switch_though_no_one_wants_it_any_more() {
+    let mut r = Rig::draining();
+    r.run(122, 122, &["big"]);
+    r.run(123, 140, &[]);
+    r.node.set("a", UnitState::Inactive);
+    r.run(141, 142, &[]);
+    assert_eq!(r.calls(), ["stop a", "start b"]);
+}
+
+#[test]
+fn gw6b_stopping_fails_when_a_member_is_still_up_after_340_s() {
+    let mut r = Rig::draining();
+    r.run(122, 460, &["big"]);
+    assert_eq!(verdict(&r.peek(460), "big"), Verdict::Wait, "under 340 s");
+    r.run(461, 464, &["big"]);
+    assert_refused(&r.peek(464), "big", "engine-failed");
+    assert_eq!(r.calls(), ["stop a"]);
+}
+
+#[test]
+fn gw6b_stopping_fails_when_the_stop_cannot_be_asked() {
+    let mut r = Rig::draining();
+    r.node.refuse.insert("stop a".into());
+    r.sync(122, "g", &["big"], &[]);
+    r.step(122);
+    let answer = r.sync(123, "g", &["big"], &[]);
+    assert_refused(&answer, "big", "engine-failed");
+    assert!(answer.closed.is_empty(), "{answer:?}");
+    assert_eq!(r.calls(), ["stop a"]);
+}
+
+#[test]
+fn gw6b_stopping_that_fails_in_part_starts_again_only_what_it_stopped() {
+    for row in ["a stop refused", "a member still up after 340 s"] {
+        let unmarked = Member {
+            gateway_start: false,
+            ..running("d", "other")
+        };
+        let mut r = Rig::new(vec![running("a", "small"), member("b", "big"), unmarked]);
+        if row == "a stop refused" {
+            r.node.refuse.insert("stop d".into());
+        }
+        r.run(0, 122, &["big"]);
+        assert_eq!(r.calls()[..2], ["stop a", "stop d"], "{row}");
+        r.node.set("a", UnitState::Inactive);
+        // The waiters leave: the switch still ends, and nothing asks for another.
+        r.run(123, 480, &[]);
+        assert_eq!(r.calls(), ["stop a", "stop d", "start a"], "{row}");
+    }
+}
+
+#[test]
+fn gw6b_stopping_that_fails_in_part_refuses_the_target() {
+    let other = running("d", "other");
+    let mut r = Rig::new(vec![running("a", "small"), member("b", "big"), other]);
+    r.node.refuse.insert("stop d".into());
+    r.run(0, 121, &["big"]);
+    r.sync(122, "g", &["big"], &[]);
+    r.step(122);
+    assert_refused(&r.sync(123, "g", &["big"], &[]), "big", "engine-failed");
+}
+
+#[test]
+fn gw6b_a_want_still_held_after_a_failed_stop_starts_and_stops_nothing() {
+    for row in ["the stop cannot be asked", "still up after 340 s"] {
+        let mut r = Rig::draining();
+        if row == "the stop cannot be asked" {
+            r.node.refuse.insert("stop a".into());
+        }
+        r.run(122, 465, &["big"]);
+        // The member runs on, past its stay and the cooling, with the same want held.
+        r.node.set("a", UnitState::Active);
+        r.run(466, 1100, &["big"]);
+        assert_eq!(r.calls(), ["stop a"], "{row}");
+        let answer = r.sync(1101, "g", &["big"], &[]);
+        assert_refused(&answer, "big", "engine-failed");
+        assert!(answer.closed.is_empty(), "{row}: {answer:?}");
+        // The want ends; a new one is tried.
+        r.run(1102, 1103, &[]);
+        r.run(1104, 1110, &["big"]);
+        assert_eq!(r.calls(), ["stop a", "stop a"], "{row}");
+    }
+}
+
+#[test]
+fn gw6b_a_member_a_person_stopped_is_not_started_again() {
+    for row in ["while stopping", "while starting", "while restoring"] {
+        let other = running("d", "other");
+        let mut r = Rig::new(vec![running("a", "small"), member("b", "big"), other]);
+        let stop_a = |r: &mut Rig, now: &str| {
+            if row == now {
+                r.sw.person_stopped("a");
+            }
+        };
+        r.run(0, 122, &["big"]);
+        stop_a(&mut r, "while stopping");
+        r.node.set("a", UnitState::Inactive);
+        r.node.set("d", UnitState::Inactive);
+        r.run(123, 123, &["big"]);
+        stop_a(&mut r, "while starting");
+        r.node.set("b", UnitState::Failed);
+        r.run(124, 124, &["big"]);
+        stop_a(&mut r, "while restoring");
+        r.node.set("b", UnitState::Inactive);
+        r.run(125, 130, &["big"]);
+        let calls = ["stop a", "stop d", "start b", "stop b", "start d"];
+        assert_eq!(r.calls(), calls, "{row}");
+    }
+}
+
+/// `a` and the unmarked `d` run, both asked to stop for `b` at second 122.
+fn stopping_two() -> Rig {
+    let other = Member {
+        gateway_start: false,
+        ..running("d", "other")
+    };
+    let mut r = Rig::new(vec![running("a", "small"), member("b", "big"), other]);
+    r.run(0, 122, &["big"]);
+    assert_eq!(r.calls(), ["stop a", "stop d"]);
+    r
+}
+
+#[test]
+fn gw6b_a_member_down_after_the_switch_gave_up_is_started_as_soon_as_it_is_down() {
+    let mut r = stopping_two();
+    r.run(123, 500, &[]);
+    assert_eq!(r.calls(), ["stop a", "stop d"], "both still going down");
+    r.node.set("a", UnitState::Inactive);
+    r.run(501, 502, &[]);
+    assert_eq!(r.calls()[2..], ["start a"], "while d is still up");
+    r.node.set("d", UnitState::Inactive);
+    r.run(700, 705, &[]);
+    assert_eq!(r.calls()[2..], ["start a", "start d"]);
+}
+
+#[test]
+fn gw6b_a_late_member_is_waited_for_340_s_and_no_longer() {
+    let mut r = stopping_two();
+    // The switch gives up at 462.
+    r.run(123, 790, &[]);
+    r.node.set("a", UnitState::Inactive);
+    r.run(791, 792, &[]);
+    assert_eq!(r.calls()[2..], ["start a"], "330 s later");
+    r.run(793, 810, &[]);
+    r.node.set("d", UnitState::Inactive);
+    r.run(811, 830, &[]);
+    assert_eq!(r.calls()[2..], ["start a"], "past 340 s more");
+}
+
+#[test]
+fn gw6b_a_member_asked_to_stop_before_a_refused_one_is_waited_for_too() {
+    let other = running("d", "other");
+    let mut r = Rig::new(vec![running("a", "small"), member("b", "big"), other]);
+    r.node.refuse.insert("stop d".into());
+    r.run(0, 122, &["big"]);
+    r.run(123, 440, &[]);
+    r.node.set("a", UnitState::Inactive);
+    r.run(441, 445, &[]);
+    assert_eq!(r.calls(), ["stop a", "stop d", "start a"]);
+}
+
+#[test]
+fn gw6b_a_member_a_person_brings_up_ends_the_switch() {
+    let by_hand = || Member {
+        gateway_start: false,
+        ..member("c", "third")
+    };
+    let members = || vec![running("a", "small"), member("b", "big"), by_hand()];
+
+    let mut r = Rig::new(members());
+    r.run(0, 122, &["big"]);
+    r.node.set("c", UnitState::Activating);
+    r.run(123, 124, &["big"]);
+    r.node.set("a", UnitState::Inactive);
+    r.run(125, 150, &["big"]);
+    assert_eq!(r.calls(), ["stop a"], "while stopping");
+
+    let mut r = Rig::new(members());
+    r.run(0, 122, &["big"]);
+    r.node.set("a", UnitState::Inactive);
+    r.run(123, 123, &["big"]);
+    r.node.set("b", UnitState::Failed);
+    r.run(124, 124, &["big"]);
+    r.node.set("c", UnitState::Active);
+    r.run(125, 126, &["big"]);
+    r.node.set("b", UnitState::Inactive);
+    r.run(127, 150, &["big"]);
+    assert_eq!(
+        r.calls(),
+        ["stop a", "start b", "stop b"],
+        "while waiting for the failed target"
+    );
+}
+
+#[test]
+fn gw6b_a_failed_stop_cools_the_target_10_minutes() {
+    for (row, failed_at) in [
+        ("the stop cannot be asked", 122),
+        ("still up after 340 s", 462),
+    ] {
+        let mut r = Rig::draining();
+        if failed_at == 122 {
+            r.node.refuse.insert("stop a".into());
+        }
+        r.run(122, failed_at + 2, &["big"]);
+        r.node.set("a", UnitState::Active);
+        // The client leaves and asks again.
+        r.run(failed_at + 3, failed_at + 4, &[]);
+        r.run(failed_at + 5, failed_at + 590, &["big"]);
+        assert_eq!(r.calls(), ["stop a"], "{row}");
+        let answer = r.sync(failed_at + 591, "g", &["big"], &[]);
+        assert_refused(&answer, "big", "engine-cooling");
+        r.run(failed_at + 592, failed_at + 610, &["big"]);
+        assert_eq!(r.calls(), ["stop a", "stop a"], "{row}: cooled");
+    }
+}
+
+#[test]
+fn gw6b_draining_is_not_kept_by_a_want_that_only_the_closing_made() {
+    let both = Member {
+        profiles: vec!["big".into(), "small".into()],
+        ..member("b", "big")
+    };
+    let mut r = Rig::new(vec![running("a", "small"), both]);
+    r.run(0, 121, &["big"]);
+    assert_eq!(r.peek(121).closed, ["a"]);
+    // The waiters of `big` leave; `small` waits only because `a` is closed.
+    r.sync(122, "g", &["small"], &[("a", 1)]);
+    r.step(122);
+    let answer = r.sync(123, "g", &["small"], &[]);
+    assert!(answer.closed.is_empty(), "{answer:?}");
+    assert_eq!(verdict(&answer, "small"), Verdict::Ready);
+    r.run(123, 200, &["small"]);
+    assert_eq!(r.calls(), [""; 0]);
+}
+
+// Sessions and names
+
+#[test]
+fn gw6b_a_17th_live_session_is_answered_and_not_remembered() {
+    for (others, expected) in [(15, &["start b"][..]), (16, &[][..])] {
+        let mut r = Rig::new(vec![member("b", "big")]);
+        for n in 0..others {
+            r.sync(1, &format!("s{n}"), &[], &[]);
+        }
+        let answer = r.sync(1, "g", &["big"], &[]);
+        assert_eq!(answer.verdicts.len(), 1, "{others} others");
+        r.step(1);
+        assert_eq!(r.calls(), expected, "{others} others");
+    }
+}
+
+#[test]
+fn gw6b_an_unknown_profile_or_backend_in_a_report_is_ignored() {
+    let mut r = Rig::new(vec![member("a", "alpha"), member("z", "none yet")]);
+    let answer = r.sync(1, "g", &["zeta"], &[("no such backend", 7)]);
+    assert_refused(&answer, "zeta", "engine-not-startable");
+    // The profile appears: its want is as old as the first report that knew it.
+    r.node.members[1].profiles = vec!["zeta".into()];
+    r.sync(2, "g", &["alpha", "zeta"], &[]);
+    r.step(2);
+    assert_eq!(r.calls(), ["start a"]);
+
+    let mut r = Rig::draining();
+    r.sync(122, "g", &["big"], &[("no such backend", 7)]);
+    r.step(122);
+    assert_eq!(r.calls(), ["stop a"]);
+}
+
+#[test]
+fn gw6b_starting_a_target_that_reads_inactive_was_stopped_by_a_person() {
+    let mut r = Rig::starting();
+    r.node.set("b", UnitState::Inactive);
+    r.run(124, 900, &["big"]);
+    assert_eq!(r.calls(), ["stop a", "start b"], "nothing restarted");
+    let answer = r.sync(901, "g", &["big"], &[]);
+    assert_refused(&answer, "big", "engine-not-startable");
+
+    // Going down is waited for: `failed` then brings the members back.
+    let mut r = Rig::starting();
+    r.node.set("b", UnitState::Deactivating);
+    r.run(124, 140, &["big"]);
+    assert_eq!(r.calls(), ["stop a", "start b"]);
+    r.node.set("b", UnitState::Failed);
+    r.run(141, 141, &["big"]);
+    r.node.set("b", UnitState::Inactive);
+    r.run(142, 145, &["big"]);
+    assert_eq!(r.calls(), ["stop a", "start b", "stop b", "start a"]);
+}
+
+#[test]
+fn gw6b_a_persons_stop_of_the_failed_target_keeps_the_restore() {
+    let mut r = Rig::starting();
+    r.node.set("b", UnitState::Failed);
+    r.run(124, 124, &["big"]);
+    r.sw.person_stopped("b");
+    r.run(125, 130, &["big"]);
+    r.node.set("b", UnitState::Inactive);
+    r.run(131, 135, &["big"]);
+    assert_eq!(r.calls(), ["stop a", "start b", "stop b", "start a"]);
+}
+
+#[test]
+fn gw6b_the_given_up_target_started_by_hand_ends_the_restore() {
+    let mut r = stopping_two();
+    // Both members still going down when the switch gives up at 462.
+    r.run(123, 470, &[]);
+    r.node.set("b", UnitState::Activating);
+    r.run(471, 472, &[]);
+    r.node.set("a", UnitState::Inactive);
+    r.node.set("d", UnitState::Inactive);
+    r.run(473, 480, &[]);
+    assert_eq!(r.calls(), ["stop a", "stop d"]);
+}
+
+// Starting
+
+#[test]
+fn gw6b_starting_ends_when_the_target_is_active() {
+    let mut r = Rig::starting();
+    r.node.set("b", UnitState::Active);
+    r.run(124, 125, &["big"]);
+    let answer = r.sync(126, "g", &["big"], &[]);
+    assert_eq!(verdict(&answer, "big"), Verdict::Ready);
+    assert!(answer.closed.is_empty(), "{answer:?}");
+    // The new member has its own stay.
+    r.run(126, 240, &["small"]);
+    assert_eq!(r.calls(), ["stop a", "start b"]);
+    r.run(241, 248, &["small"]);
+    assert_eq!(r.calls(), ["stop a", "start b", "stop b"]);
+}
+
+#[test]
+fn gw6b_a_failed_start_restores_what_was_stopped_once_and_cools_the_target() {
+    for row in ["the unit fails", "not active after 670 s"] {
+        let mut r = Rig::starting();
+        let (from, failed_at) = if row == "the unit fails" {
+            r.node.set("b", UnitState::Failed);
+            (124, 124)
+        } else {
+            r.run(124, 790, &["big"]);
+            assert_eq!(r.calls(), ["stop a", "start b"], "{row}: under 670 s");
+            (791, 794)
+        };
+        r.run(from, failed_at, &["big"]);
+        r.node.set("b", UnitState::Inactive);
+        r.run(failed_at + 1, failed_at + 2, &["big"]);
+        let restored = ["stop a", "start b", "stop b", "start a"];
+        assert_eq!(r.calls(), restored, "{row}");
+        r.node.set("a", UnitState::Active);
+        r.run(failed_at + 3, failed_at + 590, &["big"]);
+        let answer = r.sync(failed_at + 591, "g", &["big"], &[]);
+        assert_refused(&answer, "big", "engine-cooling");
+        assert!(answer.closed.is_empty(), "{row}: {answer:?}");
+        assert_eq!(r.calls(), restored, "{row}: cooling");
+        r.run(failed_at + 592, failed_at + 610, &["big"]);
+        assert_eq!(r.calls()[4..], ["stop a"], "{row}: cooled");
+    }
+}
+
+#[test]
+fn gw6b_a_failed_start_restores_an_unmarked_member_it_stopped() {
+    let unmarked = Member {
+        gateway_start: false,
+        ..running("a", "small")
+    };
+    let mut r = Rig::new(vec![unmarked, member("b", "big")]);
+    r.run(0, 122, &["big"]);
+    r.node.set("a", UnitState::Inactive);
+    r.run(123, 123, &["big"]);
+    r.node.set("b", UnitState::Failed);
+    r.run(124, 124, &["big"]);
+    r.node.set("b", UnitState::Inactive);
+    r.run(125, 130, &["big"]);
+    assert_eq!(r.calls(), ["stop a", "start b", "stop b", "start a"]);
+}
+
+#[test]
+fn gw6b_a_start_or_a_restore_that_cannot_be_asked_is_not_repeated() {
+    let mut r = Rig::draining();
+    r.node.refuse.insert("start b".into());
+    r.node.refuse.insert("start a".into());
+    r.run(122, 122, &["big"]);
+    r.node.set("a", UnitState::Inactive);
+    r.run(123, 140, &["big"]);
+    assert_eq!(r.calls(), ["stop a", "start b", "stop b", "start a"]);
+    assert_refused(&r.sync(141, "g", &["big"], &[]), "big", "engine-cooling");
+}
+
+// A person
+
+#[test]
+fn gw6b_a_persons_stop_of_the_target_wins_while_draining() {
+    let mut r = Rig::draining();
+    r.sw.person_stopped("b");
+    r.run(122, 300, &["big"]);
+    assert!(r.peek(300).closed.is_empty());
+    assert_eq!(r.calls(), [""; 0]);
+}
+
+#[test]
+fn gw6b_a_persons_stop_of_the_target_wins_while_starting() {
+    let mut r = Rig::starting();
+    r.sw.person_stopped("b");
+    r.node.set("b", UnitState::Inactive);
+    r.run(124, 900, &["big"]);
+    assert_eq!(r.calls(), ["stop a", "start b"], "nothing restarted");
+    // A new want, after the old one ended, may start it: the mark is the hold.
+    r.run(901, 902, &[]);
+    r.run(903, 905, &["big"]);
+    assert_eq!(r.calls(), ["stop a", "start b", "start b"]);
+}

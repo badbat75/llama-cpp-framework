@@ -23,6 +23,8 @@ pub mod pipe;
 pub mod rekey;
 pub mod rekey_instance;
 pub mod service;
+// GW6b: the switch of engines in an exclusive group, pure logic.
+pub mod switcher;
 // The `vulkan-probe` child: the node's Vulkan drivers, printed by the child the
 // manager spawns to read them.
 pub mod vulkan_child;

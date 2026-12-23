@@ -3658,7 +3658,7 @@ killed when it runs over. The manager's lib suite went from 7 min 39 s to 4.1 s.
 A phase that fails intermittently alone is a timing defect of that phase, to be fixed in its own right.
 Isolation removes only the interference between phases.
 
-## The gateway (R11, `PLAN.md` step 10 item 14 "The router"): GW1 to GW5 and GW4m built (bf02f17b to f3f33e59, 2026-12-03 to 12), enabled and running on this node since 2026-12-10; GQ1 to GQ5 and GQ7 built; the routing synopsis GS111 built 2026-12-18; GW6a built 2026-12-23; the rest of GW6 to GW10 designed, not built
+## The gateway (R11, `PLAN.md` step 10 item 14 "The router"): GW1 to GW5 and GW4m built (bf02f17b to f3f33e59, 2026-12-03 to 12), enabled and running on this node since 2026-12-10; GQ1 to GQ5 and GQ7 built; the routing synopsis GS111 built 2026-12-18; GW6a and GW6b built 2026-12-23; the rest of GW6 to GW10 designed, not built
 
 One OpenAI-compatible endpoint: a client holds one address and one API key, names a model, and the gateway
 sends the request to a backend that serves it. "Router" below means llama-server's own router mode, which every
@@ -3925,7 +3925,7 @@ conversation costs a whole prefill. So **sticky by conversation, least in flight
   **With no other backend to try** (the usual node has one), or at the second try, a 502 or 503 the backend answered is **relayed as it is**, `Retry-After` included: it says why ("Loading model"), and ours would hide it. Our 502 is for a connection that failed or was lost, or a head that is no final answer (a 1xx, `101` included: `upstream_failed`). Nothing left after a
   first try is never 404 or `model_unavailable`, even if the row went meanwhile. A **refused connect takes the backend down at once**, as a refused probe does (same address and generation), so the next request does not meet it.
 
-### Switching engines (user, 2026-12-03): the manager decides; the declaration built (GW6a), the switch designed (GW6b to GW7)
+### Switching engines (user, 2026-12-03): the manager decides; the declaration (GW6a) and the logic (GW6b) built, the rest designed (GW6c, GW7)
 
 A request for a model no running instance serves, on a stopped startable instance, makes the manager start it, after stopping the running
 instances of its exclusive group. One engine per instance, profiles unchanged; an instance outside any group is never stopped by this.
@@ -3954,16 +3954,30 @@ instances of its exclusive group. One engine per instance, profiles unchanged; a
 | --- | --- |
 | Idle | A wanted profile has no running instance and an eligible stopped one: marked, with model profiles, not being re-keyed, not cooling, its group's active members up for the stay of **120 s** (from when the manager saw them active, or from its own start). Nothing to stop: to Starting; else Draining |
 | Draining | The group's running members are `closed`, `epoch` raised. **Ends well** when every live session has reported the new epoch with none in flight there, and the engine's own `/slots` shows no `is_processing`: to Stopping. **No one wants the target any more**: reopened, Idle. **300 s**: reopened, Idle, its waiters `refused` `engine-busy`, no new drain of that group for 60 s |
-| Stopping | Each is inactive (260 s; its stop saves the conversations): to Starting. Not: `refused` `engine-failed`, Idle |
+| Stopping | Each is inactive (340 s: past the 330 s Strata's unit allows a stop, and the 250 s of llama.cpp's save): to Starting. Not: `refused` `engine-failed`, Idle |
 | Starting | The target is active (670 s): Idle. Failed: it is stopped, the members this switch stopped are started once, the target cools 10 min (`refused` `engine-cooling`) |
 
 - **Which target**: the profile wanted longest, by the manager's own clock from the first report of it (a report cannot claim an age); among its instances the one that stops fewest, then the lowest id. One switch at a time per node; other wanted profiles `wait`. All waiters of a profile share the one start.
+- **Refused at once**: a wanted profile no running instance serves and no eligible one could (marked, with model profiles, not being re-keyed) is `refused` `engine-not-startable` (the gateway's 503 code for it comes with GW7).
+- **A failed stop** (one that cannot be asked, or a member still up after 340 s) does not start the target: every member whose stop was asked is started again once, each as soon as it is down, for at most 340 s more. A late one counts: llama.cpp's unit allows a stop 250 s for the save and 250 s after SIGTERM, so a member can go down after the switch gave up. The target cools 10 min, so a client that asks again does not bounce the members at each stay.
+- **A member that comes up by hand** during a drain, the stops or a restore is a person's choice: the switch ends, starting neither the target nor what it stopped, so it never brings a second member up. The failed target started by hand during a restore, once seen down, ends it likewise. A `Stop` of the failed target during a restore changes nothing: the switch has already given it up, and the members still come back.
+- **The drain is kept by its own wants**: those of a profile the target serves and no member being closed does. A want that only the closing made does not keep it.
+- **A target that reads plain `inactive` while Starting** was stopped by a person outside the manager (`systemctl stop`): as the manager's `Stop`, the switch ends, nothing is restarted, its wants are refused until they end. A load that fails reads `failed`: a failed `ExecStartPost=` (`wait-ready`) fails the unit (systemd.service(5)). A stop of a load that ends in a non-zero exit also reads `failed` and brings the members back: accepted, it errs towards a running engine. `Deactivating` waits. The step after the start never reads `inactive` for a start still queued: `StartUnit` answers once the job is queued, the job stays on the unit until `wait-ready` ends, and `unit_state_of` (`dbus.rs`) reads a queued `start` over `inactive` as `Activating`; on Windows the service is `SERVICE_START_PENDING` once `StartServiceW` returns.
 - **No starvation, no thrash**: past the stay the drain begins whatever traffic the active member has; alternating clients cost one switch per stay.
 - **Draining direct clients**: the manager asks the members' port `GET /v1/models`, then `GET /slots?model=<m>&autoload=false` of the loaded ones (`server-context.cpp` 834, on by default, `common/common.h` 710), 2 s, 1 MiB, only `is_processing` read; no usable answer counts as idle. So a gateway that lies about its
   in-flight cuts no running answer either. A direct request after the last look is cut: accepted. The cost: the manager, root today, reads an instance's HTTP answer (bounded, safe Rust; the unprivileged manager of step 14 takes the exposure away).
 - **A gateway that crashes or hangs**: a session silent for 15 s is gone, its wants with it and its in-flight counted as none (its connections died; `/slots` still guards). Mid-drain with no one left wanting: reopened. After the stop was asked the switch completes.
 - **A manager that restarts** mid-switch forgets it: the next sync asks again, and closed is open until it answers so. While it does not answer, the gateway holds its waiters and obeys the last `closed` for 15 s, then admits again: an unreachable manager cannot switch.
-- **A person's `Stop` of the target wins**: Idle, nothing restarted. The log has `switch`, the target, the key ids that wanted it, what stopped, the outcome.
+- **A person's `Stop` of the target wins**: Idle, nothing restarted, its wants refused until they end; a member a person stopped is not started again. `Manager::stop` tells the switcher once authorized and before it asks the service.
+
+**The `Switcher` in the manager (GW6c)**:
+- **The probe runs outside the mutex.** Each round of the thread: read the members with no lock held; lock, ask the switcher which members it would look at (a new read-only method: the drain's active members when every session has confirmed with none in flight, else none), unlock; ask their `/slots`; lock and `step` with those answers and the members read again just before. The reports that came meanwhile are judged by `step` itself, so nothing goes stale but the slots, by the probe's own time; a member not probed this round counts as processing. `report` too reads the members before it locks. So the mutex is held for no HTTP call and no file read, and the verb never waits for `/slots`.
+- **Lock order**: the switcher's mutex, then `writing` (a start takes it, for one file write at most); nothing that holds `writing` calls the switcher. The start is `Manager::start` without its authorization and without the cache adoption (a child process for each repository; it waits for a person's next `Start`). The stop goes to the service, not through `Manager::stop`, which would read as a person's.
+- **Pace**: each second while a profile is wanted or a switch is under way, else each 5 s, which keeps the stay's clock.
+- **The clock** is the wall clock read once at the manager's start plus the monotonic time since: the timers never jump, and the epoch starts above any answered before a restart.
+- **The action log**: the switcher queues records, the thread writes them after unlocking, through the same sink: `action="switch" target="<id>" keys="<ids>" stopped="<ids>" outcome=<word>`. One line when the first stop (or, with none to stop, the start) is asked, `asked`, so a restart of the manager leaves its trace, and one at the end: `ok`, `failed` (stop or start), `person`, `abandoned` (the target no longer eligible, or a member came up by hand). A drain that gives up writes the one line `busy`; one that reopens for any other reason writes none, or a client that comes and goes would fill the log. `keys` are the key ids of the target's wants up to the first line, sorted, at most 16 then `+<n>`, `-` for a request with no key: the gateway's word, never proof.
+- **The report's bounds**: `wanted` may repeat a profile with another key, answered once; a `key_id` that is not 8 hex digits, a `session` over 64 characters or not printable ASCII, or a body over 64 KiB refuses the whole report. At most 16 live sessions are remembered; a further one is answered and not remembered.
+- **A manager restart mid-switch** keeps nothing and repairs nothing, as "The manager starts no instance at its own start". Draining: reopened, a new drain once the stay has passed again from the start. Stopping: the stops finish; the next sync that still wants the target starts it, and with no want left the node stays without an engine until a request wants a marked one or a person starts it. Starting: systemd ends the start; if it fails nobody restores what was stopped, and a marked target still wanted is started again. An intent file replayed at start was weighed: it would start engines at the manager's start, after a reboot too, for a window of minutes in which the `asked` line already names what to start. Rejected; revisit if a deploy ever hits it.
 
 **In the gateway**: `ready` is relayed once the backend's probe is good (which is also the readiness on Windows, with no `wait-ready`); `wait` holds; `refused` is 503 with `Retry-After` (codes `engine_busy`, `engine_failed`, `engine_cooling`). What stays its own is about its connections only: 16 held requests
 (429 beyond, so a switch never takes the embedding's places; with GQ1's queue a held request must give its place back while held, or it blocks the queue behind it: GW7 settles it), 15 min each (503), a client that leaves is no longer wanted.
@@ -4438,12 +4452,12 @@ synopsis, which is less than the misrouting it can already do. The gateway down,
 Built: GW1 to GW5h and GW4m (above). Open, every one doable before the director:
 
 - **GW6a, the two keys** and their verbs, `pai instance group` and `gateway-start`, the boot rule, `startable` and `group` in the rows (built 2026-12-23, PROTOCOL 28; a `failed` unit counts as stopped; the gateway reads neither field yet; a `systemctl enable` by hand passes by the boot rule). Done when: a non-member is refused; an unmarked stopped instance is not startable; a second boot member is refused.
-- **GW6b, the `Switcher`**, pure over a clock, the service seam and a `/slots` seam: a table test per state and exit above. The mark decides who may be started, the group who may be stopped (coordinator, 2026-12-23, from the user's rulings): an unmarked running member of the group is stopped too, and a marked instance outside any group is started stopping nothing. Done when: an unmarked instance is never started, an ungrouped one never stopped; stay, drain limit, its 60 s and the cooling hold; the oldest want by the manager's clock wins; a lying `in_flight` of 0 with a busy slot
-  does not stop; a silent session ends a drain; a failed start brings the others back once; a person's stop wins; the target's start is asked only after the others are inactive.
-- **GW6c, `EngineSync` on both transports**, the thread, the action record. Done when: refused to anyone but the gateway; a write during a switch is not blocked; an oversized or malformed report is refused and changes nothing.
+- **GW6b, the `Switcher`** (built 2026-12-23), pure over a clock, the service seam and a `/slots` seam: a table test per state and exit above. The mark decides who may be started, the group who may be stopped (coordinator, 2026-12-23, from the user's rulings): an unmarked running member of the group is stopped too, and a marked instance outside any group is started stopping nothing. Done when: an unmarked instance is never started, an ungrouped one never stopped; stay, drain limit, its 60 s and the cooling hold; the oldest want by the manager's clock wins; a lying `in_flight` of 0 with a busy slot
+  does not stop; a silent session ends a drain; a failed start brings the others back once; a member down only after the 340 s is brought back; a member up by hand during the stops or a restore gives no second one; a person's stop wins, by `systemctl` too; the target's start is asked only after the others are inactive.
+- **GW6c, `EngineSync` on both transports**, the thread, the action record ("The `Switcher` in the manager"). Done when: refused to anyone but the gateway; a write during a switch is not blocked; a report is answered while a `/slots` probe hangs; a member not probed is not stopped; the two log lines of a switch carry the key ids; an oversized or malformed report is refused and changes nothing.
 - **GW7a, the gateway obeys**: the sync loop, holding, `closed`, the verdicts, the caps, the held requests against the queue's places. Done when, with a stub manager: ten waiters make one want; no request reaches a closed backend and its epoch is reported only then; a `refused` is 503 with `Retry-After`; a client that leaves ends its want; the manager gone reopens after 15 s; the embedding answers throughout.
 - **GW7b, the stream's keep-alive**, the log fields and the switch metrics. Then the real run on this node: `llm` and a second LLM in one group, the user's go-ahead.
-- **GW8, Windows**: service, file log, MSI, the pipe's SDDL for its SID. Type-checked, then CI.
+- **GW8, Windows**: service, file log, MSI, the pipe's SDDL for its SID; a service there is running before its model has loaded, so the switch's end needs a readiness of its own (a load that fails after would restore nothing and cool nothing). Type-checked, then CI.
 - **GW9, options and tags**: trusted proxies in the manager's record; `tag:<tag>` and `tags` in the list, `model` replaced in its span.
 - **GW10, the web UI** for groups and the start mark (the keys card and the gateway's state are built: GK1, GK2, NS7; designer's brief first).
 - With step 14: `Source = director`, the certificate, the disk cache, `<name>@<node>`.
@@ -7058,7 +7072,7 @@ package ships no default instance: a Strata instance needs a model, which no pac
     needs `--engram` (`PLAN.md` 13c).
   - **nemochonk** (NM, `PLAN.md` 13c; designed 2026-12-21; the core lists, the render branch, the import branches and
     the manager's kpack export implemented and tested, NM1-NM3; NM5's first start run on this node 2026-12-21 and
-    verified; NM6, the RAM and conversation-cache keys, designed below the same day, built in pai-core 2026-12-22 (NM6a-c), not started yet (NM6d); NM4, the web UI,
+    verified; NM6, the RAM and conversation-cache keys, designed below the same day, built in pai-core 2026-12-22 (NM6a-c), started on this node 2026-12-23 (NM6d); NM4, the web UI,
     remains pending).
     Its program is the ncx runtime, and the flags it
     takes were read from the installed binary's usage text (`strings -n 6` of the 0.1.88 hip package's `strata-nemochonk`,
@@ -7128,7 +7142,7 @@ package ships no default instance: a Strata instance needs a model, which no pac
     (`nemochonk_vision_device`); a `vision` object beside them is already refused (its `vision.model` must equal a
     `native` nemochonk has none of), one vocabulary per config. `nemochonk_dmtp5` is refused for now (DMTP5 is
     skipped, user 2026-12-21); mapping it to `mtp` is a later slice.
-  - **nemochonk's RAM for parked conversations (NM6, `PLAN.md` 13c; designed 2026-12-21, built in pai-core 2026-12-22 (NM6a-c), not started yet (NM6d)).** The user's ask
+  - **nemochonk's RAM for parked conversations (NM6, `PLAN.md` 13c; designed 2026-12-21, built in pai-core 2026-12-22 (NM6a-c), started on this node 2026-12-23 (NM6d)).** The user's ask
     (2026-12-21: "non possiamo usare la ram per gli esperti, ci serve per parcheggiare le conversazioni"): the engine
     must leave host RAM for the conversation cache, as Swift has it (`mmap-experts = true`, 7 slots, 16384 MiB), not
     pin tens of GiB of expert slabs. What NM5's start measured (the instance's `strata.log`, read 2026-12-21): serve
@@ -8311,7 +8325,7 @@ the import needs all exist (S6c, S7m): `CreateServerProfileNamed`, `ReadFile`/`W
 
 **The nemochonk shape's additions** (NM, "The shape engines" above; designed 2026-12-21; the core lists, the render
 branch, the import branches and the manager's kpack export implemented and tested, NM1-NM3; NM5's first start run and
-verified 2026-12-21; NM6, the RAM and conversation-cache keys, designed in "The shape engines", built in pai-core 2026-12-22 (NM6a-c), not started yet (NM6d); NM4, the web
+verified 2026-12-21; NM6, the RAM and conversation-cache keys, designed in "The shape engines", built in pai-core 2026-12-22 (NM6a-c), started on this node 2026-12-23 (NM6d); NM4, the web
 UI, remains pending): the run config's `exe`
 under `shapes/nemochonk/engine/` gives the shape `nemochonk` (the existing `shape_of_exe`, once `engine_file` names
 `strata-nemochonk`). Two branches in the map: the args `--model`/`--ctx` map to `pack`/`max-context` when the shape is

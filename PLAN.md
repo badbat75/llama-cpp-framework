@@ -538,8 +538,8 @@ Open work (rechecked 2026-12-23; GW1 to GW5, the metrics, the keepalive and the 
 
 - A Strata server that also serves an image model would still list it with its text engine dead, and read as up; no key of ours
   renders one today. The dead-engine fallback was tested against a stub, not a real crash.
-- GW6b (the `Switcher`), GW6c (`EngineSync`) and GW7 (the gateway obeys; the stream's keep-alive, the log fields), next in this
-  order; GW6a, the group and the start mark, built 2026-12-23. The web UI's boot switch needs a text for `exclusive-group-boot`. The
+- GW6c (`EngineSync`, the thread, the action record), then GW7 (the gateway obeys; the stream's keep-alive, the log fields); GW6a (the
+  group and the start mark) and GW6b (the `Switcher`, pure logic nothing calls yet) built 2026-12-23. The
   real run on this node, with `llm` and a second LLM in one group, needs the
   user's go-ahead. GW8 (Windows: service, file log, MSI, the pipe's SDDL, the keepalive), GW9 (trusted proxies, `tag:<tag>`), GW10
   (the page's groups and start mark, a designer's brief first). The slices' Done-whens are in ARCHITECTURE.md.
