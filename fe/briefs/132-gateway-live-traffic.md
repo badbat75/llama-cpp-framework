@@ -143,7 +143,7 @@ Fixture: `answered` 10, 14, 15 a second apart: "4 answered", "5 answered", gone 
 | --- | --- |
 | the row has `reading` or `working`, and `readingRate` is not `null` | `gateway-traffic-speed-reading` |
 | the row has `answering` or `working`, and `answeringRate` is not `null` (beside the one above when both) | `gateway-traffic-speed-answering` |
-| neither, and `lastReadingRate` or `lastAnsweringRate` is not `null` (nothing served now; the first second; an engine busy with others) | `gateway-traffic-speed-last`, or `-last-read` or `-last-answered` with one of the two; muted |
+| neither, and `lastReadingRate` or `lastAnsweringRate` is not `null` (nothing served now; the first 2 to 4 s of a request, since a live rate needs two readings 2 s apart; an engine busy with others) | `gateway-traffic-speed-last`, or `-last-read` or `-last-answered` with one of the two; muted |
 | none: embeddings, reranking, an engine that gives none, no frame | empty |
 
 The number: from 100 a whole one, grouped; below, one decimal; both in the browser's locale; the live one in a `strong` with `font-variant-numeric: tabular-nums`. Fixture: 1240.4 is `1,240`, 41.72 is `41.7`, 0 is `0.0` (in `en-US`).

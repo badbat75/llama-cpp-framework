@@ -80,7 +80,7 @@ Designed, not built: Strata as a second engine of the same manager (`strata@<id>
 - **The gateway**: OpenAI-shaped HTTP for API clients, a bearer key unless the node holds none ("No
   key, no header"); it pulls `GatewayConfig` from the manager every 5 s. Designed (GS111): a second,
   local socket `/run/private-ai-gateway/admin.sock` answering the bff alone (`SO_PEERCRED`) its routing
-  table for the web UI's synopsis ("The routing synopsis for the web UI"). Designed (LT): the same socket also
+  table for the web UI's synopsis ("The routing synopsis for the web UI"). The same socket also
   streams the requests in flight per path ("The live traffic of each path").
 - **The instance files**: written only by the manager, read by the instances and through the manager by
   its clients; each file, its writer, readers and mode: [DATA-MODEL.md](DATA-MODEL.md#21-where-each-file-is-who-writes-it-who-reads-it).
@@ -4518,7 +4518,7 @@ synopsis, which is less than the misrouting it can already do. The gateway down,
 - Docs after: `crates/bff/README.md` (the route), `fe/briefs/api-contract.md`, `crates/README.md` "The gateway" (the
   socket), the drawn views (a socket from the bff to the gateway).
 
-### The live traffic of each path (LT, `PLAN.md` step 49, user 2026-12-23): designed 2026-12-23, not built
+### The live traffic of each path (LT, `PLAN.md` step 49, user 2026-12-23): LT1, LT1b, LT2 and LT3 built 2026-12-23, the page (LT4) not yet
 
 The user: for each path of `/v1`, who answers beneath it (engine, service, model, state), how many requests each serves at this moment, and the
 traffic as animated lines, in and out. The clients are one node with no name, key or address. No list of recent requests. This section is the data;
@@ -4591,7 +4591,7 @@ the counter. `Flow` is moved where the code already sets `line.backend`, `Held` 
   "sent": 41, "answered": 40}]}
 ```
 
-- `model` and `backend` are `null` while not known. `sent` counts the tries sent to a backend, `answered` the first bytes, both only growing.
+- `model` and `backend` are `null` while not known. `sent` counts the tries sent to a backend, `answered` the first bytes, an engine's refusal included, both only growing.
 - **A short request is never lost**: an embedding that came and went between two frames leaves the phases at 0 but moved `sent` and `answered`, and the page draws one pulse for it.
 - Names come only from the source's answer: a held or chosen model is one it lists, and a refused name never makes a row. So a client cannot create rows. As in "Metrics", a row stays until
   the restart.
@@ -4613,11 +4613,12 @@ a piece is not always one token (a stop word held back, a character cut in two, 
   `next_token[0].n_decoded`. v1.2.0 answers it while a decode runs (`server-context.cpp`, `process_single_task`).
 - **Strata**: `GET /metrics`: `live.slots[]` with `prompt_read` and `generated`; with every slot idle or none, the same two fields of `live`.
 - **The figure** is the growth of a counter over the time between two readings, on the gateway's clock, summed over the requests being served; only the same request seen in both readings
-  counts (the same task; for Strata the same slot and prompt, no counter gone back). Window: the last 4 s for the answer and the last 10 s for the prompt, which grows a batch at a time; at least
+  counts (the same task; for Strata the same slot and prompt length, no counter gone back, so two prompts of one length in a row on a slot are not told apart). Window: the last 4 s for the answer and the last 10 s for the prompt, which grows a batch at a time; at least
   1 s of it, else no figure. No growth is no figure, never 0.
 - **When it reads**: one task for all watchers, every 2 s, and only a model at which this gateway has a request in `reading`, `working` or `answering`. So nothing is asked with nobody
   watching, and a model asleep or not loaded is never woken: `/slots` would wake one. 1 s for an answer of at most 1 MiB; a failure, a refusal (`--no-slots`) or
   another shape is no figure, with no line in the gateway's log, and the next round tries again.
+- **An engine that asks for a key gives no live figure**: the gateway holds no credential of an engine and reads without one. The last answer's speed stays.
 - **Its cost at the engine**: one small read per model being served. llama.cpp's router writes "proxying request" for each one at its verbosity 4, the framework's default: a line every 2 s in that
   engine's log, only while somebody watches and it serves. Accepted, and why it is not each second. Asking the router's child directly would need its port and avoid the line: refused, its internals.
 - **Only the numbers are taken.** llama.cpp's `/slots` holds prompt and answer text when it runs with `LLAMA_SERVER_SLOTS_DEBUG`: the body is dropped once parsed and never logged.
@@ -4691,10 +4692,12 @@ predicted. Each instance's number is `reading` + `working` + `answering`; `queue
 - A newer gateway or bff, an older page: the added fields are ignored.
 
 **(6) Trust.** No new listener, account or caller. A compromised bff learns how many requests run and when, for which model: new to it, and less than the gateway's log it may already ask the observer for.
-A compromised gateway can draw false traffic. The page's user is a signed-in member of `pai`, as for the synopsis, which does not re-check the membership either. An
+A compromised gateway can draw false traffic. The page's user is a signed-in member of `pai`, as for the synopsis, which does not re-check the membership either.
+The log's follow on Linux does, each 60 s: it carries log lines and keeps its session alive. This stream carries counts and never renews the session, so a member removed from `pai`
+keeps it no longer than the session, which ends at 30 minutes idle or at the first guarded call refused. Accepted: the admin socket takes no principal. An
 unknown bff account is refused everything, as today.
 
-**Slices**, each test first. LT1 and LT2 do not depend on each other, and all three may be deployed before the page.
+**Slices**, each test first; LT1 (8bd253fc), LT1b (63a5de25), LT2 (8299efdc) and LT3 (338b6bdf) are built. LT1 and LT2 do not depend on each other, and all three may be deployed before the page.
 - **LT1, the gateway counts and tells** (`crates/gateway`: new `traffic.rs`, `line.rs`, `router.rs`, `relay.rs`, `hold.rs`, `lib.rs`, `admin.rs`). Done when: a streamed request goes through `receiving`, `reading`,
   `answering`, a whole one through `working`; the same for `queued` and `held`; a comment does not start `answering`; a retry moves the count to the second backend, `sent` 2;
   **after each way out every phase is 0**: the end, a client gone in each of the six phases, a refused body, an unknown model, a tag, a timeout, a lost
@@ -9902,7 +9905,7 @@ the new key; neutral names on macOS too.
 3. The record lives in `/etc/private-ai/model-profiles.ini` (point 1).
 4. A prepare onto a profile that already has a Strata form is refused, `strata-form-exists` (point 9).
 
-## One copy of the GPU runtimes for every engine (`PLAN.md` step 43, user 2026-12-22: smaller packages): designed 2026-12-23, GS1 to GS5 built (Linux, ROCm); the `llama.cpp-<sdk>` packages retired by step 50, designed the same day, not built (last section)
+## One copy of the GPU runtimes for every engine (`PLAN.md` step 43, user 2026-12-22: smaller packages): designed 2026-12-23, GS1 to GS5 built (Linux, ROCm); the `llama.cpp-<sdk>` packages retired by step 50, built and installed the same day (last section)
 
 **Decision** (architect, the user away). Two stages. (1) GS1, now: `strata-hip` stores each repeated file once, by hard links;
 same paths, same bytes, no change for any program. (2) GS2 to GS4, after GS1: the ROCm runtime becomes one package versioned by
@@ -10087,7 +10090,7 @@ takes a versioned library only when a link in `bin/` points at it.
 3. CUDA and Vulkan take the same shape (`private-ai-cuda-<dist>`, `private-ai-vulkan-<dist>`): brought forward by the user on
    2026-12-23 as `PLAN.md` step 50, with the `llama.cpp-<sdk>` packages gone. Design below.
 
-### No `llama.cpp-<sdk>` packages: the engine takes its libraries from `private-ai-<sdk>` (`PLAN.md` step 50, user 2026-12-23): RT1 and RT2 built 2026-12-23, not installed yet
+### No `llama.cpp-<sdk>` packages: the engine takes its libraries from `private-ai-<sdk>` (`PLAN.md` step 50, user 2026-12-23): RT1 and RT2 built and installed on this node 2026-12-23 (2.99.9)
 
 **Decision.** `llama.cpp-rocm`, `-cuda` and `-vulkan` go. The libraries sit in `private-ai-rocm-<dist>` (as it is, revision 1),
 `private-ai-cuda-<dist>` and `private-ai-vulkan-<dist>`, one folder each. `llama.cpp` ships three folder links that name the runtimes

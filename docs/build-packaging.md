@@ -17,7 +17,7 @@ the packages down. The `.pkg` files are on [the macOS page](build-macos.md). The
 Windows that also means the VC++ runtime. Each OS stages into `staging/` under the build root
 ([the build dir](build-compiling.md#configure-phase)), and the staged tree is the installed tree.
 
-**Windows ships two MSIs, Linux nine packages per format and macOS four, so a machine can leave out
+**Windows ships two MSIs, Linux eight packages per format and macOS four, so a machine can leave out
 the runtime of a GPU it does not have (Linux).** On Linux and Windows
 the engine, llama.cpp, is packaged apart from the framework, under its own name and version
 (R12 in `PLAN.md`): on Windows llama.cpp's own MSI holds the engine and all its GPU runtimes,
@@ -34,12 +34,11 @@ and per user on macOS.
 | Windows | llama.cpp's MSI, with its GPU runtimes | `llama.cpp-v<release>-x64.msi` (no `+pai<N>`; `arm64` on an ARM build) |
 | Linux | The framework: `cli`, `bff`, `core`, `gateway` | `private-ai-framework-<package>-v<framework>-amd64.deb`, `-x86_64.rpm` (`arm64`, `aarch64` on ARM) |
 | Linux | The engine, `llama.cpp` | `llama.cpp-v<release>+pai<N>-amd64.deb`, `-x86_64.rpm` (the same on ARM) |
-| Linux | Its runtimes, `llama.cpp-rocm`, `-cuda`, `-vulkan` | `llama.cpp-<sdk>-v<sdk version>-amd64.deb`, `-x86_64.rpm` (the same on ARM) |
-| Linux | The ROCm runtime both engines link to, [below](#the-shared-rocm-runtime) | `private-ai-rocm-<dist>-v<n>-amd64.deb`, `-x86_64.rpm` |
+| Linux | Its GPU runtimes, [below](#the-gpu-runtime-packages): `private-ai-rocm-<dist>` (Strata's too), `private-ai-cuda-<dist>`, `private-ai-vulkan-<dist>` | `private-ai-<sdk>-<dist>-v<n>-amd64.deb`, `-x86_64.rpm` (CUDA's `<n>` carries NCCL, `v1+nccl.<nccl>`) |
 | macOS | The engine `llama.cpp` and `llama.cpp-vulkan`; the framework's `config`, `cli`, `core` | `llama.cpp-v<release>-arm64.pkg`, `llama.cpp-vulkan-v<sdk version>-arm64.pkg`, `private-ai-framework-<package>-v<framework>-arm64.pkg`: [the macOS page](build-macos.md) |
 
 For example, `private-ai-framework-core-v2.99.1-amd64.deb`, `llama.cpp-v<release>+pai<N>-amd64.deb`,
-`llama.cpp-rocm-v10.2.0+pai1-amd64.deb`, `private-ai-framework-v2.99.1-x64.msi`, `llama.cpp-v1.0.0-x64.msi`. Release 2.4 and
+`private-ai-rocm-10.2.0-v1-amd64.deb`, `private-ai-framework-v2.99.1-x64.msi`, `llama.cpp-v1.0.0-x64.msi`. Release 2.4 and
 earlier named them `llama-cpp-framework-*`: the new packages upgrade those in place (below, per format).
 A [minimal build](build-compiling.md#the-minimal-build) (Windows and macOS, CI only) names the engine's
 file `llama.cpp-v<release>-minimal-<arch>.msi` or `.pkg` and is never a release asset.
@@ -56,9 +55,9 @@ file `llama.cpp-v<release>-minimal-<arch>.msi` or `.pkg` and is never a release 
 - `<N>` is our build revision of that release, `LLAMA_CPP_REVISION` in `components.rs`, raised
   for any change that is not llama.cpp's code on the same release (the patches, the build options,
   the package's scripts or files) and back to 1 at every new llama.cpp release (user, 2026-11-14).
-- `<sdk version>` is the version of the SDK in the dist layout. An SDK outside the layout takes the
-  framework's version. `llama.cpp-rocm` adds the revision of its links, `10.2.0+pai1` (`.rpm` release
-  `1.pai1`).
+- `<dist>` (Linux) and `<sdk version>` (macOS) are the version of the SDK in the dist layout. An SDK
+  outside the layout takes the framework's version. `<n>` is the runtime package's revision, `1`
+  (`rocm_package.rs` `REVISION`), raised when its files change for the same dist.
 
 **Every OS ships the benchmark method read-only** in `share/benchmarks/`: each `standard-<X.Y>.ini`,
 `standard.versions`, and the prompts with their images. `bench_share.rs` stages it, and on Linux and
@@ -101,7 +100,7 @@ named by the component: `llama/` for the `llama.cpp` package). `licenses.rs` (`x
   2.0 there on every OS, since it is Khronos' open-source loader code, whatever package carries it.
 - NVIDIA's terms are not an open-source licence. They install as `NVIDIA-CUDA-EULA.txt`, and
   `ggml-cuda` needs them too, since it links NVIDIA's static runtime: on Linux both `llama.cpp` and
-  `llama.cpp-cuda` carry them.
+  `private-ai-cuda-<dist>` carry them.
 
 ### The MSIs (Windows)
 
@@ -272,10 +271,10 @@ The app directory wins the DLL search order, so they go in `bin\`.
 
 ### The `.deb` and `.rpm` (Linux)
 
-**`xtask package` builds nine packages per format from one staged tree (with a HIP backend), about 4.7 GiB
+**`xtask package` builds eight packages per format from one staged tree (with a HIP backend), about 4.7 GiB
 installed with all of them** (the sum of the `.deb`s' `Installed-Size`, framework 2.99.7, 2026-12-23).
-`--deb` or `--rpm` builds one format. `xtask package llama` packages the engine, its three runtimes and
-the shared ROCm runtime alone, `xtask package framework` the framework's four alone; the other product's files in
+`--deb` or `--rpm` builds one format. `xtask package llama` packages the engine and its three runtimes
+alone, `xtask package framework` the framework's four alone; the other product's files in
 `dist/` are left as they are (four framework and five engine packages per format, eighteen in all). It
 checks first what the product needs and refuses without it: the engine `llama-server` in
 `llama.cpp-cmake/bin/`, the framework `pai`, `pai-manager` and `pai-bff` in
@@ -297,17 +296,15 @@ RUNPATH described below.
 | `private-ai-framework-bff` | `pai-bff` (the web service), `private-ai-bff.service` and the sysusers entry of its user; a first install writes `/etc/private-ai/bff.ini` with `127.0.0.1:23601` (a removal keeps it, `dpkg --purge` removes it, the `.rpm` keeps it on erase) | `<framework>` | not measured |
 | `private-ai-framework-gateway` | `pai-gateway` (`/usr/libexec/private-ai/`), `private-ai-gateway.service`, the sysusers.d entry of its user `private-ai-gateway`, and the conffile `/etc/private-ai/gateway.ini` (`Listen`, `Source`); requires no other framework package | `<framework>` | not measured |
 | `private-ai-framework-core` | `pai-manager`, `private-ai-manager.service`, the D-Bus and polkit policies, the polkit rule, the sysusers entry for `private-ai`, `pai` and `pai-automation`, the observer's `private-ai-observer.socket`, `private-ai-observer.service` and sysusers entry `private-ai-observer.conf`, the tmpfiles.d entry `private-ai.conf` (the home and the models folder), the PAM service `/etc/pam.d/private-ai`, `cli.toml`, the manager's maintainer scripts | `<framework>` | not measured |
-| `llama.cpp` | llama.cpp's executables and libraries, the ggml backends (`libggml-hip.so`, `libggml-cuda.so`, `libggml-vulkan.so`), libomp, the instance unit `llama.cpp@.service`, the static `llama.cpp.target` with the `multi-user.target.wants` link that pulls it in, and the scripts that stop and restart the instances; nothing else of the framework | `1:<release>+pai<N>`, `1:1.1.0+pai4` | not measured |
-| `llama.cpp-rocm` | One link per ROCm library, RCCL and kernel file into the shared runtime; its version file and licences | `<dist>+pai<n>`, `10.2.0+pai1` | 1 / 2 MiB |
-| `private-ai-rocm-<dist>` | The ROCm libraries with RCCL, the kernel stores, and the `hiprtc` pair only Strata loads | A counter, `1` | 851 / 940 MiB |
-| `llama.cpp-cuda` | The CUDA libraries and NCCL | `<cuda>+nccl.<nccl>`, `13.5.0+nccl.2.32.3` | 655 / 675 MiB |
-| `llama.cpp-vulkan` | The Vulkan loader | The SDK's, `1.4.363.1` | 2 / 2 MiB |
+| `llama.cpp` | llama.cpp's executables and libraries, the ggml backends (`libggml-hip.so`, `libggml-cuda.so`, `libggml-vulkan.so`), libomp, a folder link into each GPU runtime, the version files, the instance unit `llama.cpp@.service`, the static `llama.cpp.target` with the `multi-user.target.wants` link that pulls it in, and the scripts that stop and restart the instances; nothing else of the framework | `1:<release>+pai<N>`, `1:1.2.0+pai6` | 286 / 367 MiB |
+| `private-ai-rocm-<dist>` | The ROCm libraries with RCCL, the kernel stores, and the `hiprtc` pair only Strata loads | `<n>`, `1` | 851 / 940 MiB |
+| `private-ai-cuda-<dist>` | The CUDA libraries and NCCL | `<n>+nccl.<nccl>`, `1+nccl.2.32.6` | 579 / 590 MiB |
+| `private-ai-vulkan-<dist>` | The Vulkan loader | `<n>`, `1` | 2 / 2 MiB |
 
 The gateway's package is **shipped disabled**: install and upgrade start nothing (an upgrade restarts it only while it runs), and removal disables and stops it. Its `gateway.ini` is declared a conffile in `DEBIAN/conffiles`, so a removal that keeps conffiles (`dpkg -r`, not `--purge`; dpkg's rule, not run here) leaves the file, and the manager still reads its `Listen` to keep that address from its instances and the web service (`check_binding`). The `.rpm` declares it `%config(noreplace)`; its removal was not run. The unit's `RuntimeDirectory=private-ai-gateway` makes `/run/private-ai-gateway/`, where the gateway opens its admin socket for the bff (`crates\README.md`, "The gateway"). How to use it: [crates\README.md](../crates/README.md#the-gateway-pai-gateway-linux).
 
-The CUDA and Vulkan sizes are of the v1.0.0 build (framework 2.4.0), as `xtask package` printed them,
-and the two ROCm rows are the 2026-12-23 files in `dist/`, all rounded up to the MiB. The framework's packages and `llama.cpp` divide 2.4's
-`config` (18 / 21 MiB) and `llama` (190 / 229 MiB) another way and have not been measured.
+The `llama.cpp` and runtime sizes are of the files built on 2026-12-23 (llama.cpp `b13550`), rounded up
+to the MiB. The framework's packages have not been entered here.
 
 Designed for `PLAN.md` step 14, not built ([ARCHITECTURE.md](../ARCHITECTURE.md) part 2): `-core` will also ship
 the director's unit `private-ai-director.service`, disabled, and its user `private-ai-director`, the director
@@ -328,26 +325,23 @@ its build revision: a newer llama.cpp release installs without a framework rebui
 earlier revision of the same release is refused, it lacks what the framework was built against.
 `xtask install` compares the epochs and reads an rpm's version with `%{EVR}`.
 
-**A runtime package holds only the external SDK's libraries (`llama.cpp-rocm`, links to them), so it
-changes with the SDK, not with llama.cpp.** A new llama.cpp on the same SDKs leaves the three as they are.
-Each is optional: a backend whose runtime is missing is skipped at start, with only a log line.
+#### The GPU runtime packages
 
-#### The shared ROCm runtime
+**A runtime package holds only the external SDK's libraries, so it changes with the SDK, not with
+llama.cpp.** Each is `private-ai-<sdk>-<dist>`, with its files under
+`/usr/lib/private-ai/<sdk>/<dist>/` (`lib/`, and ROCm's `.kpack/`). The dist is in the name, so runtimes of
+two dists install side by side and each engine moves on its own. Each carries the licence texts of its
+libraries and names its own system dependencies, so it installs without llama.cpp.
 
-**`private-ai-rocm-<dist>` holds one copy of the ROCm runtime, under `/usr/lib/private-ai/rocm/<dist>/`
-(`lib/` and `.kpack/`), and both engines link to it.** `llama.cpp-rocm` and
-[`strata-hip`](#the-strata-packages-linux) keep every path and hold symlinks in place of the files. The dist
-is in the package's name, so runtimes of two dists install side by side and each engine moves on its own.
-It carries the licence texts of its libraries and names its own system dependencies, so it installs without
-llama.cpp. Each file is compared before it becomes a link: one that differs by more than its RUNPATH stops
-the packaging. CUDA and Vulkan are packaged as before; the same shape for CUDA is planned
-([ARCHITECTURE.md](../ARCHITECTURE.md), "One copy of the GPU runtimes for every engine").
-
-| 10.2.0 | `.deb` bytes | `.rpm` bytes |
-| --- | --- | --- |
-| `llama.cpp-rocm` before, holding the files | 891,585,824 | 984,806,268 |
-| `llama.cpp-rocm` 10.2.0+pai1, links | 50,804 | 1,171,930 |
-| `private-ai-rocm-10.2.0` 1 | 891,679,274 | 985,193,356 |
+- **`llama.cpp` reaches them through three folder links**, `/usr/lib/private-ai/lib/{rocm,cuda,vulkan}` ->
+  `../<sdk>/<dist>`, which name the runtimes it was built with, and its RUNPATH (below).
+- **[`strata-hip`](#the-strata-packages-linux) links into the ROCm one file by file.** Each file is compared
+  before it becomes a link: one that differs by more than its RUNPATH stops the packaging.
+- **ROCm and CUDA are optional, Vulkan is required.** A backend whose runtime is missing is skipped at
+  start, with only a log line.
+- **The version files** `llama.cpp-{rocm,cuda,vulkan}` ship in `llama.cpp`, so they say what it was built
+  with. The reader leaves out a backend whose folder link dangles (`pai_core::versions::installed`), so the
+  node page lists only installed runtimes.
 
 **The relations:**
 
@@ -355,20 +349,18 @@ the packaging. CUDA and Vulkan are packaged as before; the same shape for CUDA i
 | --- | --- | --- |
 | `config` needs `cli` and `core`; `cli` and `bff` need `core`; each at exactly its version | `Depends` `(= <version>)` | `Requires` `= <version>` |
 | `config`, `cli` and `core` need the engine at least at the release they were built against, at our build revision; `bff` does not run it | `Depends: llama.cpp (>= 1:<release>+pai<N>)` | `Requires: llama.cpp >= 1:<release>-pai<N>` (rpm reads a relation's value as an epoch-version-release, so a `+` never appears in one) |
-| `llama.cpp-rocm` needs the runtime its links point into | `Depends: private-ai-rocm-<dist> (>= <n>)` | `Requires: private-ai-rocm-<dist> >= <n>` |
-| `llama.cpp` asks for each runtime at the version it was built against | `Recommends` `(= <version>)` | `Recommends` `= <version>` |
-| `llama.cpp` refuses any other version of a runtime, whose symbols a backend may not resolve | `Breaks` `(<< <version>)`, `(>> <version>)` | `Conflicts` `< <version>`, `> <version>` |
+| `llama.cpp` needs the Vulkan runtime it was built with | `Depends: private-ai-vulkan-<dist> (>= <n>)` | `Requires: private-ai-vulkan-<dist> >= <n>` |
+| `llama.cpp` asks for the ROCm and CUDA runtimes it was built with | `Recommends: private-ai-rocm-<dist> (>= <n>), private-ai-cuda-<dist> (>= <n>+nccl.<nccl>)` | `Recommends`, `>=` |
 | `llama.cpp` keeps out the distribution's package of the same commands | `Conflicts: llama.cpp-tools` (Ubuntu) | `Conflicts: llama-cpp` (Fedora) |
 | `llama.cpp` keeps out a framework core with no `wait-ready`, the command its instance unit's `ExecStartPost=` runs, below the framework's workspace version (the unit carries no `-` prefix, so that pair would fail every start); it still requires nothing of the framework, the unit's `ConditionFileIsExecutable=` skipping the command where there is no manager | `Breaks: private-ai-framework-core (<< <framework>)` | `Conflicts: private-ai-framework-core < <framework>` |
-| `config`, `llama.cpp` and the runtimes replace `llama-cpp-framework`, the single package of the releases up to 2.2.0 | `Conflicts`, `Replaces` | `Obsoletes` `<= 2.2.0` |
-| The same replace their component's package of releases 2.3 and 2.4 (`llama-cpp-framework-config`, `-llama`, `-rocm`, `-cuda`, `-vulkan`) and stand in for it; `cli`, `bff` and `core` had none | `Conflicts`, `Replaces`, `Provides` `(= <version>)` | `Obsoletes` `< 2.4.1` (`config`, `llama.cpp`) or `<= <version>` (a runtime), `Provides` `= <EVR>` |
+| `llama.cpp` replaces `llama-cpp-framework`, the single package of the releases up to 2.2.0 | `Conflicts`, `Replaces` | `Obsoletes` `<= 2.2.0` |
+| `llama.cpp` replaces `llama-cpp-framework-llama` of releases 2.3 and 2.4 and stands in for it | `Conflicts`, `Replaces`, `Provides` `(= <version>)` | `Obsoletes` `< 2.4.1`, `Provides` `= <EVR>` |
+| `llama.cpp` takes out the GPU library packages: `llama.cpp-{rocm,cuda,vulkan}` (engines up to `+pai5`) and 2.4's `llama-cpp-framework-{rocm,cuda,vulkan}` | `Conflicts`, `Replaces` | `Obsoletes`, unversioned |
 
-**The `Obsoletes` is versioned, the `.deb` pair is not.** rpm matches an unversioned `Obsoletes` against
-every version of the name, future ones included, so it would remove a package that later takes the name
-back: rpmbuild warns about it. dpkg warns about no such thing and its `Replaces` is only about taking over
-the old files, so those stay unversioned. Against the 2.4 component packages, `< 2.4.1` catches every `2.4.0+llama.cpp.<tag>`
-(rpm orders it above 2.4.0, below 2.4.1); a runtime is versioned by its SDK, with no last version known
-under the old name, so its own version bounds the old package.
+The runtime packages declare no relation to any other package of ours. rpm matches an unversioned
+`Obsoletes` against every version of a name, so rpmbuild warns about it; dpkg warns about no such thing.
+Against the 2.4 `llama` package, `< 2.4.1` catches every `2.4.0+llama.cpp.<tag>` (rpm orders it above 2.4.0,
+below 2.4.1).
 
 **Checked on a real install** (Ubuntu 26.04, 2026-11-14, the `.deb` files of 2.99.1 with llama.cpp
 `1:1.0.0+pai1`, reported by the user): the eight packages of that build (the framework's four, `config`
@@ -397,15 +389,14 @@ been run for real.
 | `/usr/bin/` | `llama.cpp`; `pai` in `cli` | llama.cpp's executables and `pai`, the real files |
 | `/usr/libexec/private-ai/` | `core`; `pai-bff` in `bff` | `pai-manager` and `pai-bff`, which the units call by full path |
 | `/usr/lib/private-ai/` | `llama.cpp` | llama.cpp's libraries (`libllama`, `libmtmd`) and the ggml backends, a private directory, never a system library directory |
-| `/usr/lib/private-ai/lib/` | The runtimes; `llvm/lib/libomp.so` in `llama.cpp` | The bundled runtimes; the ROCm ones are links |
-| `/usr/lib/private-ai/rocm/<dist>/` | `private-ai-rocm-<dist>` | The ROCm files the links point at |
-| `/usr/lib/private-ai/.kpack/` | `llama.cpp-rocm` (links) | hipBLASLt's `blas_lib_*` and RCCL's `rccl_lib_*` archives; ROCm looks in `<libdir>/../.kpack`, so they cannot sit at the top |
+| `/usr/lib/private-ai/lib/` | `llama.cpp` | The folder links `rocm`, `cuda`, `vulkan` into the runtimes, and `llvm/lib/libomp.so` |
+| `/usr/lib/private-ai/<sdk>/<dist>/` | `private-ai-<sdk>-<dist>` | The runtime's `lib/`; ROCm's also `.kpack/`, hipBLASLt's `blas_lib_*` and RCCL's `rccl_lib_*` archives (ROCm looks in `<libdir>/../.kpack`) |
 | `/usr/share/private-ai/benchmarks/` | `cli` | The benchmark method |
 | `/usr/share/private-ai/strings/` | `core` | `cli.toml`, the text every program prints |
 | `/usr/share/private-ai/llama.cpp/` | `llama.cpp` | The defaults `server@default.ini`, an empty `models.ini`, the instance profile pool `instance-profiles.ini` and the instance record `instances.ini`, copied into `/etc/llama.cpp/` when missing (the server file and the pool only while the record is missing) |
-| `/usr/share/private-ai/llama.cpp/versions/` | Each its own: `llama.cpp`, `llama.cpp-cuda`, `llama.cpp-rocm`, `llama.cpp-vulkan` | `versions/<package>`: one file per package, named after it, holding that package's version on one line (empty for an SDK outside the dist layout, which is no version). The web service reads the folder for `GET /api/node` ([crates/bff/README.md](../crates/bff/README.md#the-node)) |
+| `/usr/share/private-ai/llama.cpp/versions/` | `llama.cpp` | One file each for `llama.cpp`, `llama.cpp-cuda`, `llama.cpp-rocm` and `llama.cpp-vulkan` (names of files, not packages), holding on one line the engine's version or the SDK version it was built with (empty for an SDK outside the dist layout, which is no version). The web service reads the folder for `GET /api/node` ([crates/bff/README.md](../crates/bff/README.md#the-node)) |
 | `/usr/share/private-ai/llama.cpp/architectures.txt` | `llama.cpp` | The architectures the engine knows, one `general.architecture` name per line in the file order of `LLM_ARCH_NAMES` in the clone's `src/llama-arch.cpp`, `(unknown)` dropped, `clip` kept (an mmproj GGUF reports it). Written by `xtask package llama.cpp` (`common/architectures.rs`); the reason for the `+pai4` engine revision. Nothing reads it yet: the manager's reader is planned (`PLAN.md` step 35, LA3). Windows: `share\architectures.txt` under llama.cpp's `InstallDir`; macOS: `/opt/llama.cpp/share/architectures.txt` |
-| `/usr/share/private-ai/licenses/<component>/` | Each its own (`llama/` for `llama.cpp`) | The licence texts and their `README.txt` (the shared runtime's in `rocm-<dist>/`) |
+| `/usr/share/private-ai/licenses/<component>/` | Each its own (`llama/` for `llama.cpp`) | The licence texts and their `README.txt` (a runtime's in `<sdk>-<dist>/`) |
 | `/usr/share/` | each package | `doc/<package>/copyright`, the copyright file |
 | `/usr/lib/systemd/system/`, `/usr/lib/sysusers.d/`, `/usr/share/dbus-1/system.d/`, `/usr/share/polkit-1/actions/`, `/usr/share/polkit-1/rules.d/`, `/etc/pam.d/` | `core`; `llama.cpp@.service`, `llama.cpp.target` and its `multi-user.target.wants/` symlink in `llama.cpp`; `private-ai-bff.service` and `private-ai-bff.conf` in `bff` | The services' system files, below |
 
@@ -413,7 +404,7 @@ been run for real.
 packages carry this project's GNU AGPL v3 or later and repository, their `copyright` holding the AGPL
 text with llama.cpp's MIT following; `llama.cpp` carries llama.cpp's own MIT licence
 and its upstream, `https://github.com/ggml-org/llama.cpp`; a runtime's describes the SDK libraries it
-redistributes, each under its own licence, with the same upstream.
+redistributes, each under its own licence, with this project's repository as `Homepage`.
 
 **Staging skips `cmake --install` and places each file of the build's `bin/` by name** (`place` in
 `xtask/src/linux/package.rs`): a `lib*.so*` in `/usr/lib/private-ai`, every other executable in
@@ -446,12 +437,12 @@ dists and the Vulkan SDK's loader directory. Each lands under its soname with sy
 **The ROCm part mirrors the dist's `lib/` layout** (`lib/`, `lib/llvm/lib/`,
 `lib/rocm_sysdeps/lib/`, `lib/rocblas/library/`, `lib/hipblaslt/library/`). AMD's libraries find
 each other and their kernel files through `$ORIGIN`-relative RUNPATHs and paths, so a mirrored tree
-needs no patching of anything AMD shipped. That tree is staged once, then moved to
-[the shared runtime](#the-shared-rocm-runtime) with links left behind. `libomp.so` comes along in the `llama.cpp` package, not `llama.cpp-rocm`,
+needs no patching of anything AMD shipped. That tree becomes
+`private-ai-rocm-<dist>`. `libomp.so` comes along in the `llama.cpp` package, not the ROCm runtime,
 because ggml-base itself links the dist's OpenMP runtime.
 
 CUDA (`libcudart`, `libcublas`, `libcublasLt`, about 575 MiB), NCCL and the Vulkan loader go flat
-into `lib/`, in the `cuda` and `vulkan` packages.
+into `lib/` of their runtime's folder.
 
 **Kernel data, which `ldd` cannot show, is copied only for `gpu_targets`,** files or per-arch
 directories alike, plus whatever names no architecture.
@@ -464,8 +455,9 @@ directories alike, plus whatever names no architecture.
 
 **RUNPATH is rewritten with `patchelf` on llama.cpp's ELF files staged in `/usr/bin` and
 `/usr/lib/private-ai` only** (the runtimes keep AMD's, the framework's executables get none), after `strip --strip-unneeded` and never before, since stripping a
-patched file can drop the section patchelf appended. The value is absolute,
-`/usr/lib/private-ai:/usr/lib/private-ai/lib:/usr/lib/private-ai/lib/llvm/lib`. `LD_LIBRARY_PATH`
+patched file can drop the section patchelf appended. The value is absolute:
+`/usr/lib/private-ai`, then under `/usr/lib/private-ai/lib/` the folders `llvm/lib`, `rocm/lib`, `cuda/lib`
+and `vulkan/lib`. `LD_LIBRARY_PATH`
 still wins over RUNPATH. That no file is opened under the dists or the build tree was checked by hand
 (extracting the `.deb`, `strace` of a generation per backend, not recorded) with a `$ORIGIN`-relative
 RUNPATH; it has not been repeated with the absolute one.
@@ -618,8 +610,7 @@ directories of every package given as private paths, so a library another packag
   the desktop tool that needed them is packaged by nothing, and a test pins that none of
   `libfontconfig1`, `libfreetype6` and `libxkbcommon` appears in a framework package's `Depends`
   (`no_fixed_deb_depends_names_the_gui_libraries`). A runtime asks for nothing it does not bring along.
-- `Recommends`, `Breaks` and `Conflicts` name only packages: the runtimes of the engine (with the
-  `Breaks` that bounds an older one), `core` for the command line and the web service, the engine's
+- `Recommends`, `Breaks` and `Conflicts` name only packages: the runtimes of the engine, `core` for the command line and the web service, the engine's
   `Breaks` of a `core` older than the framework, and `core`'s `Conflicts` with
   `private-ai-framework-config`, the desktop tool's package of releases up to 2.99.0. Nothing
   Recommends a graphics library any more.
@@ -651,7 +642,7 @@ those, with `LicenseRef-NVIDIA-CUDA-EULA` for NVIDIA's terms.
 
 ### The Strata packages (Linux)
 
-**`xtask package strata --backend hip|cuda` builds two packages per format beside the nine, from the last
+**`xtask package strata --backend hip|cuda` builds two packages per format beside the eight, from the last
 `xtask build strata` of that backend (the [Strata build](build-compiling.md#strata-engine-build)).** They are not
 in `xtask package` with no product, and `xtask package llama.cpp` or `pai` leave them alone. Both `.deb` and `.rpm` are
 written to `dist/` as `strata-v0.2.40+pai3-<arch>` and `strata-hip-v0.2.40+pai3-<arch>` (the tag's version, `+pai`
@@ -664,7 +655,7 @@ and the packaging's number, `strata_package.rs` `REVISION`).
 | `strata-cuda` | `/opt/strata/cuda/`: the engine (cuBLAS), `terminal/`, `bin/strata`, its version file and licences | As `strata-hip`. **Not built**: `--backend cuda` has not run |
 
 **`strata-hip`'s ROCm libraries, kernel files and `.kpack` archives are links into
-[the shared runtime](#the-shared-rocm-runtime)** (7885 in the 0.2.40+pai3 `.deb`); of the engine's libraries
+[the ROCm runtime](#the-gpu-runtime-packages)** (7885 in the 0.2.40+pai3 `.deb`); of the engine's libraries
 only `libomp.so` is its own, and equal files left under `engine/` and `shapes/` are hard links. Packaging a hip
 build, `.rpm` included, needs the runtime's `.deb` in `dist/` (`xtask package llama.cpp` makes it, also with
 `--rpm`) and `patchelf`. It stops on a library that differs from the runtime's by more than its RUNPATH or is
@@ -737,8 +728,11 @@ cargo run -p xtask -- install strata --backend hip --dry-run
 **`xtask install` covers first install, upgrade, same-version reinstall and downgrade with one
 command.** On Windows it takes the last-written MSI of llama.cpp in `dist/`, then the last-written
 of the framework (only those there), or the files given, at most one of each, llama.cpp's first. On
-Linux and macOS it takes the last-written file of each package, or only the files given: that is how to
-leave out the runtime of a GPU the machine does not have. `--dry-run` prints the commands.
+Linux and macOS it takes the last-written file of each package, or only the files given. On Linux, with
+no file given, the GPU runtimes are those the picked `llama.cpp` depends on or recommends: a missing one
+stops the install, and so does an engine that still names `llama.cpp-<sdk>` (`+pai5` and before), which
+would be installed with no GPU library. Neither check applies to files given by name: name them to leave
+out the runtime of a GPU the machine does not have. `--dry-run` prints the commands.
 
 | | Windows | Linux | macOS |
 | --- | --- | --- | --- |
@@ -776,9 +770,8 @@ leave out the runtime of a GPU the machine does not have. `--dry-run` prints the
 
 - `xtask install strata --backend hip|cuda` installs the newest `strata` and `strata-<backend>` of `dist/` with the same
   command (`apt-get` for a `.deb`), plus the ROCm runtime `strata-hip` depends on. A bare `xtask install` leaves Strata out: checked with `--dry-run`.
-- The ROCm runtime comes along from `dist/` whenever the files picked link into it (`llama.cpp-rocm`,
-  `strata-hip`); if its file is not there, the install stops and says to run `xtask package llama.cpp`. For a
-  `.deb` it is then marked automatic (`apt-mark auto`), so `apt autoremove` takes it once nothing needs it.
+- For a `.deb`, each GPU runtime installed is then marked automatic (`apt-mark auto`), so `apt autoremove`
+  takes it once nothing needs it. The ROCm runtime also comes along with `strata-hip`.
 - The format comes from `ID` and `ID_LIKE` in `/etc/os-release`, and the package managers on PATH
   only second, since a Debian build host has `rpm` too.
 - A running llama-server is refused because rocBLAS and hipBLASLt load their kernel files lazily: a
@@ -793,6 +786,29 @@ leave out the runtime of a GPU the machine does not have. `--dry-run` prints the
   `xtask/src/linux/install.rs`). A runtime gets none: it comes out of an SDK, which the build does not
   change.
 - `sudo` is added when not root, here and on macOS.
+
+**Upgrading from 2.99.8 or earlier (`llama.cpp-<sdk>` packages).** Give apt or dnf the engine and its
+runtime files in one command: `llama.cpp` alone is refused, for want of the Vulkan runtime. apt removes the
+old runtimes before the old engine's `prerm` stops the instances, so upgrade with no request in flight (seen
+with stand-in packages, `ARCHITECTURE.md`). On this node the upgrade from 2.99.8 was one apt transaction
+(2026-12-23): the three old packages were removed, Strata 0.2.40+pai3 was left as it was, and the running
+embedding engine loaded the ROCm and Vulkan backends, ROCm's libraries from
+`/usr/lib/private-ai/rocm/10.2.0` (its process maps). NemoChonk and Strata, loaded after
+it, take ROCm's libraries from the same folder; NemoChonk wrote 72.28 tokens per second, against 72.31 to 72.37 that
+morning on 2.99.8's packages (the same request, one run at a time, not in bench.db). CUDA cannot be tried on this node (no NVIDIA card). The `.rpm` files have not been installed.
+
+**Going back to 2.99.8** is one command with that release's engine, its three runtime packages and its
+framework, with no request in flight. 2.99.9's `core` needs an engine at `+pai6`, so the framework goes back
+too. Add the `private-ai-rocm` file if that package is no longer installed.
+
+```sh
+sudo apt-get install --allow-downgrades ./llama.cpp-v<release>+pai5*.deb ./llama.cpp-{rocm,cuda,vulkan}-v*.deb \
+    ./private-ai-framework-{cli,bff,core,gateway}-v2.99.8-amd64.deb
+```
+
+Do not use the new `xtask install` for it. The command was tried with stand-in packages on a scratch root,
+not with the real ones. The two new runtimes stay, unused, until `apt autoremove`. On Fedora going back was
+never tried, and dnf may refuse it because of the `Obsoletes`.
 
 **Going back before the instance profile data model.** The manager's start migrates the engine's
 files once, backing up each file it changes as `<name>.2.99.0` before writing anything

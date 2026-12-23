@@ -92,7 +92,7 @@ No run in bench.db is on v0.9.0 or later. What was checked among the out-of-tree
 
 ### 42. The order of work (user, 2026-12-23)
 
-Step 50 first, then close 13f, 10 and 49, in this order; the release 2.99.8 and step 35 are closed (2026-12-23). Every
+Close 13f, 10 and 49, in this order, then 51 (added by the user the same day); 2.99.8, 35 and 50 are closed (2026-12-23). Every
 other step waits for the user. Remove this section when the list is done.
 
 ### 13f. A Settings menu for PAI's own components (user, 2026-12-04)
@@ -450,11 +450,6 @@ record: `git log`). Its open items were rechecked against the code on 2026-12-23
 
 Waiting for a start, a measurement or upstream:
 
-- **Now step 50, right after 2.99.8 (user, 2026-12-23):** CUDA's and Vulkan's libraries leave llama.cpp's packages for shared ones, as ROCm's have (user, who
-  asked for all three on 2026-12-22 and again on 2026-12-23; before, CUDA waited for the first `strata-cuda` build and Vulkan stayed):
-  `private-ai-cuda-<dist>` and `private-ai-vulkan-<dist>`, under `/usr/lib/private-ai/<sdk>/<dist>/`, the engines' packages holding
-  links (ARCHITECTURE.md "One copy of the GPU runtimes for every engine", GS1 to GS5 built; the architect extends it first).
-  How llama.cpp finds them and which are required: step 50 (the user's choices there replace the earlier links per file and hard dependency).
 - **At the next llama.cpp release, patch 0006 needs one context line refreshed** (`hparams.n_embd_out()` is `n_embd_nextn()` upstream, seen at
   b13550 on 2026-12-23): it was left out of this node's `+pai5+b13550` build for that (user), and is back, refreshed, in `+pai6+b13550`.
 - **At the next llama.cpp or Strata release, first the newest SDKs** (user, 2026-12-23; not in 2.99.8): seen that day CUDA 13.5.1 (here
@@ -582,24 +577,17 @@ restart of the node, in step 42's order.
 - Done when: each path of `/v1` shows its engines, services and models with their state, and a request is seen going in and
   its answer coming out as it happens, in the drawing and in words.
 
-### 50. No `llama.cpp-<sdk>` runtime packages: llama.cpp uses `private-ai-<sdk>` (user, 2026-12-23)
+### 51. The gateway's switching figures as settings (user, 2026-12-23)
 
-Covers: R12. The user's words: after the reboot remove llama.cpp's runtime libraries (rocm, cuda and so on) and use private-ai's.
-The first work after his restart; it brings forward the CUDA and Vulkan sharing that 13c set for the next llama.cpp release.
+Covers: R11. The user's words, after seeing the figures (the 2 minutes a running engine stays, the 10 minutes of pause after a failure, the
+limits of a close, a stop and a start, the 15 minutes and the 16 requests that may wait, the retry hint): "questi parametri possono essere
+configurabili nei settaggi del gateway". Today they are constants (`crates/manager/src/manager/switcher.rs`, `Limits::DESIGN` in
+`crates/gateway/src/lib.rs`).
 
-- `llama.cpp-rocm`, `llama.cpp-cuda` and `llama.cpp-vulkan` go; the libraries come from `private-ai-rocm-<dist>`, `private-ai-cuda-<dist>`
-  and `private-ai-vulkan-<dist>`, which `strata-hip` and a later `strata-cuda` use too.
-- Designed (ARCHITECTURE.md, the end of "One copy of the GPU runtimes for every engine", slices RT1 to RT4) and confirmed by the user on
-  2026-12-23: `llama.cpp` ships three folder links, one per SDK, and its search path names them (in place of a link per file; Strata keeps
-  its links); Vulkan is required (1 MB), ROCm and CUDA are recommended, so they install by themselves and one can be left out (in place of
-  the hard dependency said of the packages that go). RT1 and RT2 deploy together; the framework's version is raised before they are released.
-- The SDK versions stay as they are: the newer ones wait for the next engine release (user, 13c).
-- Built (RT1 6ffad73b, RT2 a4ea5f51, framework 2.99.9) and installed here on 2026-12-23 at 16:17 in one apt transaction, over 2.99.8's
-  packages: the three old packages are gone, Strata's untouched, and the embedding model runs on ROCm's libraries from
-  `private-ai-rocm-10.2.0`. **Left:** NemoChonk and Strata seen running (a model load, so with the user's go-ahead), and the docs (RT4).
-  Going back: `~/.cache/private-ai/back-2.99.8/`, one `apt-get install --allow-downgrades`.
-- Done when: this node has no `llama.cpp-<sdk>` package, NemoChonk and the embedding model run on the GPUs from `private-ai-<sdk>`'s
-  libraries (seen in the process's maps), Strata too, and an upgrade from 2.99.8's packages was run.
+- The defaults stay today's values, "at once" for an idle engine included (user, earlier the same day).
+- The architect designs it first (which figure, its range, who reads it, when a change takes effect), then the slices, the page last.
+- Done when: each figure the design makes a setting is read and changed in Settings > Gateway and from `pai`, a wrong value is refused with
+  a clear text, and a changed stay is seen to rule a switch on this node.
 
 ### 38. Strata on Windows: our MSI (S10f) (user, 2026-12-17)
 
