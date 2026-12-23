@@ -594,6 +594,10 @@ The first work after his restart; it brings forward the CUDA and Vulkan sharing 
   its links); Vulkan is required (1 MB), ROCm and CUDA are recommended, so they install by themselves and one can be left out (in place of
   the hard dependency said of the packages that go). RT1 and RT2 deploy together; the framework's version is raised before they are released.
 - The SDK versions stay as they are: the newer ones wait for the next engine release (user, 13c).
+- Built (RT1 6ffad73b, RT2 a4ea5f51, framework 2.99.9) and installed here on 2026-12-23 at 16:17 in one apt transaction, over 2.99.8's
+  packages: the three old packages are gone, Strata's untouched, and the embedding model runs on ROCm's libraries from
+  `private-ai-rocm-10.2.0`. **Left:** NemoChonk and Strata seen running (a model load, so with the user's go-ahead), and the docs (RT4).
+  Going back: `~/.cache/private-ai/back-2.99.8/`, one `apt-get install --allow-downgrades`.
 - Done when: this node has no `llama.cpp-<sdk>` package, NemoChonk and the embedding model run on the GPUs from `private-ai-<sdk>`'s
   libraries (seen in the process's maps), Strata too, and an upgrade from 2.99.8's packages was run.
 
