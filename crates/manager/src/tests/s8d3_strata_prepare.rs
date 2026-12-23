@@ -18,7 +18,9 @@ use crate::manager::service::fakes::{
     FakeAuthority, FakeGroup, FakePasswords, FakeResolver, FakeService,
 };
 use crate::manager::service::{Caller, Manager};
-use pai_core::client::{ClientError, DownloadState, ManagerClient};
+#[cfg(target_os = "linux")]
+use pai_core::client::DownloadState;
+use pai_core::client::{ClientError, ManagerClient};
 use pai_core::engine::Engine;
 use pai_core::hf::HfError;
 use pai_core::hf_download::Progress;

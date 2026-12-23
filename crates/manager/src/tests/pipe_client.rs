@@ -3944,7 +3944,6 @@ pub(crate) fn manager_pipe_client_ip4a_e2e() {
 /// One raw frame asked of the server, on a connection of its own: the reply's
 /// `ok` value. The row's keys are the frame's own, so the two new fields are
 /// pinned where they cross the wire, not only where the client decodes them.
-#[cfg(target_os = "linux")]
 fn ask_raw(core: &Arc<Core>, caller: &Caller, request: serde_json::Value) -> serde_json::Value {
     use pai_core::client::pipe::{read_frame, write_frame};
 

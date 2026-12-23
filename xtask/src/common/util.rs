@@ -29,6 +29,7 @@ pub const OS_DIR: &str = if cfg!(windows) {
 /// The build dir nothing records: `build/<os>`, everything this OS generates,
 /// never shared with the other. Also the home of the build config file, which
 /// cannot sit inside the dir it names.
+#[cfg(not(target_os = "macos"))]
 pub fn default_build_dir() -> PathBuf {
     repo_root().join("build").join(OS_DIR)
 }
@@ -187,7 +188,7 @@ pub fn cmd<S: AsRef<OsStr>>(program: S) -> Command {
 /// so a shell exporting another dist moves the answer out of the dist this
 /// build is configured with. Unix only: LD_LIBRARY_PATH is the loader variable
 /// of the Linux package phase, its only caller.
-#[cfg(unix)]
+#[cfg(any(target_os = "linux", all(unix, test)))]
 pub fn cmd_without_ld_library_path<S: AsRef<OsStr>>(program: S) -> Command {
     let mut c = Command::new(program);
     c.env_remove("LD_LIBRARY_PATH");

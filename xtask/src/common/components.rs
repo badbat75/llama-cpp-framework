@@ -35,6 +35,7 @@ pub use crate::common::versions_share::{dist_version, ENGINE_NAME};
 pub const BASE_NAME: &str = "private-ai-framework";
 /// The base name of the packages up to 2.4 (the single package of 2.2 and
 /// earlier, then `<base>-<component>`), which the upgrade relations name.
+#[cfg(target_os = "linux")]
 pub const OLD_BASE_NAME: &str = "llama-cpp-framework";
 /// The folder of the installed versions, under the Linux staging root, with
 /// its trailing slash: one file per engine and runtime package, named after
@@ -307,6 +308,7 @@ pub fn of_product(product: Option<Product>) -> Vec<Component> {
 /// raised when anything but llama.cpp's code changes on the same release
 /// (the patches, the build options, the package's scripts or files), back
 /// to 1 at every new llama.cpp release.
+#[cfg(any(target_os = "linux", test))]
 pub const LLAMA_CPP_REVISION: u32 = 5;
 
 /// The version of the llama.cpp package built from release `llama_build`
@@ -314,6 +316,7 @@ pub const LLAMA_CPP_REVISION: u32 = 5;
 /// counter when the clone's HEAD sits at a build-number tag (`b13550`).
 /// The package we ship is at our own build revision, so its version is the
 /// minimum we accept.
+#[cfg(any(target_os = "linux", test))]
 pub fn llama_cpp_version(llama_build: &str, build_ref: Option<&str>) -> String {
     let version = llama_cpp_min(llama_build);
     match build_ref {
@@ -337,6 +340,7 @@ pub fn llama_cpp_build_ref(tag: &str) -> Option<&str> {
 /// `8681+dfsg-1`, which ranks above `1.1.0` without an epoch, Debian Policy
 /// 5.6.12) and our build revision (an engine of an earlier revision of the
 /// same release lacks what this framework was built against).
+#[cfg(any(target_os = "linux", test))]
 pub fn llama_cpp_min(llama_build: &str) -> String {
     format!(
         "1:{}+pai{LLAMA_CPP_REVISION}",
