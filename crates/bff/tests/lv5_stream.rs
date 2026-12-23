@@ -21,7 +21,7 @@
 //!   `[A-Za-z0-9=;_-]` is 400 `log-bad-cursor` with the observer untouched
 //!   (ASSUMED: the bff checks it itself), and the observer's own
 //!   `log-bad-cursor` first frame is 400 too.
-//! - 2 streams per session and 8 per bff, the next 429 `log-streams-full`
+//! - 4 streams per session and 12 per bff, the next 429 `log-streams-full`
 //!   (ASSUMED key for both caps), freed when the stream is dropped.
 //! - A manager 403 (the instance list) or the observer's `not-authorized`
 //!   (first frame or mid-stream) is 403 `session-not-administrator` / the end
@@ -39,11 +39,11 @@ use pai_bff::{Client, Connect, StreamTuning};
 use pai_core::client::pipe::{read_frame, write_frame};
 use pai_core::client::{ClientError, InstanceInfo, InstanceState, ManagerClient, ManagerFile};
 use serde_json::{json, Value};
-use std::io::Write;
-use std::net::SocketAddr;
+use std::io::{Read, Write};
+use std::net::{SocketAddr, TcpStream};
 use std::os::unix::net::UnixListener;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -81,6 +81,14 @@ fn row(id: &str) -> InstanceInfo {
 
 struct FakeManager {
     refuse: bool,
+    gate: Option<Gate>,
+}
+
+/// Holds `instances` until the test releases it: `entered` says a call is in.
+#[derive(Clone)]
+struct Gate {
+    entered: Sender<()>,
+    release: Arc<Mutex<Receiver<()>>>,
 }
 
 impl ManagerClient for FakeManager {
@@ -91,6 +99,10 @@ impl ManagerClient for FakeManager {
         Ok(InstanceState::Active)
     }
     fn instances(&self) -> Result<Vec<InstanceInfo>, ClientError> {
+        if let Some(gate) = &self.gate {
+            let _ = gate.entered.send(());
+            let _ = gate.release.lock().unwrap().recv_timeout(DEADLINE);
+        }
         if self.refuse {
             return Err(ClientError::NotAuthorized);
         }
@@ -156,6 +168,37 @@ enum Mode {
     Scripted(Arc<Mutex<Receiver<Option<Value>>>>),
     /// Write one lines frame, then hold until the bff closes.
     Held,
+    /// One lines frame, then a heartbeat frame each 20 ms until the bff closes.
+    Beating,
+    /// Large lines frames without end; the flag says a write found no room.
+    Flood(Arc<AtomicBool>),
+}
+
+/// Writes frames until the peer is gone, raising `stalled` once a write has
+/// waited for room: nothing takes the stream's bytes any more.
+fn flood(stream: &mut std::os::unix::net::UnixStream, stalled: &AtomicBool) {
+    let text = "x".repeat(4096);
+    let body = lines_frame(&[text.as_str(); 16], "f1").to_string();
+    let mut wire = (body.len() as u32).to_le_bytes().to_vec();
+    wire.extend_from_slice(body.as_bytes());
+    let _ = stream.set_write_timeout(Some(Duration::from_millis(200)));
+    loop {
+        let mut at = 0;
+        while at < wire.len() {
+            match stream.write(&wire[at..]) {
+                Ok(n) => at += n,
+                Err(e)
+                    if matches!(
+                        e.kind(),
+                        std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                    ) =>
+                {
+                    stalled.store(true, Ordering::SeqCst)
+                }
+                Err(_) => return,
+            }
+        }
+    }
 }
 
 struct Observer {
@@ -222,7 +265,20 @@ impl Observer {
                             requests.lock().unwrap().push(v);
                         }
                     }
+                    // A tail is answered whole at once; the script is the
+                    // follows' alone.
+                    let tail = requests
+                        .lock()
+                        .unwrap()
+                        .last()
+                        .is_some_and(|r| r.get("Tail").is_some());
                     match &*mode {
+                        Mode::Scripted(_) if tail => {
+                            let done = json!({
+                                "lines": [], "cursor": null, "truncated": false, "done": true
+                            });
+                            let _ = write_frame(&mut stream, done.to_string().as_bytes());
+                        }
                         Mode::Scripted(rx) => loop {
                             let next = rx.lock().unwrap().recv();
                             match next {
@@ -251,6 +307,14 @@ impl Observer {
                                 _ => break,
                             }
                         },
+                        Mode::Beating => {
+                            let mut next = lines_frame(&["held"], "h1");
+                            while write_frame(&mut stream, next.to_string().as_bytes()).is_ok() {
+                                std::thread::sleep(Duration::from_millis(20));
+                                next = json!({"heartbeat": true});
+                            }
+                        }
+                        Mode::Flood(stalled) => flood(&mut stream, stalled),
                         Mode::Held => {
                             let first = lines_frame(&["held"], "h1");
                             if write_frame(&mut stream, first.to_string().as_bytes()).is_ok() {
@@ -311,6 +375,7 @@ fn app_with(obs: Observer, manager_refuses: bool, tuning: StreamTuning) -> App {
         c.fetch_add(1, Ordering::SeqCst);
         Ok(Box::new(FakeManager {
             refuse: manager_refuses,
+            gate: None,
         }) as Client)
     });
     let clock = FakeClock(Arc::new(Mutex::new(Instant::now())));
@@ -861,13 +926,15 @@ async fn lv5_opening_the_stream_does_not_move_the_idle_deadline() {
 // ── The caps ────────────────────────────────────────────────────────────
 
 #[tokio::test]
-async fn lv5_a_third_stream_of_a_session_is_429_and_a_closed_one_frees_a_slot() {
+async fn lv5_a_fifth_stream_of_a_session_is_429_and_a_closed_one_frees_a_slot() {
     let app = app(Observer::listening(Mode::Held));
     let cookie = app.sign_in().await;
-    let first = app.stream(&cookie).await;
-    let second = app.stream(&cookie).await;
-    assert_eq!(first.status, StatusCode::OK);
-    assert_eq!(second.status, StatusCode::OK);
+    let mut open = Vec::new();
+    for n in 1..=4 {
+        let opened = app.stream(&cookie).await;
+        assert_eq!(opened.status, StatusCode::OK, "stream {n}");
+        open.push(opened);
+    }
     let accepted = app.obs.accepted.load(Ordering::SeqCst);
     app.stream(&cookie)
         .await
@@ -879,7 +946,7 @@ async fn lv5_a_third_stream_of_a_session_is_429_and_a_closed_one_frees_a_slot() 
         "the refused stream connected upstream"
     );
     // Dropping a stream closes its upstream and frees the slot.
-    drop(first);
+    drop(open.pop());
     until("the upstream closed", || {
         app.obs.closed.load(Ordering::SeqCst) >= 1
     })
@@ -889,22 +956,473 @@ async fn lv5_a_third_stream_of_a_session_is_429_and_a_closed_one_frees_a_slot() 
 }
 
 #[tokio::test]
-async fn lv5_a_ninth_stream_of_the_bff_is_429_whoever_asks() {
+async fn lv5_a_thirteenth_stream_of_the_bff_is_429_whoever_asks() {
     let app = app(Observer::listening(Mode::Held));
     let mut open = Vec::new();
-    for _ in 0..4 {
+    for session in 0..3 {
         let cookie = app.sign_in().await;
-        for _ in 0..2 {
+        for n in 1..=4 {
             let opened = app.stream(&cookie).await;
-            assert_eq!(opened.status, StatusCode::OK);
+            assert_eq!(
+                opened.status,
+                StatusCode::OK,
+                "session {session} stream {n}"
+            );
             open.push(opened);
         }
     }
-    let fifth = app.sign_in_as("root").await;
-    app.stream(&fifth)
+    let fourth = app.sign_in_as("root").await;
+    let accepted = app.obs.accepted.load(Ordering::SeqCst);
+    app.stream(&fourth)
         .await
         .assert_error(StatusCode::TOO_MANY_REQUESTS, "log-streams-full")
         .await;
+    assert_eq!(
+        app.obs.accepted.load(Ordering::SeqCst),
+        accepted,
+        "the refused stream connected upstream"
+    );
+}
+
+// ── LW-S: a followed window's tail reads keep the session ───────────────
+
+impl App {
+    async fn status_of(&self, method: Method, uri: &str, cookie: &str) -> StatusCode {
+        let request = Request::builder()
+            .method(method)
+            .uri(uri)
+            .header(header::COOKIE, cookie)
+            .body(Body::empty())
+            .expect("request");
+        let response = tokio::time::timeout(DEADLINE, self.router.clone().oneshot(request))
+            .await
+            .unwrap_or_else(|_| panic!("no answer to {uri}"))
+            .expect("infallible");
+        response.status()
+    }
+}
+
+#[tokio::test]
+async fn lws_e_a_tail_every_five_minutes_keeps_a_followed_stream_past_two_hours() {
+    let (app, script, cookie, mut events) =
+        opened_with(lines_frame(&["x"], "c0"), StreamTuning::production()).await;
+    for step in 1..=25 {
+        app.clock.advance(Duration::from_secs(5 * 60));
+        assert_eq!(
+            app.status_of(Method::GET, "/api/logs/manager", &cookie)
+                .await,
+            StatusCode::OK,
+            "tail at step {step}"
+        );
+        assert_eq!(
+            app.status_of(Method::GET, "/api/instances", &cookie).await,
+            StatusCode::OK,
+            "polled read at step {step}"
+        );
+        let text = format!("line {step}");
+        script.send(lines_frame(&[&text], &format!("c{step}")));
+        let e = events.next_event().await.expect("still delivering");
+        assert_eq!(e.texts(), [text]);
+    }
+}
+
+#[tokio::test]
+async fn lws_f_a_sign_out_ends_the_stream_at_the_next_heartbeat_and_refuses_the_next_tail() {
+    let (app, script, cookie, mut events) =
+        opened_with(lines_frame(&["x"], "c1"), StreamTuning::production()).await;
+    assert_eq!(
+        app.status_of(Method::GET, "/api/logs/manager", &cookie)
+            .await,
+        StatusCode::OK
+    );
+    assert_eq!(
+        app.status_of(Method::DELETE, "/api/session", &cookie).await,
+        StatusCode::NO_CONTENT
+    );
+    script.send(json!({"heartbeat": true}));
+    assert!(events.next_event().await.is_none(), "stream still open");
+    assert_eq!(
+        app.status_of(Method::GET, "/api/logs/manager", &cookie)
+            .await,
+        StatusCode::UNAUTHORIZED
+    );
+}
+
+// ── LW-S: a stop ends the open streams ──────────────────────────────────
+
+/// How long after its stop a serve loop may take to end its streams and return.
+const STOP_BOUND: Duration = Duration::from_secs(5);
+
+fn free_port() -> u16 {
+    std::net::TcpListener::bind("127.0.0.1:0")
+        .expect("a loopback port")
+        .local_addr()
+        .expect("an address")
+        .port()
+}
+
+/// A router over fakes and a held observer, served over TCP until `stop`.
+struct Served {
+    /// The address the requests go to.
+    ip: &'static str,
+    port: u16,
+    thread: std::thread::JoinHandle<Result<(), pai_bff::serve::ServeError>>,
+    stop: Option<tokio::sync::oneshot::Sender<()>>,
+    _obs: Observer,
+}
+
+fn fake_router(observer: PathBuf, gate: Option<Gate>, tuning: StreamTuning) -> Router {
+    let connect: Connect = Arc::new(move |_principal: Option<&str>| {
+        Ok(Box::new(FakeManager {
+            refuse: false,
+            gate: gate.clone(),
+        }) as Client)
+    });
+    pai_bff::router_with_stream(
+        hermetic::wrap(connect),
+        DEADLINE,
+        Arc::new(FakeAuth),
+        Arc::new(Instant::now),
+        [0; 16],
+        observer,
+        OBSERVER_TIMEOUT,
+        tuning,
+    )
+}
+
+/// A grace no test of the stop flag reaches: only the flag can end a stream
+/// within [`STOP_BOUND`].
+const LONG_GRACE: Duration = Duration::from_secs(20);
+
+/// `set` serves through `serve_set`, else through `serve`.
+fn serve_fakes(set: bool, gate: Option<Gate>) -> Served {
+    let obs = Observer::listening(Mode::Held);
+    let net = set.then(|| {
+        let (_ticks, ticks) = tokio::sync::mpsc::unbounded_channel();
+        let bind = pai_core::bind::Bind::Members(vec![pai_core::bind::Member::Localhost]);
+        let net = pai_bff::serve::Net {
+            interfaces: Box::new(Vec::new),
+            ticks,
+        };
+        (bind, net)
+    });
+    serve_over(obs, net, gate, StreamTuning::production(), LONG_GRACE)
+}
+
+fn serve_over(
+    obs: Observer,
+    net: Option<(pai_core::bind::Bind, pai_bff::serve::Net)>,
+    gate: Option<Gate>,
+    tuning: StreamTuning,
+    grace: Duration,
+) -> Served {
+    let observer = obs.path.clone();
+    let port = free_port();
+    let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+    let thread = std::thread::spawn(move || {
+        let stopped = async {
+            let _ = stopped.await;
+        };
+        match net {
+            Some((bind, net)) => {
+                pai_bff::serve::serve_set_with(&bind, port, net, stopped, grace, |_| {
+                    Ok(fake_router(observer, gate, tuning))
+                })
+            }
+            None => {
+                let addr = SocketAddr::from(([127, 0, 0, 1], port));
+                pai_bff::serve::serve_with(addr, stopped, grace, || {
+                    Ok(fake_router(observer, gate, tuning))
+                })
+            }
+        }
+    });
+    Served {
+        ip: "127.0.0.1",
+        port,
+        thread,
+        stop: Some(stop),
+        _obs: obs,
+    }
+}
+
+impl Served {
+    /// A connection of its own, waiting for the listener.
+    fn connect(&self) -> TcpStream {
+        let deadline = Instant::now() + DEADLINE;
+        loop {
+            match TcpStream::connect((self.ip, self.port)) {
+                Ok(stream) => return stream,
+                Err(e) => assert!(Instant::now() < deadline, "nothing listens: {e}"),
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    fn sign_in(&self) -> String {
+        let json = json!({ "username": "alice", "password": "correct horse" }).to_string();
+        let mut stream = self.connect();
+        write!(
+            stream,
+            "POST /api/session HTTP/1.1\r\nHost: localhost:{}\r\nConnection: close\r\n\
+             Content-Type: application/json\r\nContent-Length: {}\r\n\r\n{json}",
+            self.port,
+            json.len()
+        )
+        .expect("the request is written");
+        let answer = read_until(&mut stream, Instant::now() + DEADLINE, |_| false, "sign-in");
+        answer
+            .lines()
+            .find_map(|l| l.strip_prefix("set-cookie: "))
+            .and_then(|c| c.split(';').next())
+            .unwrap_or_else(|| panic!("no cookie: {answer}"))
+            .to_string()
+    }
+
+    fn get(&self, uri: &str, cookie: &str, close: bool) -> TcpStream {
+        let close = if close { "Connection: close\r\n" } else { "" };
+        let mut stream = self.connect();
+        write!(
+            stream,
+            "GET {uri} HTTP/1.1\r\nHost: localhost:{}\r\nCookie: {cookie}\r\n{close}\r\n",
+            self.port
+        )
+        .expect("the request is written");
+        stream
+    }
+
+    /// The followed stream, its first line already read.
+    fn follow(&self, cookie: &str) -> TcpStream {
+        let mut stream = self.get("/api/logs/manager/stream", cookie, false);
+        let head = read_until(
+            &mut stream,
+            Instant::now() + DEADLINE,
+            |text| text.contains("held"),
+            "the stream's first batch",
+        );
+        assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+        stream
+    }
+
+    /// Sends the stop; the deadline everything it ends must meet.
+    fn stop(&mut self) -> Instant {
+        let deadline = Instant::now() + STOP_BOUND;
+        self.stop
+            .take()
+            .expect("stopped once")
+            .send(())
+            .expect("serving");
+        deadline
+    }
+
+    fn returns_by(self, deadline: Instant) {
+        while !self.thread.is_finished() {
+            assert!(
+                Instant::now() < deadline,
+                "still serving past its bound after the stop"
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        self.thread
+            .join()
+            .expect("the serve thread")
+            .expect("a clean stop");
+    }
+}
+
+/// Reads until `done` or the peer closes, never past `deadline`.
+fn read_until(
+    stream: &mut TcpStream,
+    deadline: Instant,
+    done: impl Fn(&str) -> bool,
+    what: &str,
+) -> String {
+    let mut out = Vec::new();
+    let mut chunk = [0u8; 4096];
+    loop {
+        let left = deadline.saturating_duration_since(Instant::now());
+        assert!(
+            !left.is_zero(),
+            "{what}: not in time, got {}",
+            String::from_utf8_lossy(&out)
+        );
+        stream.set_read_timeout(Some(left)).expect("a read bound");
+        match stream.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(n) => out.extend_from_slice(&chunk[..n]),
+            Err(e) => assert!(
+                matches!(
+                    e.kind(),
+                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                ),
+                "{what}: {e}"
+            ),
+        }
+        if done(&String::from_utf8_lossy(&out)) {
+            break;
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// The stream's body ends, with its last chunk, by `deadline`.
+fn ends_by(stream: &mut TcpStream, deadline: Instant) {
+    let rest = read_until(
+        stream,
+        deadline,
+        |text| text.ends_with("0\r\n\r\n"),
+        "the stream's end after the stop",
+    );
+    assert!(rest.ends_with("0\r\n\r\n"), "the body was cut: {rest:?}");
+}
+
+/// No batch and no heartbeat follows the held first line: only the stop can end
+/// the stream.
+fn a_stop_ends_the_stream(set: bool) {
+    let mut served = serve_fakes(set, None);
+    let cookie = served.sign_in();
+    let mut stream = served.follow(&cookie);
+    let deadline = served.stop();
+    ends_by(&mut stream, deadline);
+    served.returns_by(deadline);
+}
+
+#[test]
+fn lws_c_a_stop_ends_an_open_stream_and_serve_set_returns() {
+    a_stop_ends_the_stream(true);
+}
+
+#[test]
+fn lws_c_a_stop_ends_an_open_stream_and_serve_returns() {
+    a_stop_ends_the_stream(false);
+}
+
+#[test]
+fn lws_d_a_slower_request_still_gets_its_whole_answer_at_the_stop() {
+    let (entered, is_in) = channel();
+    let (release, released) = channel();
+    let gate = Gate {
+        entered,
+        release: Arc::new(Mutex::new(released)),
+    };
+    let mut served = serve_fakes(true, Some(gate));
+    let cookie = served.sign_in();
+    let mut stream = served.follow(&cookie);
+    let mut slow = served.get("/api/instances", &cookie, true);
+    is_in
+        .recv_timeout(DEADLINE)
+        .expect("the slow request reached the manager");
+    let deadline = served.stop();
+    // The stream's end shows the stop arrived while the request was held.
+    ends_by(&mut stream, deadline);
+    release.send(()).expect("the manager call waits");
+    drop(release);
+    let answer = read_until(&mut slow, deadline, |_| false, "the slow answer");
+    assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
+    assert!(
+        answer.contains("a1b2c3d4") && answer.trim_end().ends_with(['}', ']', '0']),
+        "{answer}"
+    );
+    served.returns_by(deadline);
+}
+
+/// A client that reads nothing: hyper stops polling the body once its write
+/// buffer is full, so the stop flag is never seen and only the grace ends it.
+fn a_stop_returns_with_a_follower_that_never_reads(set: bool) {
+    let stalled = Arc::new(AtomicBool::new(false));
+    let obs = Observer::listening(Mode::Flood(stalled.clone()));
+    let net = set.then(|| {
+        let (_ticks, ticks) = tokio::sync::mpsc::unbounded_channel();
+        let bind = pai_core::bind::Bind::Members(vec![pai_core::bind::Member::Localhost]);
+        let net = pai_bff::serve::Net {
+            interfaces: Box::new(Vec::new),
+            ticks,
+        };
+        (bind, net)
+    });
+    let tuning = StreamTuning {
+        batch: Duration::from_millis(10),
+        ..StreamTuning::production()
+    };
+    let mut served = serve_over(obs, net, None, tuning, Duration::from_millis(200));
+    let cookie = served.sign_in();
+    let _unread = served.get("/api/logs/manager/stream", &cookie, false);
+    let full = Instant::now() + DEADLINE;
+    while !stalled.load(Ordering::SeqCst) {
+        assert!(Instant::now() < full, "the socket never filled");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    served.stop();
+    served.returns_by(Instant::now() + Duration::from_millis(1500));
+}
+
+#[test]
+fn lws_c_a_follower_that_never_reads_does_not_hold_serve_set_past_its_grace() {
+    a_stop_returns_with_a_follower_that_never_reads(true);
+}
+
+#[test]
+fn lws_c_a_follower_that_never_reads_does_not_hold_serve_past_its_grace() {
+    a_stop_returns_with_a_follower_that_never_reads(false);
+}
+
+/// Only the closed address's streams end: each socket has its own flag.
+#[test]
+fn lws_c_closing_one_address_ends_its_stream_and_not_the_others() {
+    let list = Arc::new(Mutex::new(vec![interface(&[2, 3])]));
+    let read = list.clone();
+    let (ticks, rx) = tokio::sync::mpsc::unbounded_channel();
+    let net = pai_bff::serve::Net {
+        interfaces: Box::new(move || read.lock().unwrap().clone()),
+        ticks: rx,
+    };
+    let bind =
+        pai_core::bind::Bind::Members(vec![pai_core::bind::Member::Interface("wlan-test".into())]);
+    let mut served = serve_over(
+        Observer::listening(Mode::Beating),
+        Some((bind, net)),
+        None,
+        StreamTuning::production(),
+        LONG_GRACE,
+    );
+    served.ip = "127.0.0.2";
+    let cookie = served.sign_in();
+    let mut closing = served.follow(&cookie);
+    served.ip = "127.0.0.3";
+    let mut staying = served.follow(&cookie);
+
+    *list.lock().unwrap() = vec![interface(&[3])];
+    ticks.send(()).expect("the service takes ticks");
+    ends_by(&mut closing, Instant::now() + STOP_BOUND);
+
+    // What was already buffered drains at once; bytes arriving well after
+    // the close show the other stream still live.
+    let closed = Instant::now();
+    let fresh = closed + Duration::from_millis(200);
+    let got = read_until(
+        &mut staying,
+        closed + STOP_BOUND,
+        |_| Instant::now() >= fresh,
+        "a heartbeat on the other address",
+    );
+    assert!(
+        Instant::now() >= fresh && !got.ends_with("0\r\n\r\n"),
+        "the other stream ended too: {got:?}"
+    );
+    let deadline = served.stop();
+    ends_by(&mut staying, deadline);
+    served.returns_by(deadline);
+}
+
+/// `wlan-test` holding `127.0.0.x` for each `x`.
+fn interface(last: &[u8]) -> pai_core::bind::Interface {
+    pai_core::bind::Interface {
+        name: "wlan-test".into(),
+        addrs: last
+            .iter()
+            .map(|x| std::net::IpAddr::from([127, 0, 0, *x]))
+            .collect(),
+    }
 }
 
 // ── A refusal ends the session ──────────────────────────────────────────
@@ -1019,9 +1537,13 @@ async fn lv5b_dropping_the_real_response_closes_the_upstream_and_frees_the_slot(
     let cookie = app.sign_in().await;
     let mut a = app.stream(&cookie).await.events();
     a.next_event().await.expect("first event");
-    let b = app.stream(&cookie).await;
-    assert_eq!(b.status, StatusCode::OK);
-    // Two are open: a third is refused.
+    let mut others = Vec::new();
+    for _ in 0..3 {
+        let b = app.stream(&cookie).await;
+        assert_eq!(b.status, StatusCode::OK);
+        others.push(b);
+    }
+    // Four are open: a fifth is refused.
     app.stream(&cookie)
         .await
         .assert_error(StatusCode::TOO_MANY_REQUESTS, "log-streams-full")

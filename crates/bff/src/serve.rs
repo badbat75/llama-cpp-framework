@@ -1,8 +1,11 @@
 //! Serving the router until a stop: SIGTERM or Ctrl-C in the foreground,
 //! the service manager's stop control under Windows' SCM (`windows`).
 
-use std::future::Future;
+use std::future::{Future, IntoFuture};
 use std::net::{IpAddr, SocketAddr};
+use std::pin::Pin;
+use std::time::Duration;
+use tokio::sync::watch;
 
 /// Why serving ended other than by a stop.
 #[derive(Debug)]
@@ -19,12 +22,53 @@ pub enum ServeError {
     Key(std::io::Error),
 }
 
-/// Serve [`crate::try_service_at`] on `addr` until `stop` resolves, then let the
-/// open requests finish and return. Each request carries the client's
-/// address (`ConnectInfo`), which the sign-in lockout reads.
+/// The stop flag of the socket a request came in on, layered on its router as
+/// an extension: an answer with no end of its own (a log stream) ends when it
+/// is raised, so the graceful stop does not wait on it.
+#[derive(Clone)]
+pub(crate) struct Stopping(watch::Receiver<bool>);
+
+impl Stopping {
+    /// Resolves once the flag is raised, at once when it already is; never
+    /// when there is no flag (a router served by no loop of this module).
+    pub(crate) fn raised(flag: Option<Self>) -> Pin<Box<dyn Future<Output = ()> + Send>> {
+        match flag {
+            Some(Stopping(mut ended)) => Box::pin(async move {
+                let _ = ended.wait_for(|ending| *ending).await;
+            }),
+            None => Box::pin(std::future::pending()),
+        }
+    }
+}
+
+/// How long after its stop a serve loop waits for the open answers before it
+/// returns: a client that reads nothing is never seen by its stream, which
+/// would hold the stop for ever. The runtime's drop then cancels every task
+/// left, the connections' included.
+const STOP_GRACE: Duration = Duration::from_secs(20);
+
+/// Serve [`crate::try_service_at`] on `addr` until `stop` resolves, then end
+/// the open log streams, let the other open requests finish and return, at most
+/// [`STOP_GRACE`] after the stop. Each request carries the client's address
+/// (`ConnectInfo`), which the sign-in lockout reads.
 pub fn serve(
     addr: SocketAddr,
     stop: impl Future<Output = ()> + Send + 'static,
+) -> Result<(), ServeError> {
+    serve_with(addr, stop, STOP_GRACE, move || {
+        let (app, account) = crate::try_service_at(addr)?;
+        crate::hf_account::spawn_refresh(account);
+        Ok(app)
+    })
+}
+
+/// [`serve`] over the router `make` builds, once the address is bound and
+/// inside the runtime (`tests/lv5_stream.rs` serves one over fakes).
+pub fn serve_with(
+    addr: SocketAddr,
+    stop: impl Future<Output = ()> + Send + 'static,
+    grace: Duration,
+    make: impl FnOnce() -> std::io::Result<axum::Router>,
 ) -> Result<(), ServeError> {
     // The IO driver also drives tokio's signals; the timer, the deadline on
     // the manager.
@@ -37,15 +81,26 @@ pub fn serve(
         let listener = tokio::net::TcpListener::bind(addr)
             .await
             .map_err(ServeError::Bind)?;
-        let (app, account) = crate::try_service_at(addr).map_err(ServeError::Key)?;
-        crate::hf_account::spawn_refresh(account);
-        axum::serve(
+        let (stopping, ended) = watch::channel(false);
+        let raised = Stopping::raised(Some(Stopping(ended.clone())));
+        let app = make()
+            .map_err(ServeError::Key)?
+            .layer(axum::Extension(Stopping(ended)));
+        let served = axum::serve(
             listener,
             app.into_make_service_with_connect_info::<SocketAddr>(),
         )
-        .with_graceful_shutdown(stop)
-        .await
-        .map_err(ServeError::Serve)
+        .with_graceful_shutdown(async move {
+            stop.await;
+            let _ = stopping.send(true);
+        });
+        tokio::select! {
+            ended = served.into_future() => ended.map_err(ServeError::Serve),
+            () = async {
+                raised.await;
+                tokio::time::sleep(grace).await;
+            } => Ok(()),
+        }
     })
 }
 
@@ -87,7 +142,7 @@ fn open_one(ip: IpAddr, port: u16) -> std::io::Result<std::net::TcpListener> {
 /// close (the address is gone) and at the service's stop (every socket).
 struct Serving {
     addr: IpAddr,
-    stop: tokio::sync::watch::Sender<bool>,
+    stop: watch::Sender<bool>,
     task: tokio::task::JoinHandle<()>,
 }
 
@@ -99,11 +154,30 @@ struct Serving {
 /// opens. One line on
 /// stderr when the set goes empty and one when it comes back. Each request
 /// carries the client's address (`ConnectInfo`), as [`serve`] gives them.
+/// A stop returns as [`serve`]'s does; a connection of a closed address whose
+/// client reads nothing stays until TCP gives up.
 pub fn serve_set(
+    bind: &pai_core::bind::Bind,
+    port: u16,
+    net: Net,
+    stop: impl Future<Output = ()> + Send + 'static,
+) -> Result<(), ServeError> {
+    serve_set_with(bind, port, net, stop, STOP_GRACE, |set| {
+        let (app, account) = crate::try_service_at_set(set)?;
+        crate::hf_account::spawn_refresh(account);
+        Ok(app)
+    })
+}
+
+/// [`serve_set`] over the router `make` builds from the addresses bound at the
+/// start, called inside the runtime.
+pub fn serve_set_with(
     bind: &pai_core::bind::Bind,
     port: u16,
     mut net: Net,
     stop: impl Future<Output = ()> + Send + 'static,
+    grace: Duration,
+    make: impl FnOnce(Vec<SocketAddr>) -> std::io::Result<axum::Router>,
 ) -> Result<(), ServeError> {
     // The IO driver also drives tokio's signals; the timer, the deadline on
     // the manager.
@@ -113,7 +187,7 @@ pub fn serve_set(
         .build()
         .map_err(ServeError::Runtime)?;
     runtime.block_on(async {
-        let (stop_tx, stop_rx) = tokio::sync::watch::channel(false);
+        let (stop_tx, stop_rx) = watch::channel(false);
         tokio::spawn(async move {
             stop.await;
             let _ = stop_tx.send(true);
@@ -127,24 +201,23 @@ pub fn serve_set(
             .collect::<Result<Vec<_>, _>>()
             .map_err(ServeError::Bind)?;
         let set: Vec<SocketAddr> = addrs.iter().map(|ip| SocketAddr::new(*ip, port)).collect();
-        let (app, account) = crate::try_service_at_set(set).map_err(ServeError::Key)?;
-        crate::hf_account::spawn_refresh(account);
+        let app = make(set).map_err(ServeError::Key)?;
         // One socket served: the listener handed to axum, and the flag that
         // ends this socket at a close. The task ends when axum's serve does.
         let to_serving = |listener: std::net::TcpListener, addr: IpAddr| -> std::io::Result<Serving> {
             let listener = tokio::net::TcpListener::from_std(listener)?;
-            let (stop, mut ended) = tokio::sync::watch::channel(false);
+            let (stop, ended) = watch::channel(false);
             // The clone is taken here, not inside the `move` block, so this
             // closure only reads `app` and stays `Fn` (called per socket).
-            let app = app.clone();
+            let app = app
+                .clone()
+                .layer(axum::Extension(Stopping(ended.clone())));
             let task = tokio::spawn(async move {
                 let _ = axum::serve(
                     listener,
                     app.into_make_service_with_connect_info::<SocketAddr>(),
                 )
-                .with_graceful_shutdown(async move {
-                    let _ = ended.wait_for(|ending| *ending).await;
-                })
+                .with_graceful_shutdown(Stopping::raised(Some(Stopping(ended))))
                 .await;
             });
             Ok(Serving { addr, stop, task })
@@ -236,13 +309,16 @@ pub fn serve_set(
         }
         // A stop: end every socket and let the open requests finish. The
         // global stop is already up (the loop broke on it); each socket's own
-        // flag ends it, and its task is awaited so the grace is spent.
+        // flag ends it, and the tasks are awaited for the grace at most.
         for serving in &mut served {
             let _ = serving.stop.send(true);
         }
-        for serving in served {
-            let _ = serving.task.await;
-        }
+        let _ = tokio::time::timeout(grace, async {
+            for serving in served {
+                let _ = serving.task.await;
+            }
+        })
+        .await;
         Ok(())
     })
 }

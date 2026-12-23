@@ -60,8 +60,10 @@ Assets card and the file picks read-only ([below](#the-web-ui-fe)).
   run on Windows, and the open checks are in the test plan of
   [installer/AGENTS.md](../../installer/AGENTS.md).
 
-**It stops gracefully on SIGTERM (how systemd stops it) and Ctrl-C**: it stops accepting, lets the
-open requests finish and exits 0. Under the Windows service manager the stop control does the same.
+**It stops gracefully on SIGTERM (how systemd stops it) and Ctrl-C**: it stops accepting, ends the
+open log streams (their bodies complete: at once for a client that reads), lets the other open
+requests finish and exits 0, at most 20 s after the signal whatever a client does.
+Under the Windows service manager the stop control does the same.
 
 ## Running it
 
@@ -158,7 +160,7 @@ runtime (axum).
 | `GET /api/node/interfaces` | `[{"name", "up", "loopback", "addresses": [{"ip", "scope"}]}]`: the machine's interfaces as the manager's `NodeInterfaces` lists them, for a signed-in user, asked as the bff's own account on a read's bound (BL5); 401 `session-required` with no session, 503 `client-unavailable`, 502 `client-other` ([below](#the-node)) |
 | `GET /api/logs/{log}` | `{"lines": [{"time": "<UTC text>"\|null, "text"}], "cursor", "truncated"}`: the newest 500 lines of a log, `{log}` one of `instance/<id>`, `gateway`, `manager`, `web`, for a signed-in user, read through the observer on Linux and from the instance's log files on Windows ([below](#the-logs-and-the-nodes-metrics)) |
 | `GET /api/logs/{log}/download` | The same log's newest 10 000 lines, at most 5 MiB of text, as a `text/plain` attachment that is never cached ([below](#the-logs-and-the-nodes-metrics)) |
-| `GET /api/logs/{log}/stream` | The log followed as server-sent events: `lines` batched over 250 ms, `gap`, `restarted` (Windows) and a heartbeat comment; 2 streams a session and 8 a bff ([below](#the-logs-and-the-nodes-metrics)) |
+| `GET /api/logs/{log}/stream` | The log followed as server-sent events: `lines` batched over 250 ms, `gap`, `restarted` (Windows) and a heartbeat comment; 4 streams a session and 12 a bff ([below](#the-logs-and-the-nodes-metrics)) |
 | `GET /api/node/metrics` | `{"readAt", "gpus", "ram", "ramReason", "cpu", "cpuReason"}`: the observer's newest sample, polled, bound 2 s; 503 `metrics-unavailable` on Windows ([below](#the-logs-and-the-nodes-metrics)) |
 | `GET /api/node/metrics/history?range=<r>` | `{"range", "step", "series": [{"name", "points"}]}`, `range` one of `1h`, `4h`, `24h`, `7d`, `30d`, bound 10 s; 503 `metrics-unavailable` on Windows ([below](#the-logs-and-the-nodes-metrics)) |
 | `POST /api/downloads` | `{"repo", "file", "sidecars", "name"}` in: 202 `{"job"}` once the manager started a Hugging Face download, for a signed-in user, under the write's 15 s ([below](#downloads)) |
@@ -622,7 +624,10 @@ list does not hold, and any other name, is 404 `log-unknown` with the observer n
   out behind `event: gap` with `data: {}` (an EventSource dispatches no event with empty data). The
   heartbeat, every 15 s of a quiet log and on Linux also as the stream opens (the observer's frame,
   LV5c), is the comment `: heartbeat`. The session is checked at each batch and heartbeat: an ended session
-  ends the stream. At most 2 streams a session and 8 a bff, counted in memory: a third or a ninth
+  ends the stream. A stop of the service (or the closing of the address the stream came in on) ends
+  it, the body complete: at once for a client that reads; for one that does not, the stop waits 20 s
+  at most. The client resumes from its cursor. At most 4 streams a session and
+  12 a bff, counted in memory: a fifth or a thirteenth
   is 429 `log-streams-full` before the source is touched; a closed stream frees its slot.
 
 The failures: 401 `session-required` first; 404 `log-unknown`; the instance list's own (403

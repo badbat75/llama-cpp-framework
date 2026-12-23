@@ -195,3 +195,4 @@ the isolated e2e phases, `PAI_TEST_ISOLATED_BOUND_MS`) is in `crates/README.md` 
 - Gateway: `Upstream::set_listing` scripts `/v1/models` mid-test; a new `rm` in a core package script also goes in `hf_removal_lines`; a recorded bench run needs a real model file (`model_file()` in `served_name_tests.rs`).
 - Never `fs::copy` a sparse GGUF fixture: the copy writes it in full and trips the M4 write bound. Write a second one with `write_gguf_kv`.
 - fakeBff's `modelInfo` option cannot answer per model: wrap `globalThis.fetch` with `vi.stubGlobal` after `fakeBff()`.
+- Hash `crates/<crate>/{src,tests}` before and after an independent rerun: a mid-run edit by another agent then shows.

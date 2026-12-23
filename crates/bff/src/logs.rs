@@ -48,17 +48,20 @@
 //! line shape), a batch past [`crate::StreamTuning::buffer_lines`] says `gap`
 //! ahead of the newest lines, the session is asked `alive` at each batch and
 //! each observer `{"heartbeat": true}` frame (an SSE comment when it lives,
-//! the end of the stream when it is gone), and the caps hold 2 streams per
-//! session and 8 per bff (a third and a ninth 429 `log-streams-full` before
-//! the observer is connected). A dropped stream closes its upstream and frees
-//! its slot.
+//! the end of the stream when it is gone), and the caps hold 4 streams per
+//! session and 12 per bff (a fifth and a thirteenth 429 `log-streams-full`
+//! before the observer is connected). A dropped stream closes its upstream and
+//! frees its slot. The stop of the socket the request came in on ends the
+//! stream too ([`Stopping`]).
 
+use crate::serve::Stopping;
 use crate::session::{self, Sessions};
 use crate::{Connect, StreamTuning};
 use axum::body::Bytes;
 use axum::extract::Path;
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
+use axum::Extension;
 use futures_core::stream::Stream;
 use pai_core::client::{ClientError, InstanceInfo};
 use pai_core::paths::valid_instance_id;
@@ -110,8 +113,8 @@ const BAD_CURSOR: &str = "log-bad-cursor";
 /// The streams one session may hold and the bff may hold (ARCHITECTURE.md,
 /// LV "The bff: routes, follow, download"): a stream past either is 429
 /// `log-streams-full`.
-const SESSION_STREAMS: usize = 2;
-const BFF_STREAMS: usize = 8;
+const SESSION_STREAMS: usize = 4;
+const BFF_STREAMS: usize = 12;
 
 /// The frames one stream's queue holds between the reader and the SSE writer:
 /// bounded, so a slow browser backs the queue up to the observer's own write,
@@ -147,13 +150,16 @@ pub(crate) fn routes(
             slots: StreamSlots::new(),
             tuning,
         });
-        move |Path(rest): Path<String>, headers: HeaderMap| {
+        move |Path(rest): Path<String>,
+              stopping: Option<Extension<Stopping>>,
+              headers: HeaderMap| {
             log(
                 connect.clone(),
                 timeout,
                 sessions.clone(),
                 link.clone(),
                 rest,
+                stopping.map(|Extension(flag)| flag),
                 headers,
             )
         }
@@ -248,10 +254,14 @@ async fn log(
     sessions: Arc<Sessions>,
     link: Arc<ObserverLink>,
     rest: String,
+    stopping: Option<Stopping>,
     headers: HeaderMap,
 ) -> Response {
     if let Some(name) = rest.strip_suffix("/stream") {
-        return stream_log(&connect, timeout, &sessions, &link, name, &headers).await;
+        return stream_log(
+            &connect, timeout, &sessions, &link, name, stopping, &headers,
+        )
+        .await;
     }
     let Some((session, identity)) = sessions.current(&headers) else {
         return session::error(StatusCode::UNAUTHORIZED, "session-required", &[]);
@@ -382,6 +392,7 @@ async fn stream_log(
     sessions: &Arc<Sessions>,
     link: &ObserverLink,
     name: &str,
+    stopping: Option<Stopping>,
     headers: &HeaderMap,
 ) -> Response {
     let Some((session, identity)) = sessions.peeked(headers) else {
@@ -463,6 +474,7 @@ async fn stream_log(
         sleep: None,
         heartbeat: false,
         done: false,
+        stopped: Stopping::raised(stopping),
     };
     (
         [(header::CONTENT_TYPE, "text/event-stream")],
@@ -728,6 +740,8 @@ struct SseStream {
     /// A heartbeat seen during the window, sent after the batch.
     heartbeat: bool,
     done: bool,
+    /// Resolves when the socket the stream goes out on is stopping.
+    stopped: Pin<Box<dyn Future<Output = ()> + Send>>,
 }
 
 /// What one absorbed frame asks of the stream.
@@ -838,6 +852,12 @@ impl Stream for SseStream {
     fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
         loop {
             if self.done {
+                return Poll::Ready(None);
+            }
+            // The stop ends the stream as it is: the client resumes from the
+            // last cursor it was given.
+            if self.stopped.as_mut().poll(cx).is_ready() {
+                self.finish();
                 return Poll::Ready(None);
             }
             // The heartbeat held during the window goes out before the next
@@ -1217,9 +1237,12 @@ pub(crate) fn file_routes(
             slots: StreamSlots::new(),
             tuning,
         });
-        move |Path(rest): Path<String>, headers: HeaderMap| {
+        move |Path(rest): Path<String>,
+              stopping: Option<Extension<Stopping>>,
+              headers: HeaderMap| {
             let (connect, sessions, link) = (connect.clone(), sessions.clone(), link.clone());
-            async move { log_files(connect, timeout, sessions, link, rest, headers).await }
+            let stopping = stopping.map(|Extension(flag)| flag);
+            async move { log_files(connect, timeout, sessions, link, rest, stopping, headers).await }
         }
     };
     axum::Router::new().route("/api/logs/{*rest}", axum::routing::get(read))
@@ -1237,10 +1260,14 @@ async fn log_files(
     sessions: Arc<Sessions>,
     link: Arc<FileLink>,
     rest: String,
+    stopping: Option<Stopping>,
     headers: HeaderMap,
 ) -> Response {
     if let Some(name) = rest.strip_suffix("/stream") {
-        return stream_files(&connect, timeout, &sessions, &link, name, &headers).await;
+        return stream_files(
+            &connect, timeout, &sessions, &link, name, stopping, &headers,
+        )
+        .await;
     }
     let Some((session, identity)) = sessions.current(&headers) else {
         return session::error(StatusCode::UNAUTHORIZED, "session-required", &[]);
@@ -1353,6 +1380,7 @@ async fn stream_files(
     sessions: &Arc<Sessions>,
     link: &FileLink,
     name: &str,
+    stopping: Option<Stopping>,
     headers: &HeaderMap,
 ) -> Response {
     let Some((session, identity)) = sessions.peeked(headers) else {
@@ -1432,6 +1460,7 @@ async fn stream_files(
         sleep: None,
         heartbeat: false,
         done: false,
+        stopped: Stopping::raised(stopping),
     };
     (
         [(header::CONTENT_TYPE, "text/event-stream")],
