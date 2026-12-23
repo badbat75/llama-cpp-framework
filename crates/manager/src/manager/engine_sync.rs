@@ -317,11 +317,16 @@ fn parse_report(text: &str) -> Option<Report> {
         .as_object()?
         .iter()
         .map(|(name, count)| Some((name.clone(), count.as_u64()?)));
+    let queued = match &value["queued"] {
+        Value::Null => 0,
+        queued => queued.as_u64()?,
+    };
     Some(Report {
         session: session.to_string(),
         epoch: value["epoch"].as_u64()?,
         wanted: wanted.collect::<Option<_>>()?,
         in_flight: in_flight.collect::<Option<_>>()?,
+        queued,
     })
 }
 

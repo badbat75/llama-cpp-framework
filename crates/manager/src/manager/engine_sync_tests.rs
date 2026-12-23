@@ -1,7 +1,7 @@
 //! GW6c (ARCHITECTURE.md "The `Switcher` in the manager"): `EngineSync`, the thread's round and
 //! the manager as the switcher's node. The interface these tests need:
 //! - `Manager::engine_sync(who, text) -> Result<text>`: report `{session, epoch, wanted:
-//!   [{profile, key_id}], in_flight}`, answer `{epoch, closed, verdicts: [{profile, verdict, key,
+//!   [{profile, key_id}], in_flight, queued}` (`queued` absent is 0), answer `{epoch, closed, verdicts: [{profile, verdict, key,
 //!   retry_after}]}`; `key_id` is null for a request with no key.
 //! - `Manager::with_switch_clock(fn() -> Duration)`: the clock of the verb and the round.
 //! - `Manager::switch_round(&dyn Slots)`: one round of the thread, its records written before it
@@ -362,7 +362,7 @@ fn outcomes(lines: &[String]) -> Vec<String> {
 }
 
 fn pair() -> Rig {
-    seed(&[(A, GROUPED), (B, MARKED)]);
+    seed(&[(A, MARKED), (B, MARKED)]);
     rig(&[A])
 }
 
@@ -428,6 +428,11 @@ fn gw6c_1_a_bad_report_is_refused_whole_and_changes_nothing() {
             let with_key =
                 |key: &str| report("g", 0, &[(BIG, None), (SMALL, Some(key))], json!({}));
             let with_session = |s: &str| report(s, 0, &[(BIG, None)], json!({}));
+            let with_queued = |queued: Value| {
+                let mut report: Value = serde_json::from_str(&good).expect("a report");
+                report["queued"] = queued;
+                report.to_string()
+            };
             let bad = [
                 ("not JSON", "wanted".to_string()),
                 ("65537 bytes", padded(65537)),
@@ -437,6 +442,8 @@ fn gw6c_1_a_bad_report_is_refused_whole_and_changes_nothing() {
                 ("a session of 65", with_session(&"s".repeat(65))),
                 ("a session with a newline", with_session("a\nb")),
                 ("a session not ASCII", with_session("s\u{e9}")),
+                ("a queued count that is a word", with_queued(json!("1"))),
+                ("a queued count below zero", with_queued(json!(-1))),
             ];
             for (what, text) in &bad {
                 let answer = r.m.engine_sync(&requester(GATEWAY), text);
@@ -492,23 +499,26 @@ fn gw6c_2_slots_is_asked_only_of_the_members_the_switcher_names() {
         "gw6c_2_slots_is_asked_only_of_the_members_the_switcher_names",
         || {
             let _root = root();
-            seed(&[(A, GROUPED), (B, MARKED), (D, "")]);
+            seed(&[(A, MARKED), (B, MARKED), (D, "")]);
             let r = rig(&[A, D]);
             let slots = Asked::default();
             r.round();
+            r.sync(&[BIG]);
+            r.m.switch_round(&slots);
+            assert_eq!(slots.take(), BTreeSet::new(), "within the stay");
             r.advance(120);
-            r.sync(&[BIG]);
-            r.m.switch_round(&slots);
-            // Not confirmed yet: the session's epoch is the one before the drain.
-            r.m.switch_round(&slots);
-            assert_eq!(slots.take(), BTreeSet::new(), "before the sessions confirm");
-            r.sync(&[BIG]);
             r.sync_keys(&[(BIG, None)], json!({ name(A): 1 }));
             r.m.switch_round(&slots);
             assert_eq!(slots.take(), BTreeSet::new(), "with a request in flight");
+            // Idle by the reports: asked before the close.
             r.sync(&[BIG]);
             r.m.switch_round(&slots);
             assert_eq!(slots.take(), BTreeSet::from([name(A)]));
+            assert_eq!(r.calls(), Vec::<String>::new(), "closed, not stopped");
+            r.sync(&[BIG]);
+            r.sync(&[BIG]);
+            r.m.switch_round(&slots);
+            assert_eq!(slots.take(), BTreeSet::from([name(A)]), "and again");
             assert_eq!(r.calls(), [format!("stop {A}")]);
         },
     );
@@ -520,15 +530,19 @@ fn gw6c_2_a_member_not_probed_counts_as_busy_and_is_not_stopped() {
         "gw6c_2_a_member_not_probed_counts_as_busy_and_is_not_stopped",
         || {
             let _root = root();
-            seed(&[(A, GROUPED), (B, MARKED), (C, GROUPED)]);
+            seed(&[(A, MARKED), (B, MARKED), (C, MARKED)]);
             let r = rig(&[A, C]);
             r.draining();
             // `C` reads stopped when the members to probe are chosen, and runs again at the step.
             r.set(C, UnitState::Inactive);
             r.m.switch_round(&During(|| r.set(C, UnitState::Active)));
             assert_eq!(r.calls(), Vec::<String>::new(), "`C` was not probed");
-            r.sync(&[BIG]);
-            r.round();
+            // The close may have been reopened: it is taken and confirmed again.
+            for _ in 0..3 {
+                r.sync(&[BIG]);
+                r.sync(&[BIG]);
+                r.round();
+            }
             let calls: BTreeSet<String> = r.calls().into_iter().collect();
             assert_eq!(
                 calls,
@@ -545,7 +559,7 @@ fn gw6c_2_a_hung_probe_holds_up_neither_a_report_nor_a_write() {
         "gw6c_2_a_hung_probe_holds_up_neither_a_report_nor_a_write",
         || {
             let _root = root();
-            seed(&[(A, GROUPED), (B, MARKED), (D, "")]);
+            seed(&[(A, MARKED), (B, MARKED), (D, "")]);
             let r = rig(&[A]);
             r.draining();
             let (entered_tx, entered) = mpsc::channel();
@@ -772,7 +786,7 @@ fn gw6c_4_a_persons_stop_is_told_to_the_switcher_before_the_service() {
 fn gw6c_4_a_refused_stop_tells_the_switcher_nothing() {
     isolated("gw6c_4_a_refused_stop_tells_the_switcher_nothing", || {
         let _root = root();
-        seed(&[(A, GROUPED), (B, MARKED)]);
+        seed(&[(A, MARKED), (B, MARKED)]);
         let r = rig_with(&[A], false);
         r.draining();
         assert_eq!(
@@ -857,7 +871,7 @@ fn gw6c_5_a_switch_logs_at_most_16_key_ids_and_a_dash_for_none() {
 fn gw6c_5_a_member_up_by_hand_logs_abandoned() {
     isolated("gw6c_5_a_member_up_by_hand_logs_abandoned", || {
         let _root = root();
-        seed(&[(A, GROUPED), (B, MARKED), (C, GROUPED)]);
+        seed(&[(A, MARKED), (B, MARKED), (C, GROUPED)]);
         let r = rig(&[A]);
         r.draining();
         r.round();
@@ -868,29 +882,88 @@ fn gw6c_5_a_member_up_by_hand_logs_abandoned() {
 }
 
 #[test]
-fn gw6c_5_a_drain_that_gives_up_logs_busy_alone_and_a_reopened_one_nothing() {
+fn gw6c_5_a_reopened_close_and_a_busy_engine_write_no_line() {
     isolated(
-        "gw6c_5_a_drain_that_gives_up_logs_busy_alone_and_a_reopened_one_nothing",
+        "gw6c_5_a_reopened_close_and_a_busy_engine_write_no_line",
         || {
             let _root = root();
             let r = pair();
             r.draining();
-            // No one wants it any more: reopened, no line.
+            // No one wants it any more: reopened.
             r.sync(&[]);
             r.round();
             assert_eq!(r.sync(&[])["closed"], json!([]));
-            assert_eq!(r.switches(), Vec::<String>::new());
-            r.sync(&[BIG]);
-            r.round();
-            for _ in 0..31 {
+            for _ in 0..95 {
                 r.advance(10);
-                r.sync_keys(&[(BIG, None)], json!({ name(A): 1 }));
+                let answer = r.sync_keys(&[(BIG, None)], json!({ name(A): 1 }));
+                assert_eq!(answer["closed"], json!([]), "{answer}");
+                assert_eq!(answer["verdicts"][0]["verdict"], "wait", "{answer}");
                 r.round();
             }
-            let lines = r.switches();
-            assert_eq!(outcomes(&lines), ["busy"], "{lines:?}");
-            assert!(field(&lines[0], "target").ends_with(B), "{lines:?}");
+            assert_eq!(r.switches(), Vec::<String>::new());
             assert_eq!(r.calls(), Vec::<String>::new());
+        },
+    );
+}
+
+#[test]
+fn gw6d_a_running_member_without_the_mark_is_not_stopped_and_refuses_the_want() {
+    isolated(
+        "gw6d_a_running_member_without_the_mark_is_not_stopped_and_refuses_the_want",
+        || {
+            let _root = root();
+            seed(&[(A, GROUPED), (B, MARKED)]);
+            let r = rig(&[A]);
+            r.round();
+            r.advance(120);
+            for _ in 0..3 {
+                let answer = r.sync(&[BIG]);
+                assert_eq!(answer["closed"], json!([]), "{answer}");
+                assert_eq!(
+                    answer["verdicts"][0]["key"], "engine-not-startable",
+                    "{answer}"
+                );
+                r.round();
+            }
+            assert_eq!(r.calls(), Vec::<String>::new());
+        },
+    );
+}
+
+#[test]
+fn gw6d_queued_requests_keep_the_engine_open_until_there_are_none() {
+    isolated(
+        "gw6d_queued_requests_keep_the_engine_open_until_there_are_none",
+        || {
+            let _root = root();
+            let r = pair();
+            let with_queued = |queued: u64| {
+                let epoch = r.epoch.load(Ordering::SeqCst);
+                let mut text: Value =
+                    serde_json::from_str(&report("g", epoch, &[(BIG, None)], json!({})))
+                        .expect("a report");
+                text["queued"] = json!(queued);
+                let answer = r.send(&text.to_string()).expect("answered");
+                r.epoch.store(
+                    answer["epoch"].as_u64().expect("an epoch"),
+                    Ordering::SeqCst,
+                );
+                answer
+            };
+            r.round();
+            r.advance(120);
+            for _ in 0..4 {
+                let answer = with_queued(1);
+                assert_eq!(answer["closed"], json!([]), "{answer}");
+                r.round();
+            }
+            assert_eq!(r.calls(), Vec::<String>::new());
+            with_queued(0);
+            r.round();
+            with_queued(0);
+            with_queued(0);
+            r.round();
+            assert_eq!(r.calls(), [format!("stop {A}")]);
         },
     );
 }

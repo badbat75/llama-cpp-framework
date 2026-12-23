@@ -4,8 +4,9 @@
 //!
 //! Where the design is silent, the safe side:
 //! - a group with a member activating or deactivating begins no switch;
-//! - a drain reopens when the target is no longer eligible or is started by hand, or
-//!   another member of the group appears;
+//! - a close reopens when the target is no longer eligible, is started by hand or changes
+//!   group, or another member of the group appears;
+//! - a target moved to another group during the stops is not started;
 //! - a want refused `engine-failed` or `engine-not-startable` by a switch starts nothing
 //!   again until it has ended;
 //! - a member a person stopped is not started again by the switch;
@@ -57,6 +58,8 @@ pub struct Report {
     pub epoch: u64,
     pub wanted: Vec<Want>,
     pub in_flight: BTreeMap<String, u64>,
+    /// The requests waiting for a place: their model is unknown.
+    pub queued: u64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -76,8 +79,7 @@ pub struct Answer {
 
 /// Each limit of the design's state table.
 const STAY: Duration = Duration::from_secs(120);
-const DRAIN_LIMIT: Duration = Duration::from_secs(300);
-const DRAIN_HOLD: Duration = Duration::from_secs(60);
+const CLOSE_LIMIT: Duration = Duration::from_secs(5);
 const STOP_LIMIT: Duration = Duration::from_secs(340);
 const START_LIMIT: Duration = Duration::from_secs(670);
 const COOLING: Duration = Duration::from_secs(600);
@@ -100,6 +102,13 @@ impl Member {
     /// Whether a request may start it: the mark, and no re-key.
     fn may_start(&self) -> bool {
         self.gateway_start && !self.rekeying
+    }
+
+    /// Up with nothing that could start it again: no switch stops it.
+    fn blocks(&self) -> bool {
+        !self.is_down()
+            && self.state != UnitState::Deactivating
+            && (!self.gateway_start || self.profiles.is_empty())
     }
 
     fn serves(&self, profile: &str) -> bool {
@@ -125,11 +134,17 @@ fn others_up<'a>(members: &'a [Member], target: &'a Member) -> impl Iterator<Ite
     })
 }
 
+/// Whether a request could bring `target` up: it may start, and no member blocks it.
+fn eligible(members: &[Member], target: &Member) -> bool {
+    target.may_start() && !others_up(members, target).any(Member::blocks)
+}
+
 struct Session {
     heard: Duration,
     epoch: u64,
     wanted: BTreeSet<String>,
     in_flight: BTreeMap<String, u64>,
+    queued: u64,
 }
 
 /// One line of the action log about a switch, by backend names.
@@ -179,7 +194,7 @@ impl Switch {
 enum Phase {
     #[default]
     Idle,
-    Draining(Switch, Duration),
+    Closing(Switch, Duration),
     Stopping(Switch, Duration),
     Starting(Switch, Duration),
     /// Each asked member is started once, as soon as it is down.
@@ -201,14 +216,12 @@ pub struct Switcher {
     active_since: BTreeMap<String, Duration>,
     /// Targets not to be started before an instant.
     cooling: BTreeMap<String, Duration>,
-    /// Groups not to be drained before an instant.
-    held: BTreeMap<String, Duration>,
     records: Vec<Record>,
 }
 
 impl Switcher {
     /// The epoch starts at the clock, so that one a gateway kept from before a restart
-    /// of the manager does not confirm a new drain.
+    /// of the manager does not confirm a new close.
     pub fn new(now: Duration) -> Self {
         Switcher {
             epoch: now.as_secs(),
@@ -221,7 +234,7 @@ impl Switcher {
         let members = node.members().ok();
         self.remember(now, report, members.as_deref());
         let closed = match &self.phase {
-            Phase::Draining(switch, _) | Phase::Stopping(switch, _) => switch.members.clone(),
+            Phase::Closing(switch, _) | Phase::Stopping(switch, _) => switch.members.clone(),
             _ => Vec::new(),
         };
         let mut answered = BTreeSet::new();
@@ -283,6 +296,7 @@ impl Switcher {
             epoch: report.epoch,
             wanted,
             in_flight,
+            queued: report.queued,
         };
         self.sessions.insert(report.session.clone(), session);
         self.end_wants();
@@ -319,34 +333,20 @@ impl Switcher {
             key,
             retry_after: retry_after.max(1),
         };
-        if !serving().any(Member::may_start) {
+        let startable = || serving().filter(|m| eligible(members, m));
+        if startable().next().is_none() {
             return refused(NOT_STARTABLE, RETRY_AFTER);
         }
         if let Some(key) = self.wants.get(profile).and_then(|w| w.refused) {
             return refused(key, RETRY_AFTER);
         }
         let left = |until: Option<&Duration>| until.and_then(|u| u.checked_sub(now));
-        let warm = || {
-            serving()
-                .filter(|m| m.may_start())
-                .filter(|m| left(self.cooling.get(&m.name)).is_none())
-        };
-        if warm().next().is_none() {
+        if startable().all(|m| left(self.cooling.get(&m.name)).is_some()) {
             let soonest = serving().filter_map(|m| left(self.cooling.get(&m.name)));
             let secs = soonest.min().map_or(0, |d| d.as_secs());
             return refused("engine-cooling", secs);
         }
-        let hold = |m: &Member| {
-            others_up(members, m).next()?;
-            left(m.group.as_ref().and_then(|g| self.held.get(g)))
-        };
-        match warm().map(hold).collect::<Option<Vec<_>>>() {
-            Some(holds) => {
-                let secs = holds.into_iter().min().map_or(0, |d| d.as_secs());
-                refused("engine-busy", secs)
-            }
-            None => Verdict::Wait,
-        }
+        Verdict::Wait
     }
 
     /// Whether a profile is wanted or a switch is under way.
@@ -359,42 +359,44 @@ impl Switcher {
         matches!(self.phase, Phase::Idle)
     }
 
-    /// The members whose `/slots` the next [`Self::step`] would look at.
+    /// The members whose `/slots` the next [`Self::step`] would look at: those a switch
+    /// could stop, once the reports show no work there.
     pub fn probes(&self, now: Duration, members: &[Member]) -> Vec<String> {
-        let Phase::Draining(switch, _) = &self.phase else {
-            return Vec::new();
+        let targets = match &self.phase {
+            Phase::Idle => self.candidates(now, members),
+            Phase::Closing(switch, _) => find(members, &switch.target)
+                .filter(|target| {
+                    self.confirmed(now) && others_up(members, target).all(|m| self.quiet(now, m))
+                })
+                .into_iter()
+                .collect(),
+            _ => Vec::new(),
         };
-        let Some(target) = find(members, &switch.target) else {
-            return Vec::new();
-        };
-        self.confirmed(now, members, target)
+        let names: BTreeSet<&String> = targets
             .into_iter()
-            .flatten()
-            .map(|m| m.name.clone())
-            .collect()
+            .flat_map(|target| others_up(members, target))
+            .map(|m| &m.name)
+            .collect();
+        names.into_iter().cloned().collect()
     }
 
-    /// The members a drain to `target` has to stop, once all are active and every live
-    /// session has confirmed the drain with none in flight there.
-    fn confirmed<'a>(
-        &self,
-        now: Duration,
-        members: &'a [Member],
-        target: &'a Member,
-    ) -> Option<Vec<&'a Member>> {
-        let others: Vec<&Member> = others_up(members, target).collect();
-        let drained = others.iter().all(|m| m.state == UnitState::Active)
-            && self
-                .sessions
-                .values()
-                .filter(|s| now.saturating_sub(s.heard) < SESSION_SILENCE)
-                .all(|s| {
-                    s.epoch == self.epoch
-                        && others
-                            .iter()
-                            .all(|m| s.in_flight.get(&m.name).is_none_or(|n| *n == 0))
-                });
-        drained.then_some(others)
+    fn live(&self, now: Duration) -> impl Iterator<Item = &Session> {
+        self.sessions
+            .values()
+            .filter(move |s| now.saturating_sub(s.heard) < SESSION_SILENCE)
+    }
+
+    /// Whether the reports show no work at `member`: nothing in flight there, nothing
+    /// queued, and no want it serves.
+    fn quiet(&self, now: Duration, member: &Member) -> bool {
+        self.live(now)
+            .all(|s| s.queued == 0 && s.in_flight.get(&member.name).is_none_or(|n| *n == 0))
+            && !self.wants.keys().any(|p| member.serves(p))
+    }
+
+    /// Whether every live session has seen the current close.
+    fn confirmed(&self, now: Duration) -> bool {
+        self.live(now).all(|s| s.epoch == self.epoch)
     }
 
     /// The records queued since the last take.
@@ -432,8 +434,10 @@ impl Switcher {
         };
         self.observe(now, &members);
         self.phase = match std::mem::take(&mut self.phase) {
-            Phase::Idle => self.begin(now, node, &members),
-            Phase::Draining(switch, since) => self.drain(now, node, slots, &members, switch, since),
+            Phase::Idle => self.begin(now, node, slots, &members),
+            Phase::Closing(switch, since) => {
+                self.closing(now, node, slots, &members, switch, since)
+            }
             Phase::Stopping(switch, since) => self.stopping(now, node, &members, switch, since),
             Phase::Starting(switch, since) => self.starting(now, node, &members, switch, since),
             Phase::Restoring {
@@ -448,7 +452,6 @@ impl Switcher {
         self.expire_sessions(now);
         self.end_wants();
         self.cooling.retain(|_, until| *until > now);
-        self.held.retain(|_, until| *until > now);
         let active = |name: &str| find(members, name).is_some_and(|m| m.state == UnitState::Active);
         self.active_since.retain(|name, _| active(name));
         for m in members.iter().filter(|m| m.state == UnitState::Active) {
@@ -456,29 +459,28 @@ impl Switcher {
         }
     }
 
-    /// Whether a switch to `target` may begin now.
+    /// Whether a switch to `target` may begin now, its members' `/slots` apart.
     fn can_begin(&self, now: Duration, members: &[Member], target: &Member) -> bool {
         let stayed = |m: &Member| {
-            m.state == UnitState::Active
-                && self
-                    .active_since
-                    .get(&m.name)
-                    .is_some_and(|since| now.saturating_sub(*since) >= STAY)
+            self.active_since
+                .get(&m.name)
+                .is_some_and(|since| now.saturating_sub(*since) >= STAY)
         };
-        let held = target
-            .group
-            .as_ref()
-            .is_some_and(|g| self.held.contains_key(g));
         target.may_start()
             && target.is_down()
             && !self.cooling.contains_key(&target.name)
-            && others_up(members, target).all(stayed)
-            && !(held && others_up(members, target).next().is_some())
+            && others_up(members, target).all(|m| {
+                m.state == UnitState::Active
+                    && !m.rekeying
+                    && !m.blocks()
+                    && stayed(m)
+                    && self.quiet(now, m)
+            })
     }
 
-    /// The profile wanted longest that can be switched to; of its instances the one
-    /// that stops fewest, then the lowest id.
-    fn begin(&mut self, now: Duration, node: &mut dyn Node, members: &[Member]) -> Phase {
+    /// The targets a switch could begin with: the profile wanted longest first; of its
+    /// instances the one that stops fewest, then the lowest id.
+    fn candidates<'a>(&self, now: Duration, members: &'a [Member]) -> Vec<&'a Member> {
         let mut wants: Vec<_> = self
             .wants
             .iter()
@@ -486,18 +488,37 @@ impl Switcher {
             .map(|(p, w)| (w.since, p))
             .collect();
         wants.sort();
-        let target = wants.into_iter().find_map(|(_, profile)| {
-            let up = |m: &Member| {
-                m.serves(profile) && matches!(m.state, UnitState::Active | UnitState::Activating)
-            };
-            if members.iter().any(up) {
-                return None;
-            }
-            members
-                .iter()
-                .filter(|m| m.serves(profile) && self.can_begin(now, members, m))
-                .min_by_key(|m| (others_up(members, m).count(), &m.name))
-        });
+        wants
+            .into_iter()
+            .flat_map(|(_, profile)| {
+                let up = |m: &Member| {
+                    m.serves(profile)
+                        && matches!(m.state, UnitState::Active | UnitState::Activating)
+                };
+                let mut targets: Vec<&Member> = match members.iter().any(up) {
+                    true => Vec::new(),
+                    false => members
+                        .iter()
+                        .filter(|m| m.serves(profile) && self.can_begin(now, members, m))
+                        .collect(),
+                };
+                targets.sort_by_key(|m| (others_up(members, m).count(), &m.name));
+                targets
+            })
+            .collect()
+    }
+
+    fn begin(
+        &mut self,
+        now: Duration,
+        node: &mut dyn Node,
+        slots: &dyn Slots,
+        members: &[Member],
+    ) -> Phase {
+        let target = self
+            .candidates(now, members)
+            .into_iter()
+            .find(|target| !others_up(members, target).any(|m| slots.is_processing(&m.name)));
         let Some(target) = target else {
             return Phase::Idle;
         };
@@ -515,10 +536,12 @@ impl Switcher {
             return self.start_target(now, node, switch);
         }
         self.epoch = self.epoch.saturating_add(1);
-        Phase::Draining(switch, now)
+        Phase::Closing(switch, now)
     }
 
-    fn drain(
+    /// The members are closed: they are stopped on the confirmation, and any work there
+    /// reopens them.
+    fn closing(
         &mut self,
         now: Duration,
         node: &mut dyn Node,
@@ -530,40 +553,35 @@ impl Switcher {
         let Some(target) = find(members, &switch.target) else {
             return Phase::Idle;
         };
-        // A want that a closing member serves was made by the closing.
-        let closing = |p: &str| {
-            let mut closed = switch.members.iter().filter_map(|n| find(members, n));
-            closed.any(|m| m.serves(p))
-        };
-        let wanted = self.wants.keys().any(|p| target.serves(p) && !closing(p));
-        if !wanted || !target.may_start() || !target.is_down() || switch.joined(members) {
+        let others: Vec<&Member> = others_up(members, target).collect();
+        if !self.wants.keys().any(|p| target.serves(p))
+            || !target.may_start()
+            || !target.is_down()
+            || target.group != switch.group
+            || switch.joined(members)
+            || others.iter().any(|m| m.blocks() || !self.quiet(now, m))
+        {
             return Phase::Idle;
         }
-        let drained = self
-            .confirmed(now, members, target)
-            .filter(|active| !active.iter().any(|m| slots.is_processing(&m.name)));
-        if let Some(active) = drained {
-            switch.members = active.iter().map(|m| m.name.clone()).collect();
-            self.log_asked(&mut switch);
-            for name in &switch.members {
-                if node.stop(name).is_err() {
-                    self.fail_stop(now, &switch);
-                    return restore(switch, false, now);
-                }
-                switch.asked.push(name.clone());
-            }
-            return Phase::Stopping(switch, now);
+        if !self.confirmed(now) || others.iter().any(|m| m.state != UnitState::Active) {
+            return match now.saturating_sub(since) < CLOSE_LIMIT {
+                true => Phase::Closing(switch, since),
+                false => Phase::Idle,
+            };
         }
-        if now.saturating_sub(since) >= DRAIN_LIMIT {
-            if let Some(group) = &switch.group {
-                self.held.insert(group.clone(), now + DRAIN_HOLD);
-            }
-            switch.keys = self.keys_of(&switch.profiles);
-            switch.members.clear();
-            self.log(&switch, "busy");
+        if others.iter().any(|m| slots.is_processing(&m.name)) {
             return Phase::Idle;
         }
-        Phase::Draining(switch, since)
+        switch.members = others.iter().map(|m| m.name.clone()).collect();
+        self.log_asked(&mut switch);
+        for name in &switch.members {
+            if node.stop(name).is_err() {
+                self.fail_stop(now, &switch);
+                return restore(switch, false, now);
+            }
+            switch.asked.push(name.clone());
+        }
+        Phase::Stopping(switch, now)
     }
 
     fn stopping(
@@ -574,7 +592,8 @@ impl Switcher {
         switch: Switch,
         since: Duration,
     ) -> Phase {
-        if switch.joined(members) {
+        let moved = find(members, &switch.target).is_some_and(|m| m.group != switch.group);
+        if moved || switch.joined(members) {
             self.log(&switch, "abandoned");
             return Phase::Idle;
         }
@@ -653,8 +672,8 @@ impl Switcher {
     pub fn person_stopped(&mut self, name: &str) {
         match std::mem::take(&mut self.phase) {
             Phase::Idle => {}
-            // A drain has written no line yet, so it ends with none.
-            Phase::Draining(switch, _) if switch.target == name => {
+            // A close has written no line yet, so it ends with none.
+            Phase::Closing(switch, _) if switch.target == name => {
                 self.refuse(&switch.profiles, NOT_STARTABLE);
             }
             Phase::Stopping(switch, _) | Phase::Starting(switch, _) if switch.target == name => {
@@ -663,7 +682,7 @@ impl Switcher {
             }
             // A restore has given its target up: its members are still brought back.
             mut phase => {
-                if let Phase::Draining(switch, _)
+                if let Phase::Closing(switch, _)
                 | Phase::Stopping(switch, _)
                 | Phase::Starting(switch, _)
                 | Phase::Restoring { switch, .. } = &mut phase
