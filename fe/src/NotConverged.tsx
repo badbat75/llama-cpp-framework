@@ -48,9 +48,12 @@ export function NotConvergedRows({
 export function NotConvergedBar({
   rows,
   nameOf,
+  modelChanged,
 }: {
   rows: NotConvergedRow[]
   nameOf: NameOf
+  /** The save changed the configuration's model (CM128.12). */
+  modelChanged?: boolean
 }) {
   if (rows.length === 0) return null
   const ids = [...new Set(rows.map((row) => row.instance))]
@@ -65,7 +68,9 @@ export function NotConvergedBar({
   )
   // The bar's text has one slot for the names; the slot splits it around them.
   const SLOT = '\u0000'
-  const [before, after] = t('unfit-bar', SLOT).split(SLOT)
+  const [before, after] = (
+    modelChanged === true ? t('unfit-bar-model', SLOT) : t('unfit-bar', SLOT)
+  ).split(SLOT)
   return (
     <div role="alert" className="not-converged-rows">
       <p className="notice">

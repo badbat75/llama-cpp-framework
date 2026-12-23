@@ -113,7 +113,11 @@ test('122 AR122.1: a switched-off Shadow shows the line from its original model 
       .map((c) => c.path.split('?')[0]),
     'the facts read are the original ones',
   ).toEqual([`/api/profiles/model/${SOURCE}/model-info`])
-  expect(summary.nextElementSibling?.textContent).toBe(UNKNOWN_TEXT)
+  // Brief 128: a Shadow draws the Model profile field between the two.
+  const model = summary.nextElementSibling!
+  expect(model.matches('.field'), 'then the model field').toBe(true)
+  expect(model.querySelector('select')).not.toBeNull()
+  expect(model.nextElementSibling?.textContent).toBe(UNKNOWN_TEXT)
 })
 
 test('122 AR122.3 (guard): a Strata configuration never shows the line, even when the read says false', async () => {

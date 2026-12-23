@@ -7212,7 +7212,7 @@ ambiguous `{m}`, a malformed body, each with nothing written.
 5. **docs.** `fe/briefs/api-contract.md`, `crates/bff/README.md`, `crates/README.md` (the verb, PROTOCOL 16).
    Check: docs build.
 
-### Changing the model of a Shadow (`PLAN.md` step 44, user 2026-12-23): designed 2026-12-23, CM1 (b2549f9b) and CM2 built, CM3 (web UI) open
+### Changing the model of a Shadow (`PLAN.md` step 44, user 2026-12-23): designed 2026-12-23, built (CM1 b2549f9b, CM2, CM3 the page)
 
 The request: "be able to change the model inside a configuration of the instance". It replaces the part of the rulings of
 2026-12-15 and 16 that kept a Shadow's `same-as` fixed. The entry `[<p>/<s>]` names another model profile; its id, its

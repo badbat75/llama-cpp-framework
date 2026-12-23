@@ -117,6 +117,9 @@ The Settings menu (Network, System, Gateway) and every slice listed here before 
 
 Open work, by area (each small; take them as one slice per area, a designer brief first where the user sees it):
 
+- **Changing a configuration's model** (built 2026-12-23; the designer's advice): "Save removes them" as a notice with the warning icon,
+  being the only loss; "the new model" after its name's first mention; the two hint sentences in one paragraph; a save bar taller than
+  half the view is not sticky (320 px at 200 % text).
 - **BL leftovers**: BL3d and BLs6 are Windows only, type-checked, a Stop during the up-to-30 s wait is refused (worth a line in the docs), checked only on a real machine (`installer/TEST-PLAN.md`).
 - **Devices (DV)**: DV1 seen live 2026-12-23 for a model's own pin (no server profile sets `Devices` here, so its bound was not); the write-time startup count in `pai server set` counts the pool on every backend, macOS-specific only in consequence.
 - **Failed starts (BLs)**: BLs1 seen live 2026-12-23 (a held port reads `failed` after 2.1 s, with the reason). `pai` now says starting, and `pai instance list` shows each instance's state.
@@ -545,22 +548,6 @@ the helper of step 14's "manager without root" (P1 to P6); the GPU drivers and r
 how the first administrator is created (the group `pai`) and how the node is reached before the web UI is
 installed.
 
-
-### 44. Change the model of a configuration (user, 2026-12-23)
-
-Covers: the instance profiles' page. "Be able to change the model inside a configuration of the instance": today the only way is to
-remove the configuration and add another, losing its settings.
-
-- As read by the coordinator, told to the user: the same configuration serves another model profile; its settings (context, GPUs,
-  layers, batch, cache), its place and its on/off state stay; the name clients ask for stays unless changed in the same save. Nothing
-  restarts by itself. After step 10's switching slices.
-- Design: ARCHITECTURE.md "Changing the model of a Shadow" (the entry's save takes `same-as`, no new verb). CM1 (Strata's learnt
-  expert table per model instead of per instance) and CM2 (the save on both
-  engines, `pai` included) are done. Left: CM3, the page,
-  brief `fe/briefs/128-change-configuration-model.md` (coordinator, 2026-12-23: Save removes, after naming them, the Strata settings
-  the new model cannot take, since each would be refused).
-- Done when: from the web UI, a configuration's model is changed in one save on both engines, a model its engine cannot serve is refused
-  in words, and the instance says a restart is needed.
 
 ### 45. The logs in a window of their own (user, 2026-12-23)
 

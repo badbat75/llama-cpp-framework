@@ -196,6 +196,64 @@ export function strataShapeMarks(
   })
 }
 
+/** The settings the picked model does not take, by row, with the value the row
+ * holds, else the file's (CM128.6). `projector`: it has a picture projector. */
+export function strataRemoved(
+  shape: string | null,
+  projector: boolean,
+  draft: Record<string, string>,
+  boxed: Record<string, Boxed>,
+  loaded: Record<string, string>,
+): [string, string][] {
+  return [...STRATA_ROWS, 'expert-profile-learn'].flatMap(
+    (key): [string, string][] => {
+      const held = NUMBER_ROWS.includes(key)
+        ? heldText(key, boxed)
+        : (draft[key] ?? '')
+      const file = loaded[key] ?? ''
+      let gone: string | undefined
+      if (key === 'vision') {
+        if (!projector) gone = [held, file].find((v) => v !== '' && v !== 'off')
+      } else if (shape === null) {
+        return []
+      } else if (key === 'kv' && shapeTakes(shape, key)) {
+        if (held !== '' && !shapeKv(shape).includes(held)) gone = held
+      } else if (!shapeTakes(shape, key)) {
+        gone = [held, file].find((v) => shapeEmits(key, v))
+      }
+      return gone === undefined ? [] : [[key, gone]]
+    },
+  )
+}
+
+/** A removed setting's row label and the words its value shows (CM128.6). */
+export function strataRemovedText(key: string, value: string): string {
+  const labels: Record<string, () => string> = {
+    'layer-split': () => t('strata-entry-layer-split'),
+    'max-context': () => t('strata-entry-context'),
+    kv: () => t('strata-entry-kv'),
+    prefill: () => t('strata-entry-prefill'),
+    'expert-cache': () => t('strata-entry-expert-cache'),
+    'vram-reserve-mib': () => t('strata-entry-reserve'),
+    'conversation-cache-mib': () => t('strata-entry-conv-mib'),
+    'conversation-cache-slots': () => t('strata-entry-conv-slots'),
+    'conversation-cache-min-free-mib': () => t('strata-entry-min-free'),
+    'ram-gib': () => t('strata-entry-ram-gib'),
+    'mmap-experts': () => t('strata-entry-mmap'),
+    'adapt-every': () => t('strata-entry-adapt-every'),
+    'adapt-swaps': () => t('strata-entry-adapt-swaps'),
+    vision: () => t('strata-entry-vision-label'),
+    'expert-profile-learn': () => t('strata-entry-learn'),
+  }
+  const words: Record<string, () => string> = {
+    'vision cpu': () => t('strata-vision-cpu'),
+    'vision gpu': () => t('strata-vision-gpu'),
+    'mmap-experts true': () => t('option-on'),
+    'expert-profile-learn on': () => t('option-on'),
+  }
+  return `${labels[key]?.() ?? key} ${words[`${key} ${value}`]?.() ?? value}`
+}
+
 /** What a row sends: null for a row at its default, else its text (trimmed). */
 function sendOf(
   key: string,
@@ -243,6 +301,7 @@ export default function StrataEntryCards({
   errors,
   projector,
   shape,
+  removing,
   loaded,
   probe,
   backend,
@@ -263,6 +322,8 @@ export default function StrataEntryCards({
   projector: boolean
   /** The model's shape, `default` for none; null: the read failed (SH2c.9). */
   shape: string | null
+  /** Another model is picked: Save removes what its shape refuses (CM128.6). */
+  removing: boolean
   /** What the file holds: a row the shape refuses stays while it held a value. */
   loaded: Record<string, string>
   /** The node's probe (null: the read failed), the server profile's backend
@@ -304,8 +365,12 @@ export default function StrataEntryCards({
           id: `${fieldId(key)}-shape`,
           text:
             key === 'kv' && shapeTakes(shape!, key)
-              ? t('strata-shape-kv-not-taken', shape!, heldText(key, boxed))
-              : t('strata-shape-not-taken-default', shape!),
+              ? removing
+                ? t('strata-shape-kv-reset', shape!, heldText(key, boxed))
+                : t('strata-shape-kv-not-taken', shape!, heldText(key, boxed))
+              : removing
+                ? t('strata-shape-removed', shape!)
+                : t('strata-shape-not-taken-default', shape!),
         }
   const noticeLine = (key: string) => {
     const n = notice(key)

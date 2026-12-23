@@ -204,3 +204,4 @@ Rules are in `AGENTS.md` and the role in `.opencode/agents/designer.md`. Format 
 - A line beside a state badge is reviewed with the state the manager really reports in that phase (`activating`, `deactivating`; the stub too), and its words are checked against the manager's timers.
 - A brief for a page that follows live data says what happens while hidden, at the session's 30 min idle end and at the browser's 6 connections per address.
 - When a fixed-scale chart is added beside a meter of the same figure, brief the chart in the meter's place, not both.
+- A plain `<p>` in `.field-control` sits beside the control at 1280 px: a line meant to stand under it needs `field-hint`; the UX check does not see the difference.

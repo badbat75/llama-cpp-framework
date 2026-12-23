@@ -925,8 +925,126 @@ const STRATA_STATES = [
   },
 ]
 
+// Brief 128 (CM3): the Model profile select of a configuration's page (`siblings=1` adds three model
+// profiles with long names to the list). Section 6 of the brief.
+const MODEL_SELECT = `main .field:has(label:text-is("${S['instance-profile-models-add-label']}")) select`
+const MODEL_FIELD = `main .field:has(label:text-is("${S['instance-profile-models-add-label']}"))`
+const MODEL_ENTRY = '#/profiles/instance/default/models/5e6f7a8b'
+const STRATA_MODEL_ENTRY = '#/profiles/instance/strata-ip/models/a1b2c3d4'
+const SAVE_128 = `main .save-bar button:has-text("${S['save-button']}")`
+const lead128 = (key) => S[key]?.split('{0}')[0] || S[key]?.split('{0}')[1]
+const pick128 = (value, then) => ({ select: MODEL_SELECT, value, then })
+const ENTRY_MODEL_STATES = [
+  {
+    name: 'entry-model-128',
+    set: 'session=admin&engines=two&siblings=1',
+    hash: MODEL_ENTRY,
+    expect: [
+      { selector: MODEL_SELECT, count: 1 },
+      { selector: `${MODEL_FIELD} :text-is("${S['instance-profile-entry-model-hint']}")`, count: 1 },
+      { selector: `${MODEL_FIELD} :text-is("${S['instance-profile-entry-model-listed']?.replace('{0}', 'llama.cpp')}")`, count: 1 },
+      { selector: `${MODEL_FIELD} :has-text("${S['instance-profile-entry-model-kept']?.split('{0}')[0]}")`, absent: true },
+    ],
+  },
+  {
+    name: 'entry-model-picked-128',
+    set: 'session=admin&engines=two&siblings=1',
+    hash: MODEL_ENTRY,
+    expect: [{ selector: MODEL_SELECT, count: 1 }],
+    opens: [
+      pick128('b0000128', `${MODEL_FIELD} p.field-hint:has-text("${lead128('instance-profile-entry-model-kept')}")`),
+      { wait: `${MODEL_FIELD} p.field-hint:has-text("layers")` },
+      { wait: `main p:has-text("${lead128('instance-profile-entry-name-other-model')}")` },
+    ],
+  },
+  {
+    name: 'entry-model-reading-128',
+    set: 'session=admin&engines=two&siblings=1&pickread=hold',
+    hash: MODEL_ENTRY,
+    expect: [{ selector: MODEL_SELECT, count: 1 }],
+    opens: [
+      pick128('b0000128', `${MODEL_FIELD} :text("${S['instance-profile-entry-copy-reading']?.split('{0}')[0]}")`),
+      { wait: `${SAVE_128}[aria-disabled="true"], ${SAVE_128}[disabled]` },
+    ],
+  },
+  {
+    name: 'entry-model-list-failed-128',
+    set: 'session=admin&engines=two&siblings=1&listread=503',
+    hash: MODEL_ENTRY,
+    expect: [
+      { selector: `${MODEL_FIELD} :text("${S['instance-profile-models-load-failed']}")`, count: 1 },
+      { selector: `${MODEL_FIELD} button:has-text("${S['read-again']}")`, count: 1 },
+    ],
+  },
+  {
+    name: 'entry-model-unread-128',
+    set: 'session=admin&engines=two&siblings=1&pickread=failed',
+    hash: MODEL_ENTRY,
+    expect: [{ selector: MODEL_SELECT, count: 1 }],
+    opens: [
+      pick128('b0000128', `${MODEL_FIELD} select[aria-invalid="true"]`),
+      { wait: `${MODEL_FIELD} :text("${S['instance-profile-entry-model-unread']?.split('{0}')[1]}")` },
+    ],
+  },
+  {
+    name: 'entry-model-saved-128',
+    set: 'session=admin&engines=two&siblings=1&same=running',
+    hash: MODEL_ENTRY,
+    expect: [{ selector: MODEL_SELECT, count: 1 }],
+    opens: [
+      pick128('b0000128', `${MODEL_FIELD} p.field-hint:has-text("${lead128('instance-profile-entry-model-kept')}")`),
+      { click: SAVE_128, then: `main .save-bar button:has-text("${S['restart-offer-button']?.split('{0}')[0]}")` },
+    ],
+  },
+  {
+    name: 'entry-model-unfit-128',
+    set: 'session=admin&engines=two&siblings=1&same=unfit',
+    hash: MODEL_ENTRY,
+    expect: [{ selector: MODEL_SELECT, count: 1 }],
+    opens: [
+      pick128('b0000128', `${MODEL_FIELD} p.field-hint:has-text("${lead128('instance-profile-entry-model-kept')}")`),
+      { click: SAVE_128, then: `main .save-bar [role="alert"]:has-text("${S['unfit-bar-model']?.split('{0}')[1]?.slice(0, 40)}")` },
+      { wait: `${MODEL_FIELD} p:has-text("${S['unfit-row']?.split('{0}')[1]?.split('{1}')[0]}")` },
+      { wait: `main .save-bar:not(:has(button:has-text("${S['restart-offer-button']?.split('{0}')[0]}")))` },
+    ],
+  },
+  {
+    name: 'entry-model-refused-128',
+    set: 'session=admin&engines=two&siblings=1&same=gone',
+    hash: MODEL_ENTRY,
+    expect: [{ selector: MODEL_SELECT, count: 1 }],
+    opens: [
+      pick128('b0000128', `${MODEL_FIELD} p.field-hint:has-text("${lead128('instance-profile-entry-model-kept')}")`),
+      { click: SAVE_128, then: `${MODEL_FIELD} select[aria-invalid="true"]:focus` },
+      { wait: `${MODEL_FIELD} .field-error:has-text("${S['api-no-model-profile-for-engine']?.replace('{0}', 'llama.cpp')}")` },
+    ],
+  },
+  {
+    name: 'strata-entry-model-dropped-128',
+    set: 'session=admin&engines=two&stratacfg=one&stratasplit=two&siblings=1',
+    hash: STRATA_MODEL_ENTRY,
+    expect: [{ selector: MODEL_SELECT, count: 1 }],
+    opens: [
+      pick128('c0000128', `${MODEL_FIELD} p.field-hint:has-text("${S['instance-profile-entry-model-dropped']?.split('{0}')[1]?.split('{1}')[0]}")`),
+      { wait: `main :text-is("${fillS('strata-shape-removed', 'nemochonk')}")` },
+    ],
+  },
+  {
+    name: 'strata-entry-model-twice-128',
+    set: 'session=admin&engines=two&stratacfg=one&siblings=1&same=twice',
+    hash: STRATA_MODEL_ENTRY,
+    expect: [{ selector: MODEL_SELECT, count: 1 }],
+    opens: [
+      pick128('c0000128', `${MODEL_FIELD} p.field-hint:has-text("${S['instance-profile-entry-model-dropped']?.split('{0}')[1]?.split('{1}')[0]}")`),
+      { click: SAVE_128, then: `${MODEL_FIELD} select[aria-invalid="true"]` },
+      { wait: `${MODEL_FIELD} .field-error:has-text("${S['api-strata-expert-profile-save-twice']?.split('{0}')[0]}")` },
+    ],
+  },
+]
+
 const STATES = [
   ...STRATA_STATES,
+  ...ENTRY_MODEL_STATES,
   // 09 S1a.1: signed out, the sign-in page is the whole of main at every
   // address, so these three are what a visitor meets at rest there.
   {
@@ -11652,7 +11770,7 @@ async function load(page, state, base) {
   const wanted = size && size.width === 320 && state.narrowHeight ? state.narrowHeight : HEIGHT
   if (size && size.height !== wanted) await page.setViewportSize({ width: size.width, height: wanted })
   for (const q of [
-    'session=admin&list=one&tags=few&load=fast&node=ok&hf=none&hffiles=ok&hfsearch=ok&files=few&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&edevice=keep&failure=none&settings=ok&settingsput=none&ifaces=ok&gatewayput=none&names=ok&pname=short&unfitname=short&conflict=0&moved=0&main=file&projector=rows&draft=file&ple=0&mtp=0&draftput=none&draftlist=none&spec=default&specput=0&allreduce=default&ifname=none&downloads=none&linked=none&origin=none&dlpost=accept&dlread=none&restart2=0&gwkeys=two&gwroutes=two&gwlive=none&stale=off&gwopen=no&gwrow=default&ram=ok&metrics=live&gqput=none&logs=lines&logstream=lines&history=ok&shadows=none&ename=ok&rfail=0&strataactive=0&copygone=0&inst=active&iprofile=default&key=withheld&pool=short&placement=default&removable=0&unfit=0&disabled=none&enable=ok&engines=one&instengine=llama.cpp&strpack=set&stratacfg=none&stratasplit=none&stratashape=none&scan=ready&arch=known&modelpool=rows&discard=ok&copy=none&sharedfile=none&stratamodels=none&strbuilds=one&twoforms=off&dput=off&turns=none',
+    'session=admin&list=one&tags=few&load=fast&node=ok&hf=none&hffiles=ok&hfsearch=ok&files=few&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&edevice=keep&failure=none&settings=ok&settingsput=none&ifaces=ok&gatewayput=none&names=ok&pname=short&unfitname=short&conflict=0&moved=0&main=file&projector=rows&draft=file&ple=0&mtp=0&draftput=none&draftlist=none&spec=default&specput=0&allreduce=default&ifname=none&downloads=none&linked=none&origin=none&dlpost=accept&dlread=none&restart2=0&gwkeys=two&gwroutes=two&gwlive=none&stale=off&gwopen=no&gwrow=default&ram=ok&metrics=live&gqput=none&logs=lines&logstream=lines&history=ok&shadows=none&ename=ok&rfail=0&strataactive=0&copygone=0&inst=active&iprofile=default&key=withheld&pool=short&placement=default&removable=0&unfit=0&disabled=none&enable=ok&engines=one&instengine=llama.cpp&strpack=set&stratacfg=none&stratasplit=none&stratashape=none&scan=ready&arch=known&modelpool=rows&discard=ok&copy=none&sharedfile=none&stratamodels=none&strbuilds=one&twoforms=off&dput=off&turns=none&siblings=0&pickread=ok&same=ok',
     state.set,
   ]) {
     const res = await fetch(`${base}/__set?${q}`)

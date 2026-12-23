@@ -102,7 +102,7 @@ import { FieldError, FieldsOff, Hint } from './Field.tsx'
 import { RestartOffer, useRestartOffer } from './RestartOffer.tsx'
 import type { Instance, InstancesStore } from './Instances.tsx'
 import { NotConvergedBar } from './NotConverged.tsx'
-import { rowsOf, type NotConvergedRow } from './unfit.ts'
+import { reasonWords, rowsOf, type NotConvergedRow } from './unfit.ts'
 import { NamesFailed, statusWithNames } from './NamesFailed.tsx'
 import { useNames } from './names.ts'
 import { sendFailure } from './save.ts'
@@ -150,7 +150,7 @@ import {
 } from './TensorPlacement.tsx'
 import { CUSTOM as OT_CUSTOM } from './tensorRules.ts'
 import { GPU_DEVICES_ID } from './GpuSplit.tsx'
-import { shapeFewer, shapeNamed } from './strataShape.ts'
+import { shapeFewer, shapeNamed, shapeTakes } from './strataShape.ts'
 import StrataEntryCards, {
   STRATA_CARDS,
   strataBoxedOf,
@@ -158,7 +158,14 @@ import StrataEntryCards, {
   strataCardOf,
   strataChanged,
   strataDropped,
+  strataRemoved,
+  strataRemovedText,
 } from './StrataEntryCards.tsx'
+import ModelPick, {
+  modelOptions,
+  readModelList,
+  type PoolModel,
+} from './ModelPick.tsx'
 import { splitRefused } from './StrataPlacement.tsx'
 import { t } from './strings.ts'
 
@@ -347,6 +354,17 @@ type Beside = {
   backend: string
   /** The rows the instance profile lists (86e); `null` when unread. */
   models: ModelRow[] | null
+  /** The node's model profiles the select offers (128); `null` when unread. */
+  list: PoolModel[] | null
+}
+
+/** A model profile as the page follows it (CM128.4): its file's facts, the
+ * keys of its form the rules follow and, on Strata, its shape. */
+type ModelRead = {
+  id: string
+  modelInfo: ModelInfoRead
+  fromModel: Record<string, string>
+  shape: string | null
 }
 
 /** The keys of the model profile that the entry's rules follow: its model
@@ -371,9 +389,11 @@ const FROM_MODEL = [
 async function readFromModel(
   model: string,
   engine: string,
-): Promise<Record<string, string> | null> {
+): Promise<Record<string, string> | 'signed-out' | 'revoked' | null> {
   try {
     const reply = await call(documentPath(model))
+    if (sessionEnded(reply)) return 'signed-out'
+    if (sessionRevoked(reply)) return 'revoked'
     const body = reply.body
     if (!reply.ok || !isRecord(body) || !isRecord(body.forms)) return null
     const form = body.forms[engine]
@@ -394,6 +414,27 @@ async function readFromModel(
     return values
   } catch {
     return null
+  }
+}
+
+/** The model read a pick or a change elsewhere takes (CM128.3): the failure of
+ * the profile's own read, else the model with its file's facts, which may be
+ * unread. */
+async function readModel(
+  id: string,
+  engine: string,
+): Promise<ModelRead | 'failed' | 'signed-out' | 'revoked'> {
+  const [form, modelInfo] = await Promise.all([
+    readFromModel(id, engine),
+    readModelInfo(id, engine),
+  ])
+  if (form === null) return 'failed'
+  if (typeof form === 'string') return form
+  return {
+    id,
+    modelInfo,
+    fromModel: form,
+    shape: engine === STRATA ? shapeNamed(form.shape) : null,
   }
 }
 
@@ -484,7 +525,7 @@ async function readAll(profile: string, model: string): Promise<Answer> {
   // A Shadow's file, sampling and speculation are its model profile's: the
   // reads that follow ask the original (88.19).
   const original = entry.doc.shadowOf?.id ?? model
-  const [probe, modelInfo, modelRead, devices, models, backend] =
+  const [probe, modelInfo, modelRead, devices, models, backend, list] =
     await Promise.all([
       readGpuProbe(),
       readModelInfo(original, entry.doc.engine),
@@ -494,8 +535,10 @@ async function readAll(profile: string, model: string): Promise<Answer> {
       entry.doc.engine === STRATA
         ? readStrataBackend(entry.doc.server)
         : Promise.resolve(''),
+      entry.doc.shadowOf === null ? Promise.resolve(null) : readModelList(),
     ])
-  const fromModel = modelRead ?? {}
+  const form = typeof modelRead === 'string' ? null : modelRead
+  const fromModel = form ?? {}
   return {
     doc: entry.doc,
     beside: {
@@ -503,12 +546,13 @@ async function readAll(profile: string, model: string): Promise<Answer> {
       modelInfo,
       fromModel,
       shape:
-        entry.doc.engine === STRATA && modelRead !== null
-          ? shapeNamed(modelRead.shape)
+        entry.doc.engine === STRATA && form !== null
+          ? shapeNamed(form.shape)
           : null,
       devices,
       models,
       backend,
+      list,
     },
   }
 }
@@ -1219,6 +1263,9 @@ async function sendEntrySave(
     case 'no-instance-profile-named':
       return { kind: 'failed', text: t('api-no-instance-profile-named') }
     case 'no-model-profile-named':
+      // With a new model sent, the select is where it is answered (CM128.13).
+      if (values['same-as'] !== undefined)
+        return { kind: 'refused', text: '', key: error.key, args: error.args }
       return {
         kind: 'failed',
         text: t('api-no-model-profile-named', error.args[0] ?? model),
@@ -1231,9 +1278,40 @@ async function sendEntrySave(
         kind: 'refused',
         text: t('api-other', error.key),
         key: error.key,
-        args: [],
+        args: error.args,
       }
     : failed
+}
+
+/** The refusals that only a new model brings, with their own words and row
+ * (CM128.13). */
+function modelRefusal(
+  key: string,
+  args: string[],
+  engine: string,
+  picked: string,
+): { field: string; text: string } | undefined {
+  switch (key) {
+    case 'no-model-profile-named':
+      return {
+        field: 'same-as',
+        text: t('api-no-model-profile-for-engine', engine),
+      }
+    case 'strata-model-key-missing':
+      return args[0] === 'mmproj'
+        ? { field: 'vision', text: t('strata-entry-vision-no-file', picked) }
+        : {
+            field: 'same-as',
+            text: t('api-strata-model-key-missing', ...args),
+          }
+    case 'strata-expert-profile-save-twice':
+      return {
+        field: 'same-as',
+        text: t('api-strata-expert-profile-save-twice', picked),
+      }
+    default:
+      return undefined
+  }
 }
 
 /** The number boxes of a page's rows: the llama.cpp rows, and the Strata rows of a
@@ -1306,6 +1384,23 @@ function Content({
     name: doc.name,
   })
   const [draft, setDraft] = useState<Record<string, string>>(doc.values)
+  // 128: the saved model, the one the select holds and the one the page follows
+  // (they differ while a pick is read).
+  const [saved, setSaved] = useState<ModelRead & { name: string }>(() => ({
+    id: doc.shadowOf?.id ?? model,
+    name: doc.shadowOf?.name ?? '',
+    modelInfo: beside.modelInfo,
+    fromModel: beside.fromModel,
+    shape: beside.shape,
+  }))
+  const [followed, setFollowed] = useState<ModelRead>(saved)
+  const [pick, setPick] = useState(saved.id)
+  const pickSeq = useRef(0)
+  const [list, setList] = useState<PoolModel[] | null>(beside.list)
+  // Set once a pick landed, then the edits it was said at: an edit ends it.
+  const [heardAt, setHeardAt] = useState<string | true | null>(null)
+  // Why the model a save changed does not apply (CM128.12).
+  const [modelUnfit, setModelUnfit] = useState<NotConvergedRow[]>([])
   // The box state of the number fields the form edits (156).
   const [boxed, setBoxed] = useState<Record<string, Boxed>>(() =>
     boxedOf(doc.values, strata),
@@ -1397,23 +1492,34 @@ function Content({
     nameHintId,
     ...(nameWarning === undefined ? [] : [nameWarnId]),
     ...(fields.errors.name === undefined ? [] : [nameErrId]),
-  ].join(' ')
-  const { probe, modelInfo, fromModel, devices } = beside
+  ]
+  const { probe, devices } = beside
+  const { modelInfo, fromModel } = followed
+  const sameAs = followed.id !== saved.id ? followed.id : undefined
+  const reading = pick !== followed.id
   const names = useNames()
+  const engines = useEngines()
   // Nothing is named while the first names read is awaited (28 V2a.3).
-  // The original's name: the entry's own `shadowOf` (88.19), else the store.
-  const originalId = doc.shadowOf?.id ?? model
+  // The original's name: the saved model's (88.19), else the store.
+  const originalId = saved.id
   // A Shadow whose read gives no name of the original names it by its id, never
   // empty (88.19); any other entry keeps name-unread.
   // While the store is unread a Shadow still names its original by its id.
   const modelName =
-    doc.shadowOf?.name ||
+    saved.name ||
     (names.names === null
       ? doc.shadowOf
         ? originalId
         : ''
       : (names.nameOf('model', originalId) ??
         (doc.shadowOf ? originalId : t('name-unread'))))
+  const nameOfModel = (one: string): string =>
+    one === originalId
+      ? modelName || one
+      : list?.find((m) => m.id === one)?.name ||
+        (names.nameOf('model', one) ?? one)
+  const pickedName = nameOfModel(followed.id)
+  const modelSelectId = `${fid}-model`
   const serverName =
     names.names === null
       ? ''
@@ -1446,7 +1552,8 @@ function Content({
   const offerControl = useRef<string | null>(null)
 
   const changes = changed()
-  const dirty = Object.keys(changes).length > 0 || nameDirtyNow
+  const dirty =
+    Object.keys(changes).length > 0 || nameDirtyNow || pick !== saved.id
   // RR110.3: what the question was asked at; an edit makes it describe another
   // value, so it closes without a word (derived in the render, as the others).
   const editKey = JSON.stringify([
@@ -1456,8 +1563,108 @@ function Content({
     weights,
     otRows,
     otText,
+    pick,
   ])
   if (asking !== null && asking.key !== editKey) setAsking(null)
+  if (heardAt === true) setHeardAt(editKey)
+  else if (heardAt !== null && heardAt !== editKey) setHeardAt(null)
+
+  // 128: what the picked model says before the save.
+  const removed =
+    strata && sameAs !== undefined
+      ? strataRemoved(
+          followed.shape,
+          (fromModel.mmproj ?? '') !== '',
+          draft,
+          boxed,
+          loaded.values,
+        )
+      : []
+  const removedKeys = new Set(removed.map(([key]) => key))
+  const kept = (
+    strata
+      ? (['layer-split', 'max-context', 'expert-cache'] as const)
+      : ([
+          'ctx-size',
+          'tensor-split',
+          'n-gpu-layers',
+          'n-cpu-moe',
+          'override-tensor',
+        ] as const)
+  ).flatMap((key) => {
+    const value = loaded.values[key]
+    if (
+      value === undefined ||
+      ['auto', 'all', '0'].includes(value) ||
+      key in changes ||
+      removedKeys.has(key)
+    )
+      return []
+    if (key === 'override-tensor') return [t('model-profile-tensor-placement')]
+    const label =
+      key === 'tensor-split'
+        ? t('model-profile-gpu-distribution')
+        : key === 'layer-split'
+          ? t('strata-entry-layer-split')
+          : key === 'max-context'
+            ? t('strata-entry-context')
+            : key === 'expert-cache'
+              ? t('strata-entry-expert-cache')
+              : (
+                  entryFieldRows().find((row) => row.key === key) as {
+                    label: string
+                  }
+                ).label
+    return [`${label} ${value}`]
+  })
+  const savedBlocks = gpuFacts(saved.modelInfo)?.blockCount
+  const pickedBlocks = gpuFacts(modelInfo)?.blockCount
+  const pickLines: string[] = []
+  if (sameAs !== undefined) {
+    if (kept.length > 0)
+      pickLines.push(
+        t(
+          'instance-profile-entry-model-kept',
+          nameOfModel(originalId),
+          pickedName,
+          kept.join(', '),
+        ),
+      )
+    if (removed.length > 0)
+      pickLines.push(
+        t(
+          'instance-profile-entry-model-dropped',
+          pickedName,
+          removed.map(([k, v]) => strataRemovedText(k, v)).join(', '),
+        ),
+      )
+    if (
+      kept.length > 0 &&
+      savedBlocks !== undefined &&
+      pickedBlocks !== undefined &&
+      savedBlocks !== pickedBlocks
+    )
+      pickLines.splice(
+        1,
+        0,
+        t(
+          'instance-profile-entry-model-layers',
+          pickedName,
+          `${pickedBlocks}`,
+          nameOfModel(originalId),
+          `${savedBlocks}`,
+        ),
+      )
+  }
+  const keptName =
+    sameAs !== undefined && !nameDirtyNow
+      ? t(
+          'instance-profile-entry-name-other-model',
+          loaded.name,
+          pickedName,
+          nameOfModel(originalId),
+        )
+      : undefined
   useDirtyReport(dirty, onDirty)
   useWarnOnLeave(dirty)
   // 80.3's marked-fields condition for the bar's alert: the row fields' marks
@@ -1997,7 +2204,7 @@ function Content({
   /** Save changes (26.11). `confirmed` is the instances a rename's question named
    * and the user agreed to restart (brief 110, RR110.4). */
   async function save(confirmed?: string[]) {
-    if (saving.current) return
+    if (saving.current || reading) return
     // The question under the bar holds Save, the page's own rule too.
     if (asking !== null && confirmed === undefined) return
     if (chainRunning) return
@@ -2036,12 +2243,20 @@ function Content({
     // 109 SG109.9: no layer count, a split that is not rising from 2.
     const splitMark =
       strata &&
+      // Save removes the row the picked model does not take, whatever it holds.
+      !(
+        sameAs !== undefined &&
+        followed.shape !== null &&
+        !shapeTakes(followed.shape, 'layer-split')
+      ) &&
       splitRefused(draft.gpu, boxed['layer-split'], gpuFacts(modelInfo))
         ? t('strata-entry-split-rising')
         : undefined
     // SH2c.8: a row the shape's program refuses that holds a value.
     const shapeMarks = strata
-      ? strataShapeMarks(beside.shape, boxed, draft.gpu)
+      ? strataShapeMarks(followed.shape, boxed, draft.gpu).filter(
+          ([key]) => !removedKeys.has(key),
+        )
       : []
     if (
       failures.length > 0 ||
@@ -2121,7 +2336,14 @@ function Content({
     const values: Record<string, string | null> = strata
       ? { ...changes, ...stale }
       : { ...loaded.values, ...changes }
+    // CM128.6: Save removes what the picked model does not take.
+    for (const key of removedKeys) {
+      if (loaded.values[key] === undefined) delete values[key]
+      else values[key] = null
+    }
     if (sentName !== undefined) values['display-name'] = sentName
+    if (sameAs !== undefined) values['same-as'] = sameAs
+    const sentModel = followed
     saving.current = true
     writes.current += 1
     setPhase('saving')
@@ -2133,15 +2355,22 @@ function Content({
     offer.answer([])
     setChain([])
     setRenameDone(null)
+    setModelUnfit([])
+    setHeardAt(null)
     const answer = await sendEntrySave(profile, model, loaded.revision, values)
     saving.current = false
     if (answer.kind === 'saved') {
       const next = {
         name: sentName ?? loaded.name,
         revision: answer.revision,
-        values: applied(loaded.values, { ...changes, ...stale }),
+        values: applied(loaded.values, {
+          ...changes,
+          ...stale,
+          ...Object.fromEntries([...removedKeys].map((key) => [key, null])),
+        }),
       }
       setLoaded(next)
+      if (sameAs !== undefined) setSaved({ ...sentModel, name: pickedName })
       if (sentName !== undefined) {
         setNameDraft((d) => (d === sentDraft ? sentName : d))
         onRenamed(sentName)
@@ -2153,18 +2382,22 @@ function Content({
       setClashes({})
       // RR110.5, RR110.8: the asked instances the answer names restart with the
       // OK; any other the answer names keeps the offer's button.
-      const toRestart = asked.filter((id) => answer.restart.includes(id))
-      const extras = answer.restart.filter((id) => !asked.includes(id))
-      offer.answer(
-        toRestart.length > 0 ? [...toRestart, ...extras] : answer.restart,
+      // CM128.12: a restart would not serve a new model that does not fit.
+      const blocked = sameAs !== undefined && on && !strata ? answer.unfit : []
+      const running = answer.restart.filter(
+        (id) => !blocked.some((row) => row.instance === id),
       )
+      setModelUnfit(blocked)
+      const toRestart = asked.filter((id) => running.includes(id))
+      const extras = running.filter((id) => !asked.includes(id))
+      offer.answer(toRestart.length > 0 ? [...toRestart, ...extras] : running)
       if (toRestart.length > 0 && sentName !== undefined) {
         setChain(toRestart)
         setRenameDone({ name: sentName, extras, failed: null })
       }
       setUnfit(answer.unfit)
       setPhase(
-        answer.restart.length > 0
+        running.length > 0
           ? 'saved-restart-ids'
           : answer.unfit.length > 0
             ? 'saved-unfit'
@@ -2209,6 +2442,38 @@ function Content({
           memory.open('tensor')
           focusMarked(marked)
           return
+        }
+        // CM128.13: a refusal the new model brought goes where the user can
+        // answer it, else on the select.
+        if (sameAs !== undefined) {
+          const own = modelRefusal(
+            answer.key,
+            answer.args,
+            engineName(doc.engine),
+            pickedName,
+          )
+          const target = own?.field ?? answer.field
+          const text = own?.text ?? answer.text
+          if (
+            target !== undefined &&
+            (own !== undefined || !fieldTakesFocus(target))
+          ) {
+            const at =
+              target !== 'same-as' && fieldTakesFocus(target)
+                ? target
+                : 'same-as'
+            flushSync(() => {
+              alerts.setAlert({ text: t('save-invalid') })
+              fields.set({ [at]: text })
+            })
+            if (at === 'same-as')
+              focusControl(document.getElementById(modelSelectId))
+            else {
+              reveal(at)
+              focusField(at)
+            }
+            return
+          }
         }
         // 26.11: a refusal with a field this page renders goes under that
         // field and the bar says nothing; a field whose controls are all
@@ -2283,13 +2548,75 @@ function Content({
     setPhase('idle')
     // 56 RO.5: Discard answers the restart offer, as the phase move does.
     offer.discarded()
+    pickSeq.current += 1
+    setPick(saved.id)
+    setFollowed(saved)
+    setModelUnfit([])
+    setHeardAt(null)
+  }
+
+  /** A pick (CM128.3): it shows at once and the page follows it once its reads
+   * land; an older read that lands is dropped. */
+  async function pickModel(one: string) {
+    const seq = ++pickSeq.current
+    setPick(one)
+    fields.clear('same-as')
+    fields.clear('vision')
+    setPhase((p) => (p === 'saving' ? p : 'idle'))
+    offer.edited()
+    setModelUnfit([])
+    setHeardAt(null)
+    if (one === saved.id) {
+      setFollowed(saved)
+      return
+    }
+    const read = await readModel(one, doc.engine)
+    if (seq !== pickSeq.current) return
+    if (typeof read === 'string') {
+      // Back to what the select held; the saved model as it is now, since the
+      // switch's read may have moved it.
+      const held = followed.id === saved.id ? view.current.saved : followed
+      setPick(held.id)
+      setFollowed(held)
+      if (read === 'failed')
+        fields.set({
+          'same-as': t('instance-profile-entry-model-unread', nameOfModel(one)),
+        })
+      else
+        alerts.setAlert({
+          text: t(
+            read === 'revoked' ? 'session-revoked' : 'session-ended-retry',
+          ),
+          action: 'sign-in',
+          at: renewals,
+        })
+      return
+    }
+    setFollowed(read)
+    setHeardAt(true)
+  }
+
+  /** Read again of the list alone (CM128.2). */
+  async function readList() {
+    const next = await readModelList()
+    if (next === null) return
+    flushSync(() => setList(next))
+    document.getElementById(modelSelectId)?.focus()
   }
 
   // The edits as the last render had them, for a read again that lands after
   // them (brief 41): an edit made while the read runs counts.
-  const view = useRef({ changed, loaded, nameTyped: nameDirtyNow })
+  const now = {
+    changed,
+    loaded,
+    nameTyped: nameDirtyNow,
+    saved,
+    pick,
+    followed,
+  }
+  const view = useRef(now)
   useEffect(() => {
-    view.current = { changed, loaded, nameTyped: nameDirtyNow }
+    view.current = now
   })
 
   /** The form's state from one set of values: what the read held with the
@@ -2316,22 +2643,45 @@ function Content({
     saving.current = true
     setRebasing(true)
     const a = await readEntry(profile, model)
+    await applyRead(a)
     saving.current = false
     setRebasing(false)
-    applyRead(a)
   }
 
   /** What a read again of the entry brings (brief 41): the failures the bar
    * shows, or the fresh values with the edits kept on top of them. */
-  function applyRead(a: Awaited<ReturnType<typeof readEntry>>) {
-    if (typeof a === 'string') {
-      if (a === 'signed-out' || a === 'revoked')
+  async function applyRead(
+    a: Awaited<ReturnType<typeof readEntry>>,
+    // Whether a write made while the model was read left this answer older.
+    outdated: () => boolean = () => false,
+  ) {
+    // CM128.14: a model changed elsewhere is read before the page takes it.
+    let moved: ModelRead | null = null
+    let failure: 'failed' | 'signed-out' | 'revoked' | 'missing' | null = null
+    if (typeof a === 'string') failure = a
+    else if (
+      a.doc.shadowOf !== null &&
+      a.doc.shadowOf.id !== view.current.saved.id
+    ) {
+      const id = a.doc.shadowOf.id
+      const read =
+        view.current.followed.id === id
+          ? view.current.followed
+          : await readModel(id, a.doc.engine)
+      if (outdated()) return
+      if (typeof read === 'string') failure = read
+      else moved = read
+    }
+    if (failure !== null || typeof a === 'string') {
+      if (failure === 'signed-out' || failure === 'revoked')
         alerts.setAlert({
-          text: t(a === 'revoked' ? 'session-revoked' : 'session-ended-retry'),
+          text: t(
+            failure === 'revoked' ? 'session-revoked' : 'session-ended-retry',
+          ),
           action: 'sign-in',
           at: renewals,
         })
-      else if (a === 'missing')
+      else if (failure === 'missing')
         alerts.setAlert({ text: t('api-no-instance-profile-model', model) })
       else alerts.setAlert({ text: t('save-rebase-failed'), action: 'reload' })
       return
@@ -2339,9 +2689,18 @@ function Content({
     const { changed: edits, loaded: base } = view.current
     const mine: Edits = edits()
     const clash = clashesOf(base.values, a.doc.values, mine)
+    // A pick stays on top of the fresh model, unless it is that model.
+    const picked = view.current.pick !== view.current.saved.id
+    const newId = moved?.id ?? view.current.saved.id
+    const pickEdit = picked && view.current.pick !== newId
+    const modelClash = moved !== null && !(picked && !pickEdit)
+    if (modelClash) clash['same-as'] = newId
     // Clean: edits were there and every one now equals the fresh value (F1.9).
     const clean =
-      Object.keys(mine).length > 0 && !stillEdited(a.doc.values, mine)
+      (Object.keys(mine).length > 0 || (picked && !pickEdit)) &&
+      !stillEdited(a.doc.values, mine) &&
+      !pickEdit &&
+      !modelClash
     // The GPUs are one field over `device` and `tensor-split`: one label, two keys.
     const rows = entryFieldRows().flatMap(
       (row): { key: string; label?: string }[] =>
@@ -2349,8 +2708,20 @@ function Content({
           ? [row, { key: 'tensor-split', label: row.label }]
           : [row],
     )
-    const first = rows.find((row) => row.key in clash)
+    const labelled = [
+      { key: 'same-as', label: t('instance-profile-models-add-label') },
+      ...rows,
+    ]
+    const first = labelled.find((row) => row.key in clash)
     flushSync(() => {
+      if (moved !== null && a.doc.shadowOf !== null) {
+        setSaved({ ...moved, name: a.doc.shadowOf.name })
+        if (!pickEdit) {
+          pickSeq.current += 1
+          setPick(moved.id)
+          setFollowed(moved)
+        }
+      }
       setLoaded({
         name: a.doc.name,
         revision: a.doc.revision,
@@ -2368,7 +2739,7 @@ function Content({
           : first === undefined
             ? { text: t('save-rebased'), tone: 'note' }
             : {
-                text: t('save-rebased-clash', clashLabels(rows, clash)),
+                text: t('save-rebased-clash', clashLabels(labelled, clash)),
                 tone: 'note',
               },
       )
@@ -2378,6 +2749,10 @@ function Content({
 
   /** Brief 41 (R3): the GPUs take the focus on their first enabled control. */
   function focusClash(key: string) {
+    if (key === 'same-as') {
+      focusControl(document.getElementById(modelSelectId))
+      return
+    }
     if (GPU_KEYS.includes(key)) {
       reveal('device')
       document
@@ -2546,12 +2921,15 @@ function Content({
         if (read === 'missing') onMissing()
         else if (
           typeof read === 'object' &&
+          (read.doc.shadowOf?.id ?? view.current.saved.id) ===
+            view.current.saved.id &&
           sameValues(read.doc.values, view.current.loaded.values)
         )
           // The same values: only the revision moves, no rebase note and no
           // phase or field change; the switch's own status stays.
           setLoaded((l) => ({ ...l, revision: read.doc.revision }))
-        else applyRead(read)
+        else
+          await applyRead(read, () => saving.current || writes.current !== seen)
       }
     } else if (result.reread) {
       onMissing()
@@ -2595,6 +2973,47 @@ function Content({
           serverName={serverName === '' ? doc.server : serverName}
           originalName={modelName === '' ? originalId : modelName}
         />
+        {doc.shadowOf !== null && (
+          <ModelPick
+            selectId={modelSelectId}
+            options={modelOptions(list, doc.engine, {
+              id: originalId,
+              name: modelName || originalId,
+            })}
+            value={pick}
+            hints={[
+              t('instance-profile-entry-model-hint'),
+              ...(engines.showEngine(doc.engine)
+                ? [
+                    t(
+                      'instance-profile-entry-model-listed',
+                      engineName(doc.engine),
+                    ),
+                  ]
+                : []),
+            ]}
+            lines={pickLines}
+            error={fields.errors['same-as']}
+            reading={
+              reading
+                ? t('instance-profile-entry-copy-reading', nameOfModel(pick))
+                : ''
+            }
+            heard={
+              heardAt === null
+                ? ''
+                : [...pickLines, ...(keptName ? [keptName] : [])].join(' ')
+            }
+            unfit={modelUnfit.map((row) =>
+              t('unfit-row', nameOf(row.instance), reasonWords(row, nameOf)),
+            )}
+            disabled={frozen}
+            saving={phase === 'saving'}
+            listFailed={list === null}
+            onPick={(one) => void pickModel(one)}
+            onReadList={readList}
+          />
+        )}
         {archUnknown !== null && (
           <p className="muted">
             <ArchUnknownText arch={archUnknown} />
@@ -2624,7 +3043,10 @@ function Content({
                 aria-invalid={
                   fields.errors.name === undefined ? undefined : true
                 }
-                aria-describedby={nameDescribedBy}
+                aria-describedby={[
+                  ...nameDescribedBy,
+                  ...(keptName === undefined ? [] : [`${nameId}-other`]),
+                ].join(' ')}
                 onChange={(e) => editName(e.target.value)}
               />
               <Hint
@@ -2637,6 +3059,11 @@ function Content({
                   {nameWarning}
                 </p>
               )}
+              {keptName !== undefined && (
+                <p id={`${nameId}-other`} className="field-hint">
+                  {keptName}
+                </p>
+              )}
               {fields.errors.name !== undefined && (
                 <FieldError id={nameErrId} text={fields.errors.name} />
               )}
@@ -2644,10 +3071,12 @@ function Content({
           </div>
         )}
         {strata && <p>{t('entry-strata-intro')}</p>}
-        {strata && beside.shape !== null && shapeFewer(beside.shape) && (
-          <p className="field-hint">{t('strata-shape-fewer', beside.shape)}</p>
+        {strata && followed.shape !== null && shapeFewer(followed.shape) && (
+          <p className="field-hint">
+            {t('strata-shape-fewer', followed.shape)}
+          </p>
         )}
-        {strata && beside.shape === null && (
+        {strata && followed.shape === null && (
           <p className="field-hint">{t('strata-shape-unknown')}</p>
         )}
         {/* 96.14: the configuration's switch, after the name it selects the
@@ -2807,13 +3236,14 @@ function Content({
               projector={
                 fromModel.mmproj !== undefined && fromModel.mmproj !== ''
               }
-              shape={beside.shape}
+              shape={followed.shape}
+              removing={sameAs !== undefined}
               loaded={loaded.values}
               probe={probe}
               backend={beside.backend}
               facts={gpuFacts(modelInfo)}
-              modelName={modelName}
-              modelHref={modelProfileHref(originalId)}
+              modelName={pickedName}
+              modelHref={modelProfileHref(followed.id)}
               cards={strataMemory}
               onEdit={edit}
               onTick={tickBoxed}
@@ -2855,7 +3285,7 @@ function Content({
               saveId={saveId}
               onDiscard={discard}
               onSave={() => void save()}
-              saveDisabled={asking !== null || chainRunning}
+              saveDisabled={asking !== null || chainRunning || reading}
               discardDisabled={asking !== null || chainRunning}
               statusText={renameText}
               restartNames={offer.pending.map((id) => nameOf(id)).join(', ')}
@@ -2866,7 +3296,11 @@ function Content({
               RO.3 lets it leave one paragraph once every instance has
               restarted. */}
               {phase.startsWith('saved') && (
-                <NotConvergedBar rows={unfit} nameOf={nameOf} />
+                <NotConvergedBar
+                  rows={unfit}
+                  nameOf={nameOf}
+                  modelChanged={modelUnfit.length > 0}
+                />
               )}
               {asking !== null && (
                 <RenameConfirm

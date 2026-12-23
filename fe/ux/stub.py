@@ -332,6 +332,13 @@ STATE = {
     # entry's save with `display-name` answers ok (renames the Shadow, the default),
     # taken (409 profile-name-taken, field name) or invalid (422, field name).
     "ename": "ok",
+    # Brief 128: `siblings=1` adds three model profiles to the list; `pickread=hold|failed` holds or
+    # refuses (503) the read of a sibling's document; `same=` answers a save that sends `same-as`:
+    # `ok`, `running`, `unfit` (the default instance does not fit), `gone` (422 no-model-profile-named)
+    # or `twice` (422 strata-expert-profile-save-twice).
+    "siblings": "0",
+    "pickread": "ok",
+    "same": "ok",
     # Brief 110 (the states `instance-profile-entry-rename-*` of check.js):
     # `ename=running` answers the entry save with `running: ["default"]`, and
     # `rfail=1` answers a restart POST with 502 client-service-failed.
@@ -811,6 +818,9 @@ def turns_rows(first):
                 row["switching"] = switching(phase, stopping)
             if phase == "starting" and row["id"] == "0f902a3d":
                 row["state"] = "activating"
+            # The instance that was stopped reads stopped while the target starts.
+            if phase == "starting" and row["id"] == first["id"]:
+                row["state"] = "inactive"
             if phase == "stopping" and row["id"] in stopping:
                 row["state"] = "deactivating"
     return rows
@@ -1043,6 +1053,32 @@ def document_of(old):
         "strata": {"available": available, "values": form} if strata else None,
     }
     return out
+
+
+# Brief 128: names that differ at their end only. The llama.cpp siblings have the same layer count
+# as the stub's model file and another one; the Strata one is `nemochonk` with no projector.
+SIBLING_PREFIX = "Qwen3.8-35B-A3B-Flash-Next-Coder-Instruct-UD-"
+SIBLINGS = {
+    "a0000128": {"name": SIBLING_PREFIX + "Q8_K_XL", "engine": "llama.cpp", "blocks": None},
+    "b0000128": {"name": SIBLING_PREFIX + "Q6_K_XL", "engine": "llama.cpp", "blocks": 49},
+    "c0000128": {"name": SIBLING_PREFIX + "NemoChonk", "engine": "strata", "blocks": 48},
+}
+
+
+def sibling_rows():
+    return [
+        {"id": pid, "name": m["name"], "usedBy": [], "model": "/m/" + m["name"] + ".gguf", "tags": [], "engines": [{"id": m["engine"], "available": True}]}
+        for pid, m in SIBLINGS.items()
+    ]
+
+
+def sibling_document(pid):
+    m = SIBLINGS[pid]
+    values = {"shape": "nemochonk", "pack": "/var/lib/private-ai/strata/packs/nemo"} if m["engine"] == "strata" else {"model": "/m/" + m["name"] + ".gguf"}
+    old = {"id": pid, "name": m["name"], "tags": [], "revision": "doc-128", "usedBy": [], "shadows": [], "values": values}
+    if m["engine"] == "strata":
+        old["engine"] = "strata"
+    return document_of(old)
 
 
 # Brief 98 (the Strata states of check.js): with `engines=two` or `gone` a Strata
@@ -2849,6 +2885,14 @@ class Handler(SimpleHTTPRequestHandler):
         if p == "/api/profiles/model":
             if STATE["listread"] == "failed":
                 return self.json(500, {"key": "client-other", "args": []})
+            if STATE["listread"] == "503":
+                return self.json(503, {"key": "client-unavailable", "args": []})
+            if STATE["siblings"] == "1":
+                rows = [
+                    dict(r, engines=[{"id": "llama.cpp", "available": True}])
+                    for r in MODEL_PROFILES if r["engine"] == "llama.cpp"
+                ]
+                return self.json(200, rows + sibling_rows())
             rows = (
                 MODEL_PROFILES_USED_BY_LONG
                 if STATE["usedby"] == "long"
@@ -2917,6 +2961,12 @@ class Handler(SimpleHTTPRequestHandler):
         # route below answers, translated (the neutral keys move out of its values).
         if p.startswith("/api/profiles/model/") and p.endswith("/document") and p.count("/") == 5:
             pid = unquote(p.split("/")[4])
+            if pid in SIBLINGS and STATE["siblings"] == "1":
+                if STATE["pickread"] == "hold":
+                    time.sleep(HOLD_S)
+                if STATE["pickread"] == "failed":
+                    return self.json(503, {"key": "client-unavailable", "args": []})
+                return self.json(200, sibling_document(pid))
             if pid == TWO_FORMS_ID and STATE["twoforms"] != "off":
                 return self.json(200, two_forms_document())
             grabbed = []
@@ -2946,6 +2996,11 @@ class Handler(SimpleHTTPRequestHandler):
         if p.startswith("/api/profiles/model/") and p.count("/") == 5:
             pid = unquote(p.split("/")[4])
             if p.split("/")[5] == "model-info":
+                if pid in SIBLINGS and STATE["siblings"] == "1":
+                    info = dict(MODEL_INFO["info"], mtpHeads=0, architecture="qwen3", architectureKnown=True)
+                    if SIBLINGS[pid]["blocks"] is not None:
+                        info["blockCount"] = SIBLINGS[pid]["blocks"]
+                    return self.json(200, dict(MODEL_INFO, info=info))
                 if pid == MODEL_PROFILE_DOC["id"]:
                     arch = STATE["arch"]
                     info = dict(
@@ -3325,6 +3380,14 @@ class Handler(SimpleHTTPRequestHandler):
             pid = unquote(p.split("/")[4])
             model = unquote(p.split("/")[6])
             sent = json.loads(body or b"{}").get("values", {})
+            if "same-as" in sent:
+                if STATE["same"] == "gone":
+                    return self.json(422, {"key": "no-model-profile-named", "args": [sent["same-as"]], "field": "model"})
+                if STATE["same"] == "twice":
+                    return self.json(422, {"key": "strata-expert-profile-save-twice", "args": []})
+                unfit = [{"instance": "default", "key": "model-profile-over-memory", "args": [sent["same-as"], "default", "40000", "32000"]}] if STATE["same"] == "unfit" else []
+                running = ["default"] if STATE["same"] in ("running", "unfit") else []
+                return self.json(200, {"revision": "rev-entry-saved", "running": running, "notConverged": unfit})
             if "display-name" in sent:
                 if STATE["ename"] == "taken":
                     return self.json(409, {"key": "profile-name-taken", "args": [], "field": "name"})

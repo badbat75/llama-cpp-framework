@@ -2821,6 +2821,35 @@ export const EN: Record<string, string> = {
   'api-model-profile-form-assigned':
     '{0} has configurations in {1} on this engine, so it cannot be removed from it. Remove each configuration from its instance profile first.',
   'api-strata-form-exists': '{0} is already on Strata.',
+  // Brief 128 (fe/briefs/128-change-configuration-model.md, section 4).
+  'instance-profile-entry-model-hint':
+    'The model this configuration runs. Changing it keeps the name, the settings and the place in the list.',
+  'instance-profile-entry-model-listed':
+    'Only model profiles with settings for {0} are listed.',
+  'instance-profile-entry-model-unread':
+    '{0} could not be read, so the model is unchanged. Choose it again to retry.',
+  'instance-profile-entry-model-kept':
+    'Kept from {0}, so check that they suit {1}: {2}.',
+  'instance-profile-entry-model-dropped':
+    '{0} does not take these settings, so Save removes them: {1}.',
+  'instance-profile-entry-model-layers': '{0} has {1} layers; {2} has {3}.',
+  'instance-profile-entry-name-other-model':
+    'Clients that ask for {0} will get {1} instead of {2}. To avoid that, change the name here.',
+  'strata-entry-learn': 'Learning the expert profile',
+  'strata-shape-removed':
+    'The {0} program does not take this setting: Save removes it.',
+  'strata-shape-kv-reset':
+    'The {0} program does not take the format {1}: Save goes back to the default. Or choose one of its formats.',
+  'strata-entry-vision-no-file':
+    '{0} has no picture projector file. Turn the picture reader off, or choose another model profile.',
+  'unfit-bar-model':
+    'Not applied to: {0}. The model served until now stays, even after a restart; the reason is under Model profile.',
+  'api-no-model-profile-for-engine':
+    'This model profile was deleted, or has no settings for {0}. Choose another one.',
+  'instance-profile-models-load-failed':
+    'The model profiles could not be read.',
+  'api-strata-expert-profile-save-twice':
+    'This configuration learns the expert profile, and {0} writes it too (expert-profile-save): only one may. Remove that setting from the model profile, or choose another one.',
 }
 
 /** The brief's English of `key`, `{N}` filled by position; a typo throws. */

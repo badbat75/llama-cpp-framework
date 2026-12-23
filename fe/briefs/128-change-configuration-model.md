@@ -20,6 +20,8 @@ served under. A `.field` as the name's, label `instance-profile-models-add-label
 line, `instance-profile-entry-model-listed` ({0} the engine's name). No field when the read has no `shadowOf`. Disabled with the
 other fields when the engine is not installed (`frozen`); inert while a save runs, as the name field.
 
+Rulings: the architecture line stands directly under the model field, before the name field, since it describes the chosen model and follows the choice at once (the summary line stays above the model field, CM128.1).
+
 **CM128.2 What it offers.** The rows of `GET /api/profiles/model` whose `engines` hold the entry's engine, and the saved model
 always. Never `*` (the route does not list it; an id `*` is dropped all the same), never a profile with no name (28 V2b.3). Text: the
 name; value: the id. Sorted by name, ignoring case, numbers compared as numbers: the add form keeps the file's order, but here
@@ -57,6 +59,8 @@ for the old model that the file holds and the user has not edited since the page
 
 A value `auto`, `all` or `0` is not listed: it suits any model. A setting of CM128.6 is not listed here. Editing a listed setting
 takes it off the line. No setting left: no line.
+
+Rulings: the settings to be removed are listed in the page's own row order; a `vision` or learn value reads with the words its own row shows.
 
 **CM128.6 Settings the picked model does not take (Strata).** Save removes them, and the page says which before the save:
 `instance-profile-entry-model-dropped` ({0} the picked model, {1} the settings, "label value", joined `, `). They are:
