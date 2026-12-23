@@ -4231,6 +4231,22 @@ fn ns6w2_the_new_refusals_decode_and_have_their_texts() {
     }
 }
 
+/// A path typed with forward slashes is accepted as typed.
+#[test]
+fn ns6w2_a_folder_typed_with_forward_slashes_is_accepted() {
+    let disk = Disk::good(FOLDER);
+    assert_eq!(judge_models_folder("D:/models", &disk), Ok(()));
+    assert_eq!(disk.asked(), ["drive", "open", "services"]);
+}
+
+/// `..` written with forward slashes is refused like the backslash form.
+#[test]
+fn ns6w2_a_dot_dot_typed_with_forward_slashes_is_not_local() {
+    let disk = Disk::good(FOLDER);
+    assert_eq!(refused_key("D:/a/../b", &disk), "node-models-dir-not-local");
+    assert!(disk.asked().is_empty(), "{:?}", disk.asked());
+}
+
 /// The manager sets no rights on a folder a save names (decision 4).
 #[test]
 fn ns6w2_the_models_folder_glue_sets_no_rights() {

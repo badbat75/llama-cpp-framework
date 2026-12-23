@@ -478,12 +478,11 @@ async fn ns6b_settings_read_serves_the_models_dir_value() {
     );
 }
 
-/// NS6c.9 (brief 65, decision 6): off Windows the manager accepts the models
-/// folder save, so the read adds no `readOnly` member to any row. Absence is
-/// the contract: a page that does not know the member ignores it either way.
+/// MW125.1 (brief 125): off Windows the read adds neither `windows` nor
+/// `readOnly` to any row.
 #[cfg(not(windows))]
 #[tokio::test]
-async fn ns6c_settings_read_has_no_read_only_member_off_windows() {
+async fn ns6c_settings_read_has_no_windows_member_off_windows() {
     let app = app();
     let cookie = app.sign_in().await;
     let rep = app.settings(Some(&cookie)).await;
@@ -497,29 +496,31 @@ async fn ns6c_settings_read_has_no_read_only_member_off_windows() {
         "node.engine-ports",
         "node.models-dir",
     ] {
-        assert!(
-            settings[name].get("readOnly").is_none(),
-            "{name} carries readOnly off Windows: {}",
-            rep.body
-        );
+        for member in ["windows", "readOnly"] {
+            assert!(
+                settings[name].get(member).is_none(),
+                "{name} carries {member} off Windows: {}",
+                rep.body
+            );
+        }
     }
 }
 
-/// NS6c.9 (brief 65, decision 6): on Windows the manager refuses the models
-/// folder save (`not-on-this-os`), so the read marks that row `readOnly: true`.
-/// Type-checked here only (`cargo check --target x86_64-pc-windows-gnu`); it
-/// runs on a Windows build.
+/// MW125.1 (brief 125): on Windows the read marks the models-dir row
+/// `windows: true`. Type-checked here only (`cargo check --target
+/// x86_64-pc-windows-gnu`); it runs on a Windows build.
 #[cfg(windows)]
 #[tokio::test]
-async fn ns6c_settings_read_marks_models_dir_read_only_on_windows() {
+async fn ns6c_settings_read_marks_models_dir_as_windows_on_windows() {
     let app = app();
     let cookie = app.sign_in().await;
     let rep = app.settings(Some(&cookie)).await;
     assert_eq!(rep.status, StatusCode::OK, "{}", rep.body);
     let settings = &rep.json()["settings"];
     assert_eq!(settings["node.models-dir"]["value"], "/srv/models");
-    assert_eq!(
-        settings["node.models-dir"]["readOnly"], true,
+    assert_eq!(settings["node.models-dir"]["windows"], true, "{}", rep.body);
+    assert!(
+        settings["node.models-dir"].get("readOnly").is_none(),
         "{}",
         rep.body
     );

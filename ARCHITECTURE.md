@@ -4763,7 +4763,7 @@ has gone missing since it was saved.
 2. **Windows.** **(a) Refused, `not-on-this-os`, until CM's Windows path (chosen).** (b) Allowed with the existence check only: the
    LocalSystem walk then lists files the virtual accounts may not read.
 
-### NS6w: the models folder saved on Windows (designed 2026-12-23; NS6w-1 built, green in CI 51236592484; NS6w-2 built, not yet run on Windows; NS6w-3 not built)
+### NS6w: the models folder saved on Windows (designed 2026-12-23; NS6w-1 built, green in CI 51236592484; NS6w-2 built, not yet run on Windows; NS6w-3 built, its page checked on Linux with the Windows row)
 
 **What the manager does in the folder on Windows, read in the code.** It lists names and sizes, and deletes a profile's files by handle
 (CM9w). It **writes nothing** there: the download job, the adoption and Strata's prepare answer `not-on-this-os`, and

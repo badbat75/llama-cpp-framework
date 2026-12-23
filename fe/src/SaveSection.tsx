@@ -85,6 +85,7 @@ export function SaveSection({
   note,
   saved,
   refusals,
+  afterError,
   busy409,
   below,
   onSignedOut,
@@ -113,6 +114,9 @@ export function SaveSection({
    * for shown with api-other. Absent: the shared table of the address and
    * port sections. */
   refusals?: (key: string, args: string[]) => ReactNode
+  /** What stands right after the error for a given 422 refusal, dropped with
+   * it (125 MW125.6). */
+  afterError?: (key: string, args: string[]) => ReactNode
   /** The 409 that is not the clash (65 decision 5): the section's alert with
    * its text, the value kept and no read. Every other 409 key is the clash
    * (55 NS4c.9). */
@@ -144,6 +148,8 @@ export function SaveSection({
   // The page's one check (55 NS4c.4) and the 422 refusal (NS4c.7): the text
   // under the field, the input marked, or the box while the box is ticked.
   const [error, setError] = useState<ReactNode | null>(null)
+  // What the refusal shows after its error (125 MW125.6).
+  const [extra, setExtra] = useState<ReactNode>(null)
   // The section's alert after a failure with no field (NS4c.8) or a 409
   // (NS4c.9).
   const [alert, setAlert] = useState<SectionAlert | null>(null)
@@ -170,6 +176,7 @@ export function SaveSection({
     const nextTicked = next.ticked ?? false
     const nextHeld = next.text ?? held
     setError(null)
+    setExtra(null)
     const clean =
       nextTicked === (base === null) &&
       (nextTicked || nextHeld.trim() === (base ?? '').trim())
@@ -262,7 +269,10 @@ export function SaveSection({
           : refusalText(key, refusal?.args ?? [])
       // The words are in the DOM, and mark the control, before the focus
       // lands: on the input, or on the box while the box is ticked.
-      flushSync(() => setError(text))
+      flushSync(() => {
+        setError(text)
+        setExtra(afterError?.(key, refusal?.args ?? []))
+      })
       document.getElementById(ticked ? `${id}-box` : `${id}-control`)?.focus()
       setBusy(false)
       return
@@ -317,6 +327,7 @@ export function SaveSection({
     }
     setAlert(null)
     setError(null)
+    setExtra(null)
     setBusy(true)
     setStatus(t('save-saving'))
     let reply
@@ -393,6 +404,7 @@ export function SaveSection({
         sectionNoteId={note !== undefined ? `${id}-note` : undefined}
         after={
           <>
+            {extra}
             <Notes setting={row} dirty={dirty} />
             {note !== undefined && (
               <p className="intro" id={`${id}-note`}>

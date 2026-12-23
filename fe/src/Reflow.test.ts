@@ -743,6 +743,12 @@ test('10 R1.8 (amended by 64 LO.8: command-word, the words of the moved command;
   // the Use this value button sits at its own width. The two classes are kept
   // in the namespace of the clash line (`field-elsewhere`, `field-elsewhere-use`).
   const ofClash = (c: string) => /^field-elsewhere[-a-z0-9]*$/.test(c)
+  // Brief 125 (MW125.10): the command's row has one new class, which the brief
+  // describes and does not name, so it is kept in the namespace of its strings
+  // keys (`settings-models-dir-grant-*`). SettingsModelsDirWindows125.test.tsx
+  // pins what it lays out.
+  const ofGrant = (c: string) =>
+    /^(settings-)?models-dir-grant[-a-z0-9]*$/.test(c)
   const ofTensorCard = (id: string) => /tensor|\bot\b/.test(id)
   expect(
     [...used]
@@ -757,7 +763,8 @@ test('10 R1.8 (amended by 64 LO.8: command-word, the words of the moved command;
           !ofL2(c) &&
           !ofClash(c) &&
           !ofMoved(c) &&
-          !ofCommand(c),
+          !ofCommand(c) &&
+          !ofGrant(c),
       )
       .sort(),
     'the classes of the sheet, with table-scroll, the six of brief 12 section 3, the three of brief 14, the six of brief 15 section 3 with the pill its section 10 R5 adds (its R1: the chip x has no class), the skeleton of brief 17 U17a, the blocks-slider of brief 19 LS1, the nav-instance of brief 20, the server-profiles of brief 16 17a review D1, the instance-profiles of brief 26 IP6a (26.2) and the instance-profile-models of its IP6b review R7 (26.7), the instance-state of brief 67 SC.6 (BLs5c), the confirm-row and hint-tip of brief 22 22D4 with the hint-box and inactive of its 22D4 review, page-status gone with the status row of 22D2 (22 D4.9), tags-save gone, and nothing else outside the Tensor placement namespace, the rename form of brief 16 17f review D3, the restart offer of brief 16 17d review D1 and the quants field of brief 22 22C2 review A1 (R1.8: a class the designer did not brief is a look nothing asked for)',
@@ -778,6 +785,10 @@ test('10 R1.8 (amended by 64 LO.8: command-word, the words of the moved command;
     [...used].filter(ofClash).sort(),
     '41 F1.6 (designer round 3): the clash line and its Use this value button are styled by their own classes, the button at its own width, and nothing else in that namespace',
   ).toEqual(['field-elsewhere', 'field-elsewhere-use'])
+  expect(
+    [...used].filter(ofGrant),
+    '125 MW125.10: the row of the command is styled by a class of its own',
+  ).toHaveLength(1)
   const cardIds = [...ids].filter(ofTensorCard).sort()
   expect(
     [...ids].filter((id) => !ofTensorCard(id)).sort(),

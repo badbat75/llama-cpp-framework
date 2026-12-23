@@ -120,7 +120,7 @@ Open work, by area (each small; take them as one slice per area, a designer brie
 - **NS6w** (user, 2026-12-11): save the models folder on Windows. Designed 2026-12-23 (ARCHITECTURE.md "NS6w: the models folder
   saved on Windows"): the folder is accepted when the services' accounts can already read it, the manager never sets rights.
   NS6w-1 (a delete also needs the services' own `DELETE`) is done, green in CI 51236592484. NS6w-2 (the save in the
-  manager and `pai node set`) is built, its Windows glue waits for a CI run. Left: NS6w-3, the page (`fe/briefs/125-models-dir-windows.md`).
+  manager and `pai node set`) and NS6w-3 (the page, `fe/briefs/125-models-dir-windows.md`) are built; left: a green Windows CI run of NS6w-2's glue.
 - **BL leftovers**: BL3d and BLs6 are Windows only, type-checked, a Stop during the up-to-30 s wait is refused (worth a line in the docs), checked only on a real machine (`installer/TEST-PLAN.md`).
 - **Devices (DV)**: DV1's live check; the write-time startup count in `pai server set` counts the pool on every backend, macOS-specific only in consequence.
 - **Failed starts (BLs)**: BLs1's live check.

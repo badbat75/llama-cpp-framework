@@ -1,7 +1,8 @@
 // fe/src/SettingsModelsDirSave65.test.tsx
 // Brief 65 (fe/briefs/65-models-dir-save.md), slice NS6c: the Settings > System
 // page saves the node's models folder (node.models-dir) on its own, with its
-// note, its refusals and its Windows view. "65 NS6c.n" is the brief's criterion
+// note and its refusals (the Windows section is brief 125's,
+// SettingsModelsDirWindows125.test.tsx). "65 NS6c.n" is the brief's criterion
 // n. NS6c.11 (layout: jsdom draws no boxes) and NS6c.12 (the UX check states of
 // fe/ux/check.js) are not here.
 import {
@@ -148,35 +149,6 @@ function focusables(main: HTMLElement): HTMLElement[] {
 }
 
 // ── NS6c.1: the read ────────────────────────────────────────────────────
-
-test.each([
-  ['true', { readOnly: true }],
-  ['false', { readOnly: false }],
-  ['absent', {}],
-])(
-  '65 NS6c.1: a node.models-dir row with readOnly %s loads the page with its h2',
-  async (_name, row) => {
-    const { main } = await loaded({}, row)
-    expect(
-      within(main).getByRole('heading', {
-        level: 2,
-        name: en('settings-models-dir-title'),
-      }),
-    ).toBeTruthy()
-    expect(within(main).queryByText(en('settings-failed'))).toBeNull()
-  },
-)
-
-test.each([
-  ['a string', { readOnly: 'yes' }],
-  ['a number', { readOnly: 1 }],
-])(
-  '65 NS6c.1: a readOnly that is %s fails the read as settings-failed',
-  async (_name, row) => {
-    const { main } = await open({}, row)
-    expect(await within(main).findByText(en('settings-failed'))).toBeTruthy()
-  },
-)
 
 test.each([
   ['a string', { default: DEFAULT }],
@@ -554,7 +526,8 @@ test.each([
     () =>
       en('api-node-models-dir-no-access', '/mnt/shared/models', 'private-ai'),
   ],
-  ['not-on-this-os', [], () => en('settings-models-dir-by-hand')],
+  // Brief 125 (MW125.5): not-on-this-os has no text of its own any more.
+  ['not-on-this-os', [], () => en('api-other', 'not-on-this-os')],
   ['some-other-key', [], () => en('api-other', 'some-other-key')],
 ])(
   '65 NS6c.5: a 422 %s shows its text under the field by key',
@@ -915,57 +888,6 @@ test('65 NS6c.8: a 502 shows request-failed in the section alert', async () => {
   type(input(), '/srv/models')
   save(main)
   await within(fieldOf(main)).findByText(en('request-failed'))
-})
-
-// ── NS6c.9: Windows (readOnly true) ─────────────────────────────────────
-
-test('65 NS6c.9: readOnly true shows the read-only Folder row with its default and the by-hand sentence; no fieldset, no button, no note', async () => {
-  const { main } = await loaded(
-    {},
-    {
-      readOnly: true,
-      value: null,
-      effective: 'C:\\ProgramData\\private-ai\\models',
-    },
-  )
-  const dl = main.querySelector('dl.assets')
-  expect(dl, 'the dl row').not.toBeNull()
-  expect(dl!.querySelector('dt')?.textContent?.trim()).toBe(
-    en('settings-folder'),
-  )
-  expect(dl!.textContent).toContain(en('settings-default'))
-  expect(main.querySelector('fieldset'), 'no fieldset').toBeNull()
-  expect(within(main).queryByRole('button'), 'no button').toBeNull()
-  expect(
-    document.getElementById('settings-models-dir-note'),
-    'no note',
-  ).toBeNull()
-  const sentence = within(main).getByText(en('settings-models-dir-by-hand'))
-  expect(sentence.tagName).toBe('P')
-  expect(sentence.classList.contains('intro')).toBe(true)
-})
-
-test('65 NS6c.9: readOnly true leaves nothing focusable in main and never arms the leave prompt', async () => {
-  const { main } = await loaded({}, { readOnly: true })
-  expect(focusables(main), 'nothing focusable').toEqual([])
-  const armed = new Event('beforeunload', { cancelable: true })
-  window.dispatchEvent(armed)
-  expect(armed.defaultPrevented, 'no prompt').toBe(false)
-})
-
-test('65 NS6c.9: readOnly true with a read reason shows the Notice after the row', async () => {
-  const { main } = await loaded(
-    {},
-    {
-      readOnly: true,
-      reason: { key: 'node-models-dir-refused', args: ['relative/models'] },
-    },
-  )
-  expect(
-    within(main).getByText(
-      en('api-node-models-dir-refused', 'relative/models'),
-    ),
-  ).toBeTruthy()
 })
 
 // ── NS6c.10: keyboard and screen reader ─────────────────────────────────

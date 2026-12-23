@@ -160,26 +160,27 @@ fn four_rows() -> NodeSettingsReply {
     }
 }
 
-/// NS6c.9 (brief 65, decision 6): on Windows the models-dir row alone carries
-/// `readOnly: true`; the other three rows carry no such member.
+/// MW125.1 (brief 125): on Windows the models-dir row alone carries
+/// `windows: true`; no row carries `readOnly`.
 #[test]
-fn ns6b2_settings_json_marks_only_the_models_dir_read_only_on_windows() {
+fn ns6b2_settings_json_marks_only_the_models_dir_as_windows() {
     let doc = settings_json(&four_rows(), true);
-    assert_eq!(
-        doc["settings"]["node.models-dir"]["readOnly"], true,
-        "{doc}"
-    );
+    assert_eq!(doc["settings"]["node.models-dir"]["windows"], true, "{doc}");
     for name in ["web.listen", "gateway.listen", "node.engine-ports"] {
         assert!(
-            doc["settings"][name].get("readOnly").is_none(),
-            "{name} carries readOnly on Windows: {doc}"
+            doc["settings"][name].get("windows").is_none(),
+            "{name} carries windows: {doc}"
         );
     }
+    assert!(
+        doc["settings"]["node.models-dir"].get("readOnly").is_none(),
+        "readOnly is gone: {doc}"
+    );
 }
 
-/// NS6c.9 (brief 65, decision 6): off Windows no row carries `readOnly`.
+/// MW125.1 (brief 125): off Windows no row carries `windows` or `readOnly`.
 #[test]
-fn ns6b2_settings_json_has_no_read_only_member_off_windows() {
+fn ns6b2_settings_json_has_no_windows_member_off_windows() {
     let doc = settings_json(&four_rows(), false);
     for name in [
         "web.listen",
@@ -187,9 +188,11 @@ fn ns6b2_settings_json_has_no_read_only_member_off_windows() {
         "node.engine-ports",
         "node.models-dir",
     ] {
-        assert!(
-            doc["settings"][name].get("readOnly").is_none(),
-            "{name} carries readOnly off Windows: {doc}"
-        );
+        for member in ["windows", "readOnly"] {
+            assert!(
+                doc["settings"][name].get(member).is_none(),
+                "{name} carries {member} off Windows: {doc}"
+            );
+        }
     }
 }

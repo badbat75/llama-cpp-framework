@@ -2047,8 +2047,28 @@ export const EN: Record<string, string> = {
     '1 model profile names a model file outside {0}: {1}.',
   'settings-models-dir-outside':
     '{0} model profiles name a model file outside {1}: {2}.',
-  'settings-models-dir-by-hand':
-    'The models folder cannot be changed from the web UI on this operating system yet. Set ModelsDir in the [Node] section of manager.ini on the server by hand: the manager reads it at its next use, with no restart.',
+  // Brief 125 (NS6w-3): the models folder's Windows texts and the command.
+  'settings-models-dir-intro-windows':
+    'The folder the file picker lists (ModelsDir in the [Node] section of manager.ini). This web UI cannot download models on Windows yet: copy the model files into the folder on the server, then create their profiles. Instances do not read this setting: each model profile names its files by full path.',
+  'settings-models-dir-note-windows':
+    'Saving moves no file and restarts nothing. Profiles keep the full paths they have and keep loading from the old folder, but the file picker stops listing those files, and deleting such a profile leaves them in place. In a folder the instances can only read, models load, but deleting a profile leaves its files on disk.',
+  'settings-models-dir-saved-windows':
+    "Saved: the file picker now lists {0}. Nothing restarted. To move the old folder's files, move them on the server, then pick each file's new path in its profile.",
+  'settings-models-dir-invalid-windows':
+    "{0} is not a full path, or it holds a semicolon or a number sign (#). Write the folder's full path from the drive letter, such as D:\\models, without either.",
+  'api-node-models-dir-missing-windows':
+    'The folder {0} does not exist on the server, or is not a folder. Create it there, then save again.',
+  'api-node-models-dir-not-local':
+    '{0} cannot be the models folder. Write the full path of a folder on a fixed drive of the server, such as D:\\models, with no .. in it. Network shares, mapped, removable and optical drives, and drives that keep no file permissions, such as FAT ones, are not accepted.',
+  'api-node-models-dir-link':
+    '{0} is a link, or passes through one (a junction, a mounted folder or a subst drive). The real folder is {1}: write that path, then save again.',
+  'api-node-models-dir-services-no-read':
+    'The Windows group ALL SERVICES, which the instances belong to, cannot list and read {0}. On the server, open Command Prompt as administrator, run the command below, then save again. To also let this web UI delete model files there, write M in place of RX in the command.',
+  'settings-models-dir-grant-command':
+    'icacls {0} /grant "*S-1-5-80-0:(OI)(CI)RX"',
+  'settings-models-dir-grant-copy': 'Copy the command',
+  'settings-models-dir-grant-selected':
+    'Not copied: the command is selected, copy it from there.',
   'settings-gateway-page-intro':
     'The OpenAI-compatible gateway in front of the instances: the service private-ai-gateway, set in gateway.ini.',
   'settings-source': 'Source',
@@ -4011,8 +4031,8 @@ export type SettingRow = {
   value: string | null
   effective: string | null
   reason: { key: string; args: string[] } | null
-  /** Brief 65 (NS6c.9): the Windows view, the row says it is read only. */
-  readOnly?: boolean
+  /** Brief 125 (MW125.1): the row is a Windows node's. */
+  windows?: boolean
   /** Brief 66 (BL5s): the canonical Bind text, null for an unconverted value. */
   bind?: string | null
   /** Brief 66 (BL5s): the port number, null when the value has none. */

@@ -912,6 +912,9 @@ test('H1a.12 guard: the sizes that moved are the controls, and H2a draws with th
     // list row is in a table cell, so it shrinks below its content and a long
     // id wraps instead of widening the scroll box (1.4.10).
     '.hf-code strong: min-width: 0',
+    // Brief 125 (MW125.10): the command shrinks in its flex row, so it wraps
+    // beside its Copy button instead of widening the page.
+    '.models-dir-grant code: min-width: 0',
     '.confirm-group: min-width: 0',
     // Brief 87, 87d (87.27, 87.28): the copy settings panel may shrink in its
     // parent, and its select is min(16rem, 100%) wide, so an entry named a is

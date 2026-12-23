@@ -5851,18 +5851,60 @@ const STATES = [
   },
   {
     name: 'settings-system-windows',
-    // 65 NS6c.9: Windows, the folder read-only: the value row and the by-hand
-    // sentence, no field, no button, nothing focusable. 65 NS6d.3: the value's
-    // span.mono breaks at its edge only (path-breaks).
+    // 125 MW125.3: Windows as loaded: the same section as elsewhere with the
+    // Windows intro and note, and no command before a refusal.
     set: 'session=admin&settings=windows',
     hash: '#/settings/system',
-    probe: 'path-breaks',
     expect: [
       { selector: '#page-heading', text: S['settings-system-title'] },
-      { selector: 'main dl.assets', count: 1 },
-      { selector: 'main fieldset', absent: true },
-      { selector: `main p.intro:has-text("${S['settings-models-dir-by-hand']}")`, count: 1 },
-      { selector: 'main button', absent: true },
+      { selector: 'main fieldset', count: 1 },
+      { selector: 'main dl.assets', absent: true },
+      { selector: '#settings-models-dir-box:checked' },
+      { selector: '#settings-models-dir-control:disabled' },
+      { selector: `main p.intro:has-text("${(S['settings-models-dir-intro-windows'] || 'MW125: no Windows intro').slice(0, 60)}")`, count: 1 },
+      { selector: `#settings-models-dir-note:has-text("${(S['settings-models-dir-note-windows'] || 'MW125: no Windows note').slice(0, 60)}")`, count: 1 },
+      { selector: '#settings-models-dir-grant', absent: true },
+    ],
+  },
+  {
+    name: 'settings-system-windows-saved',
+    // 125 MW125.4: the saved folder on Windows.
+    set: 'session=admin&settings=windows&settingsput=ok',
+    hash: '#/settings/system',
+    expect: [{ selector: 'main fieldset', count: 1 }],
+    opens: [
+      { click: '#settings-models-dir-box', then: '#settings-models-dir-control:enabled' },
+      { fill: '#settings-models-dir-control', value: 'D:\\models', then: '#settings-models-dir-save:not([aria-disabled])' },
+      { click: '#settings-models-dir-save', then: `fieldset:has(#settings-models-dir-save) [role="status"]:has-text("${(S['settings-models-dir-saved-windows'] || 'MW125: no saved text').split('{0}')[0]}")` },
+    ],
+  },
+  {
+    name: 'settings-system-windows-link',
+    // 125 MW125.5: the link refusal, both paths, the long real one wrapping.
+    set: 'session=admin&settings=windows&settingsput=dirlink',
+    hash: '#/settings/system',
+    expect: [{ selector: 'main fieldset', count: 1 }],
+    opens: [
+      { click: '#settings-models-dir-box', then: '#settings-models-dir-control:enabled' },
+      { fill: '#settings-models-dir-control', value: 'D:\\link', then: '#settings-models-dir-save:not([aria-disabled])' },
+      { click: '#settings-models-dir-save', then: '#settings-models-dir-error' },
+      { wait: '#settings-models-dir-control:focus' },
+      { wait: '#settings-models-dir-error:has-text("quantized-gguf-collection-2026-12")' },
+    ],
+  },
+  {
+    name: 'settings-system-windows-no-read',
+    // 125 MW125.6 to .10: the refusal with its command, a press on Copy (the
+    // clipboard differs per browser: either outcome), and the row's geometry.
+    set: 'session=admin&settings=windows&settingsput=dirnoread',
+    hash: '#/settings/system',
+    probe: 'grant-command',
+    expect: [{ selector: 'main fieldset', count: 1 }],
+    opens: [
+      { click: '#settings-models-dir-box', then: '#settings-models-dir-control:enabled' },
+      { fill: '#settings-models-dir-control', value: 'D:\\shared-storage\\llama-models\\quantized-gguf-collection-2026-12', then: '#settings-models-dir-save:not([aria-disabled])' },
+      { click: '#settings-models-dir-save', then: '#settings-models-dir-grant' },
+      { click: 'fieldset button.ot-add', then: '#settings-models-dir-grant-status:not(:empty)' },
     ],
   },
   {
@@ -8902,43 +8944,29 @@ async function noticeSpacing(page) {
   })
 }
 
-/** 65 NS6d.3: the mono path of the Windows value breaks at its edge only. At 320 px, no line of it ends with a hyphen that has room for
- *  more than itself before the box's edge: a hyphen break with room is the
- *  line breaker's, not the edge's. Fragile by nature (the line breaker is
- *  browser-specific): the CSS pin is in Reflow.test.ts too. */
-async function pathBreaks(page, width) {
-  if (width !== 320) return []
+/** 125 MW125.10: the command is not cut and has no scroll box, shows the whole
+ *  text, and its Copy button stands inside the fieldset, centred on the first
+ *  line of the command. */
+async function grantCommand(page) {
   return page.evaluate(() => {
+    const code = document.querySelector('#settings-models-dir-grant')
+    const field = code && code.closest('fieldset')
+    const button = field && field.querySelector('button.ot-add')
+    if (!code || !button) return ['grant command: no command or Copy button (125 MW125.10)']
     const found = []
-    // The Windows value sits in the value list. A path in a sentence (the
-    // saved status, the refusal) keeps the browser's breaks: pathWhole checks it.
-    const paths = [...document.querySelectorAll('main dl.assets .mono')]
-    if (paths.length === 0) return ['path breaks: no span.mono path on the page (65 NS6d.3)']
-    for (const el of paths) {
-      const box = el.closest('dd, p')
-      const edge = box.getBoundingClientRect().right - parseFloat(getComputedStyle(box).paddingRight)
-      const lines = new Map()
-      const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
-      for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
-        for (let i = 0; i < node.data.length; i++) {
-          const range = document.createRange()
-          range.setStart(node, i)
-          range.setEnd(node, i + 1)
-          const rect = range.getClientRects()[0]
-          if (!rect || rect.width === 0) continue
-          const key = Math.round(rect.top)
-          const last = lines.get(key)
-          if (!last || rect.right >= last.rect.right) lines.set(key, { rect, ch: node.data[i] })
-        }
-      }
-      for (const { rect, ch } of lines.values()) {
-        const room = edge - rect.right
-        if (ch === '-' && room > rect.width)
-          found.push(
-            `path breaks: a line ends with "-" with ${room.toFixed(1)} px to the edge, wanted a break at the edge only (65 NS6d.3)`,
-          )
-      }
-    }
+    const want =
+      'icacls "D:\\shared-storage\\llama-models\\quantized-gguf-collection-2026-12" /grant "*S-1-5-80-0:(OI)(CI)RX"'
+    if (code.textContent !== want) found.push(`grant command: reads ${code.textContent} (125 MW125.6)`)
+    if (code.scrollWidth > code.clientWidth)
+      found.push(`grant command: scrollWidth ${code.scrollWidth} over clientWidth ${code.clientWidth} (125 MW125.10)`)
+    const b = button.getBoundingClientRect()
+    if (b.right > field.getBoundingClientRect().right + 0.5)
+      found.push('grant command: the Copy button leaves the fieldset (125 MW125.10)')
+    const range = document.createRange()
+    range.selectNodeContents(code)
+    const first = range.getClientRects()[0]
+    const off = Math.abs((b.top + b.bottom) / 2 - (first.top + first.bottom) / 2)
+    if (off > 1) found.push(`grant command: the Copy button is ${off.toFixed(1)} px off the first line's centre (125 MW125.10)`)
     return found
   })
 }
@@ -11337,7 +11365,7 @@ const PROBES = {
   'download-paint': downloadPaint,
   'held-geometry': heldGeometry,
   'notice-spacing': noticeSpacing,
-  'path-breaks': pathBreaks,
+  'grant-command': grantCommand,
   'path-whole': pathWhole,
   'nav-instance-line': navInstanceLine,
   'model-profiles-narrow': modelsListNarrow,

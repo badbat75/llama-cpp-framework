@@ -713,6 +713,8 @@ test('1a strings: en_US.json holds the English the brief gives (section 5.5)', (
     'model-profile-assets-read-only-ple',
     // Brief 112 (SA112.16): the refusal lists the profiles, one per value.
     'api-model-profile-file-shared-with',
+    // Brief 125 (MW125.12): Windows saves the models folder from the page.
+    'settings-models-dir-by-hand',
   ]
   expect(
     Object.keys(table).filter((key) => removed.includes(key)),

@@ -385,7 +385,7 @@ async fn interfaces(
 /// value the node uses when its file says nothing (brief 55 decision 3, NS4c.1):
 /// the pai-core constants the manager itself reads the rows from. A row the
 /// reply holds no keeps its shape, without the member.
-/// On Windows the models-dir row is readOnly: the manager refuses the save (brief 65 decision 6).
+/// On Windows the models-dir row carries `windows: true`, the page's texts there (brief 125).
 fn settings_json(reply: &pai_core::client::NodeSettingsReply, windows: bool) -> serde_json::Value {
     let mut doc = pai_core::client::node_settings_json(reply);
     let range = pai_core::node_config::DEFAULT_ENGINE_PORTS;
@@ -411,7 +411,7 @@ fn settings_json(reply: &pai_core::client::NodeSettingsReply, windows: bool) -> 
     }
     if windows {
         if let Some(row) = doc["settings"].get_mut("node.models-dir") {
-            row["readOnly"] = json!(true);
+            row["windows"] = json!(true);
         }
     }
     doc

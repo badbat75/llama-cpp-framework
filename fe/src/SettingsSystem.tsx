@@ -1,25 +1,20 @@
 // The System page of the Settings group (#/settings/system, fe/briefs/36-settings.md,
 // slice NS3b; fe/briefs/65-models-dir-save.md, slice NS6c): the node's models
 // folder (`node.models-dir`), from the same GET /api/settings the Network page
-// reads. On every OS but Windows the folder is the Network page's section
-// (SaveSection), saved on its own through PUT /api/settings/node.models-dir;
-// the section reports its unsaved changes and its sign-in dialog renews the
-// session (65 NS6c.3). On Windows the read's row carries `readOnly: true`
-// (65 decision 6) and the page is the read-only value of NS3b plus the
-// by-hand sentence, with no control.
-import { Fragment, useEffect, useState, type ReactNode } from 'react'
+// reads. The folder is the Network page's section (SaveSection), saved on its
+// own through PUT /api/settings/node.models-dir; the section reports its
+// unsaved changes and its sign-in dialog renews the session (65 NS6c.3). On
+// Windows the read's row carries `windows: true` (brief 125): the texts differ
+// and a refusal for the services' read access adds a command to copy.
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
+import { flushSync } from 'react-dom'
 import { call, isRecord } from './api.ts'
+import { Icon } from './Icon.tsx'
 import { useNames } from './names.ts'
 import { modelProfileHref } from './route.ts'
 import { useDirtyReport, useWarnOnLeave } from './SaveBar.tsx'
 import { SaveSection } from './SaveSection.tsx'
-import {
-  Notice,
-  Row,
-  settingIn,
-  SettingsPage,
-  type Setting,
-} from './Settings.tsx'
+import { settingIn, SettingsPage, type Setting } from './Settings.tsx'
 import type { Session, SignedOut } from './session.ts'
 import { t } from './strings.ts'
 
@@ -92,7 +87,13 @@ function outsideRowsIn(body: unknown): OutsideRow[] {
 /** The model profiles whose model file is outside the folder in use (brief
  * 123a): the list is read once, and nothing shows while it is read, when it
  * failed or when the folder is not known. */
-function OutsideLine({ folder }: { folder: string | null }) {
+function OutsideLine({
+  folder,
+  windows,
+}: {
+  folder: string | null
+  windows: boolean
+}) {
   const [rows, setRows] = useState<OutsideRow[]>([])
   const names = useNames()
   useEffect(() => {
@@ -108,9 +109,16 @@ function OutsideLine({ folder }: { folder: string | null }) {
     }
   }, [])
   if (folder === null) return null
-  const inside = `${folder.replace(/\/+$/, '')}/`
+  // Windows paths take either slash, in either case (125 MW125.11).
+  const plain = (s: string) =>
+    windows ? s.replace(/\//g, '\\').toLowerCase() : s
+  const inside = windows
+    ? `${plain(folder).replace(/\\+$/, '')}\\`
+    : `${folder.replace(/\/+$/, '')}/`
+  const full = (model: string) =>
+    windows ? /^[A-Za-z]:[\\/]/.test(model) : model.startsWith('/')
   const outside = rows.filter(
-    ({ model }) => model.startsWith('/') && !model.startsWith(inside),
+    ({ model }) => full(model) && !plain(model).startsWith(inside),
   )
   if (outside.length === 0) return null
   const path = <span className="mono">{folder}</span>
@@ -141,29 +149,102 @@ function OutsideLine({ folder }: { folder: string | null }) {
   )
 }
 
-/** The 422 refusal texts of the models folder save (65 NS6c.5): the refused
- * path is the value the user is replacing, so it reads the save's text and not
- * the file's; any other key shows api-other with the key. The no-access refusal
- * holds the refused folder in a `span.mono` (65 NS6d). */
-function modelsDirRefusal(key: string, args: string[]): ReactNode {
+/** The 422 refusal texts of the models folder save (65 NS6c.5, 125 MW125.5):
+ * the refused path is the value the user is replacing, so it reads the save's
+ * text and not the file's; any other key shows api-other with the key. The
+ * paths of the access, locality and link refusals are in a `span.mono`. */
+function modelsDirRefusal(
+  windows: boolean,
+  key: string,
+  args: string[],
+): ReactNode {
+  const paths = (template: string, mono: number[]) => (
+    <Filled template={template} args={args} mono={mono} />
+  )
   switch (key) {
     case 'node-models-dir-refused':
-      return t('settings-models-dir-invalid', ...args)
+      return windows
+        ? t('settings-models-dir-invalid-windows', ...args)
+        : t('settings-models-dir-invalid', ...args)
     case 'node-models-dir-missing':
-      return t('api-node-models-dir-missing', ...args)
+      return windows
+        ? t('api-node-models-dir-missing-windows', ...args)
+        : t('api-node-models-dir-missing', ...args)
     case 'node-models-dir-no-access':
-      return (
-        <Filled
-          template={t('api-node-models-dir-no-access', '{0}', '{1}')}
-          args={args}
-          mono={[0]}
-        />
-      )
-    case 'not-on-this-os':
-      return t('settings-models-dir-by-hand')
+      return paths(t('api-node-models-dir-no-access', '{0}', '{1}'), [0])
+    case 'node-models-dir-not-local':
+      return paths(t('api-node-models-dir-not-local', '{0}'), [0])
+    case 'node-models-dir-link':
+      return paths(t('api-node-models-dir-link', '{0}', '{1}'), [0, 1])
+    case 'node-models-dir-services-no-read':
+      return paths(t('api-node-models-dir-services-no-read', '{0}'), [0])
     default:
       return t('api-other', key)
   }
+}
+
+/** The command that gives the services read access to `folder`, with its Copy
+ * button (125 MW125.6 to MW125.8). */
+function GrantCommand({ folder }: { folder: string }) {
+  const [status, setStatus] = useState('')
+  const code = useRef<HTMLElement>(null)
+  const epoch = useRef(0)
+  // A backslash before the closing quote would escape it; a drive's root is
+  // written `X:\.`, as the manager's own text does.
+  const bare = folder.replace(/[\\/]+$/, '')
+  const quoted = /^[A-Za-z]:$/.test(bare) ? `"${bare}\\."` : `"${bare}"`
+  const command = t('settings-models-dir-grant-command', quoted)
+
+  /** "Copy a value" (fe/DESIGN.md 5.2): the clipboard, else the text selected.
+   * An answer that arrives after a later press sets nothing. */
+  const copy = () => {
+    const press = (epoch.current += 1)
+    flushSync(() => setStatus(''))
+    const done = (ok: boolean) => {
+      if (press !== epoch.current) return
+      if (ok) {
+        setStatus(t('page-copied'))
+        return
+      }
+      const el = code.current
+      if (el !== null) {
+        const range = document.createRange()
+        range.selectNodeContents(el)
+        const selection = window.getSelection()
+        selection?.removeAllRanges()
+        selection?.addRange(range)
+      }
+      setStatus(t('settings-models-dir-grant-selected'))
+    }
+    // With no clipboard the answer comes a turn later too, so the emptied
+    // status is there before it says so again.
+    const write =
+      navigator.clipboard?.writeText(command) ?? Promise.reject(new Error())
+    write.then(
+      () => done(true),
+      () => done(false),
+    )
+  }
+
+  return (
+    <>
+      {/* `intro` for the sheet's wrapping of a command (`.intro code`). */}
+      <div className="intro models-dir-grant">
+        <code id="settings-models-dir-grant" ref={code}>
+          {command}
+        </code>
+        <button type="button" className="ot-add" onClick={copy}>
+          <Icon name="copy" />
+          <span className="visually-hidden">
+            {t('settings-models-dir-grant-copy')}
+          </span>
+        </button>
+      </div>
+      <p role="status" id="settings-models-dir-grant-status">
+        {status}
+      </p>
+    </>
+  )
 }
 
 export default function SettingsSystem({
@@ -202,33 +283,43 @@ export default function SettingsSystem({
       check={systemIn}
       onSignedOut={onSignedOut}
     >
-      {(system) =>
-        system.modelsDir.readOnly === true ? (
-          <>
-            <h2>{t('settings-models-dir-title')}</h2>
-            <p className="intro">{t('settings-models-dir-intro')}</p>
-            <Row label={t('settings-folder')} setting={system.modelsDir} />
-            <Notice reason={system.modelsDir.reason} />
-            <p className="intro">{t('settings-models-dir-by-hand')}</p>
-          </>
-        ) : (
+      {(system) => {
+        const windows = system.modelsDir.windows === true
+        return (
           <SaveSection
             id="settings-models-dir"
             setting={system.modelsDir}
             title={t('settings-models-dir-title')}
-            intro={t('settings-models-dir-intro')}
+            intro={
+              windows
+                ? t('settings-models-dir-intro-windows')
+                : t('settings-models-dir-intro')
+            }
             label={t('settings-folder')}
             save={t('settings-models-dir-save')}
             name="node.models-dir"
-            note={t('settings-models-dir-note')}
+            note={
+              windows
+                ? t('settings-models-dir-note-windows')
+                : t('settings-models-dir-note')
+            }
             saved={(effective) => (
               <Filled
-                template={t('settings-models-dir-saved', '{0}')}
+                template={
+                  windows
+                    ? t('settings-models-dir-saved-windows', '{0}')
+                    : t('settings-models-dir-saved', '{0}')
+                }
                 args={[effective]}
                 mono={[0]}
               />
             )}
-            refusals={modelsDirRefusal}
+            refusals={(key, args) => modelsDirRefusal(windows, key, args)}
+            afterError={(key, args) =>
+              key === 'node-models-dir-services-no-read' ? (
+                <GrantCommand folder={args[0] ?? ''} />
+              ) : null
+            }
             busy409={{
               key: 'node-models-dir-busy',
               // A new tab: the typed folder is unsaved and the page stays
@@ -249,13 +340,15 @@ export default function SettingsSystem({
                 />
               ),
             }}
-            below={(effective) => <OutsideLine folder={effective} />}
+            below={(effective) => (
+              <OutsideLine folder={effective} windows={windows} />
+            )}
             onSignedOut={onSignedOut}
             onRenewed={renewed}
             onDirtyChange={setDirty}
           />
         )
-      }
+      }}
     </SettingsPage>
   )
 }

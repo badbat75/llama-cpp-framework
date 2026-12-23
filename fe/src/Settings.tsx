@@ -28,10 +28,9 @@ export type Setting = {
   /** The default the node uses when the file has no line (brief 55, NS4c.1),
    * null when the read carries none. */
   default: string | null
-  /** True when the setting cannot be changed from the web UI on this OS: the
-   * bff's `readOnly: true` on the `node.models-dir` row on Windows (brief 65,
-   * decision 6). Absent or false elsewhere. */
-  readOnly?: boolean
+  /** True on a Windows node: the bff's `windows: true` on the
+   * `node.models-dir` row (brief 125). Absent or false elsewhere. */
+  windows?: boolean
   /** The revision the read carried (brief 66, BL5s): a converted Bind row has
    * one and its `value` is null, so a save sends the revision as its
    * `expected` (LO5). Absent when the row carries none. */
@@ -43,7 +42,7 @@ const text = (v: unknown): string | null | undefined =>
 
 /** `v` read as a setting, null when it is not one. A `default` of another type
  * than a string, null or absent fails the read (55 NS4c.1), and so does a
- * `readOnly` that is neither a boolean nor absent (65 NS6c.1). A `revision` of
+ * `windows` that is neither a boolean nor absent (125 MW125.2). A `revision` of
  * another shape than a string reads as absent, as `bindFieldsOf` reads the
  * choice fields (brief 66, BL5s). */
 export function settingIn(v: unknown): Setting | null {
@@ -53,7 +52,7 @@ export function settingIn(v: unknown): Setting | null {
   const fallback = text(v.default)
   if (value === undefined || effective === undefined) return null
   if (fallback === undefined && v.default !== undefined) return null
-  if (v.readOnly !== undefined && typeof v.readOnly !== 'boolean') return null
+  if (v.windows !== undefined && typeof v.windows !== 'boolean') return null
   let reason: Setting['reason'] = null
   if (v.reason !== null) {
     const found = apiError(v.reason)
@@ -65,7 +64,7 @@ export function settingIn(v: unknown): Setting | null {
     effective,
     reason,
     default: fallback ?? null,
-    ...(v.readOnly === true ? { readOnly: true } : {}),
+    ...(v.windows === true ? { windows: true } : {}),
     ...(typeof v.revision === 'string' ? { revision: v.revision } : {}),
   }
 }

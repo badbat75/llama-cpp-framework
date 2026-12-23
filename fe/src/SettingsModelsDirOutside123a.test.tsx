@@ -41,7 +41,7 @@ afterEach(() => {
 })
 
 /** The settings body with the models folder in use. */
-function folder(effective: string | null, readOnly?: boolean) {
+function folder(effective: string | null) {
   return {
     ...SETTINGS,
     settings: {
@@ -51,7 +51,6 @@ function folder(effective: string | null, readOnly?: boolean) {
         effective,
         reason: null,
         default: '/var/lib/private-ai/models',
-        readOnly,
       },
     },
   }
@@ -232,12 +231,6 @@ test.each<[string, () => BffOptions]>([
     ).toBeTruthy()
   },
 )
-
-test('SL123.1: a read-only folder asks no profile list and shows no line', async () => {
-  const { reads } = await open({ settings: folder(DIR, true) })
-  expect(reads()).toBe(0)
-  expect(line()).toBeNull()
-})
 
 test('SL123.5 SL123.6: the busy alert links Model profiles to a new tab, focus and value kept, and the tab order ends Save folder, that link, the line links', async () => {
   const { main } = await open({

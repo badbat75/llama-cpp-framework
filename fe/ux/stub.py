@@ -418,9 +418,9 @@ STATE = {
     # default, 127.0.0.1:23601: value null), `webpinned` (brief 64 LO.10: the
     # same address written as an explicit line, value 127.0.0.1:23601), `webv6`
     # (brief 64 LO2b: the web UI on an IPv6 address, the moved panel's command
-    # then carries it). Brief 65
-    # decision 6: `windows` (the models folder read-only, the row carrying
-    # readOnly: true at C:\ProgramData\private-ai\models).
+    # then carries it). Brief
+    # 125: `windows` (a Windows node, the models-dir row carrying windows:
+    # true at C:\ProgramData\private-ai\models, saved from the page).
     "settings": "ok",
     # Brief 55 NS4c.12 (the states `settings-network-*` that save): PUT
     # /api/settings/{setting} as `ok` (the value stored: the next read answers
@@ -431,8 +431,10 @@ STATE = {
     # folder's), `down` (503); `none` serves no write. Brief 65 NS6c.12, the
     # models folder's own refusals: `dirmissing` (422 node-models-dir-missing),
     # `dirnoaccess` (422 node-models-dir-no-access with the sent value and
-    # private-ai), `dirbusy` (409 node-models-dir-busy) and `notos` (422
-    # not-on-this-os). Every /__set carrying it forgets the stored lines.
+    # private-ai), `dirbusy` (409 node-models-dir-busy), `dirlink`
+    # (422 node-models-dir-link with the sent value and a long real path, brief
+    # 125) and `dirnoread` (422 node-models-dir-services-no-read).
+    # Every /__set carrying it forgets the stored lines.
     # Brief 57 WA.12: `moved` (a PUT of web.listen answers
     # 200 with the new url and signs the session out: every later request is
     # 401, as the dying service's), `same` (204, nothing moved; the line sent
@@ -1766,9 +1768,8 @@ SETTINGS_REFUSED = {
         },
     },
 }
-# Brief 65 decision 6: Windows, where the models folder cannot be changed from
-# the web UI, so the read's row carries readOnly: true and the System page is
-# the read-only value plus the by-hand sentence (NS6c.9).
+# Brief 125 (MW125): a Windows node, whose models-dir row carries windows: true:
+# the folder is saved from the page like elsewhere, with its own texts.
 SETTINGS_WINDOWS = {
     **SETTINGS,
     "settings": {
@@ -1778,7 +1779,7 @@ SETTINGS_WINDOWS = {
             "effective": "C:\\ProgramData\\private-ai\\models",
             "reason": None,
             "default": "C:\\ProgramData\\private-ai\\models",
-            "readOnly": True,
+            "windows": True,
         },
     },
 }
@@ -3127,8 +3128,11 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.json(422, {"key": "node-models-dir-no-access", "args": [sent, "private-ai"], "field": "node.models-dir"})
             if mode == "dirbusy":
                 return self.json(409, {"key": "node-models-dir-busy", "args": []})
-            if mode == "notos":
-                return self.json(422, {"key": "not-on-this-os", "args": [], "field": "node.models-dir"})
+            # Brief 125: the Windows refusals the UX states read.
+            if mode == "dirlink":
+                return self.json(422, {"key": "node-models-dir-link", "args": [sent, "E:\\shared-storage\\llama-models\\quantized-gguf-collection-2026-12"], "field": "node.models-dir"})
+            if mode == "dirnoread":
+                return self.json(422, {"key": "node-models-dir-services-no-read", "args": [sent], "field": "node.models-dir"})
             # The clash (55 NS4c.9, 65 NS6c.7): the first write of a section that
             # changes elsewhere answers the 409 and stores the fresh value, later
             # ones store what was sent and answer 200.

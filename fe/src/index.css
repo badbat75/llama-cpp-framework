@@ -3794,6 +3794,27 @@ p + .ot-add {
   padding-inline-start: 1.5rem;
 }
 
+/* The models folder's command and its Copy button (brief 125, MW125.10): the
+   command wraps anywhere (`.intro code`) with its spaces kept, and its
+   padding puts the first line at the button's centre. */
+.models-dir-grant {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin: 0;
+  color: var(--text);
+}
+
+.models-dir-grant code {
+  min-width: 0;
+  padding-block: calc((2.5rem - 1lh) / 2);
+  white-space: pre-wrap;
+}
+
+.models-dir-grant > .ot-add {
+  margin-top: 0;
+}
+
 /* The two links of the gated line stand one under the other (33 E3.5). */
 .hf-gated {
   display: flex;

@@ -33,7 +33,6 @@ import {
   settled,
   startAt,
   type BffOptions,
-  type SettingRow,
   type SettingsBody,
 } from './test/bff.ts'
 
@@ -134,25 +133,8 @@ function ddOf(main: HTMLElement, term: string): HTMLElement {
   return row[1]
 }
 
-/** The System page's read-only view (brief 65 NS6c.9): the bff's readOnly row,
- * the folder under the h1 as a dl row, then the by-hand sentence. */
-const windowsRow = (row: Partial<SettingRow> = {}): SettingsBody =>
-  settingsWith({ 'node.models-dir': { readOnly: true, ...row } })
-
 const isMono = (el: Element): boolean =>
   el.classList.contains('mono') || el.querySelector('.mono') !== null
-
-/** No element of the page outside the nav can take the focus. */
-function nothingFocusable(main: HTMLElement) {
-  expect(
-    Array.from(
-      main.querySelectorAll('a, button, input, select, textarea, [tabindex]'),
-    )
-      .filter((el) => el.closest('nav') === null)
-      .filter((el) => el.tagName !== 'H1'),
-    'nothing on the page is focusable',
-  ).toEqual([])
-}
 
 /** `SETTINGS` without some settings and some top-level keys. */
 function without(ids: string[], top: string[] = []): unknown {
@@ -161,28 +143,6 @@ function without(ids: string[], top: string[] = []): unknown {
   const body: Record<string, unknown> = { ...SETTINGS, settings }
   for (const key of top) delete body[key]
   return body
-}
-
-const TRIANGLE_ALERT_MARK = 'M12 9v4'
-
-/** The Notice after `prev`: a p.notice with the triangle-alert icon, no role. */
-function noticeAfter(prev: Element, text: string) {
-  const notice = prev.nextElementSibling as HTMLElement | null
-  expect(notice, 'something follows').not.toBeNull()
-  expect(notice!.classList.contains('notice'), 'a .notice').toBe(true)
-  expect(notice!.getAttribute('role'), 'no alert: nobody acted').toBeNull()
-  expect(
-    notice!.querySelector('[role]'),
-    'nothing inside has a role',
-  ).toBeNull()
-  const icon = notice!.querySelector('svg.icon')
-  expect(icon, 'its icon').not.toBeNull()
-  expect(icon!.getAttribute('aria-hidden')).toBe('true')
-  expect(
-    icon!.querySelector(`path[d="${TRIANGLE_ALERT_MARK}"]`),
-    'the triangle-alert icon',
-  ).not.toBeNull()
-  expect(notice!.textContent?.trim()).toBe(text)
 }
 
 // ── NS3b.1: the nav ─────────────────────────────────────────────────────
@@ -592,125 +552,6 @@ test.each(PAGES)(
     )
   },
 )
-
-// ── NS3b.4: System loaded ───────────────────────────────────────────────
-
-test('36 NS3b.4: under the h1 one h2 Models folder, a p.intro, a dl.assets with one row Folder; the default path in .mono with (default) in a span.muted after a space; nothing focusable', async () => {
-  const { main } = await loadedBody(windowsRow())
-  const h1 = h1Of(main)
-  expect(h1.textContent?.trim()).toBe(en('settings-system-title'))
-  const rest = after(h1)
-  expect(
-    rest.map((e) => e.tagName),
-    'h2, p, dl, the by-hand p (65 NS6c.9)',
-  ).toEqual(['H2', 'P', 'DL', 'P'])
-  expect(rest[0]!.textContent?.trim()).toBe(en('settings-models-dir-title'))
-  expect(rest[1]!.classList.contains('intro'), 'a p.intro').toBe(true)
-  expect(rest[1]!.textContent?.trim()).toBe(en('settings-models-dir-intro'))
-  expect(rest[2]!.classList.contains('assets'), 'dl.assets').toBe(true)
-  const rows = rowsOf(rest[2]!)
-  expect(
-    rows.map(([t]) => t),
-    'one row',
-  ).toEqual([en('settings-folder')])
-  const dd = rows[0]![1]
-  expect(dd.tagName).toBe('DD')
-  expect(dd.textContent, 'the path, a space, the mark').toBe(
-    `/var/lib/private-ai/models ${en('settings-default')}`,
-  )
-  const mono = dd.querySelector('.mono')
-  expect(mono?.textContent, 'the path in .mono').toBe(
-    '/var/lib/private-ai/models',
-  )
-  const mark = dd.querySelector('span.muted')
-  expect(mark?.textContent).toBe(en('settings-default'))
-  expect(mark!.closest('.mono'), 'the mark in the body font').toBeNull()
-  expect(main.querySelectorAll('h2').length, 'one h2').toBe(1)
-  nothingFocusable(main)
-})
-
-test('36 NS3b.4: a file value shows the path in .mono with no (default)', async () => {
-  const { main } = await loadedBody(
-    windowsRow({ value: '/srv/models', effective: '/srv/models' }),
-  )
-  const dd = ddOf(main, en('settings-folder'))
-  expect(dd.textContent?.trim()).toBe('/srv/models')
-  expect(isMono(dd), '.mono').toBe(true)
-  expect(dd.querySelector('.muted'), 'no (default)').toBeNull()
-})
-
-test('36 NS3b.4: effective null shows the muted Unknown, never a blank dd', async () => {
-  const { main } = await loadedBody(
-    windowsRow({ value: null, effective: null }),
-  )
-  const dd = ddOf(main, en('settings-folder'))
-  expect(dd.textContent?.trim()).toBe(en('about-version-unknown'))
-  expect(
-    dd.classList.contains('muted') || dd.querySelector('.muted') !== null,
-    'muted',
-  ).toBe(true)
-})
-
-test('36 NS3b.4: no loopback note on the System page, whatever the path', async () => {
-  const { main } = await loadedBody(
-    windowsRow({
-      value: '127.0.0.1:23600',
-      effective: '127.0.0.1:23600',
-    }),
-  )
-  expect(main.textContent).not.toContain(en('instance-address-local'))
-  expect(
-    main.querySelector('dl')!.nextElementSibling?.textContent?.trim(),
-    'only the by-hand sentence after',
-  ).toBe(en('settings-models-dir-by-hand'))
-})
-
-// ── NS3b.5: System, a refused folder ────────────────────────────────────
-
-test('36 NS3b.5: a refused folder ("models") shows the effective path with no (default) and the Notice api-node-models-dir-refused as the dl\'s next sibling', async () => {
-  const { main } = await loadedBody(
-    windowsRow({
-      value: 'models',
-      effective: '/var/lib/private-ai/models',
-      reason: { key: 'node-models-dir-refused', args: ['models'] },
-    }),
-  )
-  const dd = ddOf(main, en('settings-folder'))
-  expect(dd.textContent?.trim()).toBe('/var/lib/private-ai/models')
-  expect(dd.textContent, 'no (default)').not.toContain(en('settings-default'))
-  noticeAfter(
-    main.querySelector('dl')!,
-    en('api-node-models-dir-refused', 'models'),
-  )
-  expect(main.textContent).toContain(
-    'ModelsDir in the [Node] section of manager.ini reads "models",',
-  )
-  expect(main.querySelectorAll('.notice').length, 'one notice').toBe(1)
-})
-
-test('36 NS3b.5: node-file-unreadable [manager.ini] shows Unknown and api-node-file-unreadable', async () => {
-  const { main } = await loadedBody(
-    windowsRow({
-      value: null,
-      effective: null,
-      reason: { key: 'node-file-unreadable', args: ['manager.ini'] },
-    }),
-  )
-  expect(ddOf(main, en('settings-folder')).textContent?.trim()).toBe(
-    en('about-version-unknown'),
-  )
-  noticeAfter(
-    main.querySelector('dl')!,
-    en('api-node-file-unreadable', 'manager.ini'),
-  )
-})
-
-test('36 NS3b.5: a reason key the page does not know shows api-other filled with the key', async () => {
-  const { main } = await loadedBody(
-    windowsRow({ reason: { key: 'something-new', args: ['x'] } }),
-  )
-  noticeAfter(main.querySelector('dl')!, en('api-other', 'something-new'))
-})
 
 // ── NS3b.6: Gateway loaded ──────────────────────────────────────────────
 
