@@ -1553,3 +1553,68 @@ fn s10d_the_windows_tests_of_strata_s_launch_run_in_the_workflow() {
         assert!(line.split_whitespace().any(|w| w == "s10d"), "{line}");
     }
 }
+
+const STRATA_SCRIPT: &str = "installer/ci/strata_instance.ps1";
+const STRATA_FAKE: &str = "installer/ci/strata_fake_server.py";
+
+/// S10e: the installed products drive a Strata instance, on the Terminal S10a pinned, before
+/// anything is uninstalled and before the repair that leaves llama.cpp's record and pool apart.
+#[test]
+fn s10e_the_workflow_runs_a_strata_instance_on_the_pinned_terminal() {
+    let text = workflow();
+    let install = after(&text, 0, "xtask -- install", "xtask install");
+    let at = after(&text, install, STRATA_SCRIPT, "the Strata instance script");
+    after(
+        &text,
+        at,
+        "ci-repair-llama.cpp-pair.log",
+        "the second engine repair",
+    );
+    let open = text[..at].rfind("\n      - ").unwrap_or(0);
+    let close = text[at..].find("\n      - ").map_or(text.len(), |i| at + i);
+    let step = &text[open..close];
+    let contract = read(".github/workflows/strata-windows-contract.yml");
+    for key in ["URL: https://", "SHA256: "] {
+        let pin = contract
+            .lines()
+            .map(str::trim)
+            .find(|l| l.starts_with(key))
+            .unwrap_or_else(|| panic!("the contract workflow has no {key}"));
+        assert!(step.contains(pin), "the step lacks `{pin}`");
+    }
+    for needle in ["timeout-minutes:", "Get-FileHash", "$LASTEXITCODE"] {
+        assert!(step.contains(needle), "the Strata step lacks `{needle}`");
+    }
+}
+
+/// S10e: what the script must keep asking of the product, and that it takes its record and tree
+/// away however it ends.
+#[test]
+fn s10e_the_strata_script_drives_the_whole_life_and_cleans_up() {
+    let script = read(STRATA_SCRIPT);
+    let code = code_lines(&script).join("\n");
+    for needle in [
+        "CreateServerProfileNamed",
+        "backend cuda is not installed",
+        "CreateModelProfileInEngine",
+        "CreateInstance",
+        "'control', 'start'",
+        r"NT SERVICE\strata_",
+        "/health",
+        "api/logs/instance/",
+        "'control', 'restart'",
+        "'control', 'stop'",
+        "RemoveInstance",
+        "llama.cpp_",
+    ] {
+        assert!(code.contains(needle), "the script lacks `{needle}`");
+    }
+    let cleanup = &code[code.rfind("finally {").expect("a finally block")..];
+    for needle in [r"HKLM:\Software\strata", "$tree", "Remove-LocalUser"] {
+        assert!(cleanup.contains(needle), "the cleanup lacks `{needle}`");
+    }
+    let fake = read(STRATA_FAKE);
+    for needle in ["--owner-fd", "STRATA_OWNER_ATTEST_KEY", "/health"] {
+        assert!(fake.contains(needle), "the fake server lacks `{needle}`");
+    }
+}

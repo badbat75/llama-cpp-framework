@@ -1,0 +1,298 @@
+# A Strata instance from nothing to nothing through the installed framework (ARCHITECTURE.md,
+# "Strata as the second engine", section (12), slice S10e; PLAN.md step 38). No engine, no model,
+# no GPU: the tree is the pinned Terminal's private Python with strata_fake_server.py as its server.
+# `pai` does what it has a command for; pipe_call.py sends the manager the verbs it has none for.
+# One PASS or FAIL line per expectation; exit 1 when one fails, after cleaning up.
+#
+#   strata_instance.ps1 -Terminal <the extracted Terminal zip> -Logs <folder for the call logs>
+param(
+  [Parameter(Mandatory)][string]$Terminal,
+  [Parameter(Mandatory)][string]$Logs
+)
+$ErrorActionPreference = 'Stop'
+
+$script:failed = @()
+function Expect([string]$Name, [bool]$Ok, [string]$Detail, [switch]$Fatal) {
+  Write-Host "$(if ($Ok) { 'PASS' } else { 'FAIL' }) ${Name}: $Detail"
+  if (-not $Ok) {
+    $script:failed += $Name
+    if ($Fatal) { throw "cannot go on after: $Name" }
+  }
+}
+
+# Polls $Probe until it answers something true or $Seconds pass; its last answer.
+function Wait-For([scriptblock]$Probe, [int]$Seconds) {
+  $until = (Get-Date).AddSeconds($Seconds)
+  do {
+    $answer = try { & $Probe } catch { $null }
+    if ($answer) { return $answer }
+    Start-Sleep -Milliseconds 500
+  } while ((Get-Date) -lt $until)
+  return $answer
+}
+
+$tree = "$env:ProgramFiles\strata ci"
+$work = "$env:ProgramData\ci-strata"
+$data = "$env:ProgramData\private-ai\strata"
+$key = 'HKLM:\Software\strata'
+$user = 'ci-strata-user'
+$probe = 'ci-strata-probe'
+$id = $null
+$cred = $null
+$made = $false
+$python = "$tree\hip\terminal\current\python\python.exe"
+
+# A program run as the CI user (a fresh logon, so the manager reads the group pai from its token),
+# bounded: its exit code and what it printed.
+function Invoke-AsUser([string]$Exe, [string[]]$Arguments, [int]$Seconds = 120) {
+  $out = "$Logs\ci-strata-call.log"
+  $err = "$Logs\ci-strata-call-err.log"
+  $p = Start-Process $Exe -Credential $cred -WorkingDirectory "$env:SystemRoot\System32" -PassThru -WindowStyle Hidden -ArgumentList $Arguments -RedirectStandardOutput $out -RedirectStandardError $err
+  $null = $p.Handle
+  if (-not $p.WaitForExit($Seconds * 1000)) {
+    $p.Kill($true)
+    throw "$Exe $Arguments did not end in $Seconds s"
+  }
+  @{ Code = $p.ExitCode; Out = "$(Get-Content -LiteralPath $out -Raw)"; Err = "$(Get-Content -LiteralPath $err -Raw)" }
+}
+
+# One request on the manager's pipe, as the CI user: the reply, with `ok` or `error`.
+function Invoke-Manager([hashtable]$Request) {
+  $text = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes(($Request | ConvertTo-Json -Compress -Depth 5)))
+  $r = Invoke-AsUser $python '-I', '-B', "`"$work\pipe_call.py`"", $text
+  if ($r.Code -ne 0) { throw "$($Request.method): the pipe call exited $($r.Code): $($r.Err)" }
+  $r.Out | ConvertFrom-Json
+}
+
+# A request that must be accepted: its value.
+function Get-Accepted([string]$Name, [hashtable]$Request) {
+  $reply = Invoke-Manager $Request
+  $ok = $reply.PSObject.Properties.Name -contains 'ok'
+  Expect $Name $ok "$($Request.method) answered $($reply | ConvertTo-Json -Compress -Depth 5)" -Fatal
+  $reply.ok
+}
+
+# A request that must be refused, the refusal holding $Text.
+function Assert-Refused([string]$Name, [hashtable]$Request, [string]$Text) {
+  $reply = Invoke-Manager $Request
+  Expect $Name ("$($reply.error.message)".Contains($Text)) "$($Request.method) answered $($reply | ConvertTo-Json -Compress -Depth 5), expected a refusal holding '$Text'"
+}
+
+function Invoke-Pai([string]$Name, [string[]]$Arguments) {
+  $r = Invoke-AsUser $pai $Arguments
+  Expect $Name ($r.Code -eq 0) "pai $Arguments exited $($r.Code): $($r.Out.Trim()) $($r.Err.Trim())" -Fatal
+  $r.Out
+}
+
+function Get-State { (Invoke-Manager @{ method = 'Status'; id = $id }).ok }
+function Get-StrataService { Get-CimInstance Win32_Service -Filter "Name='strata_$id'" }
+function Get-Health { Invoke-RestMethod "http://127.0.0.1:$port/health" -TimeoutSec 5 -NoProxy }
+function Get-TreeProcesses {
+  @(Get-CimInstance Win32_Process | Where-Object { "$($_.ExecutablePath)".StartsWith("$tree\", [StringComparison]::OrdinalIgnoreCase) })
+}
+function Test-PortRefused {
+  $client = [Net.Sockets.TcpClient]::new()
+  try { -not $client.ConnectAsync('127.0.0.1', $port).Wait(5000) } catch { $true } finally { $client.Dispose() }
+}
+function Get-LlamaServices {
+  @(Get-CimInstance Win32_Service | Where-Object { $_.Name -like 'llama.cpp_*' } | Sort-Object Name |
+      ForEach-Object { "$($_.Name)|$($_.StartMode)|$($_.StartName)|$($_.PathName)" }) -join "`n"
+}
+function Read-Shared([string]$Path) {
+  $stream = [IO.FileStream]::new($Path, 'Open', 'Read', 'ReadWrite,Delete')
+  try { [IO.StreamReader]::new($stream).ReadToEnd() } finally { $stream.Dispose() }
+}
+
+try {
+  Expect 'no earlier Strata on the runner' (-not (Test-Path $key) -and -not (Test-Path $tree) -and -not (Test-Path $data)) "$key, $tree, $data" -Fatal
+  $pai = Join-Path (Get-ItemProperty 'HKLM:\Software\private-ai').InstallDir 'bin\pai.exe'
+  $llama = Get-LlamaServices
+  Expect 'llama.cpp has an instance service to compare' ([bool]$llama) "$llama" -Fatal
+  $made = $true
+
+  # The CI user, a member of pai, and what it runs: a tree only administrators write.
+  $secret = 'Aa1!' + [guid]::NewGuid().ToString('N')
+  New-LocalUser -Name $user -Password (ConvertTo-SecureString $secret -AsPlainText -Force) | Out-Null
+  Add-LocalGroupMember -Group pai -Member $user
+  $cred = [Management.Automation.PSCredential]::new($user, (ConvertTo-SecureString $secret -AsPlainText -Force))
+  $current = "$tree\hip\terminal\current"
+  New-Item -ItemType Directory -Force $current, "$tree\hip\engine", "$tree\share\versions", $work, $Logs | Out-Null
+  Copy-Item -Recurse -Force "$Terminal\*" $current
+  Remove-Item -Recurse -Force "$current\serve"
+  New-Item -ItemType Directory "$current\serve" | Out-Null
+  Set-Content "$current\serve\__init__.py" '' -NoNewline
+  Copy-Item "$PSScriptRoot\strata_fake_server.py" "$current\serve\server.py"
+  Copy-Item "$PSScriptRoot\pipe_call.py" "$work\pipe_call.py"
+  Set-Content "$tree\hip\engine\strata.exe" 'not an engine' -NoNewline
+  Set-Content "$tree\hip\engine\BUILD.json" '{"lib_dirs": ["rocm/bin"]}' -NoNewline
+  Set-Content "$tree\share\versions\strata" '0.0.0-ci'
+  Set-Content "$tree\share\versions\strata-hip" '0.0.0-ci'
+  Expect 'the tree has its Python' (Test-Path -LiteralPath $python) $python -Fatal
+
+  # Without the record the node has no Strata.
+  Assert-Refused 'no record, no Strata' @{ method = 'CreateServerProfileNamed'; engine = 'strata'; name = 'ci-none'; from = '' } 'strata'
+
+  New-Item -Path $key | Out-Null
+  New-ItemProperty -Path $key -Name InstallDir -Value $tree -PropertyType String | Out-Null
+  Restart-Service private-ai-manager -Force
+  (Get-Service private-ai-manager).WaitForStatus('Running', '00:00:30')
+  Start-Service private-ai-bff
+  (Get-Service private-ai-bff).WaitForStatus('Running', '00:00:30')
+  $folders = Wait-For { (Test-Path "$data\config") -and (Test-Path "$data\logs") -and (Test-Path "$data\state") } 30
+  Expect 'the manager makes Strata''s folders' ([bool]$folders) "$data\{config,logs,state}" -Fatal
+
+  # Server profile, model profile, instance profile, instance: the installed backend is hip alone.
+  $server = Get-Accepted 'server profile created' @{ method = 'CreateServerProfileNamed'; engine = 'strata'; name = 'ci-strata'; from = '' }
+  $serverFile = "strata/server@$server.ini"
+  Assert-Refused 'a backend that is not installed is refused' @{ method = 'WriteFile'; name = $serverFile; contents = "[Server]`nName = ci-strata`nBackend = cuda`n"; keep_api_key = $false } 'backend cuda is not installed'
+  $null = Get-Accepted 'the installed backend is seen' @{ method = 'WriteFile'; name = $serverFile; contents = "[Server]`nName = ci-strata`nBackend = hip`nShutdownTimeout = 20`n"; keep_api_key = $false }
+  $models = "$env:ProgramData\private-ai\models"
+  $modelProfile = Get-Accepted 'model profile created' @{ method = 'CreateModelProfileInEngine'; engine = 'strata'; name = 'ci-mock'; from = ''; values = @{ pack = "$models\ci-strata\pack"; native = "$models\ci-strata\native.gguf" } }
+  $instanceProfile = Get-Accepted 'instance profile created' @{ method = 'CreateInstanceProfileNamed'; name = 'ci-strata'; server_profile = $server; from = '' }
+  $null = Get-Accepted 'the instance profile takes the model' @{ method = 'AddInstanceProfileShadow'; profile = $instanceProfile; original = $modelProfile; name = 'ci-mock'; from_profile = ''; from_entry = '' }
+  $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
+  $listener.Start()
+  $port = $listener.LocalEndpoint.Port
+  $listener.Stop()
+  $created = Get-Accepted 'instance created' @{ method = 'CreateInstance'; engine = 'strata'; instance_profile = $instanceProfile; label = 'ci-strata'; hostname = ''; port = $port }
+  $id = $created.id
+  Expect 'the instance has an id and the port asked' ($id -match '^[0-9a-f]{8}$' -and $created.port -eq $port) "id '$id', port $($created.port)" -Fatal
+  $list = Invoke-Pai 'pai lists the instances' 'instance', 'list'
+  Expect 'pai shows the Strata instance' ($list.Contains($id)) $list.Trim()
+
+  # Start: its service, its account, /health.
+  $null = Invoke-Pai 'pai starts it' 'control', 'start', '--instance', $id
+  $health = Wait-For { Get-Health } 90
+  Expect '/health answers' ($health.loaded -eq $true -and $health.model -eq 'ci-mock') "port $port answered $($health | ConvertTo-Json -Compress)" -Fatal
+  $service = Get-StrataService
+  Expect 'the service runs under its virtual account' ($service.State -eq 'Running' -and $service.StartName -eq "NT SERVICE\strata_$id") "strata_$id is $($service.State) as '$($service.StartName)'"
+  Expect 'the service is run-instance strata' ($service.PathName.EndsWith("run-instance strata $id")) $service.PathName
+  $child = Get-CimInstance Win32_Process -Filter "ProcessId=$($health.pid)"
+  $owner = Invoke-CimMethod -InputObject $child -MethodName GetOwner
+  Expect 'the server is the service''s child, as its account' ($child.ParentProcessId -eq $service.ProcessId -and $owner.User -eq "strata_$id") "parent $($child.ParentProcessId) (service $($service.ProcessId)), owner $($owner.Domain)\$($owner.User)"
+  Expect 'the manager says active' ((Get-State) -eq 'active') 'Status'
+
+  # What the launch wrote in the instance's own folder.
+  $state = "$data\state\$id"
+  $run = Get-Content -LiteralPath "$state\run@$id.json" -Raw | ConvertFrom-Json
+  Expect 'the render names the tree''s engine' ($run.exe -eq "$tree\hip\engine\strata.exe") "exe '$($run.exe)'"
+  Expect 'the render''s cwd has no extended prefix' ($run.cwd -eq $current) "cwd '$($run.cwd)'"
+  Expect 'the render takes lib_dirs from BUILD.json' ("$($run.lib_dirs)" -match 'hip[\\/]engine[\\/]rocm[\\/]bin$') "lib_dirs '$($run.lib_dirs)'"
+
+  # The folder is the instance's alone.
+  $acl = Get-Acl -LiteralPath $state
+  $who = @($acl.Access | ForEach-Object { $_.IdentityReference.Value } | Sort-Object -Unique)
+  $wanted = @('BUILTIN\Administrators', 'NT AUTHORITY\SYSTEM', "NT SERVICE\strata_$id") | Sort-Object
+  Expect 'state\<id> is protected and names three accounts' ($acl.AreAccessRulesProtected -and ($who -join ';') -eq ($wanted -join ';')) "protected $($acl.AreAccessRulesProtected): $($who -join ', ')"
+  New-Item -ItemType Directory -Force "$work\probe" | Out-Null
+  icacls "$work\probe" /grant '*S-1-1-0:(OI)(CI)M' | Out-Null
+  if ($LASTEXITCODE -ne 0) { throw "icacls exited $LASTEXITCODE on $work\probe" }
+  # Another service account reads config\ (the control: the probe can read at all), not state\<id>.
+  Set-Content "$work\probe\probe.cmd" @(
+    "@type `"$data\config\instances.ini`" >nul 2>&1 && (echo read>`"$work\probe\config.txt`") || (echo denied>`"$work\probe\config.txt`")"
+    "@type `"$state\run@$id.json`" >nul 2>&1 && (echo read>`"$work\probe\state.txt`") || (echo denied>`"$work\probe\state.txt`")"
+  )
+  sc.exe create $probe binPath= "$env:SystemRoot\System32\cmd.exe /c $work\probe\probe.cmd" obj= "NT SERVICE\$probe" start= demand | Write-Host
+  if ($LASTEXITCODE -ne 0) { throw "sc create $probe exited $LASTEXITCODE" }
+  # cmd.exe is no service: the start reports an error after the script has run.
+  $p = Start-Process sc.exe -PassThru -WindowStyle Hidden -ArgumentList 'start', $probe
+  if (-not $p.WaitForExit(60000)) { $p.Kill() }
+  $null = Wait-For { Test-Path "$work\probe\state.txt" } 30
+  $config = "$(Get-Content "$work\probe\config.txt" -ErrorAction SilentlyContinue)".Trim()
+  $other = "$(Get-Content "$work\probe\state.txt" -ErrorAction SilentlyContinue)".Trim()
+  Expect 'a second service account cannot read state\<id>' ($config -eq 'read' -and $other -eq 'denied') "config\instances.ini '$config', state\$id\run@$id.json '$other'"
+
+  # The log, through the web service, signed in as the pai member.
+  $login = @{ username = $user; password = $secret } | ConvertTo-Json -Compress
+  $signed = Invoke-WebRequest 'http://127.0.0.1:23601/api/session' -Method Post -ContentType 'application/json' -Body $login -SessionVariable web -SkipHttpErrorCheck -NoProxy -TimeoutSec 60
+  Expect 'the pai member signs in to the web UI' ($signed.StatusCode -eq 200) "$($signed.StatusCode) $($signed.Content)"
+  if ($signed.StatusCode -eq 200) {
+    $screen = Wait-For {
+      $r = Invoke-WebRequest "http://127.0.0.1:23601/api/logs/instance/$id" -WebSession $web -SkipHttpErrorCheck -NoProxy -TimeoutSec 30
+      if ($r.Content.Contains('[ci-fake] serving on')) { $r }
+    } 30
+    Expect 'the web UI shows the instance''s log' ([bool]$screen) "$($screen.StatusCode) $($screen.Content)"
+  }
+  $log = "$data\logs\strata@$id.log"
+  $text = Read-Shared $log
+  Expect 'the server got the launch''s arguments' ($text.Contains('--engine strata') -and $text.Contains('--owner-fd 0') -and $text.Contains('arguments it does not know: []')) (($text -split "`n" | Select-String 'ci-fake') -join ' / ')
+  Expect 'its home is in the instance''s folder' (Test-Path "$state\home\ci-fake.txt") "$state\home\ci-fake.txt"
+
+  # A manager restart keeps both engines' services and the running instance.
+  Restart-Service private-ai-manager -Force
+  (Get-Service private-ai-manager).WaitForStatus('Running', '00:00:30')
+  Start-Service private-ai-bff
+  $after = Wait-For { if ((Get-State) -eq 'active') { Get-Health } } 30
+  Expect 'a manager restart keeps the instance running' ($after.pid -eq $health.pid) "server pid $($health.pid) before, $($after.pid) after"
+  Expect 'a manager restart keeps llama.cpp''s services' ((Get-LlamaServices) -eq $llama) (Get-LlamaServices)
+
+  # Restart: a new server, the old one's clean stop in the previous log.
+  $null = Invoke-Pai 'pai restarts it' 'control', 'restart', '--instance', $id
+  $new = Wait-For { $h = Get-Health; if ($h.pid -ne $health.pid) { $h } } 120
+  Expect 'the restart brings a new server' ([bool]$new) "server pid $($health.pid) before, $($new.pid) after" -Fatal
+  $previous = "$data\logs\strata@$id.previous.log"
+  $text = Read-Shared $previous
+  Expect 'the restart stopped the old server cleanly' ($text.Contains("the owner's pipe closed") -and $text.Contains('[strata] stopped')) $previous
+
+  # Stop: on the pipe, nothing left.
+  $asked = Get-Date
+  $null = Invoke-Pai 'pai stops it' 'control', 'stop', '--instance', $id
+  $stopped = Wait-For { (Get-StrataService).State -eq 'Stopped' } 90
+  $seconds = [int]((Get-Date) - $asked).TotalSeconds
+  $service = Get-StrataService
+  Expect 'the service stops with exit code 0' ($stopped -and $service.ExitCode -eq 0) "$($service.State) after $seconds s, exit code $($service.ExitCode), specific $($service.ServiceSpecificExitCode)"
+  $text = Read-Shared $log
+  Expect 'the stop was the closed pipe' ($text.Contains("the owner's pipe closed") -and $text.Contains('[strata] stopped')) $log
+  $left = Get-TreeProcesses
+  Expect 'no process left' ($left.Count -eq 0) "$(($left | ForEach-Object { "$($_.Name) ($($_.ProcessId))" }) -join ', ')"
+  Expect 'the port is free' (Test-PortRefused) "port $port"
+  $now = Get-State
+  Expect 'the manager says inactive' ($now -eq 'inactive') "Status '$now'"
+
+  # Remove: the service and the state go.
+  $null = Get-Accepted 'instance removed' @{ method = 'RemoveInstance'; instance = $id }
+  $gone = Wait-For { -not (Get-Service "strata_$id" -ErrorAction SilentlyContinue) } 30
+  Expect 'the service is gone' ([bool]$gone) "strata_$id"
+  Expect 'the state is gone' (-not (Test-Path -LiteralPath $state)) $state
+  $list = Invoke-Pai 'pai lists the instances after' 'instance', 'list'
+  Expect 'the record no longer names it' (-not $list.Contains($id)) $list.Trim()
+  Expect 'llama.cpp''s services are untouched' ((Get-LlamaServices) -eq $llama) (Get-LlamaServices)
+} catch {
+  $script:failed += 'the script'
+  Write-Host "FAIL the script: $_ ($($_.InvocationInfo.PositionMessage))"
+} finally {
+  # Diagnostics first, while the files are there; then the machine as it was.
+  $ErrorActionPreference = 'Continue'
+  if ($script:failed.Count) {
+    foreach ($file in @(Get-ChildItem "$data\logs", "$env:ProgramData\private-ai\logs" -File -ErrorAction SilentlyContinue)) {
+      Write-Host "--- $($file.FullName) (last 60 lines)"
+      Get-Content -LiteralPath $file.FullName -Tail 60 -ErrorAction Continue
+    }
+    Write-Host '--- the service manager''s events'
+    Get-WinEvent -FilterHashtable @{ LogName = 'System'; ProviderName = 'Service Control Manager' } -MaxEvents 30 -ErrorAction SilentlyContinue |
+      Format-List TimeCreated, Id, Message
+    Write-Host '--- services'
+    Get-Service 'strata_*', 'llama.cpp_*', 'private-ai-*' -ErrorAction SilentlyContinue | Format-Table Name, Status, StartType -AutoSize
+  }
+  if ($made) {
+    if (Get-Service $probe -ErrorAction SilentlyContinue) { sc.exe delete $probe | Write-Host }
+    foreach ($service in @(Get-Service 'strata_*' -ErrorAction SilentlyContinue)) {
+      Stop-Service $service.Name -Force -ErrorAction Continue
+      sc.exe delete $service.Name | Write-Host
+    }
+    Remove-Item -Recurse -Force -LiteralPath 'HKLM:\Software\strata' -ErrorAction SilentlyContinue
+    foreach ($process in Get-TreeProcesses) { Stop-Process -Id $process.ProcessId -Force -ErrorAction Continue }
+    Remove-Item -Recurse -Force -LiteralPath $tree, $data, $work -ErrorAction Continue
+    Remove-LocalUser -Name $user -ErrorAction SilentlyContinue
+    Restart-Service private-ai-manager -Force
+    Start-Service private-ai-bff
+  }
+}
+if (-not $script:failed.Count) {
+  Expect 'the tree and the record are gone' (-not (Test-Path $key) -and -not (Test-Path $tree) -and -not (Test-Path $data)) "$key, $tree, $data"
+}
+if ($script:failed.Count) {
+  Write-Host "$($script:failed.Count) expectation(s) not met: $($script:failed -join '; ')"
+  exit 1
+}
+exit 0

@@ -4,8 +4,9 @@
 # steps of the installer test plan (installer/AGENTS.md): the framework alone
 # refused, both installed, their folders, services and web service checked, a
 # repair of each, a model profile deleted with its files (CM9w, after the delete
-# by handle's own tests on NTFS), a second repair of the engine with the instance
-# record standing (the IP8 pair rule), a silent uninstall of both and what is left.
+# by handle's own tests on NTFS), a Strata instance through its life with a fake
+# server (S10e, installer/ci/strata_instance.ps1), a second repair of the engine
+# with the instance record standing (the IP8 pair rule), a silent uninstall of both and what is left.
 # The MSIs and every msiexec log are uploaded, pass or fail. Pinned as text by
 # xtask/src/ci_windows.rs.
 #
@@ -635,6 +636,23 @@ jobs:
           if (-not (Test-Path -LiteralPath "$outside\ci.gguf")) { throw 'the delete took the file outside the junction' }
           cmd /c rmdir $link
           Remove-Item -Recurse -Force -LiteralPath $outside
+
+      - name: A Strata instance through the installed framework (S10e)
+        timeout-minutes: 20
+        env:
+          # The Terminal the S10a contract workflow pins: only its private Python is used here.
+          URL: https://github.com/Niko1221/Strata/releases/download/v0.2.38/strata-control-0.1.90-windows-x86_64.zip
+          SHA256: c0f413bd9fbdcb667bf7b19e3c4a9fdba8c4b8e616a0cee4444f024c6a8958cc
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $zip = "$env:RUNNER_TEMP\strata-terminal.zip"
+          Invoke-WebRequest -Uri $env:URL -OutFile $zip -TimeoutSec 300
+          $hash = (Get-FileHash -Algorithm SHA256 $zip).Hash
+          if ($hash -ne $env:SHA256) { throw "the Terminal zip is $hash, not $env:SHA256" }
+          Expand-Archive -Path $zip -DestinationPath "$env:RUNNER_TEMP\strata-terminal"
+          New-Item -Force -ItemType Directory "$PWD\build\windows" | Out-Null
+          & ./installer/ci/strata_instance.ps1 -Terminal "$env:RUNNER_TEMP\strata-terminal" -Logs "$PWD\build\windows"
+          if ($LASTEXITCODE -ne 0) { throw "the Strata instance expectations failed ($LASTEXITCODE)" }
 
       - name: Repair the engine with the record standing (test plan step 7, the IP8 pair)
         timeout-minutes: 20
