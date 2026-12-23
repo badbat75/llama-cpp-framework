@@ -177,3 +177,4 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills". The 
 - A layout rule on `main > *` or stronger also styles the in-page `<dialog>`: check its specificity against `.dialog`.
 - The designer's browser scripts live in the repo root's `build/ux-review/`, not in `fe/build/`.
 - While another slice's tester edits tests in the tree, prove no regression by running HEAD's tests against your production files in a worktree of your own.
+- A slice that removes a control greps the other pages' Tab-path pins for its name (`InstancePage.test.tsx` `TAB_PATH`), not only its own test file.

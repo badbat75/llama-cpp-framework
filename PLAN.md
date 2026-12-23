@@ -590,6 +590,21 @@ The user's go-ahead of 2026-12-23 covers preparing it and publishing it on GitHu
 - After it (user, 2026-12-23): let every pending job end and start no new one, everything committed and pushed; then tell the user the
   node is free, since he restarts it to activate its updates. The remaining steps go on after his restart.
 
+### 49. Who answers each path of the gateway, live (user, 2026-12-23)
+
+Covers: R11, Settings > Gateway. The user's words: under /v1, see in real time for each path (/chat/completions, /completions,
+/responses, /embeddings, /rerank, /models) who answers beneath: engine, system service, model. The first work after the release 2.99.8
+and the user's restart of the node.
+
+- Today (brief 111, 111b): the page polls `GET /api/gateway/routes` every 5 s, but lists the endpoints of `/v1` together over one list of
+  models, so it does not say which model answers which endpoint; the service's name is not shown.
+- Decided (user, 2026-12-23): for each path who would answer now, and how many requests each is serving at this moment. No list of
+  recent requests.
+- To design (architect, then designer): how the gateway knows which model answers which endpoint (an embedding or a rerank model answers
+  only its own; which endpoints Strata answers), `/v1/models` answered by the gateway itself, the requests in flight counted per path
+  and backend (today per backend only: `crates/gateway/src/balance.rs`), the unit's name per OS.
+- Done when: each path of `/v1` shows its engines, services and models with their state, and the requests in flight move within 5 s.
+
 ### 38. Strata on Windows: our MSI (S10f) (user, 2026-12-17)
 
 S10 designed 2026-12-23 (ARCHITECTURE.md "Strata as the second engine", section (12)): upstream runs natively on Windows; the
