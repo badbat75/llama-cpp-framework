@@ -6434,7 +6434,7 @@ The observer is its own enabled service that stays up when the manager stops (no
 the newest sample (not a 1 s SSE stream now); the history is SQLite in the observer's state directory (not memory only);
 VRAM, RAM and CPU load are sampled now (13d's whole set later; GPU busy and the temperatures: step 46, below).
 
-### GPU use, temperatures and the 5-minute charts (`PLAN.md` step 46, user 2026-12-23): GM1 to GM3 built, GM4 open
+### GPU use, temperatures and the 5-minute charts (`PLAN.md` step 46, user 2026-12-23): GM1 to GM4 done
 
 The user: on the node page also the GPU's use and the temperatures of CPU, GPU, RAM and VRAM "if reading them does not
 hold up the computing"; no history there; in each section charts that update every 5 s and keep the last 5 minutes; a
@@ -6478,7 +6478,7 @@ VRAM would come with it. Rejected: `nvidia-smi`, a child at each sample.
   (`amdgpu_dpm_read_sensor`) and, if its copy is older than 1 ms, has the card's management firmware copy its metrics
   table to host memory (`smu_cmn_get_metrics_table`, `smu_v14_0_2_read_sensor`). So the four files read back to back cost
   one firmware message, about 1.2 ms on this node idle, then microseconds. The message goes to the management
-  controller, not to a compute queue; that a generation does not notice is what GM4 measures, not assumed here.
+  controller, not to a compute queue; that a generation does not notice is what GM4 measured, below.
 - **How long at worst.** The driver polls for the answer up to `usec_timeout * 20` with 1 us waits: 2 s nominal for this
   card family (`smu_v14_0_2_ppt.c`, `amdgpu.h`), holding the lock. A card in reset answers `EBUSY` at once.
 - **Period: 5 s for these readings, the 1 s loop unchanged for VRAM, RAM and CPU load.** 5 s is what the user asked and
@@ -6582,6 +6582,9 @@ raise the sampling rate, since a request never causes a read of the card.
    three times. Done when B's median is within the spread of A's own runs and within 1 % of A's; C is reported. If B fails, the
    sensors do not ship as they are. Also reported: the time of a card's first read during a generation. This node's cards
    were never suspended since boot, so the sleep rule is seen only on fixtures.
+   **Passed 2026-12-23** (NemoChonk on llama.cpp, 18 generations of 1 000 tokens, same output each time, load under 2; decode
+   t/s, median and range): A 72.41 (72.31 to 72.51), B 72.40 (72.35 to 72.49), C 72.52 (72.47 to 72.59; it read both R9700).
+   First read of a card during a generation: 0.15 to 1.05 ms. Raw results: `~/.cache/private-ai/gm4-20261223/`.
 
 The page and the metric window (the designer's brief) come after GM3.
 

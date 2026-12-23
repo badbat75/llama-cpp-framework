@@ -179,3 +179,4 @@ does not hold, stop and report rather than widening the scope or guessing a valu
 - A llama.cpp upgrade leaves a stopped instance stopped.
 - VRAM per unit without root: `/sys/class/kfd/kfd/proc/<pid>/vram_*`, grouped by the pid's cgroup. After instances are marked to start on request, the first switch comes 120 s later at the earliest.
 - `DynamicPort = true` draws the port at create or save only, not at start: a held port fails the start.
+- Stopping `private-ai-observer.service` leaves its socket active, so a client starts it again: check `is-active` after each run that needs it stopped.

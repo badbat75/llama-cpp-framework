@@ -562,13 +562,12 @@ temperatures of CPU, GPU, RAM and VRAM, if reading them does not hold up the com
 for that metric with the history of its use.
 
 - Measured 2026-12-23 on this node, idle: amdgpu's files answer in 6 us, about 1.2 ms for the first read of a card, then cached;
-  its edge, junction and memory temperatures and `k10temp` are there. To measure: the same reads during a generation, its speed with
-  and without the sampling. The RAM modules' temperature cannot be read on this node: `spd5118`, loaded with the user's
+  its edge, junction and memory temperatures and `k10temp` are there. The RAM modules' temperature cannot be read on this node: `spd5118`, loaded with the user's
   go-ahead on 2026-12-23, found no module, since the board's SMBus controller (00:14.0) is bound to no driver; the driver was unloaded.
   The page shows a RAM temperature only where the kernel gives one.
 - Designed: ARCHITECTURE.md "GPU use, temperatures and the 5-minute charts", slices GM1 to GM4; the page's brief:
-  `fe/briefs/130-node-live-charts.md`. GM4 (the speed with and without the sampling): 18 generations
-  of about 1 000 tokens on NemoChonk, go-ahead given (user, 2026-12-23), once installed and while nobody uses the model, before the release.
+  `fe/briefs/130-node-live-charts.md`. GM1 to GM4 done (GM4,
+  2026-12-23: 72.41 t/s without the sampling, 72.40 with it). Left: the brief's slices A and B.
 - Uses the log windows' `WindowLink` (brief 129).
 - Done when: the page shows the four live charts and the temperatures the machine can read, no history; a click opens the metric's
   window with its history; the speed of a generation is the same with and without the sampling.
