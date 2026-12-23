@@ -456,7 +456,6 @@ record: `git log`). Its open items were rechecked against the code on 2026-12-23
 
 - The Strata server page's Backend select, when the file names a build that is not installed (`Backend = cuda`, only `hip` there): it
   shows the one build, picking it fires no change and the save stays refused (`fe/src/StrataServerForm.tsx`).
-- 120c (`fe/briefs/120-folded-follow-ups.md`, FU120.9): the server profile and the count under Profile in use.
 - NM4, the NemoChonk web UI (user, 2026-12-20): a nemochonk model profile and its configuration edit in the web UI, `ram-gib` included,
   refusing keys outside its shape (ARCHITECTURE.md "The shape engines"; the core is built, NM6a to NM6c). Not now: DMTP5,
   `nemochonk_vision_ram_gib`, `--vision-mode auto`, the scan and the fit estimate.

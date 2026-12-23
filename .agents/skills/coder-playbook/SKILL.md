@@ -162,3 +162,6 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills". The 
 - Un-gating a `cfg(not(windows))` manager body meets Linux-only items: run the Windows check before the last test round.
 - A manager refusal the web page does not map shows as `api-other` with its key: a new one needs an fe string only for words of its own.
 - A "Copy" status that empties and refills answers in a later microtask even with no clipboard, or the live region never announces it.
+- Under the manager, `pai` takes a profile's files from `Backend::linked_files`, never from its own `is_file`: the user of `pai` may not read the models folder, and "not there" then hides "not allowed".
+- A new refusal inside a shared lookup or save also meets the writes that put a value back (a sweep's restore, `--restore-to`): list every caller first.
+- Moving code out of pai-app can leave a module with no reader: run `cargo test -p pai-app --lib mod_readers`.

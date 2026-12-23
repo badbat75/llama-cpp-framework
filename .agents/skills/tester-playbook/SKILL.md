@@ -190,3 +190,5 @@ the isolated e2e phases, `PAI_TEST_ISOLATED_BOUND_MS`) is in `crates/README.md` 
 - A fake refuses what the manager refuses: one that served `read_file("instance-profiles.ini")` hid a `pai bench run` broken on every real node (0478be5f).
 - Bench: the live run is testable through `exec::run` inside `fake::scoped` (a predicted count below 8 reads as a context cut); the synthetic one hard-links the test binary beside a stand-in `llama-bench`; the engine serves only an entry with `same-as` (`with_shadow`), never a plain one.
 - pai-core panics when a test asks for the machine's config folders unredirected: `handed(..)`, `paths::no_machine_config()` (this thread only) or `isolated`.
+- Check that a finding or an old brief's criterion is reachable and still wanted before writing its red: later briefs' "Dropped" and "Choices" sections, and the live file, settled two of them (2026-12-23).
+- Gateway: `Upstream::set_listing` scripts `/v1/models` mid-test; a new `rm` in a core package script also goes in `hf_removal_lines`; a recorded bench run needs a real model file (`model_file()` in `served_name_tests.rs`).
