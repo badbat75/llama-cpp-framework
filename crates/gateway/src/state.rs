@@ -64,6 +64,7 @@ impl std::fmt::Debug for Key {
 pub struct Model {
     pub name: String,
     pub profile: String,
+    pub tags: Vec<String>,
 }
 
 /// One instance of the answer.
@@ -119,6 +120,7 @@ impl Answer {
                         (!model.name.is_empty() && !model.profile.is_empty()).then(|| Model {
                             name: model.name.clone(),
                             profile: model.profile.clone(),
+                            tags: model.tags.clone(),
                         })
                     })
                     .collect::<Option<Vec<_>>>()?;

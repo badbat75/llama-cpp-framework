@@ -78,6 +78,7 @@ fn a_strata_backend_is_routable_once_its_probe_answer_is_strata_shape() {
         models: vec![Model {
             name: MODEL.into(),
             profile: "p1".into(),
+            tags: Vec::new(),
         }],
     };
     shared.install(Answer {

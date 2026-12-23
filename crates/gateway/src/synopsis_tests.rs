@@ -31,6 +31,7 @@ fn backend(name: &str, state: BackendState, models: &[&str]) -> Backend {
             .map(|m| Model {
                 name: (*m).into(),
                 profile: "p1".into(),
+                tags: Vec::new(),
             })
             .collect(),
     }

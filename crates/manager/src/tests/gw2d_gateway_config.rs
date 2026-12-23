@@ -174,6 +174,7 @@ fn qwen() -> GatewayModel {
     GatewayModel {
         name: "qwen".into(),
         profile: MODEL.into(),
+        tags: Vec::new(),
     }
 }
 
@@ -766,6 +767,7 @@ pub(crate) fn gw2d_an_unnamed_profile_is_answered_by_its_id_phase() {
         Some(vec![GatewayModel {
             name: MODEL.into(),
             profile: MODEL.into(),
+            tags: Vec::new(),
         }]),
         "GW2b2: an unnamed profile is named by its id"
     );
@@ -1542,6 +1544,7 @@ pub(crate) fn sh2g_a_shadow_is_answered_by_its_served_name_phase() {
         vec![GatewayModel {
             name: "qwen-v2".into(),
             profile: MODEL.into(),
+            tags: Vec::new(),
         }],
         "STEP 31 (g): the Shadow's served name answers the model, its profile the original's id"
     );
@@ -1572,6 +1575,7 @@ pub(crate) fn s35f_a_switched_off_shadow_is_not_a_gateway_model_phase() {
         vec![GatewayModel {
             name: "qwen-on".into(),
             profile: MODEL.into(),
+            tags: Vec::new(),
         }],
         "35f 2: the switched-off Shadow is no model of the gateway; the one on is"
     );
@@ -1624,6 +1628,7 @@ pub(crate) fn gw2d_same_served_name_of_two_profiles_answers_each_own_original_ph
         Some(vec![GatewayModel {
             name: "Qwen4".into(),
             profile: MODEL.into(),
+            tags: Vec::new(),
         }]),
         "GW2b2: the instance of the first profile serves `Qwen4` as the first profile's Shadow"
     );
@@ -1632,8 +1637,154 @@ pub(crate) fn gw2d_same_served_name_of_two_profiles_answers_each_own_original_ph
         Some(vec![GatewayModel {
             name: "Qwen4".into(),
             profile: ORIGINAL_B.into(),
+            tags: Vec::new(),
         }]),
         "GW2b2: the instance of the second profile serves `Qwen4` as the second profile's Shadow, \
          of its own original, not the first profile's"
     );
+}
+
+// -- GW9a: the rows carry the tags of their model profiles --
+
+/// A second model profile of the pool, one with no tags.
+const UNTAGGED: &str = "20000002";
+
+/// The fixture with `MODEL` served under two names, `UNTAGGED` beside it, and
+/// `MODEL` tagged.
+fn seed_tagged() {
+    seed_instances();
+    seed_pool(&format!(
+        "[{MODEL}]\nmodel = /models/qwen.gguf\n[{UNTAGGED}]\nmodel = /models/b.gguf\n"
+    ));
+    write(
+        "instance-profiles.ini",
+        &format!(
+            "[{PROFILE}]\nServerProfile = {SERVER}\n\
+             [{PROFILE}/30000001]\nsame-as = {MODEL}\ndisplay-name = qwen\n\
+             [{PROFILE}/30000002]\nsame-as = {MODEL}\ndisplay-name = qwen-too\n\
+             [{PROFILE}/30000003]\nsame-as = {UNTAGGED}\ndisplay-name = plain\n"
+        ),
+    );
+    seed_renders();
+    write(
+        "model-tags.ini",
+        &format!("[{MODEL}]\nTags = coding,chat\n"),
+    );
+}
+
+/// Each row of instance `id` as `(name, tags)`, by name.
+fn row_tags(cfg: &pai_core::client::GatewayConfig, id: &str) -> Vec<(String, Vec<String>)> {
+    let mut rows: Vec<_> = backend(cfg, id)
+        .expect("the instance's row")
+        .models
+        .iter()
+        .map(|m| (m.name.clone(), m.tags.clone()))
+        .collect();
+    rows.sort();
+    rows
+}
+
+fn tagged_rows() -> Vec<(String, Vec<String>)> {
+    let tags = vec!["coding".to_string(), "chat".to_string()];
+    vec![
+        ("plain".into(), Vec::new()),
+        ("qwen".into(), tags.clone()),
+        ("qwen-too".into(), tags),
+    ]
+}
+
+/// GW9a: both names of a tagged profile, on both instances, carry its tags; an
+/// untagged profile carries none.
+pub(crate) fn gw9a_each_model_carries_its_profiles_tags_phase() {
+    let _root = fresh_root();
+    seed_tagged();
+    let m = mgr(FakeAuthority::new(true).gateway(&gateway()));
+    let cfg = m
+        .gateway_config(&requester(GATEWAY))
+        .expect("the gateway is answered");
+    for id in [RUNNING, STOPPED] {
+        assert_eq!(row_tags(&cfg, id), tagged_rows(), "GW9a: instance {id}");
+    }
+}
+
+/// GW9a: a saved tag list is in the next answer, which names a new revision, with
+/// no restart.
+pub(crate) fn gw9a_a_saved_tag_list_changes_the_next_answer_phase() {
+    let _root = fresh_root();
+    seed_tagged();
+    let m = mgr(FakeAuthority::new(true).gateway(&gateway()));
+    let ask = || {
+        m.gateway_config(&requester(GATEWAY))
+            .expect("the gateway is answered")
+    };
+    let before = ask();
+    m.set_model_profile_tags(&Caller(DESKTOP.into()), UNTAGGED, &["vision".to_string()])
+        .expect("the tags are saved");
+    let after = ask();
+    assert_eq!(
+        row_tags(&after, RUNNING).first(),
+        Some(&("plain".to_string(), vec!["vision".to_string()])),
+        "GW9a: the next answer carries the saved list"
+    );
+    assert_ne!(
+        before.revision, after.revision,
+        "GW9a: a change of tags is a change of revision"
+    );
+}
+
+/// The lines the configuration reads logged.
+#[derive(Clone, Default)]
+struct Lines(std::sync::Arc<std::sync::Mutex<Vec<String>>>);
+
+impl crate::manager::service::ActionLog for Lines {
+    fn record(&self, line: &str) {
+        self.0.lock().unwrap().push(line.to_string());
+    }
+}
+
+/// GW9a: a tag record that cannot be read (a folder in its place) or is refused
+/// (not UTF-8) is no tags, the keys and rows still answered, and one log line each
+/// time it begins.
+pub(crate) fn gw9a_an_unreadable_tag_record_is_no_tags_and_one_line_phase() {
+    let _root = fresh_root();
+    seed_tagged();
+    seed_keys(std::slice::from_ref(&key_record("0a1b2c3d")));
+    let lines = Lines::default();
+    let m = mgr(FakeAuthority::new(true).gateway(&gateway())).with_notes(lines.clone());
+    let ask = || {
+        m.gateway_config(&requester(GATEWAY))
+            .expect("GW9a: a label never fails the answer")
+    };
+    let record = crate::paths::engine_config_dir().join("model-tags.ini");
+    let logged = || lines.0.lock().unwrap().len();
+    assert_eq!(row_tags(&ask(), RUNNING), tagged_rows(), "GW9a control");
+    let quiet = logged();
+
+    std::fs::remove_file(&record).expect("remove the record");
+    std::fs::create_dir(&record).expect("a folder in the record's place");
+    for _ in 0..2 {
+        let cfg = ask();
+        assert_eq!(cfg.keys.len(), 1, "GW9a: the keys are still there");
+        for id in [RUNNING, STOPPED] {
+            let rows = row_tags(&cfg, id);
+            assert_eq!(rows.len(), 3, "GW9a: the rows are still there: {rows:?}");
+            assert!(rows.iter().all(|(_, tags)| tags.is_empty()), "{rows:?}");
+        }
+    }
+    assert_eq!(logged(), quiet + 1, "GW9a: one line when it begins");
+
+    std::fs::remove_dir(&record).expect("remove the folder");
+    write(
+        "model-tags.ini",
+        &format!("[{MODEL}]\nTags = coding,chat\n"),
+    );
+    assert_eq!(
+        row_tags(&ask(), RUNNING),
+        tagged_rows(),
+        "GW9a: it reads again"
+    );
+    std::fs::write(&record, [0xff, 0xfe, 0x00, 0x80]).expect("a non-UTF-8 record");
+    let rows = row_tags(&ask(), RUNNING);
+    assert!(rows.iter().all(|(_, tags)| tags.is_empty()), "{rows:?}");
+    assert_eq!(logged(), quiet + 2, "GW9a: one line when it begins again");
 }

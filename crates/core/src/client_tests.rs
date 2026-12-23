@@ -1816,3 +1816,49 @@ fn pool_shadows_an_id_differing_in_case_keeps_the_pool_owner_and_the_section_pro
     );
     assert_eq!(found[0].id, "c1");
 }
+
+// -- GW9a: `tags` per model in the `GatewayConfig` answer --
+
+/// A complete answer whose one model has `tags` set as given (`None`: absent).
+fn gw9a_answer(tags: Option<serde_json::Value>) -> serde_json::Value {
+    let mut model = json!({"name": "qwen", "profile": "20000001"});
+    if let Some(tags) = tags {
+        model["tags"] = tags;
+    }
+    json!({"revision": "r1", "keys": [], "options": {}, "backends": [{
+        "name": "llama.cpp-0a1b2c3d", "address": "127.0.0.1:8580", "state": "running",
+        "group": null, "startable": false, "models": [model],
+    }]})
+}
+
+/// GW9a: an older manager's reply has no `tags`: no tags, never no answer.
+#[test]
+fn gw9a_an_absent_tags_field_reads_as_no_tags() {
+    let cfg = gateway_config_of(&gw9a_answer(None)).expect("a complete answer is answered");
+    assert_eq!(cfg.backends[0].models[0].tags, Vec::<String>::new());
+}
+
+/// GW9a: a `tags` that is not a list of texts makes the reply no answer.
+#[test]
+fn gw9a_a_tags_field_of_another_type_is_no_answer() {
+    for bad in [json!("chat"), json!(["chat", 3]), json!(null)] {
+        assert_eq!(
+            gateway_config_of(&gw9a_answer(Some(bad.clone()))),
+            None,
+            "GW9a: tags = {bad} is no configuration"
+        );
+    }
+}
+
+/// GW9a: `tags` is written always, `[]` for none, and reads back in its order.
+#[test]
+fn gw9a_tags_are_written_always_and_read_back() {
+    for tags in [json!(["coding", "chat"]), json!([])] {
+        let cfg = gateway_config_of(&gw9a_answer(Some(tags.clone()))).expect("the answer decodes");
+        let written = gateway_config_json(&cfg);
+        assert_eq!(
+            written["backends"][0]["models"][0]["tags"], tags,
+            "GW9a: the reply carries the model's tags: {written}"
+        );
+    }
+}

@@ -201,9 +201,13 @@ fn models(shared: &Shared) -> Response {
     let mut names: BTreeSet<String> = shared.listed();
     // A name does not vanish while its instance is on its way up or down (GW7a2).
     shared.add_held_names(&mut names);
-    let data: Vec<Value> = names
+    let data: Vec<Value> = shared
+        .tagged(names)
         .iter()
-        .map(|name| json!({"id": name, "object": "model", "created": 0, "owned_by": "private-ai"}))
+        .map(|(name, tags)| {
+            json!({"id": name, "object": "model", "created": 0, "owned_by": "private-ai",
+                "tags": tags})
+        })
         .collect();
     Json(json!({"object": "list", "data": data})).into_response()
 }

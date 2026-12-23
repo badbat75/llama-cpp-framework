@@ -12057,7 +12057,7 @@ pub(super) fn record_mode() -> bool {
 
 /// The `model-tags.ini` of `engine`: the node's one file on a tree with the record, else the
 /// engine folder's (NB5).
-fn tags_file_in(dirs: EngineDirs<'_>, engine: Engine) -> std::path::PathBuf {
+pub(super) fn tags_file_in(dirs: EngineDirs<'_>, engine: Engine) -> std::path::PathBuf {
     if record_mode() {
         crate::paths::system_config_dir().join(MODEL_TAGS_FILE)
     } else {

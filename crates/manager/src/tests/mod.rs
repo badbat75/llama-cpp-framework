@@ -3036,6 +3036,39 @@ fn gw2b_the_pipe_client_refuses_an_unknown_key_id_as_its_refusal() {
     );
 }
 
+// GW9a (ARCHITECTURE.md "GW9, tags"): the answer carries each model's tags.
+#[test]
+fn gw9a_each_model_carries_its_profiles_tags() {
+    isolated(
+        "tests::gw9a_each_model_carries_its_profiles_tags",
+        crate::tests::gw2d_gateway_config::gw9a_each_model_carries_its_profiles_tags_phase,
+    );
+}
+
+#[test]
+fn gw9a_a_saved_tag_list_changes_the_next_answer() {
+    isolated(
+        "tests::gw9a_a_saved_tag_list_changes_the_next_answer",
+        crate::tests::gw2d_gateway_config::gw9a_a_saved_tag_list_changes_the_next_answer_phase,
+    );
+}
+
+#[test]
+fn gw9a_an_unreadable_tag_record_is_no_tags_and_one_line() {
+    isolated(
+        "tests::gw9a_an_unreadable_tag_record_is_no_tags_and_one_line",
+        crate::tests::gw2d_gateway_config::gw9a_an_unreadable_tag_record_is_no_tags_and_one_line_phase,
+    );
+}
+
+#[test]
+fn gw9a_each_engines_rows_carry_their_own_tags() {
+    isolated(
+        "tests::gw9a_each_engines_rows_carry_their_own_tags",
+        crate::tests::s7a_gateway_strata::gw9a_each_engines_rows_carry_their_own_tags_phase,
+    );
+}
+
 // GW2b2 (ARCHITECTURE.md "The gateway (R11"): one isolated phase per test in `gw2d_gateway_config.rs`.
 #[test]
 fn gw2d_the_config_answers_each_instance_with_its_row() {

@@ -686,6 +686,7 @@ key-print-failed = "the key {1} was made but its text could not be written ({0})
 gateway-keys-unparsable = "gateway-keys.ini does not parse: the gateway is answered no keys until the record is written again"
 gateway-answer-bounded = "the gateway's answer is bounded to {0} bytes: the rows past the bound are left out, the keys are not"
 gateway-strata-record-unreadable = "cannot read the record of Strata's instances {0}: {1}"
+gateway-model-tags-unreadable = "cannot read the tags of the model profiles {0}, so the gateway is answered none: {1}"
 
 # The gateway's refusals (GW3a, ARCHITECTURE.md "The gateway (R11", "Errors"): the
 # message of each error body. No address, path or key is in one.

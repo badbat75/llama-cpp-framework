@@ -145,6 +145,7 @@ fn model(name: &str, profile: &str) -> GatewayModel {
     GatewayModel {
         name: name.into(),
         profile: profile.into(),
+        tags: Vec::new(),
     }
 }
 
@@ -637,5 +638,40 @@ pub(crate) fn sa2_7_a_symlinked_applied_answers_the_record_address_phase() {
         strata_address(&cfg),
         format!("127.0.0.1:{STRATA_PORT}"),
         "SA2.7: a symbolic link named applied is not read: the record's address"
+    );
+}
+
+// -- GW9a: the Strata row carries the tags of its model profile --
+
+/// GW9a: each engine's rows carry the tags of its own record.
+pub(crate) fn gw9a_each_engines_rows_carry_their_own_tags_phase() {
+    let _root = fresh_root();
+    seed_strata(&shadow(""), POOL, true);
+    seed_llama();
+    std::fs::write(
+        strata_dir().join("model-tags.ini"),
+        "[swift]\nTags = fast\n",
+    )
+    .expect("Strata's tags");
+    std::fs::write(
+        crate::paths::engine_config_dir().join("model-tags.ini"),
+        "[20000001]\nTags = chat\n",
+    )
+    .expect("llama.cpp's tags");
+    let cfg = answer(&mgr(&[STRATA, LLAMA]));
+    let tags = |name: String| {
+        cfg.backends
+            .iter()
+            .find(|b| b.name == name)
+            .expect("the row")
+            .models[0]
+            .tags
+            .clone()
+    };
+    assert_eq!(tags(format!("strata-{STRATA}")), ["fast"], "GW9a: Strata");
+    assert_eq!(
+        tags(format!("llama.cpp-{LLAMA}")),
+        ["chat"],
+        "GW9a: llama.cpp"
     );
 }

@@ -41,6 +41,7 @@ fn shared_with(backends: &[(&str, &[(&str, &str)])]) -> Arc<Shared> {
                 .map(|(m, p)| Model {
                     name: m.to_string(),
                     profile: p.to_string(),
+                    tags: Vec::new(),
                 })
                 .collect(),
         });

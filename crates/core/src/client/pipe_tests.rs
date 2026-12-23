@@ -2931,6 +2931,7 @@ fn gw2d_the_gateway_config_request_is_a_plain_frame_and_decodes_every_field() {
                     models: vec![crate::client::GatewayModel {
                         name: "qwen".into(),
                         profile: "20000001".into(),
+                        tags: Vec::new(),
                     }],
                 },
                 crate::client::GatewayBackend {

@@ -73,7 +73,7 @@ async fn gw3_a_listed_entry_has_the_design_fields() {
     assert_eq!(json["object"], "list", "{body}");
     assert_eq!(
         json["data"][0],
-        json!({"id": "alpha", "object": "model", "created": 0, "owned_by": "private-ai"}),
+        json!({"id": "alpha", "object": "model", "created": 0, "owned_by": "private-ai", "tags": []}),
         "{body}"
     );
 }

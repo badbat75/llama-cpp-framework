@@ -712,7 +712,7 @@ pub fn bound_gateway_answer(mut answer: serde_json::Value, max_bytes: usize) -> 
 pub struct GatewayConfig {
     pub revision: String,
     pub keys: Vec<GatewayKey>,
-    /// Empty at first (GW9's trusted proxies land here).
+    /// Empty: no option is defined.
     pub options: serde_json::Value,
     pub backends: Vec<GatewayBackend>,
     /// True while the node has no key: the gateway answers without one (NK1, ARCHITECTURE.md "No key, no header").
@@ -749,7 +749,7 @@ pub fn gateway_config_json(cfg: &GatewayConfig) -> serde_json::Value {
             "group": b.group,
             "startable": b.startable,
             "models": b.models.iter()
-                .map(|m| json!({"name": m.name, "profile": m.profile}))
+                .map(|m| json!({"name": m.name, "profile": m.profile, "tags": m.tags}))
                 .collect::<Vec<_>>(),
         })).collect::<Vec<_>>(),
         "keyless": cfg.keyless,
@@ -787,9 +787,20 @@ pub fn gateway_config_of(v: &serde_json::Value) -> Option<GatewayConfig> {
                 .as_array()?
                 .iter()
                 .map(|m| {
+                    // GW9a: an earlier manager leaves `tags` out, read as none; any
+                    // other value than a list of texts is no answer.
+                    let tags = match m.get("tags") {
+                        None => Vec::new(),
+                        Some(tags) => tags
+                            .as_array()?
+                            .iter()
+                            .map(|tag| tag.as_str().map(str::to_string))
+                            .collect::<Option<Vec<_>>>()?,
+                    };
                     Some(GatewayModel {
                         name: text(m, "name")?,
                         profile: text(m, "profile")?,
+                        tags,
                     })
                 })
                 .collect::<Option<Vec<_>>>()?;
@@ -835,11 +846,12 @@ pub struct GatewayBackend {
 }
 
 /// One model an instance serves, from its render: the display name and the model
-/// profile's generated id.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// profile's generated id, with that profile's tags (GW9a).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct GatewayModel {
     pub name: String,
     pub profile: String,
+    pub tags: Vec<String>,
 }
 
 /// One gateway API key as the list answers it (GW2b): never its text nor its hash.

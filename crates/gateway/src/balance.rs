@@ -6,13 +6,13 @@
 //! starts its engine again. What a backend has in
 //! flight is counted by a [`Slot`], released when it is dropped.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Instant;
 
 use crate::affinity::ConversationKey;
-use crate::state::{Answer, Backend, BackendState};
+use crate::state::{Answer, Backend, BackendState, Model};
 use crate::{Shared, Table};
 
 /// What this gateway has in flight at one backend, and when it last chose it.
@@ -191,6 +191,44 @@ impl Shared {
             Some(answer) => table.stance(answer, model),
             None => Stance::NotListed,
         }
+    }
+
+    /// Each of `names` with the tags it is listed with: those of the profile the
+    /// balance would serve it under now, else of the one a held request would
+    /// want, else of the first row by backend name that has it. The balance is
+    /// asked only for a name whose rows disagree, so a long list stays one pass.
+    pub(crate) fn tagged(&self, names: BTreeSet<String>) -> Vec<(String, Vec<String>)> {
+        let table = self.lock();
+        let Some(answer) = &table.answer else {
+            return names.into_iter().map(|name| (name, Vec::new())).collect();
+        };
+        let mut backends: Vec<&Backend> = answer.backends.iter().collect();
+        backends.sort_by(|a, b| a.name.cmp(&b.name));
+        let mut rows: HashMap<&str, Vec<&Model>> = HashMap::new();
+        for model in backends.into_iter().flat_map(|backend| &backend.models) {
+            rows.entry(&model.name).or_default().push(model);
+        }
+        names
+            .into_iter()
+            .map(|name| {
+                let rows = rows.get(name.as_str()).map_or(&[][..], Vec::as_slice);
+                let mut row = rows.first();
+                if rows.iter().any(|other| other.tags != rows[0].tags) {
+                    let profile = match table.serving(answer, &name, &[]).first() {
+                        Some(&(_, profile)) => Some(profile.to_string()),
+                        None => match table.stance(answer, &name) {
+                            Stance::Hold { profile, .. } => Some(profile),
+                            _ => None,
+                        },
+                    };
+                    if let Some(profile) = profile {
+                        row = rows.iter().find(|model| model.profile == profile);
+                    }
+                }
+                let tags = row.map(|model| model.tags.clone()).unwrap_or_default();
+                (name, tags)
+            })
+            .collect()
     }
 
     /// Adds to `names` those a request would be held for now. A name already in
