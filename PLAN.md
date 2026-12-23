@@ -576,7 +576,8 @@ restart of the node, in step 42's order.
 - Asked by the user (2026-12-23), after the waves are deployed, as the last change of the live traffic: the tree opens in a window of its
   own, as the logs do ("va aperto in una finestra separata, tieni solo un link come hai fatto per i log"); Settings > Gateway keeps only
   the link (LT5, brief 134). While that window is open with Live updates on, the session does not end for idleness, as with a followed log
-  (user, 2026-12-23: "si aggiorna la sessione"); the absolute limit stays.
+  (user, 2026-12-23: "si aggiorna la sessione"). There is no absolute limit,
+  by his ruling on the followed log.
 - In that window, the figures an engine exposes itself and nothing more (user, 2026-12-23: "tieni solo le metriche esposte direttamente dal
   motore, se non le espone e ricavarle e' troppo lavoro, lascia perdere"): the tokens written so far (both engines) and the prompt read out
   of its total where the engine gives the total (Strata's `/metrics`; llama.cpp's `/slots` does not, so there the tokens read alone).
