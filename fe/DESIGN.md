@@ -1005,6 +1005,10 @@ Each is one React component, reused by every page.
     conversations' length. From 45em the sentence is beside its `h2`, so the third plot is in sight at 960 by 860 (one instance).
   - **Marks**: a change is a 1 px dashed `--control` line at its step on every plot, and a row in a list under them. A number, over
     the line and before the row, ties the two; close ones share a label (`2–4`). The list alone is read out.
+  - **Before and after a change** (brief 137): with averages to show, that list is one table, a group of rows a change (what changed, Before, After),
+    figures one over the other, at most 48rem wide. No difference, arrow, colour or percentage: these averages move by themselves, and one sentence
+    above says what a difference can tell. Too few answers, no figure and not recorded are words, never a 0 or a dash. A side still growing says "so far".
+  - An axis top's unit never breaks inside itself: it goes whole under its number.
   - Nothing in the range: one sentence, no empty charts.
 - **Metric tile** (`.metric`, the node page, brief 130): one live figure and its last 5 minutes, three lines
   `--space-1` apart: the label, a Window link to the metric's window; the figure as text with the
