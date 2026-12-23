@@ -3658,7 +3658,7 @@ killed when it runs over. The manager's lib suite went from 7 min 39 s to 4.1 s.
 A phase that fails intermittently alone is a timing defect of that phase, to be fixed in its own right.
 Isolation removes only the interference between phases.
 
-## The gateway (R11, `PLAN.md` step 10 item 14 "The router"): GW1 to GW5 and GW4m built (bf02f17b to f3f33e59, 2026-12-03 to 12), enabled and running on this node since 2026-12-10; GQ1 to GQ5 and GQ7 built; the routing synopsis GS111 built 2026-12-18; GW6, GW7, GW10a and GW10b built 2026-12-23; GW8, GW9 and GW10c designed, not built
+## The gateway (R11, `PLAN.md` step 10 item 14 "The router"): GW1 to GW5 and GW4m built (bf02f17b to f3f33e59, 2026-12-03 to 12), enabled and running on this node since 2026-12-10; GQ1 to GQ5 and GQ7 built; the routing synopsis GS111 built 2026-12-18; GW6, GW7, GW10, and on Windows GW8a, GW8b and GW8d's owner check, built 2026-12-23; the rest of GW8 and GW9 designed, not built
 
 One OpenAI-compatible endpoint: a client holds one address and one API key, names a model, and the gateway
 sends the request to a backend that serves it. "Router" below means llama-server's own router mode, which every
