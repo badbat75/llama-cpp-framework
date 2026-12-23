@@ -176,7 +176,8 @@ runtime (axum).
 | `PUT /api/instances/{id}/turns` | `{"with": ["<id>", ...]}` in, the whole set the instance takes turns with: 204, for a signed-in user, as that user, under the write's 15 s: 400 `instance-malformed` (another body, `{id}` itself or a repeat), 404 `client-no-instance`, 409 `instance-rekeying` and 409 `exclusive-group-boot` `[name, group]` (GW10a) |
 | `GET /api/gateway/routes` | The gateway's routing synopsis joined with the manager's instances: 200 `{"paths": [{"path", "endpoints", "models": [{"name", "available", "instances": [{"id", "engine", "label", "port", "state", "health", "listed", "routed", "startable", "switching", "endpoints", "service", "config"}]}], "answeredByGateway"}]}`, for a signed-in user, a peeked read (a poll leaves the idle deadline); 401 `session-required`; 503 `gateway-unreachable`; 502 `client-other`; 422 `gateway-not-installed` on Windows ([below](#the-gateway-routing-synopsis); GS111b1 f75b74a9, `gateway_routes.rs`, `tests/gs111b1_gateway_routes.rs`) |
 | `GET /api/gateway/traffic` | The gateway's live traffic as server-sent `traffic` events, for a signed-in user, a peeked read ([below](#the-gateways-live-traffic-and-speeds)) |
-| `GET /api/gateway/speeds?range=5m` | The last five minutes of each configuration's prefill and generation speed, for a signed-in user; `poll=1` leaves the idle deadline ([below](#the-gateways-live-traffic-and-speeds)) |
+| `GET /api/gateway/speeds?range=<r>` | Each configuration's prefill and generation speed: `5m` live from the gateway, `1h` to `1y` from the observer's history, for a signed-in user; `poll=1` leaves the idle deadline ([below](#the-gateways-live-traffic-and-speeds)) |
+| `GET /api/gateway/speeds/configurations` | The configurations that have a history, for a signed-in user ([below](#the-gateways-live-traffic-and-speeds)) |
 | `GET /api/gateway/enabled` | The gateway unit alone, read through the manager's node settings, the same read `GET /api/settings` answers its `gateway` object from; the read has no `As` form, the manager checks no signed-in user for it (only the gateway's own account is refused), the bff's session check the only gate; on a read's bound, the session's idle deadline not moved (a poll): 200 `{"installed", "enabled", "state", "open"}`, the manager's fields unchanged, `installed: false` where there is no gateway; 401 `session-required`; 403 `session-not-administrator` ending the session, defensive here; 503 `client-unavailable`, 502 `client-other` (GL1, NK2 a0f0fe91; `node.rs` `gateway_enabled_read`, `tests/gateway_enabled_read.rs`; Settings > Gateway polls it every 5 s) |
 | `PUT /api/gateway/enabled` | `{"enabled": <bool>}` in: the gateway's unit switched on (started now and at every boot) or off through the manager's `SetGatewayEnabledAs`, for a signed-in user, as that user, under the write's 15 s; 200 `{"installed", "enabled", "state", "open"}` read back after the switch, a start that failed answering 200 with `state` `failed`; 401 `session-required` checked first; 400 `settings-malformed` for any other body, the manager not asked; 422 `gateway-not-installed` (always on Windows, no gateway package), the session kept; 403 `session-not-administrator` ending the session; 502 `client-service-failed` when the service manager refused; the write's 503 and 504 otherwise (NS7b f9b5404c, `node.rs` `gateway_enabled_write`, `tests/gateway_enabled_write.rs`; the Settings > Gateway Switch, NS7c 9982f41f) |
 | `GET /api/gateway/keys` | The gateway's API keys through the manager's `ListApiKeysAs`, as the signed-in user, on a read's bound: 200 `{"keys": [{"id", "name", "created", "createdBy"}]}` in the record's order, `created` in unix seconds, under `Cache-Control: no-store`, a row never carrying the key's text nor its hash; 401 `session-required` checked first; 502 `api-key-record-invalid` when the record is broken; 403 `session-not-administrator` ending the session; the read's 503 otherwise (GK1 c79281ad, `node.rs` `gateway_keys_list`, `tests/gateway_keys.rs`; the keys card of Settings > Gateway lists them, GK2a ea57f78a) |
@@ -588,9 +589,11 @@ The answer is `{"paths": [{"path", "endpoints", "models": [{"name", "available",
 
 ## The gateway's live traffic and speeds
 
-Both read the gateway's admin socket ([crates/README.md](../README.md#the-gateway-pai-gateway-linux))
-and ask the manager nothing. On Windows the traffic route and the `5m` speeds answer 422
-`gateway-not-installed`.
+The traffic and the `5m` speeds are read from the gateway's admin socket
+([crates/README.md](../README.md#the-gateway-pai-gateway-linux)), the longer ranges and the list
+from the observer's history ([crates/README.md](../README.md#the-observer-pai-manager-observer-linux)).
+None asks the manager. On Windows the traffic route and the `5m` speeds answer 422
+`gateway-not-installed`, the history 503 `metrics-unavailable`.
 
 - **`GET /api/gateway/traffic`** is a stream of `event: traffic`, `data: {"traffic": [...],
   "engines": [...]}`, rebuilt field by field, the newest only for a slow reader. A `traffic` row is
@@ -612,9 +615,19 @@ and ask the manager nothing. On Windows the traffic route and the `5m` speeds an
   summed over the configuration's instances (or the one `instance` names). A configuration with no
   point is left out. At `5m`, `untimed` is 0, `average` and `context` are `null` and `marks` is
   empty. 400 `metrics-bad-range` or `metrics-bad-series` for a bad query; 503
-  `gateway-unreachable`, 422 `gateway-traffic-unsupported`, 502 `client-other` as above. The other
-  ranges (`1h`, `4h`, `24h`, `7d`, `30d`, `1y`) are not built: with a `config` they answer 503
-  `metrics-unavailable`, without one 400 `metrics-bad-series`. No page reads this route yet.
+  `gateway-unreachable`, 422 `gateway-traffic-unsupported`, 502 `client-other` as above.
+- **The history**, `range` `1h`, `4h`, `24h`, `7d`, `30d` or `1y`, needs `config` (without it, 400
+  `metrics-bad-series`). The answer has the same shape, its `step` that of the range (5 s, 20 s,
+  2 min, 15 min, 1 h, 1 day) and `configurations` empty when nothing is stored. A point's `context`
+  is the average prompt length (processed and cached) behind it; `average` is `{"prefill",
+  "generation"}` over the range, each `{"rate", "context"}` or `null`; `untimed` counts the answers
+  with no usable timings. `marks` are the changes inside the range, newest first:
+  `{"t", "instance", "kind", "version"}`, `kind` `version` (with the new engine version) or
+  `settings` (`version` `null`). It fails as the node's metrics history does
+  ([below](#the-logs-and-the-nodes-metrics); `tests/sh4_speeds.rs`).
+- **`GET /api/gateway/speeds/configurations`** answers `{"configurations": [{"config", "name",
+  "engine", "instances", "first", "last"}]}`: every configuration with a history, `name` and
+  `engine` those of the newest answer, `first` and `last` in Unix seconds.
 
 ## The logs and the node's metrics
 
@@ -1955,9 +1968,14 @@ nobody out; a sign-out and a sign-in read it again. An old `#/models` bookmark i
 ### The live traffic window
 
 `#/traffic` (`fe/src/GatewayRoutes.tsx`, `GatewayTree.tsx`; briefs
-`fe/briefs/132-gateway-live-traffic.md` and `134-traffic-window.md`) is opened by **Show live
+`fe/briefs/132-gateway-live-traffic.md`, `134-traffic-window.md` and `136-speed-charts.md`) is opened by **Show live
 traffic** in Settings > Gateway, which reads none of the traffic itself.
 
+- **The speed charts**, above the tree (`GatewaySpeeds.tsx`, SH8a): a row for each configuration
+  that writes text now or has a point, with its prefill and generation over the last five minutes,
+  no work drawn as a gap. Read from `/api/gateway/speeds?range=5m&poll=1` with each read of the
+  routes (an older gateway is asked again after 30 s at the soonest). Its links to `#/speeds` have
+  no page yet (`PLAN.md` step 53).
 - **The tree**: Clients, the Gateway with its path, one branch per endpoint and a row per model and
   instance, from `/api/gateway/routes` (every 5 s while the window is visible and Live updates is
   on) and the traffic stream. A wave runs along the lines that carry traffic, in and out apart. The
