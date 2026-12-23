@@ -749,3 +749,24 @@ fn s10d_the_run_config_of_windows_goes_through_the_pure_function() {
     let body = body_of("strata_run_config");
     assert!(body.contains("windows_strata_run_config("), "{body}");
 }
+
+/// A test that redirects nothing is refused the machine's own config folders;
+/// under `no_machine_config` it gets folders that do not exist, until the
+/// guard drops.
+#[test]
+fn a_test_gets_no_config_folder_of_this_machine() {
+    let asks: [fn() -> std::path::PathBuf; 3] =
+        [super::engine_config_dir, super::system_config_dir, || {
+            super::engine_config_dir_of(crate::engine::Engine::Strata)
+        }];
+    let guard = super::no_machine_config();
+    for ask in asks {
+        let dir = ask();
+        assert!(dir.starts_with(std::env::temp_dir()), "{dir:?}");
+        assert!(!dir.exists(), "{dir:?}");
+    }
+    drop(guard);
+    for ask in asks {
+        assert!(std::panic::catch_unwind(ask).is_err());
+    }
+}

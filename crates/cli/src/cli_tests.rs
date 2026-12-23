@@ -1852,6 +1852,7 @@ fn ip7a_delete_fixture() -> (tempfile::TempDir, Ip7aFiles, std::path::PathBuf, S
 
 /// Run `args` (the words after `pai`) on `client`, on this thread's backend.
 fn ip7a_run(client: Ip7aServerRefused, args: &[&str]) -> anyhow::Result<()> {
+    let _no_config = pai_core::paths::no_machine_config();
     use crate::server_control::{Backend, Client, ManagerBackend};
     let client = std::sync::Mutex::new(Some(client));
     let b = Backend::Manager(ManagerBackend::new(Box::new(move || {
@@ -2925,6 +2926,7 @@ impl pai_core::client::ManagerClient for Ip7dManager {
 
 /// Run `args` (the words after `pai`) on `client`, on this thread's backend.
 fn ip7d_run(client: Ip7dManager, args: &[&str]) -> anyhow::Result<()> {
+    let _no_config = pai_core::paths::no_machine_config();
     use crate::server_control::{Backend, Client, ManagerBackend};
     let client = std::sync::Mutex::new(Some(client));
     let b = Backend::Manager(ManagerBackend::new(Box::new(move || {
@@ -5285,6 +5287,7 @@ fn f3b_manager(
 
 /// `args` run on `client`'s manager backend, on this thread.
 fn f3b_run(client: crate::server_control::fake::FakeClient, args: &[&str]) -> anyhow::Result<()> {
+    let _no_config = pai_core::paths::no_machine_config();
     crate::server_control::fake::scoped(crate::server_control::fake::backend(client), || {
         let mut argv = vec!["pai"];
         argv.extend_from_slice(args);
@@ -5325,6 +5328,7 @@ fn f3b_out(
 /// is refused too: the flag itself is the retired key.
 #[test]
 fn f3b_server_set_models_dir_is_refused_under_the_manager() {
+    let _no_config = pai_core::paths::no_machine_config();
     for args in [
         vec!["server", "set", "--models-dir", "/srv/node"],
         vec!["server", "set", "--models-dir", ""],
@@ -9465,6 +9469,7 @@ impl pai_core::client::ManagerClient for Step36aInstances {
 /// Run `args` (the words after `pai`) on a manager of the instances `ids`
 /// over `files`, on this thread's backend.
 fn step36a_run(files: &Ip7aFiles, ids: &[&str], args: &[&str]) -> anyhow::Result<()> {
+    let _no_config = pai_core::paths::no_machine_config();
     use crate::server_control::{Backend, Client, ManagerBackend};
     let client = std::sync::Mutex::new(Some(Step36aInstances {
         files: files.clone(),

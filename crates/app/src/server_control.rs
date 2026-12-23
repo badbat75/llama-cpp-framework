@@ -2468,6 +2468,8 @@ pub mod fake {
     /// `config_file`, `read_only_file` and `strata_file`
     /// (`pai-manager`, `manager/service.rs`). A name added there and not here
     /// fails the test that reads it; a name dropped there must be dropped here.
+    /// All but the retired assignment record: no client may ask for it, so the
+    /// fake refuses it.
     fn manager_serves(name: &str) -> bool {
         let server = |n: &str| {
             n.strip_prefix("server@")
@@ -2482,7 +2484,6 @@ pub mod fake {
                     "models.ini"
                         | "models.ini.disabled"
                         | RECORD_FILE
-                        | "assignments.ini"
                         | "instances.ini"
                         | "model-tags.ini"
                 ) || server(name)

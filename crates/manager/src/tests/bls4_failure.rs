@@ -21,7 +21,9 @@
 //! `reason_unreadable`, `invocation` and `failure_asks`). The row phase redirects
 //! the data root, so it runs isolated (registered in `tests/mod.rs`).
 
-use crate::manager::service::fakes::{Call, FakeAuthority, FakeGroup, FakeResolver, FakeService};
+use crate::manager::service::fakes::{
+    handed, Call, FakeAuthority, FakeGroup, FakeResolver, FakeService,
+};
 use crate::manager::service::{Action, Caller, Manager, ManagerError, UnitState};
 use pai_core::unit_failure::FailureReason;
 use std::sync::Mutex;
@@ -39,8 +41,12 @@ fn line() -> FailureReason {
 }
 
 fn mgr(service: FakeService, allow: bool) -> Mgr {
-    Manager::new(service, FakeAuthority::new(allow), FakeResolver::lan())
-        .with_group(FakeGroup::new())
+    handed(Manager::new(
+        service,
+        FakeAuthority::new(allow),
+        FakeResolver::lan(),
+    ))
+    .with_group(FakeGroup::new())
 }
 
 /// A failed unit whose journal names `reason`, on run `run-1`.
@@ -166,7 +172,9 @@ pub(crate) fn bls4_the_list_reads_one_status_per_row_no_run_and_no_reason() {
     .expect("instances.ini");
     let mut service = failed(Some(line()));
     service.running = vec![RUNNING.into()];
-    let m = mgr(service, true);
+    // Not `mgr`: this phase seeds the data root's own folders.
+    let m = Manager::new(service, FakeAuthority::new(true), FakeResolver::lan())
+        .with_group(FakeGroup::new());
     let rows = m.instances();
     assert_eq!(
         rows.iter().map(|row| row.id.as_str()).collect::<Vec<_>>(),

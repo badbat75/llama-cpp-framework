@@ -5,6 +5,7 @@
 //! fails the test, not hangs it.
 
 use crate::manager::pipe::serve_stream;
+use crate::manager::service::fakes::render_bound;
 use crate::manager::service::fakes::{Call, FakeAuthority, FakeResolver, FakeService};
 use crate::manager::service::{
     plain, real_model_files, withheld, Action, Caller, Manager, UnitState,
@@ -2230,27 +2231,6 @@ fn the_pipe_client_reads_the_node_info() {
         "a forged pair spawns no Vulkan child"
     );
     hang_up(server, client);
-}
-
-/// The render the manager writes for `profile` when its server profile's
-/// `Devices` is `devices` (DV1): `pai_core::assign::render_profile`'s text with
-/// one `device` line per model section, the bound. The pool holds no `device`
-/// of its own, so every model carries `Devices`; the assert keeps that true.
-fn render_bound(pool: &str, profiles: &str, profile: &str, devices: &str) -> String {
-    assert!(
-        !pool.contains("device"),
-        "the pool names no device of its own"
-    );
-    let mut text = pai_core::assign::render_profile(pool, profiles, profile);
-    let ids: Vec<String> = pai_core::ini::parse_sections(&text)
-        .into_iter()
-        .map(|section| section.id)
-        .filter(|id| id != "*")
-        .collect();
-    for id in ids {
-        text = pai_core::ini::text::set_key(&text, &id, "device", devices);
-    }
-    text
 }
 
 /// Creating and deleting a model profile over the stream, with pai-core's

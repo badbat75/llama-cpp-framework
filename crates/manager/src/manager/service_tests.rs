@@ -18,6 +18,28 @@ pub(crate) mod fakes {
         manager.with_engine_dirs(base.join("llama.cpp"), base.join("strata"))
     }
 
+    /// The render the manager writes for `profile` when its server profile's
+    /// `Devices` is `devices` (DV1): `pai_core::assign::render_profile`'s text with
+    /// one `device` line per model section, the bound. The pool holds no `device`
+    /// of its own, so every model carries `Devices`; the assert keeps that true.
+    #[cfg(unix)]
+    pub fn render_bound(pool: &str, profiles: &str, profile: &str, devices: &str) -> String {
+        assert!(
+            !pool.contains("device"),
+            "the pool names no device of its own"
+        );
+        let mut text = pai_core::assign::render_profile(pool, profiles, profile);
+        let ids: Vec<String> = pai_core::ini::parse_sections(&text)
+            .into_iter()
+            .map(|section| section.id)
+            .filter(|id| id != "*")
+            .collect();
+        for id in ids {
+            text = pai_core::ini::text::set_key(&text, &id, "device", devices);
+        }
+        text
+    }
+
     /// One recorded call to the service manager.
     #[derive(Debug, Clone, PartialEq, Eq)]
     pub enum Call {
@@ -24139,6 +24161,7 @@ fn dedup_values(text: &str) -> Vec<String> {
 /// opens no `[*]` and writes no dedup key.
 #[test]
 fn cm8_1_render_without_global_section_gets_no_dedup_key() {
+    let _no_config = pai_core::paths::no_machine_config();
     let pool = "[b2c3d4e5]\nmodel = /models/a.gguf\ntemp = 0.7\n";
     let text = render_instance("default", pool, "", "", None);
     assert!(
@@ -24151,6 +24174,7 @@ fn cm8_1_render_without_global_section_gets_no_dedup_key() {
 /// through the real render.
 #[test]
 fn cm8_2_pool_global_section_gets_no_dedup_key() {
+    let _no_config = pai_core::paths::no_machine_config();
     let pool = "[*]\ntop-p = 0.9\n\n[b2c3d4e5]\nmodel = /models/a.gguf\n";
     let text = render_instance("default", pool, "", "", None);
     assert!(
@@ -24395,6 +24419,7 @@ fn dv1_device_lines(text: &str) -> Vec<Vec<String>> {
 
 /// The render of instance `default` (profile `gpu`) of `pool` with `devices`.
 fn dv1_render(pool: &str, devices: Option<&str>) -> String {
+    let _no_config = pai_core::paths::no_machine_config();
     render_instance("default", pool, DV1_ENTRIES, "gpu", devices)
 }
 
@@ -28622,6 +28647,7 @@ fn seam_status_reads_the_handed_strata_record_without_the_redirect() {
 /// handed record. Reads only.
 #[test]
 fn seam_instances_lists_the_handed_strata_record() {
+    let _no_config = pai_core::paths::no_machine_config();
     let llama = tempfile::tempdir().expect("llama.cpp folder");
     let strata = tempfile::tempdir().expect("Strata folder");
     std::fs::write(
@@ -28652,6 +28678,7 @@ fn seam_instances_lists_the_handed_strata_record() {
 /// which resolves the production `/etc/strata`. Reads only.
 #[test]
 fn seam_instances_names_the_handed_strata_server_profile() {
+    let _no_config = pai_core::paths::no_machine_config();
     let llama = tempfile::tempdir().expect("llama.cpp folder");
     let strata = tempfile::tempdir().expect("Strata folder");
     std::fs::write(
@@ -28687,6 +28714,7 @@ fn seam_instances_names_the_handed_strata_server_profile() {
 /// `NoInstance` while it reads `/etc/strata`, so today it writes nothing anywhere.
 #[test]
 fn seam_set_instance_label_writes_the_handed_strata_record() {
+    let _no_config = pai_core::paths::no_machine_config();
     let llama = tempfile::tempdir().expect("llama.cpp folder");
     let strata = tempfile::tempdir().expect("Strata folder");
     std::fs::write(

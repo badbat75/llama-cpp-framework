@@ -169,6 +169,7 @@ fn real_paths_follow_the_new_names() {
         .args(["--nocapture", "--test-threads", "1"])
         .env(CHILD_MARKER, "1")
         .env_remove("PRIVATE_AI_DATA_ROOT")
+        .env(crate::paths::REAL_CONFIG_VAR, "1")
         .env_remove("XDG_CONFIG_HOME")
         // The old variable, set: the paths must not follow it.
         .env(

@@ -478,6 +478,7 @@ fn lv2_the_17th_connection_is_refused_and_a_released_slot_is_reusable() {
 
 #[test]
 fn lv2_a_byte_array_message_goes_through_display_lines() {
+    let _no_config = pai_core::paths::no_machine_config();
     let out = [
         entry("c1", bytes("0.00.001.000 D prompt: my secret question")),
         entry("c2", bytes("0.00.002.000 I \u{1b}[31mkept\u{1b}[0m")),
@@ -620,6 +621,7 @@ fn lv2b_an_over_long_follow_line_is_cut_for_display_and_the_stream_goes_on() {
 
 #[test]
 fn lv2b_a_debug_entry_of_an_engine_follow_adds_no_line() {
+    let _no_config = pai_core::paths::no_machine_config();
     let j = FakeJournal {
         follow_lines: vec![
             entry("c1", json!("0.00.001.000 D debug only")),

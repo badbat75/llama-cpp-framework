@@ -122,7 +122,7 @@ Open work, by area (each small; take them as one slice per area, a designer brie
   Slices: NS6w-1, a delete also needs the services' own `DELETE` on the open file, green in Windows CI before the next; NS6w-2,
   the save in the manager and `pai node set`; NS6w-3, the page (designer brief first). If NS6w-1 fails in CI, today's refusal stays.
 - **BL leftovers**: BL3d and BLs6 are Windows only, type-checked, a Stop during the up-to-30 s wait is refused (worth a line in the docs), checked only on a real machine (`installer/TEST-PLAN.md`).
-- **Devices (DV)**: DV1's live check; the write-time startup count in `pai server set` counts the pool on every backend, macOS-specific only in consequence; the test helper `render_bound` copied into three test modules could be one shared helper or `render_instance` made `pub(crate)`.
+- **Devices (DV)**: DV1's live check; the write-time startup count in `pai server set` counts the pool on every backend, macOS-specific only in consequence.
 - **Failed starts (BLs)**: BLs1's live check.
 - **Gateway (GQ, SL)**: GQ1a's `first_byte_ms` counts from the request's start, the wait included, to note in the docs (GQ6).
 
@@ -518,10 +518,6 @@ manager runs and configures a Strata instance beside the llama.cpp ones.
   https://github.com/Niko1221/Strata/issues/7242#issuecomment-7970888993 (reported with the user's go-ahead) and rerun the test script
   in `~/.cache/private-ai/strata-0.2.38-hang-20261222` without the variable. Seen, not explained, in exact mode only: about 3.5 s
   before the first token on some requests that switch between a long conversation and another.
-- About 40 pai-manager tests still resolve the real `/etc/llama.cpp` and `/etc/strata` with no redirect (found 2026-12-22
-  while fixing the 13 that read `/etc/private-ai/`: the pipe `*_as_*` and `version_*`, dv1*, cm8*, bls4, sd1, sd3, au3 and
-  the observer's lv2* tests). They pass here today; one slice, with a seam rather than 40 isolated phases, and a guard
-  that catches the class (`redirect_lint` is a text scan and cannot).
 - `pai bench` leftovers (2026-12-23): the synthetic mode builds llama-bench's arguments from the model profile alone, though the
   placement keys live in the instance profile's entry (`bench.rs` ~650); concurrency's `parallel` comes from `sweep::parallel_of`, a second
   rule for picking the entry beside `exec.rs` `measured`; the `[*]` keys of models.ini reach the engine and are not recorded.

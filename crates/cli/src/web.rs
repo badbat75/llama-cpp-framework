@@ -318,6 +318,7 @@ mod tests {
     // UI and did not get it, and a silent success would hide that.
     #[test]
     fn gr2b3_an_opener_failure_is_the_command_failing() {
+        let _no_config = pai_core::paths::no_machine_config();
         let opener = FakeOpener::failing();
         assert!(
             run_web_with(&opener).is_err(),

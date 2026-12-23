@@ -4,6 +4,7 @@
 //! has a deadline: a stub that panics in the server fails the test, not hangs it.
 
 use crate::manager::dbus::{ManagerInterface, OBJECT_PATH};
+use crate::manager::service::fakes::render_bound;
 use crate::manager::service::fakes::{Call, FakeAuthority, FakeResolver, FakeService};
 use crate::manager::service::{
     plain, real_model_files, withheld, Action, Caller, Manager, UnitState,
@@ -2444,27 +2445,6 @@ fn the_dbus_client_reads_the_node_info() {
         Vec::<String>::new(),
         "a forged pair spawns no Vulkan child"
     );
-}
-
-/// The render the manager writes for `profile` when its server profile's
-/// `Devices` is `devices` (DV1): `pai_core::assign::render_profile`'s text with
-/// one `device` line per model section, the bound. The pool holds no `device`
-/// of its own, so every model carries `Devices`; the assert keeps that true.
-fn render_bound(pool: &str, profiles: &str, profile: &str, devices: &str) -> String {
-    assert!(
-        !pool.contains("device"),
-        "the pool names no device of its own"
-    );
-    let mut text = pai_core::assign::render_profile(pool, profiles, profile);
-    let ids: Vec<String> = pai_core::ini::parse_sections(&text)
-        .into_iter()
-        .map(|section| section.id)
-        .filter(|id| id != "*")
-        .collect();
-    for id in ids {
-        text = pai_core::ini::text::set_key(&text, &id, "device", devices);
-    }
-    text
 }
 
 /// Creating and deleting a model profile over D-Bus, with pai-core's client

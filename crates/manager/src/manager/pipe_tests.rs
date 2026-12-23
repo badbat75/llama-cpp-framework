@@ -1402,11 +1402,11 @@ fn auth_core(
     passwords: super::super::service::fakes::FakePasswords,
 ) -> (Arc<Core>, crate::manager::service::fakes::Checked) {
     let checked = passwords.checked.clone();
-    let core = Manager::new(
+    let core = handed(Manager::new(
         FakeService::new(),
         FakeAuthority::new(true).bff(&bff()),
         FakeResolver::lan(),
-    )
+    ))
     .with_group(crate::manager::service::fakes::FakeGroup::new())
     .with_passwords(passwords);
     (Arc::new(core), checked)
@@ -1530,11 +1530,11 @@ type Admins = Arc<Mutex<Vec<String>>>;
 /// everything, plus the log of the membership questions.
 fn principal_core(passwords: FakePasswords) -> (Arc<Core>, Admins) {
     let admins = passwords.asked_admin.clone();
-    let core = Manager::new(
+    let core = handed(Manager::new(
         FakeService::new(),
         FakeAuthority::new(true).bff(&bff()),
         FakeResolver::lan(),
-    )
+    ))
     .with_group(FakeGroup::new())
     .with_passwords(passwords);
     (Arc::new(core), admins)
@@ -3629,6 +3629,7 @@ fn m7_the_node_info_reply_has_no_memory_fields() {
 /// as a request under `tune`; its `As` form is the same verb for the caller.
 #[test]
 fn sh2b_the_shadow_add_request_reaches_the_core_under_tune() {
+    let _no_config = pai_core::paths::no_machine_config();
     let body = json!({"method": "AddInstanceProfileShadow", "profile": "gpu", "original": "b2c3d4e5", "name": "Qwen", "from_profile": "", "from_entry": ""});
     let c = core(true);
     let (_result, _replies) = serve(&c, alice(), requests(std::slice::from_ref(&body)));

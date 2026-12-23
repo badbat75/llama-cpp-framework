@@ -3300,27 +3300,6 @@ pub(crate) fn manager_dbus_ip3a_instance_profiles_e2e() {
     }
 }
 
-/// The render the manager writes for `profile` when its server profile's
-/// `Devices` is `devices` (DV1): `pai_core::assign::render_profile`'s text with
-/// one `device` line per model section, the bound. The pool holds no `device`
-/// of its own, so every model carries `Devices`; the assert keeps that true.
-fn render_bound(pool: &str, profiles: &str, profile: &str, devices: &str) -> String {
-    assert!(
-        !pool.contains("device"),
-        "the pool names no device of its own"
-    );
-    let mut text = pai_core::assign::render_profile(pool, profiles, profile);
-    let ids: Vec<String> = pai_core::ini::parse_sections(&text)
-        .into_iter()
-        .map(|section| section.id)
-        .filter(|id| id != "*")
-        .collect();
-    for id in ids {
-        text = pai_core::ini::text::set_key(&text, &id, "device", devices);
-    }
-    text
-}
-
 /// Creating and deleting a model profile over D-Bus (slice MP1, its rules of
 /// IP3b): `CreateModelProfile(s profile, s from, a(ss) values)` and its `As`
 /// form with the principal first, `(sssa(ss))`; `DeleteModelProfile(s profile)`
@@ -3335,6 +3314,7 @@ fn render_bound(pool: &str, profiles: &str, profile: &str, devices: &str) -> Str
 /// writes nothing, and a caller with no sender is refused.
 #[cfg(test)]
 pub(crate) fn manager_dbus_model_profiles_e2e() {
+    use super::super::service::fakes::render_bound;
     use super::super::service::fakes::{
         FakeActionLog, FakeAuthority, FakeGroup, FakePasswords, FakeResolver, FakeService,
     };
@@ -4835,11 +4815,11 @@ fn auth_core(
 ) -> (Arc<AuthCore>, crate::manager::service::fakes::Checked) {
     use super::super::service::fakes::{FakeAuthority, FakeGroup, FakeResolver, FakeService};
     let checked = passwords.checked.clone();
-    let core = Manager::new(
+    let core = super::super::service::fakes::handed(Manager::new(
         FakeService::new(),
         FakeAuthority::new(true).bff(&Caller(BFF.into())),
         FakeResolver::lan(),
-    )
+    ))
     .with_group(FakeGroup::new())
     .with_passwords(passwords);
     (Arc::new(core), checked)

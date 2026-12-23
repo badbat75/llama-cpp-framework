@@ -4,6 +4,8 @@
 //! fake and the re-read is a tick the test sends: no real sleep decides anything,
 //! and every wait is polled against a bound.
 
+mod hermetic;
+
 use pai_bff::serve::{serve_set, Net, ServeError};
 use pai_core::bind::{Bind, Interface, Member};
 use std::io::{Read, Write};
@@ -66,6 +68,7 @@ struct Served {
 }
 
 fn start(bind: Bind, port: u16, net: Net) -> Served {
+    hermetic::redirect();
     let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
     let thread = std::thread::spawn(move || {
         serve_set(&bind, port, net, async {

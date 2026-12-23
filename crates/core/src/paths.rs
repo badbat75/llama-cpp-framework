@@ -92,13 +92,70 @@ pub fn config_dir() -> PathBuf {
     data_root().join("config")
 }
 
+/// What stands in for the machine's own config folders: the data root
+/// redirect, else, in test builds, the root [`no_machine_config`] set on this
+/// thread. A test build with neither is refused: a test reads nothing of this
+/// machine's. Compiled only for tests (`test-support` is enabled by
+/// dev-dependencies alone), so no shipped program carries the refusal.
+fn config_override() -> Option<PathBuf> {
+    if let Some(p) = env_path(DATA_ROOT_VAR) {
+        return Some(p);
+    }
+    #[cfg(any(test, feature = "test-support"))]
+    {
+        if let Some(p) = NO_MACHINE_CONFIG.with_borrow(Clone::clone) {
+            return Some(p);
+        }
+        if std::env::var_os(REAL_CONFIG_VAR).is_none() {
+            panic!(
+                "a test asked for the machine's own config folder: redirect it \
+                 (`paths::no_machine_config` or `isolated`)"
+            );
+        }
+    }
+    None
+}
+
+/// Set on a test's child process that only spells the real paths.
+#[cfg(any(test, feature = "test-support"))]
+pub const REAL_CONFIG_VAR: &str = "PAI_TEST_REAL_CONFIG";
+
+#[cfg(any(test, feature = "test-support"))]
+thread_local! {
+    static NO_MACHINE_CONFIG: std::cell::RefCell<Option<PathBuf>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Holds [`no_machine_config`]'s override; dropping it ends it.
+#[cfg(any(test, feature = "test-support"))]
+#[must_use]
+pub struct NoMachineConfig(Option<PathBuf>);
+
+#[cfg(any(test, feature = "test-support"))]
+impl Drop for NoMachineConfig {
+    fn drop(&mut self) {
+        NO_MACHINE_CONFIG.set(self.0.take());
+    }
+}
+
+/// For a test that only needs the machine's config folders to hold nothing:
+/// while the guard lives, this thread's config folders are under a root that
+/// does not exist, and nothing creates it. It does not reach other threads
+/// (a `Manager` takes its folders by `with_engine_dirs`), and a test that
+/// writes config uses `isolated`.
+#[cfg(any(test, feature = "test-support"))]
+pub fn no_machine_config() -> NoMachineConfig {
+    let root = std::env::temp_dir().join(format!("no-machine-config-{}", std::process::id()));
+    NoMachineConfig(NO_MACHINE_CONFIG.replace(Some(root)))
+}
+
 /// The framework's machine-wide config directory (`bff.ini`; on macOS also
 /// the instance files, `engine_config_dir()`):
 /// `/etc/private-ai` outside Windows, `%ProgramData%\private-ai\config` on
 /// Windows. Under the test override it is `<override>/system-config` on every
 /// OS, apart from the per-user `config_dir()`.
 pub fn system_config_dir() -> PathBuf {
-    if let Some(p) = env_path(DATA_ROOT_VAR) {
+    if let Some(p) = config_override() {
         return p.join("system-config");
     }
     #[cfg(windows)]
@@ -123,7 +180,7 @@ pub fn manager_ini() -> PathBuf {
 /// the test override it is `<override>/engine-config` on every OS, a sibling
 /// of `system_config_dir()`.
 pub fn engine_config_dir() -> PathBuf {
-    if let Some(p) = env_path(DATA_ROOT_VAR) {
+    if let Some(p) = config_override() {
         return p.join("engine-config");
     }
     #[cfg(target_os = "linux")]
@@ -153,7 +210,7 @@ pub fn engine_config_dir_of(engine: Engine) -> PathBuf {
     match engine {
         Engine::LlamaCpp => engine_config_dir(),
         Engine::Strata => {
-            if let Some(p) = data_root_override() {
+            if let Some(p) = config_override() {
                 return p.join("strata-config");
             }
             #[cfg(target_os = "linux")]
