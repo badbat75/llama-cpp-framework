@@ -513,6 +513,9 @@ STATE = {
     # `last`, `lost` (503), `full` (429), `old` (422, an older gateway), or
     # `count-read`, `count-write`, `count-both` (brief 134 LT134.27).
     "traffic": "idle",
+    # Brief 136 section 6: GET /api/gateway/speeds as `quiet`, `live`, `busy`,
+    # `failed` (502) or `old` (422, an older gateway).
+    "speeds": "quiet",
     # Brief 68 section 8.2: `gwopen=` sets the gateway's `open` word in
     # GET /api/settings and in the GET and the PUT 200 of
     # /api/gateway/enabled: `no`, `loopback` or `network` (68 NK2). `gwrow=set`
@@ -600,7 +603,44 @@ def gw_inst(iid, engine, port, label=None, state="active", health="up", listed=T
             endpoints=GW_TEXT_ENDPOINTS):
     return {"id": iid, "engine": engine, "label": label, "port": port, "state": state,
             "health": health, "listed": listed, "routed": routed, "endpoints": list(endpoints),
-            "service": ("strata@" if engine == "strata" else "llama.cpp@") + iid}
+            "service": ("strata@" if engine == "strata" else "llama.cpp@") + iid,
+            "config": gw_config(iid)}
+
+
+def gw_config(iid):
+    """Brief 136: the configuration an instance runs, 8 hex digits."""
+    return "c" + hashlib.sha256(iid.encode()).hexdigest()[:7]
+
+
+# Brief 136 section 6: the four text configurations of `gwroutes=speeds`, as
+# (instance, name): busy, silent, on request with recent points, with gaps.
+SPEED_MODELS = [
+    ("0f902a3d", "Swift-Qwen4-35B-A3B-Q8_K_XL"),
+    ("5b1e09aa", "Qwen3.8-27B-Instruct-Q8_0"),
+    ("7c2d11bb", "Nemotron-3-Nano-30B-Q8_0"),
+    ("9a0e44cc", "gpt-oss-120b-MXFP4-GGUF"),
+]
+
+
+def gw_speeds(mode):
+    """`speeds=`: `quiet` (no configuration), `live`, `busy` (every row has
+    figures), for the models of `gwroutes=speeds`."""
+    def line(rate, places):
+        return [{"t": 1000 + i * 5, "rate": rate + (i % 7), "context": None} if i in places else None
+                for i in range(60)]
+
+    every, gaps = range(60), [*range(0, 15), *range(30, 40), 59]
+    shapes = {
+        "live": [(0, 780.0, 38.0, every), (2, 1240.0, 44.0, range(5, 30)), (3, 61.0, 12.0, gaps)],
+        "busy": [(0, 1400.0, 52.0, every), (1, 300.0, 20.0, every), (2, 90.0, 9.0, every), (3, 2.0, 1.0, every)],
+    }.get(mode, [])
+    out = []
+    for n, prefill, generation, places in shapes:
+        iid, name = SPEED_MODELS[n]
+        out.append({"config": gw_config(iid), "name": name, "engine": "strata", "instances": [iid],
+                    "untimed": 0, "average": None, "marks": [],
+                    "prefill": line(prefill, places), "generation": line(generation, places)})
+    return {"range": "5m", "step": 5, "start": 1000, "configurations": out}
 
 
 def gw_routes(mode):
@@ -639,6 +679,13 @@ def gw_routes(mode):
     elif mode == "long":
         models = [{"name": "Swift-Qwen4-35B-A3B-Q8_K_XL-" + "x" * 36, "available": True, "instances": [
             gw_inst("0f902a3d", "strata", 23622, label="L" * 48)]}]
+    elif mode == "speeds":
+        models = [models[0]] + [{"name": name, "available": True, "instances": [
+            gw_inst(iid, "strata", 23630 + n)]} for n, (iid, name) in enumerate(SPEED_MODELS)]
+        models[3]["instances"] = [dict(gw_inst("7c2d11bb", "strata", 23632, label="NemoChonk Strata", state="inactive",
+                                               health="unknown", routed=False), startable=True, switching=None)]
+    elif mode == "embed":
+        models = [models[0]]
     elif mode == "label27":
         models[1]["instances"][0]["label"] = "Strata Swift 35B long ctx 1"
     elif mode == "onrequest":
@@ -2607,6 +2654,13 @@ class Handler(SimpleHTTPRequestHandler):
         # Brief 132 (LT4b): the live stream, shaped by `traffic=`.
         if p == "/api/gateway/traffic":
             return self.traffic_stream(STATE["traffic"])
+        # Brief 136: the live speeds, shaped by `speeds=`.
+        if p == "/api/gateway/speeds":
+            if STATE["speeds"] == "failed":
+                return self.json(502, {"key": "client-other", "args": []})
+            if STATE["speeds"] == "old":
+                return self.json(422, {"key": "gateway-traffic-unsupported", "args": []})
+            return self.json(200, gw_speeds(STATE["speeds"]))
         # Brief 111: the Models offered section's read, shaped by `gwroutes=`.
         if p == "/api/gateway/routes":
             # Brief 134 LT134.15: the session gone under an open window.

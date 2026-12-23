@@ -820,6 +820,8 @@ test('111b GS111.20 (as 134 LT134.19): the Live updates and Animation Switches, 
     switchOf(),
     main.querySelector('#gateway-traffic-animation'),
     main.querySelector('#gateway-routes'),
+    // 136 LT136.12: Speed history before the tree.
+    main.querySelector('#gateway-speeds a[href="#/speeds"]'),
     ...branches,
   ])
   expect(statusOf().getAttribute('tabindex')).toBeNull()

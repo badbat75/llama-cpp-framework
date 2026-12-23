@@ -16,6 +16,12 @@ import {
   sessionEnded,
   sessionRevoked,
 } from './api.ts'
+import GatewaySpeeds, {
+  NO_SPEEDS,
+  SpeedsLink,
+  speedsIn,
+  type SpeedsRead,
+} from './GatewaySpeeds.tsx'
 import GatewayTree, { type Block, type Row } from './GatewayTree.tsx'
 import { readList, writeList } from './CardControls.tsx'
 import { NewTabLink } from './WindowLink.tsx'
@@ -47,6 +53,8 @@ import { t } from './strings.ts'
 
 type RouteInstance = {
   id: string
+  /** The configuration it runs, null when the gateway does not say. */
+  config: string | null
   engine: string
   label: string | null
   port: number
@@ -76,6 +84,8 @@ type RoutePath = {
 
 /** The poll's cadence, counted from the previous answer (brief 59 GL.1). */
 const POLL_MS = 5000
+/** An older gateway is asked for the speeds again no sooner (LT136.11). */
+const SPEEDS_UNSUPPORTED_MS = 30_000
 /** How often the open window reads the gateway's log, so the session lives
  * (LT134.17). */
 const KEEP_ALIVE_MS = 5 * 60_000
@@ -108,6 +118,7 @@ function instanceIn(v: unknown): RouteInstance | null {
     return null
   return {
     id: v.id,
+    config: typeof v.config === 'string' ? v.config : null,
     engine: v.engine,
     label: v.label === '' ? null : v.label,
     port: v.port,
@@ -418,6 +429,9 @@ export default function GatewayRoutes({
   // The session ended under the tree on screen (LT134.15).
   const [ended, setEnded] = useState(false)
   const [notInstalled, setNotInstalled] = useState(false)
+  const [speeds, setSpeeds] = useState<SpeedsRead>(NO_SPEEDS)
+  const speedsInFlight = useRef(false)
+  const speedsAfter = useRef(0)
   const signIn = useSignInDialog('session-sign-in')
   // Read once, before the tree is first drawn (LT135.17).
   const [folded, setFolded] = useState(() => readList(FOLDED_KEY) ?? [])
@@ -502,7 +516,7 @@ export default function GatewayRoutes({
   const holdFocus = useCallback(() => {
     const active = document.activeElement
     focused.current = active?.closest(
-      'li.gateway-leaf, .gateway-path h2, #gateway-traffic-fold, #gateway-routes-message',
+      'li.gateway-leaf, .gateway-path h2, #gateway-traffic-fold, #gateway-routes-message, li.speed, a[href="#/speeds"]',
     )
       ? active
       : null
@@ -551,14 +565,50 @@ export default function GatewayRoutes({
     [forget, holdFocus],
   )
 
+  /** The speeds of the last 5 minutes, asked with each read of the routes,
+   * which never wait for it (LT136.10). */
+  const readSpeeds = useCallback(async () => {
+    if (speedsInFlight.current || Date.now() < speedsAfter.current) return
+    speedsInFlight.current = true
+    let reply
+    try {
+      reply = await call('/api/gateway/speeds?range=5m&poll=1')
+    } catch {
+      reply = null
+    }
+    speedsInFlight.current = false
+    if (!alive.current || stopped.current) return
+    const key = reply === null ? '' : apiError(reply.body)?.key
+    if (reply !== null) {
+      if (sessionEnded(reply)) return sessionOver('ended')
+      if (sessionRevoked(reply)) return sessionOver('revoked')
+      if (reply.status === 422 && key === 'gateway-not-installed')
+        return uninstalled()
+    }
+    const data = reply !== null && reply.ok ? speedsIn(reply.body) : null
+    const unsupported =
+      reply?.status === 422 && key === 'gateway-traffic-unsupported'
+    if (unsupported) speedsAfter.current = Date.now() + SPEEDS_UNSUPPORTED_MS
+    holdFocus()
+    setSpeeds((now) =>
+      data !== null
+        ? { status: 'good', before: 'good', data }
+        : unsupported
+          ? { status: 'unsupported', before: 'unsupported', data: [] }
+          : { ...now, status: 'failed' },
+    )
+  }, [sessionOver, uninstalled, holdFocus])
+
   const readNow = useCallback(async (): Promise<void> => {
     if (inFlight.current || stopped.current) return
     inFlight.current = true
     clearTimer()
     const n = ++reads.current
+    const asked = call('/api/gateway/routes')
+    void readSpeeds()
     let reply
     try {
-      reply = await call('/api/gateway/routes')
+      reply = await asked
     } catch {
       reply = null
     }
@@ -670,6 +720,7 @@ export default function GatewayRoutes({
     uninstalled,
     stoppedServing,
     holdFocus,
+    readSpeeds,
   ])
 
   useEffect(() => {
@@ -756,7 +807,7 @@ export default function GatewayRoutes({
     const link = focused.current
     focused.current = null
     if (link !== null && !link.isConnected) focusHeading()
-  }, [read, notInstalled])
+  }, [read, notInstalled, speeds])
 
   // The stream is open only over a tree with a model (LT132.13).
   const callbacks = useRef<TrafficCallbacks>({
@@ -938,6 +989,10 @@ export default function GatewayRoutes({
                 if (e.target.checked) {
                   baseline.current = null
                   forget()
+                  // The figures wait for the answer asked now.
+                  setSpeeds((now) =>
+                    now.status === 'good' ? { ...now, status: 'pending' } : now,
+                  )
                 }
                 setLiveOn(e.target.checked)
               }}
@@ -992,7 +1047,22 @@ export default function GatewayRoutes({
         tabIndex={0}
       >
         <div className="traffic-content">
+          {read.kind === 'paths' && hasModels(read.paths) && (
+            <GatewaySpeeds
+              paths={read.paths}
+              read={speeds}
+              live={liveOn && !ended}
+              held={strip !== null}
+            />
+          )}
           {body}
+          {/* With no tree the history link stands alone (LT136.9). */}
+          {read.kind !== 'pending' &&
+            !(read.kind === 'paths' && hasModels(read.paths)) && (
+              <p>
+                <SpeedsLink />
+              </p>
+            )}
           {listed && (
             <p className="muted" id="gateway-routes-on-request-hint">
               {t('gateway-routes-on-request-hint')}

@@ -760,6 +760,12 @@ test('10 R1.8 (amended by 64 LO.8: command-word, the words of the moved command;
     /^gateway-(board|tree|lines|line|node|path|leaf|serving|chips|legend|wave|head|fold)(-[a-z]+)*$/.test(
       c,
     )
+  // Brief 136 (SH8a): the speed charts' classes; their rules are pinned in
+  // GatewaySpeeds136.test.tsx.
+  const ofSpeeds = (c: string) =>
+    /^(gateway-speeds|speeds-head|speed-list|speed|speed-charts|speed-tile)$/.test(
+      c,
+    )
   const ofTensorCard = (id: string) => /tensor|\bot\b/.test(id)
   expect(
     [...used]
@@ -777,7 +783,8 @@ test('10 R1.8 (amended by 64 LO.8: command-word, the words of the moved command;
           !ofCommand(c) &&
           !ofGrant(c) &&
           !ofMetric(c) &&
-          !ofTree(c),
+          !ofTree(c) &&
+          !ofSpeeds(c),
       )
       .sort(),
     'the classes of the sheet, with table-scroll, the six of brief 12 section 3, the three of brief 14, the six of brief 15 section 3 with the pill its section 10 R5 adds (its R1: the chip x has no class), the skeleton of brief 17 U17a, the blocks-slider of brief 19 LS1, the nav-instance of brief 20, the server-profiles of brief 16 17a review D1, the instance-profiles of brief 26 IP6a (26.2) and the instance-profile-models of its IP6b review R7 (26.7), the instance-state of brief 67 SC.6 (BLs5c), the confirm-row and hint-tip of brief 22 22D4 with the hint-box and inactive of its 22D4 review, page-status gone with the status row of 22D2 (22 D4.9), tags-save gone, and nothing else outside the Tensor placement namespace, the rename form of brief 16 17f review D3, the restart offer of brief 16 17d review D1 and the quants field of brief 22 22C2 review A1 (R1.8: a class the designer did not brief is a look nothing asked for)',

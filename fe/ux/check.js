@@ -6893,8 +6893,47 @@ const STATES = [
       { selector: '#gateway-routes-message a[href="#/settings/gateway"][target="_blank"]', text: S['gateway-traffic-open-settings'], count: 1 },
       { selector: '.traffic-bar input[role="switch"]', count: 2 },
       { selector: '#gateway-routes .gateway-board', absent: true },
+      // 136 LT136.9: the history link stands under the message.
+      { selector: '#gateway-routes a[href="#/speeds"]', count: 1 },
+      { selector: '#gateway-speeds', absent: true },
     ],
   },
+  {
+    name: 'traffic-speeds',
+    // Brief 136 section 6 (SH8a): four configurations, one silent, one on
+    // request with recent points, one with gaps; no row for the embedding.
+    // The probe flips to every row busy and ticks: nothing may move.
+    set: 'session=admin&settings=gwactive&gwkeys=empty&gwroutes=speeds&speeds=live',
+    hash: '#/traffic',
+    clock: true,
+    probe: ['gateway-tree', 'speeds', 'speeds-960'],
+    opens: [{ wait: '#gateway-speeds li.speed path.node-history-avg >> nth=0' }],
+    expect: [
+      { selector: '#gateway-speeds li.speed', count: 4 },
+      { selector: '#gateway-speeds .speed-tile svg.metric-plot', count: 8 },
+      { selector: '#gateway-speeds-note', text: S['speeds-live-note'] },
+      { selector: '#gateway-speeds li.speed .muted', text: S['speeds-figure-none'] },
+      { selector: '#gateway-speeds li.speed .muted', text: S['speeds-figure-last'] && S['speeds-figure-last'].split('{0}')[0] },
+      { selector: '#gateway-speeds a[href="#/speeds"]', count: 1 },
+    ],
+  },
+  ...[
+    ['traffic-speeds-none', 'gwroutes=embed&speeds=quiet', 'speeds-live-none', 0],
+    ['traffic-speeds-failed', 'gwroutes=speeds&speeds=failed', 'speeds-live-failed', 6],
+    ['traffic-speeds-old', 'gwroutes=speeds&speeds=old', 'speeds-live-unsupported', 0],
+  ].map(([name, query, key, frames]) => ({
+    name,
+    set: `session=admin&settings=gwactive&gwkeys=empty&${query}`,
+    hash: '#/traffic',
+    probe: 'gateway-tree',
+    opens: [{ wait: `#gateway-speeds-note:has-text("${S[key]}")` }],
+    // The on-request row has no point, so no row (LT136.2): 3 rows of 2.
+    expect: [
+      frames === 0
+        ? { selector: '#gateway-speeds svg.metric-plot', absent: true }
+        : { selector: '#gateway-speeds svg.metric-plot', count: frames },
+    ],
+  })),
   {
     name: 'traffic-starting',
     // 134 LT134.11: the unit activating.
@@ -9585,6 +9624,118 @@ async function instanceProfileServerOne(page, width) {
 
 // 134 LT134.8: at 320 px the strip's icon stands on the row of the first line of
 // its text, not alone above it.
+/** Brief 136 section 6: the frames in two columns at 1280 px, rows 80 px at
+ *  most with one-line names, two frames side by side at 320 px; then every row
+ *  turns busy on the state's clock, and no row, frame or tree may move. */
+async function speedsRows(page, width) {
+  const measure = () => page.evaluate(() => {
+    const rect = (e) => {
+      const r = e.getBoundingClientRect()
+      return { left: r.left, right: r.right, top: r.top, height: r.height }
+    }
+    const tree = document.querySelector('#gateway-routes .gateway-tree')
+    return {
+      tree: tree === null ? null : rect(tree),
+      rows: [...document.querySelectorAll('#gateway-speeds li.speed')].map((li) => {
+        const name = li.querySelector('.speed-name')
+        return {
+          ...rect(li),
+          oneLine: name !== null && name.getBoundingClientRect().height < 1.8 * (parseFloat(getComputedStyle(name).lineHeight) || 24),
+          frames: [...li.querySelectorAll('svg.metric-plot')].map(rect),
+        }
+      }),
+    }
+  })
+  const found = []
+  const before = await measure()
+  if (before.rows.length === 0) return ['speeds: no li.speed (136 LT136.2)']
+  if (before.rows.some((r) => r.frames.length !== 2)) return ['speeds: a row without its two frames (136 LT136.3)']
+  if (width >= 1280) {
+    for (const [i, what] of [[0, 'Prefill'], [1, 'Generation']]) {
+      for (const side of ['left', 'right']) {
+        const at = before.rows.map((r) => r.frames[i][side])
+        if (Math.max(...at) - Math.min(...at) > 1)
+          found.push(`speeds: the ${what} frames' ${side} edges differ by ${Math.round(Math.max(...at) - Math.min(...at))} px (136 section 6)`)
+      }
+    }
+    for (const r of before.rows)
+      if (r.oneLine && r.height > 80) found.push(`speeds: a row is ${Math.round(r.height)} px high, not 80 at most (136 section 6)`)
+  }
+  if (width === 320)
+    for (const { frames: [a, b] } of before.rows)
+      if (Math.abs(a.top - b.top) > 1 || b.left < a.right)
+        found.push('speeds: the two frames are not side by side with level tops at 320 px (136 LT136.12)')
+  const res = await page.evaluate(() => fetch('/__set?speeds=busy').then((r) => r.ok))
+  if (!res) return [...found, 'speeds: the set request failed']
+  try {
+    await Promise.all([
+      page.waitForResponse((r) => new URL(r.url()).pathname === '/api/gateway/speeds', { timeout: RENDER_MS }),
+      page.clock.fastForward(5000),
+    ])
+    // The second row is silent until the busy answer is drawn.
+    await page.locator('#gateway-speeds li.speed strong >> nth=7').waitFor({ timeout: RENDER_MS })
+  } catch {
+    return [...found, 'speeds: the busy answer never drew 8 figures (136 LT136.5, LT136.10)']
+  }
+  const after = await measure()
+  const moved = (a, b) => Math.abs(a.top - b.top) > 1 || Math.abs(a.height - b.height) > 1
+  before.rows.forEach((r, i) => {
+    const now = after.rows[i]
+    if (now === undefined || moved(r, now))
+      found.push(`speeds: row ${i + 1} is ${Math.round(r.height)} px idle, ${Math.round(now?.height ?? 0)} px busy, or moved (136 LT136.10)`)
+    else if (r.frames.some((f, n) => moved(f, now.frames[n]) || Math.abs(f.left - now.frames[n].left) > 1))
+      found.push(`speeds: a frame of row ${i + 1} moved when a point arrived (136 LT136.10)`)
+  })
+  if (before.tree !== null && after.tree !== null && Math.abs(before.tree.top - after.tree.top) > 1)
+    found.push('speeds: the tree moved when a point arrived (136 LT136.10)')
+  return found
+}
+
+/** Brief 136 as amended at the design review: at 960 x 860 with four
+ *  configurations the rows are 72 px at most and the tree's first model row is
+ *  in sight, whole; a failed read there does not move the tree. */
+async function speeds960(page, width) {
+  if (width !== 1280) return []
+  const size = page.viewportSize()
+  await page.setViewportSize({ width: 960, height: 860 })
+  await page.waitForTimeout(200)
+  const measure = () => page.evaluate(() => {
+    const box = document.querySelector('#gateway-routes')
+    box.scrollTop = 0
+    const tree = box.querySelector('.gateway-tree')
+    const leaf = box.querySelector('li.gateway-leaf')
+    const r = leaf?.getBoundingClientRect()
+    return {
+      rows: [...box.querySelectorAll('#gateway-speeds li.speed')].map((li) => li.getBoundingClientRect().height),
+      tree: tree?.getBoundingClientRect().top,
+      leaf: r && { top: r.top, bottom: r.bottom },
+      end: Math.min(box.getBoundingClientRect().bottom, window.innerHeight),
+    }
+  })
+  const found = []
+  const before = await measure()
+  if (before.rows.length !== 4) found.push(`speeds-960: ${before.rows.length} rows, not 4`)
+  if (Math.max(0, ...before.rows) > 72)
+    found.push(`speeds-960: rows of ${before.rows.map(Math.round).join(', ')} px, not 72 at most (136 Room)`)
+  if (before.leaf === undefined || before.leaf.bottom > before.end + 1)
+    found.push(`speeds-960: the first model row ends at ${Math.round(before.leaf?.bottom ?? -1)} px, the box at ${Math.round(before.end)} (136 Room)`)
+  const res = await page.evaluate(() => fetch('/__set?speeds=failed').then((r) => r.ok))
+  if (!res) found.push('speeds-960: the set request failed')
+  else {
+    try {
+      await page.clock.fastForward(5000)
+      await page.locator(`#gateway-speeds-note:has-text("${S['speeds-live-failed']}")`).waitFor({ timeout: RENDER_MS })
+      const after = await measure()
+      if (Math.abs(after.tree - before.tree) > 1)
+        found.push(`speeds-960: a failed read moved the tree by ${Math.round(after.tree - before.tree)} px (136 section 4, the note's one line)`)
+    } catch {
+      found.push('speeds-960: the failed read never said so (136 LT136.11)')
+    }
+  }
+  await page.setViewportSize(size)
+  return found
+}
+
 async function stripIconRow(page, width) {
   if (width > NARROW_MAX) return []
   return page.evaluate((w) => {
@@ -12664,6 +12815,8 @@ const PROBES = {
   'gateway-settings-link': gatewaySettingsLink,
   'gateway-fold-states': gatewayFoldStates,
   'strip-icon-row': stripIconRow,
+  speeds: speedsRows,
+  'speeds-960': speeds960,
   'draft-rows': draftRows,
   'ngram': ngramCard,
   'draft-quants': draftQuants,
@@ -12756,7 +12909,7 @@ async function load(page, state, base) {
   const wanted = size && size.width === 320 && state.narrowHeight ? state.narrowHeight : HEIGHT
   if (size && size.height !== wanted) await page.setViewportSize({ width: size.width, height: wanted })
   for (const q of [
-    'session=admin&list=one&tags=few&load=fast&node=ok&hf=none&hffiles=ok&hfsearch=ok&files=few&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&edevice=keep&failure=none&settings=ok&settingsput=none&ifaces=ok&gatewayput=none&names=ok&pname=short&unfitname=short&conflict=0&moved=0&main=file&projector=rows&draft=file&ple=0&mtp=0&draftput=none&draftlist=none&spec=default&specput=0&allreduce=default&ifname=none&downloads=none&linked=none&origin=none&dlpost=accept&dlread=none&restart2=0&gwkeys=two&gwroutes=two&traffic=idle&gwlive=none&stale=off&gwopen=no&gwrow=default&ram=ok&metrics=live&gqput=none&logs=lines&logstream=lines&history=ok&sensors=ok&shadows=none&ename=ok&rfail=0&strataactive=0&copygone=0&inst=active&iprofile=default&key=withheld&pool=short&placement=default&removable=0&unfit=0&disabled=none&enable=ok&engines=one&instengine=llama.cpp&strpack=set&stratacfg=none&stratasplit=none&stratashape=none&scan=ready&arch=known&modelpool=rows&discard=ok&copy=none&sharedfile=none&stratamodels=none&strbuilds=one&twoforms=off&dput=off&turns=none&siblings=0&pickread=ok&same=ok',
+    'session=admin&list=one&tags=few&load=fast&node=ok&hf=none&hffiles=ok&hfsearch=ok&files=few&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&edevice=keep&failure=none&settings=ok&settingsput=none&ifaces=ok&gatewayput=none&names=ok&pname=short&unfitname=short&conflict=0&moved=0&main=file&projector=rows&draft=file&ple=0&mtp=0&draftput=none&draftlist=none&spec=default&specput=0&allreduce=default&ifname=none&downloads=none&linked=none&origin=none&dlpost=accept&dlread=none&restart2=0&gwkeys=two&gwroutes=two&traffic=idle&speeds=quiet&gwlive=none&stale=off&gwopen=no&gwrow=default&ram=ok&metrics=live&gqput=none&logs=lines&logstream=lines&history=ok&sensors=ok&shadows=none&ename=ok&rfail=0&strataactive=0&copygone=0&inst=active&iprofile=default&key=withheld&pool=short&placement=default&removable=0&unfit=0&disabled=none&enable=ok&engines=one&instengine=llama.cpp&strpack=set&stratacfg=none&stratasplit=none&stratashape=none&scan=ready&arch=known&modelpool=rows&discard=ok&copy=none&sharedfile=none&stratamodels=none&strbuilds=one&twoforms=off&dput=off&turns=none&siblings=0&pickread=ok&same=ok',
     state.set,
   ]) {
     const res = await fetch(`${base}/__set?${q}`)

@@ -206,7 +206,7 @@ function Chips({ counts }: { counts: Counts }) {
 }
 
 /** Tokens per second: from 100 a whole number, below one decimal. */
-function rate(n: number) {
+export function rate(n: number) {
   const digits = n >= 100 ? 0 : 1
   return n.toLocaleString(undefined, {
     minimumFractionDigits: digits,

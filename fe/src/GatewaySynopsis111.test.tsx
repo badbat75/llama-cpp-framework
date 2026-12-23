@@ -139,7 +139,9 @@ test('111 GS111.1 (as 134 LT134.7, .10): heading order h1, h2: the window’s ti
   const levels = Array.from(main.querySelectorAll('h1, h2, h3')).map(
     (h) => h.tagName,
   )
-  expect(levels).toEqual(['H1', ...ENDPOINTS.map(() => 'H2')])
+  // 136 LT136.1: Speeds comes before the paths.
+  expect(levels).toEqual(['H1', 'H2', ...ENDPOINTS.map(() => 'H2')])
+  expect(main.querySelector('h2')!.textContent).toBe(en('speeds-title'))
 })
 
 // ── GS111.2: when the route is read ─────────────────────────────────────

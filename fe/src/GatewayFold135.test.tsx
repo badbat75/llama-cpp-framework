@@ -312,6 +312,8 @@ test('135 LT135.7: Tab: Collapse all, Live updates, Animation, the box, then eac
     main().querySelector('#gateway-routes-live'),
     main().querySelector('#gateway-traffic-animation'),
     main().querySelector('#gateway-routes'),
+    // 136 LT136.12: Speed history before the tree.
+    main().querySelector('#gateway-speeds a[href="#/speeds"]'),
     toggle(CH),
     toggle(RE),
     leaves(RE)[0]!.querySelector('a'),

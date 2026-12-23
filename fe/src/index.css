@@ -5963,6 +5963,122 @@ main:has(> .logs-bar) > button {
   border-color: var(--accent);
 }
 
+/* ── The live speeds above the traffic tree (brief 136, slice SH8a) ───────
+   A row is also a .metric, for the link that covers it, its hover and its
+   focus ring; these rules follow to lay it out. The section is the box the
+   rows ask their width of. */
+.gateway-speeds {
+  container-type: inline-size;
+  margin-bottom: var(--space-5);
+}
+
+.speeds-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+  margin-bottom: var(--space-3);
+}
+
+.speeds-head h2 {
+  margin: 0;
+}
+
+.speed-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+}
+
+.speed {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  column-gap: var(--space-4);
+}
+
+.speed > p,
+.speed-tile p {
+  margin: 0;
+  font-size: var(--fs-sm);
+}
+
+/* The name alone is underlined, not the space before the link's icon. */
+.speed a {
+  display: inline;
+  text-decoration: none;
+}
+
+.speed a > :first-child {
+  text-decoration: underline;
+}
+
+.gateway-speeds > p {
+  margin-block: 0;
+}
+
+.speed-list + p {
+  margin-top: var(--space-2);
+}
+
+.speed-charts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+  gap: var(--space-2) var(--space-4);
+}
+
+.speed-tile {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+}
+
+.speed-tile p {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: var(--space-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.speed-tile p > :first-child {
+  font-weight: 700;
+}
+
+/* The figure's place keeps its line with no figure in it. */
+.speed-tile p > :nth-child(2)::after {
+  content: '\200b';
+}
+
+/* A tile too narrow for one line: the figure takes its own, in every state, so
+   an answer moves nothing (LT136.10). */
+@container (width < 18rem) {
+  .speed-tile p {
+    column-gap: var(--space-1);
+  }
+
+  .speed-tile p > :nth-child(2) {
+    order: 1;
+    flex-basis: 100%;
+  }
+}
+
+.speed-tile p > [aria-hidden] {
+  margin-inline-start: auto;
+}
+
+@container (width >= 45rem) {
+  .speed {
+    grid-template-columns: 17.5rem minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+  }
+
+  .speed-charts {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+  }
+}
+
 /* ── A metric's window (fe/briefs/130-node-live-charts.md, slice A) ───────
    The log window's bar and strip, over a column at least the window high
    (NC130.8): the charts share what the bar leaves, and past their floor the

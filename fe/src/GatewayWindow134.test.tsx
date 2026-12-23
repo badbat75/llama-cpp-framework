@@ -449,8 +449,10 @@ test('134 LT134.6: the window has no shell, one main, and asks only the session,
     'footer',
   ])
     expect(document.querySelector(s), s).toBeNull()
+  // 136 LT136.10: the speeds are read with the routes.
   expect([...new Set(w.seen)].sort()).toEqual([
     '/api/gateway/routes',
+    '/api/gateway/speeds?range=5m&poll=1',
     '/api/gateway/traffic',
     '/api/logs/gateway',
     '/api/session',
@@ -515,14 +517,16 @@ test('134 LT134.9: the box is a focusable region named by the h1; its column hol
   expect(main().lastElementChild).toBe(box())
   const content = box().firstElementChild!
   expect(content.matches('div.traffic-content')).toBe(true)
+  // 136 LT136.1: the speeds first.
   const parts = [
+    'section#gateway-speeds',
     'ul.gateway-legend',
     'div.gateway-board',
     'p.muted:not(#gateway-routes-on-request-hint)',
     'p.muted#gateway-routes-on-request-hint',
   ].map((s) => content.querySelector(`:scope > ${s}`))
   expect(Array.from(content.children)).toEqual(parts)
-  expect(text(parts[2])).toBe(en('gateway-traffic-note-speed'))
+  expect(text(parts[3])).toBe(en('gateway-traffic-note-speed'))
 })
 
 test('134 LT134.9: the sheet: the box fills and scrolls, the column is 80rem at most and centred, the live line at the bar’s end', () => {
@@ -752,8 +756,10 @@ test('134 LT134.19: with the session ended, Tab: Live updates, Animation, Sign i
     document.querySelector('#gateway-traffic-animation'),
     signInButton(),
     box(),
+    // 136 LT136.12: Speed history before the tree.
+    box().querySelector('#gateway-speeds a[href="#/speeds"]'),
     box().querySelector('h2 button'),
-    box().querySelector('a'),
+    box().querySelector('.gateway-tree a'),
   ])
 })
 

@@ -70,6 +70,20 @@ function Drawing({
   const points = charts.series.find((s) => s.name === name)?.points ?? []
   const memory = name === 'ram' || name.startsWith('vram:')
   const top = memory ? memoryTop(name, points, sample) : 1000
+  return <Plot points={points} step={charts.step} top={top} />
+}
+
+/** The drawing of a live tile: 60 places wide, `top` high; the gateway's speed
+ * charts draw with it too (brief 136 LT136.6). */
+export function Plot({
+  points,
+  step,
+  top,
+}: {
+  points: NodeHistory['series'][number]['points']
+  step: number
+  top: number
+}) {
   return (
     <svg
       className="metric-plot"
@@ -77,7 +91,7 @@ function Drawing({
       preserveAspectRatio="none"
       aria-hidden="true"
     >
-      {runsOf(points, charts.step).map((run) => {
+      {runsOf(points, step).map((run) => {
         if (run.kind !== 'points') return null
         const line = stepPath(
           run.from,

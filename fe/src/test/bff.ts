@@ -2595,6 +2595,23 @@ export const EN: Record<string, string> = {
   'api-gateway-switch-invalid':
     'The server accepts from {0} to {1} ({2} was refused).',
   // Brief 129: the log in a window of its own.
+  // Brief 136 section 4, slice SH8a.
+  'speeds-title': 'Speeds',
+  'speeds-prefill': 'Prefill',
+  'speeds-generation': 'Generation',
+  'speeds-figure': '{0} tokens/s',
+  'speeds-figure-last': 'last {0} tokens/s',
+  'speeds-figure-none': 'none in 5 minutes',
+  'speeds-live-note':
+    'The last 5 minutes, each chart on its own scale. The speed of one request: with two at once, the tree shows their total.',
+  'speeds-live-none':
+    'No model that writes text is running, and none has answered in the last 5 minutes.',
+  'speeds-live-unsupported':
+    'The gateway running now does not keep the speeds of the last 5 minutes.',
+  'speeds-live-failed':
+    'The speeds could not be read. They are tried again every 5 seconds.',
+  'speeds-history': 'Speed history',
+  'speeds-history-of': 'speed history, {0}',
   'logs-opens-window': '(opens in a new window)',
   'settings-logs-title': 'Logs',
   // Brief 133 slice 133a: Settings > System, the session timeout.
@@ -4542,6 +4559,11 @@ export type BffOptions = {
    */
   gatewayTraffic?: Answer
   /**
+   * GET /api/gateway/speeds (brief 136): the reply to every read, or a
+   * function of the request's init. Default: 200 with no configuration.
+   */
+  gatewaySpeeds?: Answer
+  /**
    * DELETE /api/gateway/keys/{id} (brief 61 GK.4, 61a): the reply to every
    * delete, or a function of the request's init. Where it names none the route
    * rejects as an unknown one does.
@@ -5535,6 +5557,13 @@ export function fakeBff(options: BffOptions = {}) {
       const r = s.respond(init)
       s.send(trafficEvent({ traffic: [], engines: [] }))
       return Promise.resolve(r)
+    }
+    if (method === 'GET' && path.startsWith('/api/gateway/speeds?')) {
+      const r = options.gatewaySpeeds
+      if (r !== undefined) return answer(r, init)
+      return Promise.resolve(
+        reply(200, { range: '5m', step: 5, start: 0, configurations: [] }),
+      )
     }
     if (route === 'GET /api/gateway/routes') {
       const r = options.gatewayRoutes
