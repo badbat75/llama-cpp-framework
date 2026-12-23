@@ -10,7 +10,7 @@ The pipeline turns a llama.cpp release into an installable package with the CUDA
 backends, and the framework: the command line `pai`, the manager and the web service `pai-bff` with
 its UI. It runs on Windows (two MSIs: the
 framework's, and llama.cpp's own with its GPU runtimes, which the framework's requires) and
-Linux (eight `.deb` and eight `.rpm` packages: the framework's command line, web service, core and
+Linux (nine `.deb` and nine `.rpm` packages: the framework's command line, web service, core and
 gateway, at the framework's version, and the engine `llama.cpp` with one package per GPU runtime, at their
 own versions). Linux also builds Strata, the second engine, under its own products, `strata --backend hip|cuda`
 (its packages: [Strata's packages](build-packaging.md#the-strata-packages-linux)). It also runs on macOS (Apple Silicon, four `.pkg`: llama.cpp and its Vulkan runtime, the framework's
@@ -123,7 +123,7 @@ root.
 | Dists | `TheRock`, `CUDA`, `VulkanSDK` | The same, with `NCCL` | `VulkanSDK` |
 | Machine environment | `HIP_PATH` and PATH of the active ROCm dist | None | None |
 | sccache binary | `%LOCALAPPDATA%\Programs\sccache\sccache.exe` | `~/.local/bin/sccache` | `~/.local/bin/sccache` |
-| Packages | Two MSIs | Eight `.deb`, eight `.rpm` (Strata's two per backend beside them) | Four `.pkg` (the minimal build's three run in CI) |
+| Packages | Two MSIs | Nine `.deb`, nine `.rpm` (Strata's two per backend beside them) | Four `.pkg` (the minimal build's three run in CI) |
 | Installs to | `Program Files\private-ai` and `Program Files\llama.cpp` (each choosable) | `/usr` (`/usr/bin`, `/usr/lib/private-ai`, `/usr/libexec/private-ai`, `/usr/share/private-ai`) | `/opt/llama.cpp` and `/opt/private-ai`, links in `/usr/local/bin` |
 
 ## Where things land

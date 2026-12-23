@@ -509,6 +509,8 @@ stream route is served since a3d7fbf0), and the runs on real Windows and macOS m
 **13c. Strata as the second engine** (user, 2026-11-17; open, after the manager's instance slices): the
 manager runs and configures a Strata instance beside the llama.cpp ones.
 
+- With the first `strata-cuda` build, CUDA's libraries get one shared package as ROCm's have (ARCHITECTURE.md "One copy of the GPU
+  runtimes for every engine", GS1 to GS5 closed 2026-12-23).
 - To check (seen 2026-12-23): Strata's process has neither `HSA_USERPTR_FOR_PAGED_MEM` nor `HSA_SVM_FOR_PAGED_MEM`, which GT1 sets to 0
   for llama.cpp on HIP; whether Strata needs them is not measured. The delay at a conversation switch is Strata's own
   `conversation cache: parked/restored` (strata.log, 2026-12-23, 0.2.38+pai3): with two conversations of ~10,000 tokens each switch
@@ -759,21 +761,6 @@ Slices:
 
 Done when: inkling starts and answers a completion on the two cards with its campaign in `bench.db`, and the
 estimate refuses a looped entry whose real split does not fit, pinned by a test.
-
-### 43. One copy of the GPU runtimes for every engine (user, 2026-12-22: smaller packages)
-
-The ROCm, CUDA and Vulkan libraries are packaged once and shared by the engines (llama.cpp and Strata), instead of each package
-carrying its own.
-
-- Designed 2026-12-23 (ARCHITECTURE.md "One copy of the GPU runtimes for every engine", with the measurements): GS1 hard links
-  inside `strata-hip` (+pai2, d2ecc535, installed: .deb 2,098 to 945 MB, installed size 5.9 to 3.2 GiB; loaded with Swift on both cards, 33,385 tokens at 2,707 t/s); GS2 passed
-  2026-12-23 (Strata, the embedder on one and two cards and NemoChonk each ran with every ROCm library, the hipBLASLt kernels and
-  RCCL's `.kpack` read from one shared folder through links; Strata on Swift loads no RCCL); GS3 built (package
-  `private-ai-rocm-<dist>`, `llama.cpp-rocm` +pai1 its links: 892 MB to 51 KB, `llama.cpp` +pai5 without the stale libraries); GS4 built
-  (`strata-hip` +pai3: 7885 links into the runtime, .deb 945 to 250 MB), loaded on both cards from
-  the shared copy: 32,502 tokens read at 3,230 t/s, no kernel fault; next GS5 the docs. CUDA waits for the first strata-cuda build, Windows and macOS repeat nothing.
-- Done when: no GPU library file is installed twice on this node, both engines load a model from the shared copy, and the
-  packages' sizes before and after are in `docs/build-packaging.md`.
 
 ### 38. Strata on Windows (S10) and archiving strata-framework (S11) (user, 2026-12-17)
 

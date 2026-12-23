@@ -646,7 +646,7 @@ part leaves empty stops and names it.
 | --- | --- | --- |
 | `hip_path` | the newest complete TheRock dist | the HIP SDK of `--backend hip` |
 | `cuda_path` | the newest CUDA 12 or 13 dist with its `cuda_variant` | the CUDA SDK of `--backend cuda` |
-| `gpu_targets` | the ten gfx targets of strata-framework's `ALL_HIP_ARCHS` | the hip GPU targets; required for hip |
+| `gpu_targets` | the ten gfx targets of strata-framework's `ALL_HIP_ARCHS` | the hip GPU targets; required for hip. llama.cpp's `gpu_targets` must cover them: [the package links to its ROCm runtime](build-packaging.md#the-strata-packages-linux) |
 | `cuda_variant`, `cuda_archs` | from the CUDA dist | the cuda build's variant and architectures; both required for cuda |
 | `build_jobs` | three quarters of the cores, below the core count | the make jobs (`default_jobs`) |
 | `lto` | `false` | the ThinLTO route of the hip engine, under [build findings](#build-findings); cuda only adds the plain flag |

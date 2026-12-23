@@ -1,6 +1,6 @@
 # Private AI Framework
 
-> **Windows first**: the full pipeline (build, installer) targets Windows 10/11 and ends in two MSIs, llama.cpp's own and the framework's, which requires it (since that split built, installed, repaired and uninstalled only in CI, silently and without the GPU backends). Linux ends in seven `.deb` and seven `.rpm` packages, the engine `llama.cpp` apart from the framework (see [Linux](#linux)), macOS on Apple Silicon in four `.pkg`, the engine's two and the framework's two (see [macOS](#macos), only the minimal Metal build run, in CI).
+> **Windows first**: the full pipeline (build, installer) targets Windows 10/11 and ends in two MSIs, llama.cpp's own and the framework's, which requires it (since that split built, installed, repaired and uninstalled only in CI, silently and without the GPU backends). Linux ends in nine `.deb` and nine `.rpm` packages, the engine `llama.cpp` apart from the framework (see [Linux](#linux)), macOS on Apple Silicon in four `.pkg`, the engine's two and the framework's two (see [macOS](#macos), only the minimal Metal build run, in CI).
 
 A build orchestrator, run with cargo (`cargo run -p xtask -- <phase>`, the crate in `xtask/`), that builds and packages [llama.cpp](https://github.com/ggerganov/llama.cpp) with multi-GPU backend support (CUDA, Vulkan, ROCm/HIP on Windows and Linux; Metal and Vulkan on macOS) and MSI packaging (WiX Toolset) on Windows. The chat UI built into `llama-server` is used as the frontend. `pai-bff`, a service with its own web UI (`fe/`), serving plain HTTP on the address its administrator set, ships as a service on Linux and Windows; its web UI is for administrators only, members of the group `pai`, and a visitor who has not signed in sees only the sign-in page: sign-in checks the password and the group through the manager (a wrong password is 401, a right one outside `pai` 403, an unreachable manager 503); behind it the instance page and the Model profiles page are served (the server file read and saved, Start, Stop, Restart, start at boot, the model profile list, plain, each row ending with a delete (no on/off switch since IP5, 0d855368), the bff acting as the signed-in user); a model profile page is served as well, read and saved, its cards the model's own keys (IP5 took the placement cards and the switch out), an About page with the framework's version and the operating system, and a Node info page with this host's name, OS, engine and GPU runtime versions and each GPU's drivers.
 
@@ -101,7 +101,7 @@ cargo run -p xtask -- install
 
 ## Linux
 
-Debian/Ubuntu: the same cargo phases end at a working `llama-server` with the CUDA, Vulkan and HIP backends and `pai` beside it, packaged as seven `.deb` and seven `.rpm` packages: the framework's three at the framework's version, the engine `llama.cpp` and its three GPU runtimes at their own.
+Debian/Ubuntu: the same cargo phases end at a working `llama-server` with the CUDA, Vulkan and HIP backends and `pai` beside it, packaged as nine `.deb` and nine `.rpm` packages: the framework's four at the framework's version, the engine `llama.cpp`, its three GPU runtimes and the shared ROCm runtime at their own.
 
 ```bash
 # 1. First time only (no Rust yet): apt packages (sudo), Rust (rustup), then the dists.
@@ -134,7 +134,7 @@ cargo run -p xtask -- test
 cargo run -p xtask -- install
 ```
 
-The packages (about 1.7 GiB in all, 3.8 GiB installed) are self-contained, so the target machine needs the GPU drivers and nothing else:
+The packages (about 1.7 GiB in all, 4.7 GiB installed) are self-contained, so the target machine needs the GPU drivers and nothing else:
 
 | Package | Holds | Version |
 |---|---|---|
@@ -143,7 +143,8 @@ The packages (about 1.7 GiB in all, 3.8 GiB installed) are self-contained, so th
 | `private-ai-framework-gateway` | `pai-gateway`, the OpenAI-compatible gateway, its systemd unit (shipped disabled) and its user (requires no other framework package) | framework |
 | `private-ai-framework-core` | `pai-manager`, its systemd unit, the log observer's socket, unit and user, the D-Bus and polkit policies and rule, the service user, the empty groups `pai` and `pai-automation`, the PAM service of the web sign-in and the text every program prints (requires `llama.cpp` at least) | framework |
 | `llama.cpp` | The engine: llama.cpp's programs and libraries, the ggml backends included, and its instance unit `llama.cpp@.service` (it runs only with the framework's `pai-manager` installed), with the static `llama.cpp.target` every instance is ordered before | `1:<release>+pai<N>`, `1:1.1.0+pai4` |
-| `llama.cpp-rocm` | The ROCm runtime libraries (`lib/`) | ROCm SDK |
+| `llama.cpp-rocm` | Links (`lib/`) into the ROCm runtime below, which it requires | ROCm SDK |
+| `private-ai-rocm-<version>` | The ROCm runtime libraries, shared by llama.cpp and Strata (`lib/rocm/<version>/`) | A counter |
 | `llama.cpp-cuda` | The CUDA and NCCL runtime libraries (`lib/`) | CUDA + NCCL SDK |
 | `llama.cpp-vulkan` | The Vulkan loader (`lib/`) | Vulkan SDK |
 

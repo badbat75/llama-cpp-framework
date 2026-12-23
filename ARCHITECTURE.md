@@ -41,7 +41,8 @@ user (2026-11-15, revised 2026-11-21 and 2026-11-22), not built.
 | `pai-core`, `pai-app` | Shared libraries: paths, INI, checks (`checks.rs`), the manager client (`client`); `pai-app` the command line's logic | (linked) | [crates/README.md](crates/README.md) |
 
 Packages (R12, `PLAN.md` step 11): the engine is its own package at its own version (`llama.cpp`
-with the instance unit, the runtimes `llama.cpp-rocm|cuda|vulkan`; on Windows llama.cpp's own MSI,
+with the instance unit, the runtimes `llama.cpp-rocm|cuda|vulkan`, and on Linux the ROCm runtime
+`private-ai-rocm-<dist>` that `llama.cpp-rocm` and `strata-hip` link to; on Windows llama.cpp's own MSI,
 which owns the instance services' lifecycle on repair and uninstall). The framework's
 `private-ai-framework-core` (manager, the observer's units, D-Bus and polkit policies, sysusers),
 `-bff`, `-cli`, `-gateway`; on Windows one framework MSI (no gateway, no observer). macOS: split
@@ -8985,7 +8986,7 @@ the new key; neutral names on macOS too.
 3. The record lives in `/etc/private-ai/model-profiles.ini` (point 1).
 4. A prepare onto a profile that already has a Strata form is refused, `strata-form-exists` (point 9).
 
-## One copy of the GPU runtimes for every engine (`PLAN.md` step 43, user 2026-12-22: smaller packages): designed 2026-12-23, not built
+## One copy of the GPU runtimes for every engine (`PLAN.md` step 43, user 2026-12-22: smaller packages): designed 2026-12-23, GS1 to GS4 built (Linux, ROCm), CUDA and Vulkan as designed
 
 **Decision** (architect, the user away). Two stages. (1) GS1, now: `strata-hip` stores each repeated file once, by hard links;
 same paths, same bytes, no change for any program. (2) GS2 to GS4, after GS1: the ROCm runtime becomes one package versioned by
