@@ -585,7 +585,11 @@ configurabili nei settaggi del gateway". Today they are constants (`crates/manag
 `crates/gateway/src/lib.rs`).
 
 - The defaults stay today's values, "at once" for an idle engine included (user, earlier the same day).
-- The architect designs it first (which figure, its range, who reads it, when a change takes effect), then the slices, the page last.
+- Designed 2026-12-23 (ARCHITECTURE.md "The switching figures as settings (SW)"): nine keys of `gateway.ini`, read live, no restart; the
+  stop and start limits take narrow ranges, since the engines' own limits end them first. Slices: SW1 the setting end to end (core,
+  manager, bff); SW2 the manager obeys; SW3 the gateway obeys; SW4 `SwitchIdle`, a wait after the last answer, 0 by default (offered,
+  not asked by the user: dropped if he says so); SW5 `pai node set gateway` and the docs; SW6 the page, brief first. SW2 and SW3 need
+  SW1, SW4 needs SW2.
 - Done when: each figure the design makes a setting is read and changed in Settings > Gateway and from `pai`, a wrong value is refused with
   a clear text, and a changed stay is seen to rule a switch on this node.
 

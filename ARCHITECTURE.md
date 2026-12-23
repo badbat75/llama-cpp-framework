@@ -3769,7 +3769,7 @@ The director is a role because it shares the manager's protocol and checks; the 
   `localhost`, 23600; an earlier `Listen` converted at the manager's start, "Bind addresses as a choice"), `Source`
   (`manager`, the default when absent; `director` is refused until step 14), the limits `InFlight`, `QueueLength`,
   `QueueWait`, `BodySize` ("Waiting for a place"), `AffinityTtl` (GW5c) and the four keepalive keys ("TCP keepalive on
-  the gateway's sockets"). Any other key or value, a `[Backend x]` section included, stops the service with an error (a
+  the gateway's sockets"); the nine `Switch*` keys are designed (SW). Any other key or value, a `[Backend x]` section included, stops the service with an error (a
   leftover must not look applied). Written only through the manager (`SetNodeSetting("gateway")`).
 - Where the gateway's package is on a manager's machine, the manager's address check (`check_binding`, `proposed_port`)
   also judges `gateway.ini`'s address beside the web service's: a create, `SetInstanceAddress` and the save of a server
@@ -3959,7 +3959,8 @@ conversation costs a whole prefill. So **sticky by conversation, least in flight
 ### Switching engines (user, 2026-12-03): the manager decides; the declaration (GW6a), the logic (GW6b) and the manager's verb and thread (GW6c) built, the wait for idle (GW6d), the gateway's sync (GW7a1), its hold (GW7a2), its keep-alive for held streams (GW7b1) and the hold's log and metrics (GW7b2) built
 
 A request for a model no running instance serves, on a stopped startable instance, makes the manager start it, after stopping the running
-instances of its exclusive group. One engine per instance, profiles unchanged; an instance outside any group, or without the start mark, is never stopped by this.
+instances of its exclusive group. The figures below are the built ones, constants today; "The switching figures as settings" makes nine of them settings with these defaults.
+One engine per instance, profiles unchanged; an instance outside any group, or without the start mark, is never stopped by this.
 **The manager alone decides, and restarts the engine or blocks the request** (user): the gateway says what is asked and what it has in flight, and obeys. It applies no mark, group, stay or limit.
 
 **Declared** in `instances.ini`, per instance, written by the manager alone (`configure`, so `pai` members; each verb with its `As`):
@@ -4068,6 +4069,76 @@ instances of its exclusive group. One engine per instance, profiles unchanged; a
 **Denial of service.** Any key, or a compromised gateway, can make the node switch between marked members once per 120 s, when the running one is idle, costing the others their prompt caches (kept only where the instance saves its state). Neither can skip the stay, the marks, the groups, the engine's own `/slots` or the cooling. A key can also keep an engine busy for good, so that no other is started. The manager's log names the keys.
 
 **The director (step 14)**: the same report and answer. Each node's manager stays the one that decides for its node; the director forwards a gateway's wants to the node it picks and adds each gateway as a session, so a close waits for all of them to confirm it. A running instance on any node is preferred to a switch.
+
+### The switching figures as settings (SW, `PLAN.md` step 51, user 2026-12-23): designed 2026-12-23, not built
+
+**User, 2026-12-23**, on the figures that rule a switch: "these parameters can be configurable in the gateway's settings". Every default is today's value, an idle engine leaving "at once" included.
+Nine keys of `gateway.ini` `[Gateway]`, nine more members of the one `gateway` node setting ("Waiting for a place"): the same Save, verb, revision and permission. All are whole numbers.
+
+| Key | Member | Unit | Default | Range | Rules | Used by |
+| --- | --- | --- | --- | --- | --- | --- |
+| `SwitchStay` | `switchStay` | s | 120 | 0 to 86400 | how long a started engine runs before a switch may stop it | manager |
+| `SwitchIdle` | `switchIdle` | s | 0 | 0 to 3600 | how long it must have had no work before a switch; 0 is at once | manager |
+| `SwitchCooling` | `switchCooling` | s | 600 | 30 to 86400 | the pause before a target that failed is tried again | manager |
+| `SwitchClose` | `switchClose` | s | 5 | 5 to 60 | the close that confirms the idle, and how long a request it holds keeps its place | both |
+| `SwitchStop` | `switchStop` | s | 340 | 340 to 510 | the wait for the engines to stop, and again for a restore | manager |
+| `SwitchStart` | `switchStart` | s | 670 | 60 to 670 | the wait for the target to be ready | manager |
+| `SwitchWait` | `switchWait` | s | 900 | 10 to 3600 | the longest a request is held, from its arrival | gateway |
+| `SwitchHeld` | `switchHeld` | requests | 16 | 1 to 256 | how many may be held without a place | gateway |
+| `SwitchRetryAfter` | `switchRetryAfter` | s | 30 | 1 to 3600 | the `Retry-After` of a switching refusal that no timer ends | both |
+
+**Why the ranges end where they do** (the rest is a preference):
+- `SwitchCooling` from 30: a request held for a target that failed to start hears of it only while the target cools; at 0 it would start the failing engine again each second until its own wait ends.
+- `SwitchClose` from 5: a confirmation takes a report (up to 1 s) and the `/slots` look (up to 2 s an engine). Below that no close is confirmed and no switch ever happens.
+- `SwitchStop` from 340: Strata's unit allows a clean stop 330 s; less would call it a failure and bring the old engine back. To 510: llama.cpp's unit ends every stop within 500 s (250 s for the save, 250 s after SIGTERM), so more does nothing.
+- `SwitchStart` to 670: the engine's own wait to be ready ends at 600 s (`WAIT_READY_DEADLINE`) and its unit's start at 11 min, so more does nothing. Less is safe: the load is stopped and the old engine comes back; a model that loads slower than the figure can then never be started by a request.
+- `SwitchHeld` to 256: the bodies held are in memory, `SwitchHeld` x `BodySize` (512 MiB by default, 8 GiB at 256 x 32 MiB); from 1, for with none held no engine is ever asked for.
+
+**What stays a constant**, and why:
+- the 15 s of silence, on both sides (`SESSION_SILENCE`, `manager_silence`): two halves of one rule, when the manager forgets a gateway and when the gateway stops obeying a manager. Apart, or below the 5 s between reports, one side acts on what the other has dropped;
+- the pace of the reports, 5 s and 1 s: the silence and the close are measured in them;
+- the bounds against a flood (sessions, key ids, report size, the `/slots` limits) and the 30 min of an llama.cpp upgrade: protections, not behaviour anybody tunes;
+- the 10 s and 15 s of the waiting stream: they keep clients from timing out, and were not among the figures asked for.
+
+**Where they live, and who reads the file**
+
+| Option | For | Against |
+| --- | --- | --- |
+| A. `gateway.ini`; each program reads its own keys, the gateway at its start | GQ2's path unchanged | Changing the stay restarts the gateway: every answer in progress is cut after 5 s, every held request lost |
+| **B. `gateway.ini`; the manager reads all nine and tells the gateway its four in the `EngineSync` answer (chosen)** | No restart, no new file, verb or timer; one reader, so both sides of a switch have the same figures; with a director, each node's manager tells its own | One additive member in the answer |
+| C. The manager's in `manager.ini`, the gateway's in `gateway.ini` | Each beside its reader | Two files for one Save: not atomic, two revisions |
+| D. `GatewayConfig`'s `options` | Also live | The figures belong to the switch, and the sync is its conversation; refused for GQ2's figures already |
+
+- **The manager** reads `gateway.ini` with each report and each round of the switcher's thread, before it takes the switcher's mutex, through `gateway_cfg::figures`, and hands the switcher its figures. No file (no gateway installed, Windows until GW8g): the defaults. A line past its range: that figure's default, as the settings' read shows. A file that cannot be read: the figures it had. So a hand edit counts too.
+- **The gateway** accepts the nine keys in its file, or it would not start, judges them as every other (out of range stops it at its start), and otherwise ignores them. The answer gains `"hold": {"close", "wait", "held", "retry_after"}`; it keeps them in its `Gate`, under the table's lock, and judges by them. A member absent or out of range leaves the gateway's own (`Limits`, today's constants), so an older manager changes nothing and an older gateway ignores the member. The figures last given hold while the manager is silent. Before the first answer it goes by the defaults: at most the moment after a start.
+- **The connections cap** reserves the most `SwitchHeld` allows, 256 instead of 16, since it is fixed at the start: 576 by default, 5408 at the bounds, so about 6500 file descriptors, still under `LimitNOFILE=8192`. Reserving costs nothing until used. The places of the held are a count against the figure of the moment, not a semaphore, which cannot shrink.
+
+**When a change counts**: a Save that changes only `Switch*` lines does **not** restart the gateway; one that changes any other line restarts it as today. The manager sees the figures within 1 s while something is wanted or a switch is under way, else within 5 s; the gateway with the next answer.
+- **During a switch and for requests already held**, the new figures count at once: every timer keeps when it began and is compared with the figure of the moment. Raising `SwitchStart` during a long load gives it the time; lowering it below the time passed ends the load as a failed one. Lowering `SwitchCooling` ends a pause already running (the switcher keeps when the failure was, not until when it lasts). A shorter `SwitchWait` answers at once the requests held longer; a lower `SwitchHeld` turns no held request away, only new ones.
+- A request already waiting for a place after its hold keeps the end it had: a detail not worth a timer.
+- Nothing refuses a combination, as in GQ2. A stay or an idle time longer than `SwitchWait` means the request that asks ends in 503 and a client has to ask again; the page says so beside the field.
+
+**`SwitchIdle`, new.** A switch begins only when each engine it would stop has had no work for that long. It is one more condition of leaving Idle, beside the stay; the close does not ask it again, only that they are still idle.
+- Work is what "Idle is" names for that engine: a request in flight there, a want it serves, its own `/slots`. A `queued` request still blocks the moment, but does not restart the clock: its model is unknown, and it would restart every engine's.
+- The clock of an engine starts at the latest of: when it was first seen active, the last report or round that saw work, and the last answer's end. For the last, since an embedding of 50 ms falls between two reports, the report gains `"idle": {"<backend>": <whole seconds since its last request ended>}`, up to 3600 s; absent, only what the reports show counts. An age, not an event: a repeat is harmless.
+- While the clock runs the switcher keeps asking `/slots`, each second, of the engines a wanted target would stop; a direct client's request seen there restarts it. One that begins and ends between two looks is not seen: accepted.
+- At 0 nothing changes: no clock is asked, and the looks at `/slots` are today's.
+
+**Refusals and permission.** `configure`, a member of `pai`, through the manager, as the rest of the setting. One rule, one key: `gateway-switch-invalid`, its values the member, the lowest, the highest and what was given; the bff's `field` is the first value. The members are optional: absent keeps the line, `null` removes it. A row without them (an older manager) reads as the defaults. The packages move together (GQ2 "Skew"): an older `pai-gateway` put back by hand refuses a file with a `Switch*` line; remove the lines first.
+
+**What an attacker gains.** A key holder or a compromised gateway: nothing, neither can write the figures, and `idle` can only delay a switch, as a false `in_flight` already can. A `pai` member can already stop any engine. But the floor under "Denial of service" is the administrator's now: at `SwitchStay = 0` any key can make the node change engine at every idle moment, and at `SwitchHeld = 256` one key can hold that many bodies in memory.
+
+**Windows**: the same code; it reads the defaults until GW8g ships the file. The limits fit: the engine is ended at 600 s there too.
+
+**Slices** (one table in `gateway_cfg`, `SWITCH_KEYS`: key, member, default, lowest, highest; the parser, the read, the revision, the save, the row and the command line all go through it, so no figure is written out nine times):
+1. **SW1, the setting.** `crates/core/src/gateway_cfg.rs` (the table, `scan`, `figures`, `SETTING_KEYS`, and `needs_restart(old, new)`: whether any line but the nine differs), `node_settings.rs` and `client.rs` (the row, written and read), `checks.rs` and `cli.toml` (the refusal; `gateway-setting-invalid` names the members), `crates/manager/src/manager/service.rs` (`parse_gateway_value`, `set_gateway`), `crates/bff/src/node.rs` (`field`). Tests: the bounds and defaults of all nine in one table test; the revision moves with a line; a row without them; a Save of one writes its line and restarts nothing; one with `inFlight` too restarts once; out of range writes nothing and names the member. Done when: a figure is saved and read back through `PUT` and `GET /api/settings`, and the running gateway keeps its process id.
+2. **SW2, the manager obeys.** `switcher.rs` (a `Figures` value in place of the six constants, `cooling` keeps the instant of the failure), `engine_sync.rs` (reads the file outside the mutex). `SwitchIdle` is read and not used yet. Tests, on the pure switcher with its clock: the stay, each limit and the cooling follow a change made meanwhile; `retry_after`; in the manager: no file, a refused line, an unreadable file. Done when: a changed stay rules a switch on this node with no service restarted.
+3. **SW3, the gateway obeys.** `engine_sync.rs` (`hold` in the answer), `crates/gateway/src/sync.rs` (`Answered`, `Gate`), `hold.rs` (reads them at each judgement; the held places a count), `lib.rs` and `run.rs` (the cap). Tests: a shorter wait ends a request already held; a lower `held` refuses the next and keeps the present; the close's grace; an answer without `hold`, or out of range, changes nothing; the cap. Done when: a changed wait is seen in the 503 of a held request, with no restart.
+4. **SW4, the idle time.** `crates/gateway/src/balance.rs` (when a backend's last request ended) and `sync.rs` (`idle`), `switcher.rs` (the clock, in `can_begin` and `probes`), `engine_sync.rs` (`parse_report`). Tests: 0 behaves as before; no switch before the time and one after; work seen in a report, in `/slots` and by `idle` alone each restart the clock; a queued request does not. Done when: with 60 s set, an engine answering a short request each 20 s is not stopped, and is 60 s after the last.
+5. **SW5, the command line.** `pai node set gateway --switch-stay <n>|default` and the other eight, `pai node show`, and no restart line when only these change (`crates/cli/src/cli.rs`, `cli.toml`), `crates/bff/README.md`, `fe/briefs/api-contract.md`. Done when: each is set, shown and removed from `pai`.
+6. **SW6, the page** (the designer's brief first): Settings > Gateway, a group of its own under the same Save, the default and range of each, the note that saving these restarts nothing, and the warning when a stay or idle time passes the wait. Files: `fe/src/GatewayBindSection.tsx`, `en_US.json`. Done when: `PLAN.md` step 51's.
+
+SW2 and SW3 need SW1 and can then go in either order; SW4 needs SW2.
 
 ### Authentication: API keys
 
@@ -4228,7 +4299,7 @@ address and the figures are one node setting, **`gateway`**, saved by one Save o
 | `bodySize` | `BodySize` (whole MiB) | 32 | 1 to 1024 | `gateway-body-size-invalid` |
 | `affinityTtl` | `AffinityTtl` (whole seconds, GW5c) | 3600 | 60 to 86400 | `gateway-affinity-ttl-invalid` |
 
-The four keepalive members follow ("TCP keepalive on the gateway's sockets").
+The four keepalive members follow ("TCP keepalive on the gateway's sockets"), then the nine switching figures (designed, "The switching figures as settings"), whose Save restarts nothing.
 
 - **Decided (user, 2026-12-11)**: the figures are settings; **one Save on Settings > Gateway for all the gateway's settings**, the address included, which left Settings > Network (that page keeps the Web UI and the instances' ports); that Save is **one atomic write** of the changed keys (one manager write under the `writing` lock, one revision over the section, all or nothing on a refusal, each refusal naming its field, one restart); a save **restarts a running gateway at once**; the end of the wait is its own 429 code, `queue_timeout`; **the bounds of the table** (wider than the architect's proposal of 1 to 256, 0 to 1024, 1 to 600 s, 1 to 100 MiB); the body size keeps 1 to 1024 MiB and the page's hint says llama-server refuses a body over 100 MiB.
 - **What the bounds allow, plainly.** The gateway's body memory is at most `InFlight` x `BodySize`: 32 x 32 MiB = **1 GiB** by default; at the largest figures **1024 x 1024 MiB = 1 TiB**, which no node here holds: a gateway set near the maxima and then fully loaded is killed by the kernel's out-of-memory killer (and restarted by its unit) long before that. Waiting connections add about 128 KiB each (the head and hyper's buffer): 32 MiB by default, **512 MiB** at a queue of 4096. So the figures are the administrator's responsibility; the page and the docs say what a figure costs (`InFlight` x `BodySize`), and nothing refuses a combination. Two limits beside the gateway's: llama-server refuses a body over 100 MiB itself (`vendor/cpp-httplib/httplib.h` 142), so a `BodySize` over 100 only lets the gateway read the body before the backend answers 413; and the body must arrive within the fixed 60 s, so 1024 MiB needs about 17 MiB/s from the client. 0 is refused for all but the queue length.
