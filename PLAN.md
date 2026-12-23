@@ -633,13 +633,16 @@ without a request that uses it (`IDLE` in `crates/bff/src/session.rs`), the only
   The charts are per configuration (user, 2026-12-23: "i grafici sono per configurazione"): each has its own prefill and generation.
 - Designed 2026-12-23: ARCHITECTURE.md "The history of the engines' speeds, and the live charts", slices SH1 to SH9. SH1 and SH2 (the
   gateway writes each answer's timings with its configuration) go first: the record starts at their install. SH6 (its cost on the GPUs)
-  needs the user's go-ahead; SH9 (the past from the journals) was approved by the user on 2026-12-23.
+  needs the user's go-ahead; SH9 (the past from the journals) was approved by the user, built and run on
+  2026-12-23 at 22:10: 1113 answers of NemoChonk, 2448 of Swift on Strata (generation only) and 73 of Swift on llama.cpp, from 2026-12-17.
+  Left of it: the user says whether the 4701 answers of Qwen4 (5742ca71, tied by name, file and instance) go in with a second run (the copy
+  metrics.db.before-sh9 moved first); then the program and the copy are removed.
 - Settled (user, 2026-12-23): the speeds reach the observer through the gateway's journal lines, read once a minute, and the live 5 minutes
   stay in the gateway's memory alone, empty after its restart; no direct channel between the two services.
 - Built and reviewed 2026-12-23: SH1 to SH5, SH7, SH8a and SH8b. Installed 21:37 from
   81468c95 with the engines left running; the first 28 real answers of NemoChonk are in metrics.db with the journal's own sums. Left: the user
   sees them in the live charts and in the history window; at an engine's next start, that its `applied` has a `version` line (its account must be able to read the engine's
-  version); in Firefox the axis top breaks as "tokens/" and "s" (the unit in a `white-space: nowrap` span, `SpeedChart`); SH6, SH9.
+  version); in Firefox the axis top breaks as "tokens/" and "s" (the unit in a `white-space: nowrap` span, `SpeedChart`); SH6, SH10.
 - SH10 (approved by the user, 2026-12-23), after SH9: beside each change in the list, the average speed and conversation length before and
   after it (the observer's sums, the bff's route, then the page: architect, then designer).
 - The designer's brief for where it is shown (the charts most likely in the live traffic window, since
