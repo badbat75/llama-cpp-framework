@@ -116,6 +116,10 @@ reallocations after an image on `qwen35` and `qwen4exp`), `0007` (an OAuth token
 - When upstream lands the same support, the patch stops applying and is deleted, not rebased. The
   provenance and the proving log line are in `patches/llama.cpp/README.md`.
 
+**The speed texts are checked.** After the patches, `xtask build llama.cpp` stops, naming the text, when
+the clone's `tools/server` sources no longer hold one that the observer reads speeds from
+(`LLAMA_SPEED_TEXTS`, `crates/core/src/speeds.rs`).
+
 **The chat UI must end up in the binary.** `xtask build` refuses to finish without
 `ui/apps/chat/dist/index.html` under the build directory, or a `dist` in the source tree: v1.1.0
 moved the chat UI from `tools/ui/` to `ui/apps/chat/`. It reports which path produced the UI, and the
@@ -607,6 +611,8 @@ which `std::path` does not split on Linux. The code under test is not at fault.
 engine compile for all its architectures, and there is no default. Run `xtask configure` first; it writes the `[strata]`
 part below. The phase builds the newest stable Strata release tag (`vX.Y.Z` or `vX.Y.Z.W`, never a pre-release or
 nightly) and nothing else of the framework; its packages are [Strata's packages](build-packaging.md#the-strata-packages-linux).
+It applies `patches/strata/` on the clone and stops when a patch no longer applies; what each one
+does is in `patches/strata/README.md` (`0001-speeds-line` logs the figures the observer reads).
 
 **What it does.** The steps are those of strata-framework's `01-configure.sh`, `02-build.sh` and `common.sh`, ported into
 `xtask/src/linux/build_strata.rs` (pure parts in `xtask/src/common/strata.rs`). It clones Strata into `<root>/strata/source`,

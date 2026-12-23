@@ -646,7 +646,7 @@ those, with `LicenseRef-NVIDIA-CUDA-EULA` for NVIDIA's terms.
 `xtask build strata` of that backend (the [Strata build](build-compiling.md#strata-engine-build)).** They are not
 in `xtask package` with no product, and `xtask package llama.cpp` or `pai` leave them alone. Both `.deb` and `.rpm` are
 written to `dist/` as `strata-v0.2.40+pai3-<arch>` and `strata-hip-v0.2.40+pai3-<arch>` (the tag's version, `+pai`
-and the packaging's number, `strata_package.rs` `REVISION`).
+and the packaging's number, `strata_package.rs` `REVISION`: 4 since `patches/strata/`, not yet packaged; the `+pai3` names and sizes below are the last build's).
 
 | Package | Holds | Relations |
 | --- | --- | --- |

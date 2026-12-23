@@ -176,7 +176,7 @@ runtime (axum).
 | `PUT /api/instances/{id}/turns` | `{"with": ["<id>", ...]}` in, the whole set the instance takes turns with: 204, for a signed-in user, as that user, under the write's 15 s: 400 `instance-malformed` (another body, `{id}` itself or a repeat), 404 `client-no-instance`, 409 `instance-rekeying` and 409 `exclusive-group-boot` `[name, group]` (GW10a) |
 | `GET /api/gateway/routes` | The gateway's routing synopsis joined with the manager's instances: 200 `{"paths": [{"path", "endpoints", "models": [{"name", "available", "instances": [{"id", "engine", "label", "port", "state", "health", "listed", "routed", "startable", "switching", "endpoints", "service", "config"}]}], "answeredByGateway"}]}`, for a signed-in user, a peeked read (a poll leaves the idle deadline); 401 `session-required`; 503 `gateway-unreachable`; 502 `client-other`; 422 `gateway-not-installed` on Windows ([below](#the-gateway-routing-synopsis); GS111b1 f75b74a9, `gateway_routes.rs`, `tests/gs111b1_gateway_routes.rs`) |
 | `GET /api/gateway/traffic` | The gateway's live traffic as server-sent `traffic` events, for a signed-in user, a peeked read ([below](#the-gateways-live-traffic-and-speeds)) |
-| `GET /api/gateway/speeds?range=<r>` | Each configuration's prefill and generation speed: `5m` live from the gateway, `1h` to `1y` from the observer's history, for a signed-in user; `poll=1` leaves the idle deadline ([below](#the-gateways-live-traffic-and-speeds)) |
+| `GET /api/gateway/speeds?range=<r>` | Each configuration's prefill and generation speed: `5m` live and `1h` to `1y` from the observer, for a signed-in user; `poll=1` leaves the idle deadline ([below](#the-gateways-live-traffic-and-speeds)) |
 | `GET /api/gateway/speeds/configurations` | The configurations that have a history, for a signed-in user ([below](#the-gateways-live-traffic-and-speeds)) |
 | `GET /api/gateway/enabled` | The gateway unit alone, read through the manager's node settings, the same read `GET /api/settings` answers its `gateway` object from; the read has no `As` form, the manager checks no signed-in user for it (only the gateway's own account is refused), the bff's session check the only gate; on a read's bound, the session's idle deadline not moved (a poll): 200 `{"installed", "enabled", "state", "open"}`, the manager's fields unchanged, `installed: false` where there is no gateway; 401 `session-required`; 403 `session-not-administrator` ending the session, defensive here; 503 `client-unavailable`, 502 `client-other` (GL1, NK2 a0f0fe91; `node.rs` `gateway_enabled_read`, `tests/gateway_enabled_read.rs`; Settings > Gateway polls it every 5 s) |
 | `PUT /api/gateway/enabled` | `{"enabled": <bool>}` in: the gateway's unit switched on (started now and at every boot) or off through the manager's `SetGatewayEnabledAs`, for a signed-in user, as that user, under the write's 15 s; 200 `{"installed", "enabled", "state", "open"}` read back after the switch, a start that failed answering 200 with `state` `failed`; 401 `session-required` checked first; 400 `settings-malformed` for any other body, the manager not asked; 422 `gateway-not-installed` (always on Windows, no gateway package), the session kept; 403 `session-not-administrator` ending the session; 502 `client-service-failed` when the service manager refused; the write's 503 and 504 otherwise (NS7b f9b5404c, `node.rs` `gateway_enabled_write`, `tests/gateway_enabled_write.rs`; the Settings > Gateway Switch, NS7c 9982f41f) |
@@ -589,11 +589,11 @@ The answer is `{"paths": [{"path", "endpoints", "models": [{"name", "available",
 
 ## The gateway's live traffic and speeds
 
-The traffic and the `5m` speeds are read from the gateway's admin socket
-([crates/README.md](../README.md#the-gateway-pai-gateway-linux)), the longer ranges and the list
-from the observer's history ([crates/README.md](../README.md#the-observer-pai-manager-observer-linux)).
-None asks the manager. On Windows the traffic route and the `5m` speeds answer 422
-`gateway-not-installed`, the history 503 `metrics-unavailable`.
+The traffic is read from the gateway's admin socket
+([crates/README.md](../README.md#the-gateway-pai-gateway-linux)), the speeds and the list from the
+observer ([crates/README.md](../README.md#the-observer-pai-manager-observer-linux)). None asks the
+manager. On Windows the traffic route answers 422 `gateway-not-installed`, the speeds 503
+`metrics-unavailable`.
 
 - **`GET /api/gateway/traffic`** is a stream of `event: traffic`, `data: {"traffic": [...],
   "engines": [...]}`, rebuilt field by field, the newest only for a slow reader. A `traffic` row is
@@ -609,13 +609,17 @@ None asks the manager. On Windows the traffic route and the `5m` speeds answer 4
   (`gateway_routes.rs`, `tests/lt3_gateway_traffic.rs`).
 - **`GET /api/gateway/speeds?range=5m[&config=<id>][&instance=<id>][&poll=1]`** answers
   `{"range": "5m", "step": 5, "start", "configurations": [{"config", "name", "engine", "instances",
-  "prefill", "generation", "untimed", "average", "marks"}]}` (`gateway_speeds.rs`,
-  `tests/sh5_speeds.rs`). `prefill` and `generation` are 60 places of 5 s, each `{"t", "rate",
-  "context"}` or `null` where there was no work: the speed of one request, tokens over seconds,
-  summed over the configuration's instances (or the one `instance` names). A configuration with no
-  point is left out. At `5m`, `untimed` is 0, `average` and `context` are `null` and `marks` is
-  empty. 400 `metrics-bad-range` or `metrics-bad-series` for a bad query; 503
-  `gateway-unreachable`, 422 `gateway-traffic-unsupported`, 502 `client-other` as above.
+  "current", "use", "prefill", "generation", "untimed", "average", "marks"}], "unread"}`
+  (`gateway_speeds.rs`, `tests/sh11e_speeds.rs`), made by the observer from the journals when asked.
+  `prefill` and `generation` are 60 places of 5 s, each `{"t", "rate", "context"}` or `null` where
+  there was no work: the speed of one request, tokens over seconds, summed over the
+  configuration's instances (or the one `instance` names). Listed are the configurations with a
+  point and those named by the newest run of an instance; with `instance`, only those with a point
+  of it or with it in `current`. `current` holds the ids of the instances whose newest run reports
+  its own answers and serves the configuration; `use` is `text`, `embedding`, `rerank` or `null`.
+  At `5m`, `untimed` is 0, `average` and `context` are `null` and `marks` is empty. 400
+  `metrics-bad-range` or `metrics-bad-series` for a bad query; 502 `client-other` when the observer
+  could not read the journal; else it fails as the history does.
 - **The history**, `range` `1h`, `4h`, `24h`, `7d`, `30d` or `1y`, needs `config` (without it, 400
   `metrics-bad-series`). The answer has the same shape, its `step` that of the range (5 s, 20 s,
   2 min, 15 min, 1 h, 1 day) and `configurations` empty when nothing is stored. A point's `context`
@@ -630,8 +634,11 @@ None asks the manager. On Windows the traffic route and the `5m` speeds answer 4
   `tests/sh4_speeds.rs`). The history fails as the node's metrics history does
   ([below](#the-logs-and-the-nodes-metrics)).
 - **`GET /api/gateway/speeds/configurations`** answers `{"configurations": [{"config", "name",
-  "engine", "instances", "first", "last"}]}`: every configuration with a history, `name` and
+  "engine", "instances", "first", "last"}], "unread"}`: every configuration with a history, `name` and
   `engine` those of the newest answer, `first` and `last` in Unix seconds.
+- **`unread`**, at the top of every range and of the list, holds the ids of the instances whose
+  speeds are not being recorded from their journal and that the manager's record still names, `[]`
+  when none (with `instance`, that id or nothing).
 
 ## The logs and the node's metrics
 
@@ -1964,7 +1971,7 @@ nobody out; a sign-out and a sign-in read it again. An old `#/models` bookmark i
 | `#/profiles/instance/<id>/models/<model>` | One model's placement entry of one instance profile (`fe/src/InstanceProfileModelEntry.tsx`, IP6c b6080ec3, 26.9 to 26.12): its head says that the page sets the context, GPUs, layers, batch and cache of this model in this instance profile only, and that its file, sampling, chat template and speculation are in the model profile, the two named and linked (`instance-profile-entry-split`, 85.3, ee838812), with a hint pointing to **Add another Shadow** in the list of this profile to serve the model again with other hardware settings (`instance-profile-entry-duplicate-hint`, the key kept from brief 85; the duplicate notice of 85.11 is retired). Read from `GET /api/profiles/instance/<id>/models/<model>`, its first card the **Common** card (86d, 239246b8: context, parallel, batch, ubatch, the cache types, GPU layers, then the GPUs, moved out of the cards that held them; brief 87, step 30, 87c: the GPU layers come first), and its K and V cache type hints (87e, brief 87, step 30) say how much memory q8_0 and q4_0 take against f16 (about half and about a quarter), then the model profile page's cards narrowed to the placement keys that moved there (`fe/src/EntryCards.tsx`; the MoE cache, `moe-cache-mib` (brief 95: a whole MiB field, blank or 0 off, with `model-profile-moe-cache-tensor-note` under it while the draft's split mode is `tensor`), is editable; the MoE cache share, `moe-cache-cpu-share` (brief 94, 49f6f740), is the row after it: an editable fraction from 0 to 1, never disabled, with the note `model-profile-moe-cache-share-off` while the MoE cache is off), the GPUs fieldset's hint the server profile's devices sentence once that name is known (86.22b), the GPU card's intro linking to Common (87c, focusing its first GPU checkbox) and its one-line split summary (`Now: CUDA0 60%, ROCm0 40%`, from the draft's devices, split mode and weights, no line with no GPU checked), the GPU and Tensor cards reading `GET /api/node/devices` and the model's facts `GET /api/profiles/model/<model>/model-info?engine=<the entry's engine>`, the model profile behind the entry (for a Shadow, its original) lending the `mmproj`, draft and other keys of its form of that engine, read from `GET /api/profiles/model/<model>/document`, to the rules that follow them, and the server profile the instance profile names bounding the GPUs fieldset (DV2, c7051ac3: its `Devices` read as the set, the CPU for `none` in any case, every GPU when unset, unknown when the read fails; the probe's rows narrow to the set only when there is one, a default line says what the model uses while no GPU is checked, and a checked GPU outside the set is marked on its row with one note above the rows, the 422 `model-profile-device-outside` landing on the fieldset: [the device bound](#the-device-bound)). The save sends `PUT` there with the read's `revision` and the keys that changed, a stale one being 409 `stale-revision`, after which the page reads again and keeps the user's edits as the model profile page does (19d-F1, brief 41); there is no Delete, the entry is removed on the profile's page; under the split paragraph, the button **Copy settings from another entry** (`instance-profile-entry-copy-open`, 86e, be8cdcd8) is drawn only when the profile lists another entry, and opens a panel in place (a card, 87d, its select wider): a select of those other entries (`instance-profile-entry-copy-from`) and **Replace settings**, which reads the chosen entry's `values` and fills the form with them whole, clearing the keys it lacks; nothing is written until Save changes, and Discard undoes it | signed in; otherwise the sign-in form in its place |
 | `#/node` | The node's page, titled with the host's name (brief 34, reached from the node's name in the nav; `fe/src/NodePage.tsx`, fe slice AN5, `fe/briefs/18-about-node-info.md`), read again at every arrival from `GET /api/node` (an engine upgrade does not restart the web service): the host name, the operating system and kernel, the framework's version, one section per installed engine with its version and a row per GPU runtime package (the three known suffixes by their own word, any other as sent; a `null` version as Unknown, an engine with no runtime as None, CPU only, `engines: []` as a paragraph that there is no engine), then one block per GPU (vendor, PCI address, driver, Vulkan driver), with the live tiles ([above](#the-logs-and-the-nodes-metrics)); the page has no usage history of its own. When the reply carries `nodeInfo` (the manager did not answer), the OS and kernel show as Unknown and the GPU section is a paragraph saying the manager did not answer or could not read them. A **Copy this page** button copies the page's facts as plain text. A read with nothing to show is a fixed message, and a 401 ends the session | signed in; otherwise the sign-in form in its place |
 | `#/about` | The framework's version and the operating system with its version (`fe/src/About.tsx`, fe slice AN5), read again at every arrival from `GET /api/version`; a **Copy this page** button copies its facts as plain text. A read with nothing to show is a fixed message, and a 401 ends the session | signed in; otherwise the sign-in form in its place |
-| `#/settings/gateway` | The gateway on or off, its client base URL with a Copy button (brief 60, c1a39f97; since 66a, 0c7b198e, `<url>v1` from the `gateway.listen` row's `urls`: a page opened on loopback takes the first, another machine the first non-loopback one; the page-host rule on the effective address (`http://<host>:<port>/v1`) stays while the row has no `bind` or it is `all`), and the API keys card (list and delete, brief 61 GK2a ea57f78a; create, GK2b), and the link **Show live traffic** to `#/traffic`; where no gateway is installed a not-installed view instead, and where the manager cannot read `gateway.ini` a notice naming the file in place of the address and limits (brief 124, 41c082f2), and while the node has no key a warning (the gateway enabled on a network address, with Create a key) or a note (loopback, or not yet switched on) from `open` (brief 68 NK4, babc4c9a): `fe/src/SettingsGateway.tsx`, `fe/src/GatewayKeys.tsx` | signed in; otherwise the sign-in form in its place |
+| `#/settings/gateway` | The gateway on or off, its client base URL with a Copy button (brief 60, c1a39f97; since 66a, 0c7b198e, `<url>v1` from the `gateway.listen` row's `urls`: a page opened on loopback takes the first, another machine the first non-loopback one; the page-host rule on the effective address (`http://<host>:<port>/v1`) stays while the row has no `bind` or it is `all`), and the API keys card (list and delete, brief 61 GK2a ea57f78a; create, GK2b) (no link to the live traffic, which the Overview alone opens); where no gateway is installed a not-installed view instead, and where the manager cannot read `gateway.ini` a notice naming the file in place of the address and limits (brief 124, 41c082f2), and while the node has no key a warning (the gateway enabled on a network address, with Create a key) or a note (loopback, or not yet switched on) from `open` (brief 68 NK4, babc4c9a): `fe/src/SettingsGateway.tsx`, `fe/src/GatewayKeys.tsx` | signed in; otherwise the sign-in form in its place |
 | `#/traffic` | The gateway's live traffic, in a window of its own without header or menu ([below](#the-live-traffic-window)) | signed in; otherwise the sign-in form in its place |
 | `#/speeds`, `#/speeds/<config>` | The configurations with a speed history, and one configuration's charts, in a window of their own ([below](#the-speed-history-windows)) | signed in; otherwise the sign-in form in its place |
 | `#/metrics/<metric>` | One metric's history in a window of its own, opened by a tile of the node page ([above](#the-logs-and-the-nodes-metrics)); an address that names no metric says so | signed in; otherwise the sign-in form in its place |
@@ -1973,14 +1980,10 @@ nobody out; a sign-out and a sign-in read it again. An old `#/models` bookmark i
 ### The live traffic window
 
 `#/traffic` (`fe/src/GatewayRoutes.tsx`, `GatewayTree.tsx`; briefs
-`fe/briefs/132-gateway-live-traffic.md`, `134-traffic-window.md` and `136-speed-charts.md`) is opened by **Show live
-traffic** in Settings > Gateway, which reads none of the traffic itself.
+`fe/briefs/132-gateway-live-traffic.md` and `134-traffic-window.md`) is opened by **Show live
+traffic** on the Overview alone, shown where a gateway is installed. It holds the tree; the speed
+charts are on [the node and instance pages](#the-speed-charts).
 
-- **The speed charts**, above the tree (`GatewaySpeeds.tsx`, SH8a): a row for each configuration
-  that writes text now or has a point, with its prefill and generation over the last five minutes,
-  no work drawn as a gap. Read from `/api/gateway/speeds?range=5m&poll=1` with each read of the
-  routes (an older gateway is asked again after 30 s at the soonest). Each row links to its
-  [history](#the-speed-history-windows).
 - **The tree**: Clients, the Gateway with its path, one branch per endpoint and a row per model and
   instance, from `/api/gateway/routes` (every 5 s while the window is visible and Live updates is
   on) and the traffic stream. A wave runs along the lines that carry traffic, in and out apart. The
@@ -2050,10 +2053,20 @@ traffic** in Settings > Gateway, which reads none of the traffic itself.
   embeds and when it notices a new `fe/dist` are in
   ["The web UI and pai-bff"](../../docs/build-compiling.md#the-web-ui-and-pai-bff).
 
+### The speed charts
+
+`fe/src/Speeds.tsx` (brief `fe/briefs/138-speeds-placement.md`): the **Speeds** section, a row for
+each configuration with its prefill and generation over the last five minutes, no work drawn as a
+gap, and links to its [history](#the-speed-history-windows). The node page has it above System; each
+instance page shows the instance's own rows (`instance=`), with its own Live updates switch. Read
+from `/api/gateway/speeds?range=5m&poll=1` every 5 s while the page is visible and Live updates is
+on; it needs no gateway. It says by name which instances' speeds are not recorded (`unread`) and
+which are not counted yet.
+
 ### The speed history windows
 
 `fe/src/SpeedHistory.tsx` over the frame it shares with the metric windows (`LiveWindow.tsx`; brief
-`fe/briefs/136-speed-charts.md`), opened from the live charts' **Speed history** and row links.
+`fe/briefs/136-speed-charts.md`), opened from the Speeds section's **Speed history** and row links.
 
 - **`#/speeds`** lists every configuration with a history, the last to answer first.
 - **`#/speeds/<config>`** shows prefill, generation and conversation length on one time axis, over

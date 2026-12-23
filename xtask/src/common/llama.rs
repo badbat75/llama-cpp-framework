@@ -7,6 +7,7 @@
 use crate::common::ui;
 use crate::common::util::{self, cmd, run as run_cmd, succeeds};
 use anyhow::{bail, Context, Result};
+use pai_core::speeds::LLAMA_SPEED_TEXTS;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -158,6 +159,31 @@ pub fn checkout(dir: &Path, revision: Option<&str>) -> Result<()> {
         } else {
             bail!(
                 "patches/llama.cpp/{name} applies in neither direction to {tag}. Upstream moved the code it touches: refresh the patch, or delete it if upstream now ships the same support. See patches/llama.cpp/README.md."
+            );
+        }
+    }
+    check_speed_texts(dir)
+}
+
+/// Stops when the clone lacks a text the speeds are read from.
+pub fn check_speed_texts(clone: &Path) -> Result<()> {
+    let mut source = String::new();
+    for file in ["server-context.cpp", "server-models.cpp", "server-common.h"] {
+        let path = clone.join("tools/server").join(file);
+        source += &std::fs::read_to_string(&path)
+            .with_context(|| format!("cannot read {}", path.display()))?;
+    }
+    for text in LLAMA_SPEED_TEXTS {
+        // `eval time` is also inside `prompt eval time`: it needs one of its own.
+        let inside: usize = LLAMA_SPEED_TEXTS
+            .iter()
+            .filter(|other| *other != text && other.contains(text))
+            .map(|other| source.matches(other).count())
+            .sum();
+        if source.matches(text).count() <= inside {
+            bail!(
+                "llama.cpp no longer prints {text:?}: the speeds are read from it \
+                 (crates/core/src/speeds.rs, LLAMA_SPEED_TEXTS)"
             );
         }
     }

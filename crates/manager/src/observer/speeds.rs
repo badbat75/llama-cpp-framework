@@ -6,7 +6,8 @@
 //! speaks for itself (`engine_lines.rs`), else the gateway's line. No
 //! request's text is kept.
 
-use super::engine_lines::{self, Runs};
+use super::engine_lines::{self, Runs, Said};
+pub use super::live::Live;
 use super::runtime::BoundedLines;
 use super::store::{self, Outcome};
 use pai_core::speeds::{spread, Answer, Sums, TIERS};
@@ -14,7 +15,7 @@ use serde_json::Value;
 use std::collections::{BTreeMap, HashMap};
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
-use std::process::{ChildStdout, Command, Stdio};
+use std::process::{ChildStdout, Command, ExitStatus, Stdio};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant, SystemTime};
@@ -26,7 +27,7 @@ const PICKUP: Duration = Duration::from_secs(1);
 /// The most series held, in a batch and in the store.
 pub const SERIES_MAX: usize = 128;
 /// The gateway's unit, whose lines are its requests'.
-const GATEWAY_UNIT: &str = "private-ai-gateway.service";
+pub(super) const GATEWAY_UNIT: &str = "private-ai-gateway.service";
 /// The most characters of a served name.
 pub const NAME_MAX_CHARS: usize = 128;
 
@@ -38,6 +39,19 @@ pub struct JournalReader {
     pub max_entries: usize,
     pub kill_after: Duration,
     pub line_max: usize,
+}
+
+impl JournalReader {
+    /// The reader of the live read, which somebody waits for.
+    pub fn live() -> JournalReader {
+        JournalReader {
+            program: "journalctl".into(),
+            prefix: Vec::new(),
+            max_entries: 50_000,
+            kill_after: Duration::from_secs(2),
+            line_max: 64 * 1024,
+        }
+    }
 }
 
 /// Where the sums go up to: the last line's cursor and its time.
@@ -212,6 +226,35 @@ fn run(
     runs: Runs,
     now_s: u64,
 ) -> Result<Option<Batch>, String> {
+    let (max_entries, line_max) = (reader.max_entries, reader.line_max);
+    let child = child(reader, &[start], move |stdout| {
+        fold(stdout, from, runs, now_s, max_entries, line_max)
+    })?;
+    if let Some(failed) = child.status.filter(|s| !s.success()) {
+        return Err(failed.to_string());
+    }
+    let folded = child
+        .folded
+        .or_else(|| child.late.recv_timeout(PICKUP).ok());
+    Ok(folded.and_then(|(batch, _)| batch))
+}
+
+/// A journal child once its time is up or its output has ended.
+pub(super) struct Child<T> {
+    /// What the fold made, when it ended in time.
+    pub folded: Option<(T, bool)>,
+    /// The child's own exit status; None when it had to be killed.
+    pub status: Option<ExitStatus>,
+    late: mpsc::Receiver<(T, bool)>,
+}
+
+/// journalctl over the two programs' lines with `args` added, its output
+/// folded by `fold`, which says whether a bound of its own ended the read.
+pub(super) fn child<T: Send + 'static>(
+    reader: &JournalReader,
+    args: &[&str],
+    fold: impl FnOnce(ChildStdout) -> (T, bool) + Send + 'static,
+) -> Result<Child<T>, String> {
     let child = Command::new(&reader.program)
         .args(&reader.prefix)
         // The identifiers, not the units: naming units with a pattern lists
@@ -226,19 +269,18 @@ fn run(
             "--output-fields=MESSAGE,_SYSTEMD_UNIT,_SYSTEMD_INVOCATION_ID",
             "--no-pager",
             "-q",
-            start,
         ])
+        .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn();
     let mut child = child.map_err(|e| e.to_string())?;
     let stdout = child.stdout.take().expect("the child's stdout is piped");
-    let (max_entries, line_max) = (reader.max_entries, reader.line_max);
     let (tx, rx) = mpsc::channel();
     let at = Instant::now();
     std::thread::spawn(move || {
-        let _ = tx.send(fold(stdout, from, runs, now_s, max_entries, line_max));
+        let _ = tx.send(fold(stdout));
     });
     let folded = rx.recv_timeout(reader.kill_after).ok();
     // A child whose output ended on its own is waited for, so its exit
@@ -259,11 +301,11 @@ fn run(
         let _ = child.kill();
         let _ = child.wait();
     }
-    if let Some(failed) = status.filter(|s| !s.success()) {
-        return Err(failed.to_string());
-    }
-    let folded = folded.or_else(|| rx.recv_timeout(PICKUP).ok());
-    Ok(folded.and_then(|(batch, _)| batch))
+    Ok(Child {
+        folded,
+        status,
+        late: rx,
+    })
 }
 
 /// The lines of `stdout` from `from` on and not later than now, at most
@@ -323,10 +365,10 @@ fn fold(
             continue;
         };
         if unit == GATEWAY_UNIT {
-            add(&mut series, &runs, message, at_us, now_s);
+            add(&mut series, &mut runs, message, at_us, now_s);
         } else if let Some(instance) = engine_lines::instance_of(unit) {
             let id = entry["_SYSTEMD_INVOCATION_ID"].as_str().unwrap_or("");
-            if let Some(e) = runs.line(instance, id, at_us, message) {
+            if let Some(Said::Ended(e)) = runs.line(instance, id, at_us, message) {
                 let key = (e.config, e.instance);
                 count(
                     &mut series,
@@ -357,64 +399,92 @@ pub(super) fn valid_said(text: &str) -> bool {
         && !text.chars().any(char::is_control)
 }
 
-/// One message of the gateway into the batch, when it is the line of a good
-/// answer of an instance that does not report its own.
-fn add(
-    all: &mut HashMap<(String, String), Series>,
-    runs: &Runs,
-    message: &str,
-    end_us: u64,
-    now_s: u64,
-) {
-    let Ok(m) = serde_json::from_str::<Value>(message) else {
-        return;
-    };
+/// A good answer the gateway's line tells of.
+pub(super) struct GatewayAnswer {
+    pub config: String,
+    pub instance: String,
+    pub engine: &'static str,
+    pub name: String,
+    pub values: Values,
+    pub answer: Answer,
+    /// Whether the engine's timings are in the line.
+    timed: bool,
+}
+
+/// The answer of a gateway's message, when it is the line of a good one.
+pub(super) fn gateway_answer(message: &str, end_us: u64) -> Option<GatewayAnswer> {
+    let m = serde_json::from_str::<Value>(message).ok()?;
     if m["event"] != "request" || m["outcome"] != "done" {
-        return;
+        return None;
     }
-    let (Some(config), Some(backend), Some(name), Some(ms)) = (
-        m["config"].as_str(),
-        m["backend"].as_str(),
-        m["model"].as_str(),
-        m["ms"].as_u64(),
-    ) else {
-        return;
-    };
-    let Some((engine, instance)) = ["llama.cpp", "strata"].into_iter().find_map(|engine| {
+    let config = m["config"].as_str()?;
+    let backend = m["backend"].as_str()?;
+    let name = m["model"].as_str()?;
+    let ms = m["ms"].as_u64()?;
+    let (engine, instance) = ["llama.cpp", "strata"].into_iter().find_map(|engine| {
         let id = backend.strip_prefix(engine)?.strip_prefix('-')?;
         Some((engine, id))
-    }) else {
-        return;
-    };
+    })?;
     if !pai_core::ids::is_generated_id(config)
         || !pai_core::paths::valid_instance_id(instance)
         || name.chars().count() > NAME_MAX_CHARS
         || name.chars().any(char::is_control)
-        || runs.speaks(engine, instance)
     {
+        return None;
+    }
+    Some(GatewayAnswer {
+        config: config.to_string(),
+        instance: instance.to_string(),
+        engine,
+        name: name.to_string(),
+        values: Values {
+            engine_version: m["engine_version"]
+                .as_str()
+                .filter(|v| valid_said(v))
+                .map(str::to_string),
+            settings: m["settings"]
+                .as_str()
+                .filter(|s| pai_core::ids::is_generated_id(s))
+                .map(str::to_string),
+        },
+        answer: Answer {
+            end_us,
+            ms,
+            prompt_n: m["prompt_n"].as_u64(),
+            prompt_ms: m["prompt_ms"].as_f64(),
+            cache_n: m["cache_n"].as_u64(),
+            predicted_n: m["predicted_n"].as_u64(),
+            predicted_ms: m["predicted_ms"].as_f64(),
+        },
+        timed: m["prompt_ms"].is_number() || m["predicted_ms"].is_number(),
+    })
+}
+
+/// One message of the gateway into the batch, when it is the line of a good
+/// answer of an instance that does not report its own; of one that does, it
+/// only tells whether its journal is being read.
+fn add(
+    all: &mut HashMap<(String, String), Series>,
+    runs: &mut Runs,
+    message: &str,
+    end_us: u64,
+    now_s: u64,
+) {
+    let Some(g) = gateway_answer(message, end_us) else {
+        return;
+    };
+    let instance = g.instance.as_str();
+    if runs.speaks(g.engine, instance) {
+        if g.timed && runs.missed(g.engine, instance, &g.config) {
+            eprintln!(
+                "{}",
+                crate::strings::fill("observer-speeds-unread", &[&instance])
+            );
+        }
         return;
     }
-    let answer = Answer {
-        end_us,
-        ms,
-        prompt_n: m["prompt_n"].as_u64(),
-        prompt_ms: m["prompt_ms"].as_f64(),
-        cache_n: m["cache_n"].as_u64(),
-        predicted_n: m["predicted_n"].as_u64(),
-        predicted_ms: m["predicted_ms"].as_f64(),
-    };
-    let said = Values {
-        engine_version: m["engine_version"]
-            .as_str()
-            .filter(|v| valid_said(v))
-            .map(str::to_string),
-        settings: m["settings"]
-            .as_str()
-            .filter(|s| pai_core::ids::is_generated_id(s))
-            .map(str::to_string),
-    };
-    let key = (config.to_string(), instance.to_string());
-    count(all, key, engine, name, said, &answer, now_s);
+    let key = (g.config, g.instance);
+    count(all, key, g.engine, &g.name, g.values, &g.answer, now_s);
 }
 
 /// One good answer into its series of the batch.

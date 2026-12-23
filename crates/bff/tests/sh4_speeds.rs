@@ -2,7 +2,7 @@
 //! SH4: `GET /api/gateway/speeds` past `5m` and `GET
 //! /api/gateway/speeds/configurations` (ARCHITECTURE.md, "The history of the
 //! engines' speeds, and the live charts", (7) and (8)), through the router with
-//! a fake observer on a unix socket. The queries' refusals are `sh5_speeds.rs`'s.
+//! a fake observer on a unix socket. The queries' refusals are `sh11e_speeds.rs`'s.
 //!
 //! Assumed where the design is silent: the observer is asked
 //! `{"Speeds": {"principal", "range", "config", "instance"?}}` or
@@ -244,7 +244,7 @@ async fn sh4_the_history_is_asked_as_the_user_and_rebuilt_field_by_field() {
     );
     assert_eq!(
         body,
-        json!({"range": "24h", "step": 120, "start": 0,
+        json!({"range": "24h", "step": 120, "start": 0, "unread": [],
         "configurations": [{"config": CONFIG, "name": "Swift", "engine": "strata",
             "instances": ["0f902a3d"], "untimed": 2,
             "average": {"prefill": {"rate": 790.2, "context": 40100}, "generation": null},
@@ -326,7 +326,7 @@ async fn sh4_the_list_of_configurations_is_rebuilt_field_by_field() {
     let cookie = app.sign_in().await;
     let (status, body) = app.get(LIST, Some(&cookie)).await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body, json!({"configurations": [entry]}));
+    assert_eq!(body, json!({"configurations": [entry], "unread": []}));
     assert_eq!(
         app.observer.requests(),
         [json!({"SpeedsList": {"principal": "alice"}})]

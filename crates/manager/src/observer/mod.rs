@@ -26,6 +26,9 @@ mod history; // SH4: the reads of the store's speeds
 mod engine_lines; // SH11b: what the engines' own journal lines say
 
 #[cfg(target_os = "linux")]
+mod live; // SH11e: the last 5 minutes, made from the journals when asked
+
+#[cfg(target_os = "linux")]
 pub mod speeds; // SH3: the engines' and the gateway's journal lines, folded into the store
 
 #[cfg(all(test, target_os = "linux"))]
@@ -34,6 +37,15 @@ mod sh10_tests;
 #[cfg(all(test, target_os = "linux"))]
 #[path = "sh11b_tests.rs"]
 mod sh11b_tests;
+#[cfg(all(test, target_os = "linux"))]
+#[path = "sh11c_tests.rs"]
+mod sh11c_tests;
+#[cfg(all(test, target_os = "linux"))]
+#[path = "sh11d_tests.rs"]
+mod sh11d_tests;
+#[cfg(all(test, target_os = "linux"))]
+#[path = "sh11e_tests.rs"]
+mod sh11e_tests;
 #[cfg(all(test, target_os = "linux"))]
 #[path = "sh3_tests.rs"]
 mod sh3_tests;
@@ -102,6 +114,11 @@ impl PartialEq for ObserverError {
 
 /// The child process seam: `argv` is journalctl's arguments, never the program.
 pub trait Journal {
+    /// The maker of the `5m` speeds; None for a journal that has none.
+    #[cfg(target_os = "linux")]
+    fn live(&self) -> Option<&speeds::Live> {
+        None
+    }
     /// Run a tail to its end (the real one kills the child at 5 s) and give its stdout.
     fn tail(&self, argv: &[String]) -> io::Result<Vec<u8>>;
     /// The tail as the core serves it: the shown lines, the cursor of the last
@@ -283,11 +300,20 @@ enum Request {
         config: String,
         instance: Option<String>,
     },
+    // The last 5 minutes of the speeds, of every configuration or one.
+    SpeedsLive {
+        config: Option<String>,
+        instance: Option<String>,
+    },
     // The configurations the speeds' store holds.
     SpeedsList,
 }
 
-/// The ranges of `Speeds`, in the order of `speeds::TIERS`.
+/// The error frame of a `5m` read whose journal, or store, was not read.
+#[cfg(target_os = "linux")]
+const JOURNAL_UNAVAILABLE_KEY: &str = "journal-unavailable";
+
+/// The ranges of `Speeds` past `5m`, in the order of `speeds::TIERS`.
 const SPEED_RANGES: [&str; 6] = ["1h", "4h", "24h", "7d", "30d", "1y"];
 
 /// A `Speeds` or `SpeedsList` body's arguments, or the metrics refusal.
@@ -301,10 +327,13 @@ fn parse_speeds(args: &Value, list: bool) -> Result<(Request, String), ObserverE
     }
     let range = args.get("range").and_then(Value::as_str);
     let tier = SPEED_RANGES.iter().position(|r| Some(*r) == range);
-    let config = args
-        .get("config")
-        .and_then(Value::as_str)
-        .filter(|id| pai_core::ids::is_generated_id(id));
+    let config = match args.get("config") {
+        None | Some(Value::Null) => None,
+        Some(id) => match id.as_str().filter(|id| pai_core::ids::is_generated_id(id)) {
+            Some(id) => Some(id.to_string()),
+            None => return Err(bad),
+        },
+    };
     let instance = match args.get("instance") {
         None | Some(Value::Null) => None,
         Some(id) => match id.as_str().filter(|id| valid_instance_id(id)) {
@@ -312,13 +341,17 @@ fn parse_speeds(args: &Value, list: bool) -> Result<(Request, String), ObserverE
             None => return Err(bad),
         },
     };
+    if range == Some("5m") {
+        let request = Request::SpeedsLive { config, instance };
+        return Ok((request, principal.to_string()));
+    }
     let (Some(tier), Some(config)) = (tier, config) else {
         return Err(bad);
     };
     let request = Request::Speeds {
         range: SPEED_RANGES[tier],
         tier,
-        config: config.to_string(),
+        config,
         instance,
     };
     Ok((request, principal.to_string()))
@@ -547,6 +580,9 @@ pub fn serve_connection<S: Read + Write>(
             config,
             instance,
         } => serve_speeds(stream, range, tier, &config, instance.as_deref(), deps),
+        Request::SpeedsLive { config, instance } => {
+            serve_speeds_live(stream, config.as_deref(), instance.as_deref(), deps)
+        }
         Request::SpeedsList => serve_speeds_list(stream, deps),
     }
 }
@@ -826,6 +862,37 @@ fn serve_speeds<S: Write>(
     let now = deps.sampler.history_now();
     let body = history::speeds(deps.store, now, range, tier, config, instance);
     write_frame(stream, body.to_string().as_bytes()).map_err(ObserverError::Io)
+}
+
+/// The `5m` answer, one frame: the error frame `journal-unavailable` when the
+/// journal was not read, never an answer with what was.
+#[cfg(target_os = "linux")]
+fn serve_speeds_live<S: Write>(
+    stream: &mut S,
+    config: Option<&str>,
+    instance: Option<&str>,
+    deps: &Deps,
+) -> Result<(), ObserverError> {
+    let now = deps.sampler.history_now();
+    let window = deps
+        .journal
+        .live()
+        .and_then(|live| live.window(deps.store, now, deps.clock.now_secs()));
+    let body = match window {
+        Some(window) => history::live(&window, config, instance),
+        None => json!({ "error": JOURNAL_UNAVAILABLE_KEY }),
+    };
+    write_frame(stream, body.to_string().as_bytes()).map_err(ObserverError::Io)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn serve_speeds_live<S: Write>(
+    stream: &mut S,
+    _config: Option<&str>,
+    _instance: Option<&str>,
+    _deps: &Deps,
+) -> Result<(), ObserverError> {
+    refuse(stream, ObserverError::BadRequest)
 }
 
 /// The `SpeedsList` answer, one frame.

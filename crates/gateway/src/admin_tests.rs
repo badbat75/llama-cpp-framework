@@ -122,6 +122,8 @@ async fn gs111_another_request_is_unknown_read() {
     .unwrap();
     for request in [
         json!({"read": "keys"}),
+        // SH11f: the live charts come from the observer.
+        json!({"read": "speeds"}),
         json!({"write": "routes"}),
         json!([1]),
     ] {

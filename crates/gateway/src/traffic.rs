@@ -9,7 +9,7 @@ use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Instant;
 
-use crate::speed::{Counts, Meter, Rates, Reading, Sums};
+use crate::speed::{Counts, Meter, Rates, Reading};
 use crate::{router, Shared};
 
 #[derive(Clone, Copy)]
@@ -81,6 +81,11 @@ impl Traffic {
         self.speeds.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    /// Whether a traffic stream is open.
+    pub fn watched(&self) -> bool {
+        self.changed.receiver_count() > 0
+    }
+
     /// The models with a request under way, by backend.
     pub fn serving(&self) -> BTreeMap<String, Vec<String>> {
         let mut serving: BTreeMap<String, Vec<String>> = BTreeMap::new();
@@ -107,8 +112,7 @@ impl Traffic {
 
     /// The reading of `model` at `backend` made at `at`; dropped when the model
     /// has no request there any more. Its counts are dropped when a request
-    /// entered or left since `generation`: they may be another's. Gives the
-    /// reading's per request sums, for the live chart.
+    /// entered or left since `generation`: they may be another's.
     pub fn read(
         &self,
         backend: &str,
@@ -116,10 +120,10 @@ impl Traffic {
         generation: u64,
         at: Instant,
         reading: Option<Reading>,
-    ) -> Sums {
+    ) {
         let rows = self.lock();
         if !serves(&rows, backend, model) {
-            return (None, None);
+            return;
         }
         let mut speeds = self.speeds();
         let entry = speeds
@@ -130,14 +134,7 @@ impl Traffic {
             .filter(|_| entry.generation == generation)
             .map(Reading::counts)
             .unwrap_or_default();
-        let read = reading.is_some();
         let live = entry.meter.add(at, reading);
-        // A failed reading shows nothing of this step.
-        let sums = if read {
-            entry.meter.per_request()
-        } else {
-            (None, None)
-        };
         let changed = live != entry.live || counts != entry.counts;
         entry.live = live;
         entry.counts = counts;
@@ -146,7 +143,6 @@ impl Traffic {
         if changed {
             self.changed.send_replace(());
         }
-        sums
     }
 
     /// Drops the readings, the live figures and the counts of the backends not `read` now.

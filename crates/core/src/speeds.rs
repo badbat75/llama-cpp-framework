@@ -41,6 +41,14 @@ pub const LLAMA_PROMPT: &str = "prompt eval time = ";
 pub const LLAMA_EVAL: &str = "eval time = ";
 /// The end of an answer, before the tokens the slot holds.
 pub const LLAMA_STOP: &str = "stop processing: n_tokens = ";
+/// A reading under way, before the tokens read so far.
+pub const LLAMA_READING: &str = "prompt processing, n_tokens = ";
+/// Before the seconds of that reading.
+pub const LLAMA_READING_S: &str = ", t = ";
+/// A writing under way, before the tokens written so far.
+pub const LLAMA_WRITING: &str = "n_gen = ";
+/// Before the tokens per second of that writing.
+pub const LLAMA_WRITING_RATE: &str = "tg = ";
 /// The router's form of a child's line, its port first.
 pub const LLAMA_FORWARD: &str = "[%5d] %s";
 
@@ -53,6 +61,10 @@ pub const LLAMA_SPEED_TEXTS: &[&str] = &[
     LLAMA_PROMPT,
     LLAMA_EVAL,
     LLAMA_STOP,
+    LLAMA_READING,
+    LLAMA_READING_S,
+    LLAMA_WRITING,
+    LLAMA_WRITING_RATE,
     LLAMA_FORWARD,
 ];
 
@@ -103,6 +115,25 @@ impl std::ops::AddAssign for Sums {
     }
 }
 
+/// `add(start of the step, share of the phase, seconds of it)` for each step of
+/// `step_s` the phase from `from_us` to `to_us` overlaps; a phase of no length
+/// is whole in the step it is at.
+pub fn overlap(from_us: u64, to_us: u64, step_s: u64, mut add: impl FnMut(u64, f64, f64)) {
+    let step_us = step_s * 1_000_000;
+    let start_of = |us: u64| us / step_us * step_s;
+    if to_us <= from_us {
+        add(start_of(from_us), 1.0, 0.0);
+        return;
+    }
+    let mut at = from_us;
+    while at < to_us {
+        let next = ((at / step_us + 1) * step_us).min(to_us);
+        let part = (next - at) as f64;
+        add(start_of(at), part / (to_us - from_us) as f64, part / 1e6);
+        at = next;
+    }
+}
+
 /// The sums of `answer` by the start (Unix seconds) of each step of `step_s`
 /// it touches. It ends with generation, reading before that, each shared among
 /// the steps by overlap; the cached tokens and the count go to the step of its
@@ -137,21 +168,10 @@ pub fn spread(answer: &Answer, step_s: u64) -> BTreeMap<u64, Sums> {
         .end_us
         .saturating_sub((predicted_ms.unwrap_or(0.0) * 1000.0) as u64);
     let prompt_from = gen_from.saturating_sub((prompt_ms.unwrap_or(0.0) * 1000.0) as u64);
-    // `add(step, share of the phase, seconds of it)` for each step the phase
-    // overlaps; a phase of no length is whole in the step it is at.
     let mut share = |from: u64, to: u64, add: &dyn Fn(&mut Sums, f64, f64)| {
-        if to <= from {
-            add(out.entry(start_of(from)).or_default(), 1.0, 0.0);
-            return;
-        }
-        let mut at = from;
-        while at < to {
-            let next = ((at / step_us + 1) * step_us).min(to);
-            let part = (next - at) as f64;
-            let sums = out.entry(start_of(at)).or_default();
-            add(sums, part / (to - from) as f64, part / 1e6);
-            at = next;
-        }
+        overlap(from, to, step_s, |start, part, secs| {
+            add(out.entry(start).or_default(), part, secs);
+        });
     };
     if let Some((tokens, _)) = prompt {
         share(prompt_from, gen_from, &|s, part, secs| {

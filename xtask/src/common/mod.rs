@@ -27,6 +27,8 @@ pub mod rocm;
 pub mod rocm_package;
 #[cfg(target_os = "linux")]
 pub mod rocm_runtime;
+#[cfg(test)]
+mod sh11c_tests;
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub mod strata;
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]

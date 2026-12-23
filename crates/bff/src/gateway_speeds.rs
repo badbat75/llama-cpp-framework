@@ -1,13 +1,10 @@
 //! `GET /api/gateway/speeds?range=<r>[&config=<id>][&instance=<id>][&poll=1]`
 //! (`ARCHITECTURE.md`, "The history of the engines' speeds, and the live
-//! charts", (7)). The query is judged before anybody is asked. At `5m` the
-//! gateway's admin socket is asked `{"read": "speeds"}`, the instances of each
-//! configuration are added up and the answer is rebuilt field by field: 503
-//! `gateway-unreachable`, 422 `gateway-traffic-unsupported` (an older gateway),
-//! 502 `client-other`; on Windows 422 `gateway-not-installed`. The other ranges
-//! and `GET /api/gateway/speeds/configurations` are the observer's store
-//! (`Speeds` and `SpeedsList`, one frame each), rebuilt field by field, with
-//! the failures of the node's history; on Windows 503 `metrics-unavailable`.
+//! charts", (7) and (11)(e)). The query is judged before anybody is asked.
+//! Every range and `GET /api/gateway/speeds/configurations` are the
+//! observer's (`Speeds` and `SpeedsList`, one frame each), rebuilt field by
+//! field, with the failures of the node's history; on Windows 503
+//! `metrics-unavailable`.
 
 use crate::session::{error, Identity, Sessions};
 use axum::extract::RawQuery;
@@ -20,19 +17,12 @@ use std::time::Duration;
 
 const RANGES: [&str; 7] = ["5m", "1h", "4h", "24h", "7d", "30d", "1y"];
 
-/// What a good query asks for.
-#[cfg_attr(not(unix), allow(dead_code))]
-struct Asked {
-    config: Option<String>,
-    instance: Option<String>,
-}
-
 /// Who holds the figures, and how long an answer is waited for.
 #[derive(Clone)]
 pub(crate) struct Holders {
-    pub gateway: PathBuf,
     #[cfg_attr(not(unix), allow(dead_code))]
     pub observer: PathBuf,
+    #[cfg_attr(not(unix), allow(dead_code))]
     pub timeout: Duration,
 }
 
@@ -87,20 +77,17 @@ async fn read(
     let (Ok(config), Ok(instance)) = (id("config="), id("instance=")) else {
         return error(StatusCode::BAD_REQUEST, "metrics-bad-series", &[]);
     };
-    if range == "5m" {
-        let asked = Asked { config, instance };
-        return live(holders.gateway, holders.timeout, asked).await;
-    }
-    let Some(config) = config else {
+    // The live 5 minutes are of every configuration unless one is named.
+    if config.is_none() && range != "5m" {
         return error(StatusCode::BAD_REQUEST, "metrics-bad-series", &[]);
-    };
+    }
     history::speeds(
         &sessions,
         &session,
         &identity,
         &holders,
         range,
-        &config,
+        config.as_deref(),
         instance.as_deref(),
     )
     .await
@@ -121,7 +108,7 @@ mod history {
         _: &Identity,
         _: &Holders,
         _: &str,
-        _: &str,
+        _: Option<&str>,
         _: Option<&str>,
     ) -> Response {
         unavailable()
@@ -151,11 +138,13 @@ mod history {
         identity: &Identity,
         holders: &Holders,
         range: &str,
-        config: &str,
+        config: Option<&str>,
         instance: Option<&str>,
     ) -> Response {
-        let mut request = json!({"Speeds":
-            {"principal": identity.user, "range": range, "config": config}});
+        let mut request = json!({"Speeds": {"principal": identity.user, "range": range}});
+        if let Some(config) = config {
+            request["Speeds"]["config"] = json!(config);
+        }
         if let Some(instance) = instance {
             request["Speeds"]["instance"] = json!(instance);
         }
@@ -171,9 +160,15 @@ mod history {
                     return other();
                 };
                 let (step, start) = (frame["step"].as_u64(), frame["start"].as_u64());
-                match (step, start, rebuilt(frame, configuration)) {
+                let of = if range == "5m" {
+                    live_configuration
+                } else {
+                    configuration
+                };
+                match (step, start, rebuilt(frame, of)) {
                     (Some(step), Some(start), Some(all)) => axum::Json(json!({
                         "range": range, "step": step, "start": start, "configurations": all,
+                        "unread": unread(frame),
                     }))
                     .into_response(),
                     _ => other(),
@@ -203,13 +198,36 @@ mod history {
                         &["config", "name", "engine", "instances", "first", "last"],
                     )
                 };
-                match frames.last().and_then(|frame| rebuilt(frame, listed)) {
-                    Some(all) => axum::Json(json!({"configurations": all})).into_response(),
+                let frame = frames.last();
+                match frame.and_then(|frame| Some((frame, rebuilt(frame, listed)?))) {
+                    Some((frame, all)) => axum::Json(json!({
+                        "configurations": all, "unread": unread(frame),
+                    }))
+                    .into_response(),
                     None => other(),
                 }
             },
         )
         .await
+    }
+
+    /// An entry at `5m`: no average and no marks, and who serves it now.
+    fn live_configuration(one: &Value) -> Value {
+        let mut entry = configuration(one);
+        entry["average"] = Value::Null;
+        let current = one["current"].as_array().into_iter().flatten();
+        entry["current"] = current.filter(|id| id.is_string()).cloned().collect();
+        let usage = one["use"]
+            .as_str()
+            .filter(|u| ["text", "embedding", "rerank"].contains(u));
+        entry["use"] = json!(usage);
+        entry
+    }
+
+    /// The ids of the frame's `unread`; none when it has no list.
+    fn unread(frame: &Value) -> Vec<&str> {
+        let all = frame["unread"].as_array().into_iter().flatten();
+        all.filter_map(Value::as_str).collect()
     }
 
     /// The frame's `configurations`, each rebuilt by `of`; `None` when there is
@@ -281,166 +299,5 @@ fn one<'a>(query: &'a str, name: &str) -> Result<Option<&'a str>, ()> {
     match values.next() {
         Some(_) => Err(()),
         None => Ok(first),
-    }
-}
-
-#[cfg(not(unix))]
-async fn live(_gateway: PathBuf, _timeout: Duration, _asked: Asked) -> Response {
-    error(
-        StatusCode::UNPROCESSABLE_ENTITY,
-        "gateway-not-installed",
-        &[],
-    )
-}
-
-#[cfg(unix)]
-async fn live(gateway: PathBuf, timeout: Duration, asked: Asked) -> Response {
-    use axum::response::IntoResponse;
-    use serde_json::{json, Value};
-
-    let work = tokio::task::spawn_blocking(move || {
-        let mut answer = None;
-        crate::logs::read_frames(
-            &gateway,
-            timeout,
-            &json!({ "read": "speeds" }),
-            || true,
-            |body| {
-                answer = Some(serde_json::from_slice::<Value>(&body).unwrap_or(Value::Null));
-                false
-            },
-        )
-        .map_or(Ok(answer), Err)
-    });
-    let unreachable = || error(StatusCode::SERVICE_UNAVAILABLE, "gateway-unreachable", &[]);
-    let other = || error(StatusCode::BAD_GATEWAY, "client-other", &[]);
-    let frame = match tokio::time::timeout(timeout, work).await {
-        Ok(Ok(Ok(Some(frame)))) => frame,
-        Ok(Ok(Err(crate::logs::Broken::Unreadable))) => return other(),
-        _ => return unreachable(),
-    };
-    match frame["error"].as_str() {
-        Some("not-ready") => return unreachable(),
-        Some("unknown-read") => {
-            return error(
-                StatusCode::UNPROCESSABLE_ENTITY,
-                "gateway-traffic-unsupported",
-                &[],
-            )
-        }
-        Some(_) => return other(),
-        None => {}
-    }
-    match (frame["start"].as_u64(), frame["series"].as_array()) {
-        (Some(start), Some(series)) => {
-            axum::Json(join::answer(start, series, &asked)).into_response()
-        }
-        _ => other(),
-    }
-}
-
-/// The gateway's series, one of each backend and configuration, as one of each
-/// configuration.
-#[cfg(unix)]
-mod join {
-    use super::Asked;
-    use pai_core::gateway_cfg::row_of;
-    use pai_core::ids::is_generated_id;
-    use serde_json::{json, Value};
-    use std::collections::{BTreeMap, BTreeSet};
-
-    const STEP_S: u64 = 5;
-    const PLACES: usize = 60;
-
-    /// The tokens and seconds of each place.
-    type Line = [Option<(f64, f64)>; PLACES];
-
-    struct Configuration {
-        name: String,
-        engine: &'static str,
-        instances: BTreeSet<String>,
-        /// Whether any instance has a point.
-        held: bool,
-        prefill: Line,
-        generation: Line,
-    }
-
-    /// Adds the places of `from` that say tokens over a time.
-    fn add(line: &mut Line, from: &Value) {
-        for (sum, place) in line.iter_mut().zip(from.as_array().into_iter().flatten()) {
-            let figure = |name: &str| place[name].as_f64().filter(|n| *n > 0.0);
-            if let Some((tokens, seconds)) = figure("tokens").zip(figure("seconds")) {
-                let (t, s) = sum.unwrap_or_default();
-                *sum = Some((t + tokens, s + seconds));
-            }
-        }
-    }
-
-    fn points(line: &Line, start: u64) -> Vec<Value> {
-        (0..)
-            .zip(line)
-            .map(|(i, sum): (u64, _)| {
-                let rate = sum
-                    .map(|(tokens, seconds)| tokens / seconds)
-                    .filter(|rate| rate.is_finite());
-                match rate {
-                    Some(rate) => {
-                        let t = start.saturating_add(i * STEP_S);
-                        json!({"t": t, "rate": rate, "context": null})
-                    }
-                    None => Value::Null,
-                }
-            })
-            .collect()
-    }
-
-    pub(super) fn answer(start: u64, series: &[Value], asked: &Asked) -> Value {
-        let mut all: BTreeMap<&str, Configuration> = BTreeMap::new();
-        for one in series {
-            let row = one["backend"].as_str().and_then(row_of);
-            let config = one["config"].as_str().filter(|id| is_generated_id(id));
-            let (Some((engine, id)), Some(config), Some(name)) =
-                (row, config, one["name"].as_str())
-            else {
-                continue;
-            };
-            if asked.config.as_deref().is_some_and(|c| c != config) {
-                continue;
-            }
-            let entry = all.entry(config).or_insert_with(|| Configuration {
-                name: String::new(),
-                engine: engine.name(),
-                instances: BTreeSet::new(),
-                held: false,
-                prefill: [None; PLACES],
-                generation: [None; PLACES],
-            });
-            entry.name = name.to_string();
-            entry.instances.insert(id.to_string());
-            let mut of = [[None; PLACES]; 2];
-            add(&mut of[0], &one["prefill"]);
-            add(&mut of[1], &one["generation"]);
-            entry.held |= of.iter().flatten().any(Option::is_some);
-            if asked.instance.as_deref().is_none_or(|i| i == id) {
-                add(&mut entry.prefill, &one["prefill"]);
-                add(&mut entry.generation, &one["generation"]);
-            }
-        }
-        let configurations: Vec<Value> = all
-            .into_iter()
-            .filter(|(_, c)| {
-                let serves = |i: &str| c.instances.contains(i);
-                c.held && asked.instance.as_deref().is_none_or(serves)
-            })
-            .map(|(config, c)| {
-                json!({
-                    "config": config, "name": c.name, "engine": c.engine,
-                    "instances": c.instances, "untimed": 0, "average": null, "marks": [],
-                    "prefill": points(&c.prefill, start),
-                    "generation": points(&c.generation, start),
-                })
-            })
-            .collect();
-        json!({"range": "5m", "step": STEP_S, "start": start, "configurations": configurations})
     }
 }

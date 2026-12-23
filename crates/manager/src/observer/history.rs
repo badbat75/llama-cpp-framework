@@ -3,6 +3,7 @@
 //! of its own on the serving thread, so neither the 1 s sampling nor the commit
 //! waits for it; a store that is missing or does not read is an empty answer.
 
+use super::live::{Place, Window, PLACES, STEP_S};
 use super::speeds::Values;
 use super::store;
 use pai_core::speeds::TIERS;
@@ -32,9 +33,9 @@ struct Sums {
 
 /// The tokens, the seconds and the context by the seconds of one phase.
 #[derive(Default, Clone, Copy)]
-struct Phase {
-    tokens: f64,
-    seconds: f64,
+pub(super) struct Phase {
+    pub tokens: f64,
+    pub seconds: f64,
     context: f64,
 }
 
@@ -157,14 +158,16 @@ pub(super) fn speeds(
 ) -> Value {
     let step = TIERS[tier];
     let start = store::oldest_start(&step, now_s);
-    let entry = open(dir).and_then(|conn| {
-        configuration(&conn, now_s, tier, start, config, instance)
+    let conn = open(dir);
+    let entry = conn.as_ref().and_then(|conn| {
+        configuration(conn, now_s, tier, start, config, instance)
             .ok()
             .flatten()
     });
     json!({
         "range": range, "step": step.step_s, "start": start,
         "configurations": entry.into_iter().collect::<Vec<_>>(),
+        "unread": unread(conn.as_ref(), instance),
         "done": true,
     })
 }
@@ -303,10 +306,94 @@ fn marks(conn: &Connection, of: &[&Series], start: u64) -> rusqlite::Result<Vec<
     Ok(found.into_iter().map(|(_, mark)| mark).collect())
 }
 
+/// The instances whose journals are not being read, or `instance` alone.
+fn unread(conn: Option<&Connection>, instance: Option<&str>) -> Value {
+    let saved = conn
+        .and_then(|conn| store::saved(conn).ok())
+        .unwrap_or_default();
+    let unread = saved.runs.unread();
+    let asked = unread
+        .into_iter()
+        .filter(|id| instance.is_none_or(|i| i == *id));
+    json!(asked.collect::<Vec<_>>())
+}
+
+/// The `5m` answer (`ARCHITECTURE.md` (11)(e)): every configuration with a
+/// point or named by the newest run of an instance, `config` alone when given,
+/// with the points of `instance` alone when given.
+pub(super) fn live(window: &Window, config: Option<&str>, instance: Option<&str>) -> Value {
+    let named: Vec<_> = window.runs.named().collect();
+    let mut all: BTreeSet<&str> = window.series.keys().map(|(c, _)| c.as_str()).collect();
+    all.extend(named.iter().filter(|n| n.newest).map(|n| n.config));
+    let configurations: Vec<Value> = all
+        .into_iter()
+        .filter(|id| config.is_none_or(|asked| asked == *id))
+        .filter_map(|id| {
+            let series: Vec<_> = window.series.iter().filter(|(k, _)| k.0 == id).collect();
+            let of: Vec<_> = named.iter().filter(|n| n.config == id).collect();
+            let newest = of.iter().filter(|n| n.newest);
+            let current: BTreeSet<&str> = newest
+                .clone()
+                .filter(|n| n.speaks)
+                .map(|n| n.instance)
+                .collect();
+            let mut instances: BTreeSet<&str> = newest.map(|n| n.instance).collect();
+            instances.extend(series.iter().map(|(k, _)| k.1.as_str()));
+            let asked = |i: &str| instance.is_none_or(|asked| asked == i);
+            if instance
+                .is_some_and(|i| !current.contains(i) && !series.iter().any(|(k, _)| k.1 == i))
+            {
+                return None;
+            }
+            // The launch line says it best; a configuration on the gateway's
+            // lines alone has no launch.
+            let latest = of.iter().max_by_key(|n| n.since_us);
+            let (name, engine) = match latest {
+                Some(n) => (n.name, n.engine),
+                None => series.first().map(|(_, s)| (s.name.as_str(), s.engine))?,
+            };
+            let mut places = [Place::default(); PLACES];
+            for (_, one) in series.iter().filter(|(k, _)| asked(&k.1)) {
+                for (sum, place) in places.iter_mut().zip(&one.places) {
+                    sum.prompt.add(place.prompt);
+                    sum.generation.add(place.generation);
+                }
+            }
+            let points = |phase: fn(&Place) -> Phase| -> Vec<Value> {
+                (0..)
+                    .zip(&places)
+                    .map(|(i, place): (u64, _)| match phase(place).figures() {
+                        Some((rate, _)) => {
+                            let t = window.start + i * STEP_S;
+                            json!({"t": t, "rate": rate, "context": null})
+                        }
+                        None => Value::Null,
+                    })
+                    .collect()
+            };
+            Some(json!({
+                "config": id, "name": name, "engine": engine, "instances": instances,
+                "current": current, "use": latest.and_then(|n| n.usage),
+                "untimed": 0, "average": null, "marks": [],
+                "prefill": points(|p| p.prompt), "generation": points(|p| p.generation),
+            }))
+        })
+        .collect();
+    let unread: Vec<&String> = window
+        .unread
+        .iter()
+        .filter(|id| instance.is_none_or(|i| i == id.as_str()))
+        .collect();
+    json!({"range": "5m", "step": STEP_S, "start": window.start,
+        "configurations": configurations, "unread": unread, "done": true})
+}
+
 /// The `SpeedsList` answer: each configuration the store holds, once.
 pub(super) fn list(dir: &Path) -> Value {
-    let all = open(dir)
-        .and_then(|conn| series(&conn, None).ok())
+    let conn = open(dir);
+    let all = conn
+        .as_ref()
+        .and_then(|conn| series(conn, None).ok())
         .unwrap_or_default();
     let mut by_config: BTreeMap<&str, Vec<&Series>> = BTreeMap::new();
     for one in &all {
@@ -321,5 +408,5 @@ pub(super) fn list(dir: &Path) -> Value {
             Some(entry)
         })
         .collect();
-    json!({"configurations": configurations, "done": true})
+    json!({"configurations": configurations, "unread": unread(conn.as_ref(), None), "done": true})
 }

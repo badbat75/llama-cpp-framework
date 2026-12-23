@@ -161,9 +161,33 @@ fn read_saved(dir: &Path) -> Option<Saved> {
     }
 }
 
+/// The same for the live read, made every few seconds: the store is not
+/// checked whole. Nothing with no store or one with no speeds yet; None when
+/// it cannot be read.
+pub(super) fn speed_read(dir: &Path) -> Option<Saved> {
+    let path = dir.join(FILE);
+    if !path.try_exists().ok()? {
+        return Some(Saved::default());
+    }
+    let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE).ok()?;
+    conn.busy_timeout(Duration::from_millis(BUSY_TIMEOUT_MS))
+        .ok()?;
+    let held: bool = conn
+        .query_row(
+            "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE name = 'speed_cursor')",
+            [],
+            |r| r.get(0),
+        )
+        .ok()?;
+    if !held {
+        return Some(Saved::default());
+    }
+    saved(&conn).ok()
+}
+
 /// The position and the runs `conn` holds. With no position there are no
 /// runs: the journal is read again from the start.
-fn saved(conn: &Connection) -> rusqlite::Result<Saved> {
+pub(super) fn saved(conn: &Connection) -> rusqlite::Result<Saved> {
     let Some(position) = position(conn)? else {
         return Ok(Saved::default());
     };

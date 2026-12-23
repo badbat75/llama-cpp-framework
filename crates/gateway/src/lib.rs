@@ -192,8 +192,6 @@ pub(crate) struct Shared {
     pull_asked: tokio::sync::Notify,
     /// The live traffic (traffic.rs), under its own lock.
     traffic: traffic::Traffic,
-    /// The live charts' points (speed.rs), under their own lock.
-    charts: speed::Charts,
 }
 
 /// The answer and the health of its backends, under one lock: a pull replaces the
@@ -246,7 +244,6 @@ impl Gateway {
                 pulls: AtomicU64::new(0),
                 pull_asked: tokio::sync::Notify::new(),
                 traffic: traffic::Traffic::default(),
-                charts: speed::Charts::default(),
             }),
         }
     }
@@ -578,16 +575,6 @@ impl Shared {
 }
 
 impl Shared {
-    /// The live charts the admin socket answers, of what the last pull still has.
-    #[cfg(unix)]
-    pub(crate) fn speeds(&self) -> serde_json::Value {
-        let answer = self.current();
-        if let Some(answer) = &answer {
-            self.charts.keep(answer);
-        }
-        self.charts.frame(answer.as_deref())
-    }
-
     /// The routing synopsis the admin socket answers (ARCHITECTURE.md, "The
     /// routing synopsis for the web UI"), built under one table lock from the
     /// last pull and the last probes; `Err("not-ready")` before the source's

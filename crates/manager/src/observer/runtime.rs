@@ -2,6 +2,7 @@
 //! socket systemd passes, the peer's uid, the real journal child, the real
 //! membership and the read and write timeouts. Linux only.
 
+use super::speeds::{JournalReader, Live};
 use super::{
     parse_entry, serve_connection, Clock, Deps, Journal, Members, ObserverError, TailAnswer,
 };
@@ -15,7 +16,7 @@ use std::os::fd::RawFd;
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::process::{Child, ChildStdout, Command, Stdio};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -233,6 +234,17 @@ impl ChildJournal {
 }
 
 impl Journal for ChildJournal {
+    /// One maker for the process: its read is shared by every connection.
+    fn live(&self) -> Option<&Live> {
+        static LIVE: OnceLock<Live> = OnceLock::new();
+        Some(LIVE.get_or_init(|| {
+            let mut reader = JournalReader::live();
+            reader.program = self.program.clone();
+            reader.prefix = self.prefix.clone();
+            Live::new(reader)
+        }))
+    }
+
     /// The child's raw stdout, every line within `line_max`, a longer one
     /// dropped whole: the test seam of the real child. The production read is
     /// [`tail_answer`](Journal::tail_answer).

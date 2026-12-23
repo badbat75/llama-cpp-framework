@@ -623,8 +623,7 @@ restart of the node, in step 42's order.
   Strata's patch in our package included; offering that patch upstream needs his own yes. Built 2026-12-24: SH11a, SH11b, and
   SH11d's patch and build (+pai4, not yet packaged). Requests sent to a port, our tests and benchmarks too, count.
 - Where they are shown (the designer's advice, approved by the user 2026-12-23): the speeds leave the traffic window for a "Speeds" section of
-  the node page, above System, and each instance page shows its own rows; the traffic tree keeps its window, opened from the Overview beside the node's name and
-  from Settings > Gateway. The node page does not keep the session alive. Slices: PL1 the Overview's link (built 2026-12-23; with PL2,
+  the node page, above System, and each instance page shows its own rows; the traffic tree keeps its window, opened from the Overview beside the node's name. The node page does not keep the session alive. Slices: PL1 the Overview's link (built 2026-12-23; with PL2,
   a smaller gap under a wrapped name, and `WindowLink`'s icons kept beside their words at 320 px with 200 % text); with PL2 the traffic
   link leaves Settings > Gateway, the Overview's being enough (user, 2026-12-24); PL2 the node page and the traffic
   window, PL3 the instance pages, both with SH11e (brief 138, which holds SH11g's texts).

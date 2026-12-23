@@ -1,9 +1,8 @@
 //! The admin socket (ARCHITECTURE.md, "The routing synopsis for the web UI"): one
 //! request frame `{"read":"routes"}`, one answer frame, over the manager pipe's
 //! framing. Only the bff's uid is served (`SO_PEERCRED`, never root), at most
-//! four connections at once. `{"read":"speeds"}` gives the live charts' points in
-//! one frame. `{"read":"traffic"}` is answered by a stream of frames instead ("The
-//! live traffic of each path"), which has places of its own.
+//! four connections at once. `{"read":"traffic"}` is answered by a stream of
+//! frames instead ("The live traffic of each path"), which has places of its own.
 
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
@@ -130,8 +129,6 @@ async fn serve_one(
             Ok(value) => value,
             Err(word) => json!({"error": word}),
         }
-    } else if request == json!({"read": "speeds"}) {
-        shared.speeds()
     } else if request == json!({"read": "traffic"}) {
         match watchers.try_acquire_owned() {
             Ok(_watcher) => {

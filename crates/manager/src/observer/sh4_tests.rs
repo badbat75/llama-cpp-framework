@@ -93,7 +93,7 @@ fn frames(node: &Node, at: u64, member: bool, request: &Value) -> Vec<Value> {
 }
 
 /// The one frame of a good answer.
-fn answer(node: &Node, at: u64, request: &Value) -> Value {
+pub(super) fn answer(node: &Node, at: u64, request: &Value) -> Value {
     let mut all = frames(node, at, true, request);
     assert_eq!(all.len(), 1, "{all:?}");
     let frame = all.remove(0);
@@ -347,7 +347,6 @@ fn sh4_a_user_out_of_pai_reads_nothing() {
 fn sh4_a_bad_argument_is_refused_before_the_membership() {
     let node = Node::new();
     for request in [
-        json!({"Speeds": {"principal": "alice", "range": "5m", "config": A}}),
         json!({"Speeds": {"principal": "alice", "range": "2h", "config": A}}),
         json!({"Speeds": {"principal": "alice", "config": A}}),
         json!({"Speeds": {"principal": "alice", "range": "1h"}}),

@@ -129,6 +129,8 @@ SLT_INF(*this, "stop processing: n_tokens = %d, truncated = %d\n", prompt.n_toke
 "prompt eval time = %10.2f ms / %5d tokens (%8.2f ms per token, %8.2f tokens per second)\n",
 "       eval time = %10.2f ms / %5d tokens (%8.2f ms per token, %8.2f tokens per second)\n",
 void print_timings() const {
+SLT_INF(*this, "prompt processing, n_tokens = %6d, progress = %.2f, t = %6.2f s / %.2f tokens per second\n",
+SLT_INF(*this, "n_gen = %6d, tg = %6.2f t/s, tg_3s = %6.2f t/s\n", (int) stats.n_gen, n_gen_second, n_gen_second_win);
 #define SLT_INF(slot, fmt, ...) LOG_INF("slot %12.*s: id %2d | task %d | " fmt, 12, __func__, (slot).id, ((slot).task ? (slot).task->id : -1), __VA_ARGS__)
 LOG("[%5d] %s", c.port, line.c_str()); // forward log
 SRV_INF("spawning server instance with name=%s on port %d\n", inst.meta.name.c_str(), inst.meta.port);
@@ -144,6 +146,9 @@ fn sh11b_the_texts_the_parser_needs_are_one_list_found_in_the_source() {
         " on port ",
         "| task ",
         "[%5d] %s",
+        "prompt processing, n_tokens = ",
+        "n_gen = ",
+        "tg = ",
     ] {
         assert!(
             LLAMA_SPEED_TEXTS.iter().any(|t| t.contains(need)),
