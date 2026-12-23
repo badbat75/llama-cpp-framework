@@ -522,8 +522,9 @@ manager runs and configures a Strata instance beside the llama.cpp ones.
   while fixing the 13 that read `/etc/private-ai/`: the pipe `*_as_*` and `version_*`, dv1*, cm8*, bls4, sd1, sd3, au3 and
   the observer's lv2* tests). They pass here today; one slice, with a seam rather than 40 isolated phases, and a guard
   that catches the class (`redirect_lint` is a text scan and cannot).
-- A run in bench.db no longer records the keys of the instance profile's entry (context, slots, `ubatch-size`, `batch-size`, the split,
-  the devices): `record.rs` stores the model profile's alone (found 2026-12-23 on the NemoChonk campaigns). Record them beside the others.
+- `pai bench` leftovers (2026-12-23): the synthetic mode builds llama-bench's arguments from the model profile alone, though the
+  placement keys live in the instance profile's entry (`bench.rs` ~650); concurrency's `parallel` comes from `sweep::parallel_of`, a second
+  rule for picking the entry beside `exec.rs` `measured`; the `[*]` keys of models.ini reach the engine and are not recorded.
 - macOS: pai-manager's test build does not compile (2026-12-22: `ask_raw` missing at `crates/manager/src/tests/pipe_client.rs`,
   maybe more behind it) and a few items are unused there (`f32_decimal` in pai-app, six in `xtask/src/common/`); the CI builds
   no tests, so nothing goes red.

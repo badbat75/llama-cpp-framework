@@ -40,6 +40,9 @@ pub struct Recorder {
     machine: db::Machine,
     software: db::Software,
     current: Option<Pending>,
+    /// Per model profile name, the hardware keys the measured instance runs
+    /// it with (`set_entries`).
+    entries: Vec<(String, Vec<(String, String)>)>,
 }
 
 /// The run being measured, held in memory until it is committed or dropped.
@@ -83,7 +86,13 @@ impl Recorder {
             machine: super::host::machine(),
             software: super::host::software(),
             current: None,
+            entries: Vec::new(),
         })
+    }
+
+    /// The measured instance's entry of each model profile, read once per run.
+    pub fn set_entries(&mut self, entries: Vec<(String, Vec<(String, String)>)>) {
+        self.entries = entries;
     }
 
     /// Hold a new run for one model profile, with every parameter it runs with. Read
@@ -108,6 +117,12 @@ impl Recorder {
         } else {
             devices.to_vec()
         };
+        // The engine's preset: the model profile's section, the measured
+        // instance's entry winning.
+        let mut preset = server_control::read_section(ConfigFile::Models, &model_profile.id);
+        let entry = self.entries.iter().find(|(n, _)| *n == model_profile.name);
+        preset.extend(entry.into_iter().flat_map(|(_, keys)| keys.clone()));
+        preset.retain(|k, _| !pai_core::profile_ids::is_name_key(k));
         self.current = Some(Pending {
             model_profile: model_profile.name.clone(),
             label: self
@@ -119,16 +134,7 @@ impl Recorder {
             ended_utc: String::new(),
             model: model_row(Path::new(&model_profile.model)),
             params: vec![
-                (
-                    "preset",
-                    pairs(server_control::read_section(
-                        ConfigFile::Models,
-                        &model_profile.id,
-                    ))
-                    .into_iter()
-                    .filter(|(k, _)| !pai_core::profile_ids::is_name_key(k))
-                    .collect(),
-                ),
+                ("preset", pairs(preset)),
                 (
                     "server",
                     pairs(server_control::read_section(ConfigFile::Server, "Server")),

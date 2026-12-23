@@ -421,8 +421,21 @@ fn run(plan: &Plan, cancel: &Arc<AtomicBool>, emit: &impl Fn(Event)) -> Result<S
     let stamp = super::stamp(super::now_secs());
     // Opened BEFORE anything is measured: a database that cannot be written is
     // a run whose results would have nowhere to go.
-    let rec = Recorder::begin(&super::db::work_path(), as_pinned, &stamp)
+    let mut rec = Recorder::begin(&super::db::work_path(), as_pinned, &stamp)
         .map_err(|e| strings::fill("bench-db-unwritable", &[&e]))?;
+
+    // Once per run, so a sweep leg reads the entry it wrote. llama-bench runs
+    // without the entry, so the synthetic mode records none of it.
+    let measured = match plan.mode {
+        Mode::Live => measured(&chosen)?,
+        Mode::Synthetic => Vec::new(),
+    };
+    rec.set_entries(
+        measured
+            .iter()
+            .map(|m| (m.name.clone(), m.keys.clone()))
+            .collect(),
+    );
 
     // What each model profile's device ids point at RIGHT NOW. Recorded because the ids
     // move with driver state, so "ROCm0" in a six-week-old report is not
@@ -430,7 +443,14 @@ fn run(plan: &Plan, cancel: &Arc<AtomicBool>, emit: &impl Fn(Event)) -> Result<S
     let devs = crate::devices::probed();
     let resolved: Vec<(String, Vec<(String, String)>)> = chosen
         .iter()
-        .map(|p| (p.name.clone(), super::device_names(p.device.trim(), &devs)))
+        .map(|p| {
+            let device = measured
+                .iter()
+                .find(|m| m.name == p.name)
+                .and_then(|m| m.key("device"))
+                .unwrap_or(&p.device);
+            (p.name.clone(), super::device_names(device.trim(), &devs))
+        })
         .collect();
     let mut warnings = Vec::new();
     if let Some(w) = super::unknown_device_warning(&resolved) {
@@ -481,7 +501,7 @@ fn run(plan: &Plan, cancel: &Arc<AtomicBool>, emit: &impl Fn(Event)) -> Result<S
     };
 
     let outcome = match plan.mode {
-        Mode::Live => run_live(&mut run, &cfg, &chosen, cancel, emit),
+        Mode::Live => run_live(&mut run, &cfg, &chosen, &measured, cancel, emit),
         Mode::Synthetic => run_synthetic(&mut run, &cfg, &chosen, cancel, emit),
     };
 
@@ -518,14 +538,15 @@ fn run_live(
     run: &mut Run,
     cfg: &server_cfg::ServerConfig,
     chosen: &[model_profiles::ModelProfile],
+    measured: &[Measured],
     cancel: &Arc<AtomicBool>,
     emit: &impl Fn(Event),
 ) -> Result<(), String> {
     let ep = crate::server_control::reach()?;
     let plan = run.plan.clone();
-    let served = served_names(chosen)?;
 
-    for (model_profile, served) in chosen.iter().zip(&served) {
+    for (model_profile, measured) in chosen.iter().zip(measured) {
+        let served = &measured.served;
         if cancelled(cancel) {
             return Err("Cancelled.".into());
         }
@@ -757,10 +778,29 @@ fn live_timeout(plan: &Plan) -> Duration {
     LIVE_TIMEOUT + Duration::from_millis(100 * tokens as u64)
 }
 
-/// The name the measured instance serves each of `chosen` under: that of the
-/// first Shadow switched on in its instance profile (file order), else the model
-/// profile's own, which is also what `Direct` serves.
-fn served_names(chosen: &[model_profiles::ModelProfile]) -> Result<Vec<String>, String> {
+/// How the measured instance serves one model profile: the first Shadow of it
+/// switched on in its instance profile (file order).
+struct Measured {
+    /// The model profile's name.
+    name: String,
+    /// The Shadow's served name, else the model profile's own.
+    served: String,
+    /// The Shadow's hardware keys.
+    keys: Vec<(String, String)>,
+}
+
+impl Measured {
+    fn key(&self, key: &str) -> Option<&str> {
+        self.keys
+            .iter()
+            .find(|(k, v)| k == key && !v.trim().is_empty())
+            .map(|(_, v)| v.as_str())
+    }
+}
+
+/// [`Measured`] for each of `chosen`; no Shadow, and `Direct`, give the model
+/// profile's own name and no keys.
+fn measured(chosen: &[model_profiles::ModelProfile]) -> Result<Vec<Measured>, String> {
     let backend = crate::server_control::backend();
     let mut entries = Vec::new();
     let mut models = String::new();
@@ -791,18 +831,21 @@ fn served_names(chosen: &[model_profiles::ModelProfile]) -> Result<Vec<String>, 
     Ok(chosen
         .iter()
         .map(|model_profile| {
-            entries
-                .iter()
-                .find(|e| {
-                    e.enabled
-                        && e.same_as
-                            .as_deref()
-                            .is_some_and(|s| s.eq_ignore_ascii_case(&model_profile.id))
-                })
-                .and_then(|e| {
-                    assign::shadow_served_name(&models, e.name.as_deref(), &model_profile.id)
-                })
-                .unwrap_or_else(|| model_profile.name.clone())
+            let entry = entries.iter().find(|e| {
+                e.enabled
+                    && e.same_as
+                        .as_deref()
+                        .is_some_and(|s| s.eq_ignore_ascii_case(&model_profile.id))
+            });
+            Measured {
+                name: model_profile.name.clone(),
+                served: entry
+                    .and_then(|e| {
+                        assign::shadow_served_name(&models, e.name.as_deref(), &model_profile.id)
+                    })
+                    .unwrap_or_else(|| model_profile.name.clone()),
+                keys: entry.map(|e| e.keys.clone()).unwrap_or_default(),
+            }
         })
         .collect())
 }

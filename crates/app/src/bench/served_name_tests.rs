@@ -85,12 +85,17 @@ type Shadow<'a> = (&'a str, &'a str, &'a [(&'a str, &'a str)]);
 /// Instances `a` and `b`, on instance profiles `pa` and `pb`, both at `port`;
 /// the run measures `b`.
 fn backend(port: u16, shadows: &[Shadow]) -> crate::server_control::Backend {
+    backend_with(port, "", shadows)
+}
+
+/// `backend`, with `more` lines in the model profile's section.
+fn backend_with(port: u16, more: &str, shadows: &[Shadow]) -> crate::server_control::Backend {
     let log = fake::log();
     let mut c = FakeClient::new(&log, InstanceState::Active)
         .with_instance("a", "default", port)
         .with_file(
             "models.ini",
-            &format!("[0a1b2c3d]\nmodel = /models/Big.gguf\ndisplay-name = {PROFILE}\n"),
+            &format!("[0a1b2c3d]\nmodel = /models/Big.gguf\ndisplay-name = {PROFILE}\n{more}"),
         );
     for (profile, drawn, keys) in shadows {
         c = c.with_shadow(profile, "default", drawn, "0a1b2c3d", keys);
@@ -290,4 +295,114 @@ pub(crate) fn memory_is_read_off_the_served_names_load_phase() {
         )
         .expect("the buffer's row");
     assert_eq!(got, (PROFILE.to_string(), 111.0));
+}
+
+// ── The run's parameters hold the measured instance's entry ──────────────
+// Bug (2026-12-23): the placement keys live in the instance profile's entry,
+// and the recorder read the model profile's section alone.
+
+/// Measure one turn into the campaign `name`, and read back that run's
+/// `column, value` pairs with `sql`. The data root must be redirected and the
+/// backend scoped already.
+fn recorded(name: &str, sql: &str) -> std::collections::BTreeMap<String, String> {
+    let plan = Plan {
+        model_profiles: vec![PROFILE.into()],
+        reps: 1,
+        max_tokens: 8,
+        prompt_file: None,
+        campaign: Some(crate::bench::record::Campaign {
+            name: name.into(),
+            question: name.into(),
+            label: None,
+        }),
+        ..one_turn()
+    };
+    super::run(&plan, &Arc::new(AtomicBool::new(false)), &|_| {}).expect("the run succeeds");
+    let conn = crate::bench::db::open(&crate::bench::db::work_path()).expect("bench.db");
+    let mut query = conn.prepare(sql).expect("query");
+    let rows = query
+        .query_map([name], |row| Ok((row.get(0)?, row.get(1)?)))
+        .expect("rows")
+        .map(|r| r.expect("row"))
+        .collect();
+    rows
+}
+
+const PRESET: &str = "SELECT p.key, p.value FROM run_param p JOIN run r ON r.id = p.run_id \
+     JOIN campaign c ON c.id = r.campaign_id WHERE c.name = ?1 AND p.scope = 'preset'";
+
+/// Scope `preset` is the model profile's section plus the measured instance's
+/// entry, the entry winning; no name or bookkeeping key, no path; a sweep's
+/// next leg records the value it wrote into the entry.
+pub(crate) fn the_entrys_keys_are_recorded_phase() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    let (port, _seen) = router(8);
+    // Of the model profile's own keys the entry overrides `ctx-size`, not `temp`.
+    let b_end = backend_with(
+        port,
+        "temp = 0.5\nctx-size = 4096\n",
+        &[
+            ("pa", "11111111", &[("ctx-size", "1111"), ("no-host", "1")]),
+            (
+                "pb",
+                "22222222",
+                &[
+                    ("display-name", "Nano-B"),
+                    ("enabled", "true"),
+                    ("ctx-size", "8192"),
+                    ("ubatch-size", "512"),
+                    ("tensor-split", "3,1"),
+                    ("load-mode", "mmap"),
+                    ("chat-template-file", "/srv/someone/t.jinja"),
+                ],
+            ),
+        ],
+    );
+    let mut expected: std::collections::BTreeMap<String, String> = [
+        ("model", "Big.gguf"),
+        ("temp", "0.5"),
+        ("ctx-size", "8192"),
+        ("ubatch-size", "512"),
+        ("tensor-split", "3,1"),
+        ("load-mode", "mmap"),
+        ("chat-template-file", "t.jinja"),
+    ]
+    .iter()
+    .map(|(k, v)| (k.to_string(), v.to_string()))
+    .collect();
+    fake::scoped(b_end, || {
+        assert_eq!(recorded("first", PRESET), expected);
+        crate::bench::sweep::write_key("0a1b2c3d", "ubatch-size", "256")
+            .expect("the sweep writes its value");
+        expected.insert("ubatch-size".into(), "256".into());
+        assert_eq!(recorded("leg", PRESET), expected);
+    });
+}
+
+/// The cards recorded are those of the entry's `device`: the first Shadow
+/// switched on, as for the served name.
+pub(crate) fn the_entrys_device_is_the_runs_gpu_phase() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    let (port, _seen) = router(8);
+    let b_end = backend(
+        port,
+        &[
+            (
+                "pb",
+                "11111111",
+                &[("enabled", "false"), ("device", "CUDA7")],
+            ),
+            ("pb", "22222222", &[("device", "ROCm1")]),
+        ],
+    );
+    let gpus = fake::scoped(b_end, || {
+        recorded(
+            "cards",
+            "SELECT g.device, g.gpu FROM run_gpu g JOIN run r ON r.id = g.run_id \
+             JOIN campaign c ON c.id = r.campaign_id WHERE c.name = ?1",
+        )
+    });
+    assert_eq!(gpus.keys().collect::<Vec<_>>(), ["ROCm1"]);
 }

@@ -327,3 +327,19 @@ fn served_name_memory_is_read_off_the_served_names_load() {
         crate::bench::exec::served_name_tests::memory_is_read_off_the_served_names_load_phase,
     );
 }
+
+#[test]
+fn run_params_hold_the_measured_instances_entry() {
+    isolated(
+        "tests::run_params_hold_the_measured_instances_entry",
+        crate::bench::exec::served_name_tests::the_entrys_keys_are_recorded_phase,
+    );
+}
+
+#[test]
+fn run_gpus_follow_the_entrys_device() {
+    isolated(
+        "tests::run_gpus_follow_the_entrys_device",
+        crate::bench::exec::served_name_tests::the_entrys_device_is_the_runs_gpu_phase,
+    );
+}
