@@ -132,7 +132,7 @@ GPU0, 7 GiB more resident RAM.
 
 ### 42. The order of work (user, 2026-12-22, after release 2.99.7; extended 2026-12-23)
 
-Steps 35, 41, 13f, 19 and 1, then 39, 38, 43, 10 and 2 (user, 2026-12-23: 38 and 39 are no longer on hold), in this
+Steps 35, 41, 13f and 1, then 39, 38, 10 and 2 (user, 2026-12-23: 38 and 39 are no longer on hold), in this
 order, the coordinator taking the decisions and listing them for the user. Every other step waits for the user. Remove this section when the list is done.
 
 ### 39. The gateway page's synopsis (user, 2026-12-18; after step 32, the user's order)
@@ -177,12 +177,6 @@ Done when each category's keys are read and saved from its page, each save check
 - The ROCm profiler attach: closed on Linux and bundled on Windows (2026-12-13, checked when the package is built against a real dist); left, a non-root ptrace over the instance account stays unverified.
 - A download the instance cannot write (DW1 to DW7, user's choices 2026-12-06: the warning only, Windows not now, the package does not add `private-ai` to `pai`): built. Leftovers: DW3's (pin the probe called exactly once with two added sources, the refusal naming a folder other than the first, an entry add and a profile delete adding no source never probing; a new instance whose profile already carries a source is not probed, the architect decides); DW4b's (the boot refresh holds `writing` for every instance with a source, say so in its doc comment or probe outside the lock; a runtime instance delete keeps its warning row until the next refresh, no test pins the row drop); DW6b/c (an instance's `<engine> :<port>` name keeps a no-break space; the designer's optional further cut of the warning text for phones, the account first, waits for a slice that measures it at 320 px); DW7's (pin the warning's line after the row's, on its own line, with a reason present).
 - `llama_params_fit is not implemented for SPLIT_MODE_TENSOR` is a warning, not a cause. The stop that hangs until SIGKILL (step 1, "A stop that hangs", designed in ARCHITECTURE.md "Amendment: a stop that ends after the save": `TimeoutStopSec` 250 s with `SuccessExitStatus=SIGKILL`, `save-slots` keeps only the save inside its 240 s budget; S2 built 2026-12-02 and ships in llama.cpp's package): the check is read in the journal of UL0's restart, which also installs that unit; user's choices: systemd's windows rather than a grace in `save-slots`, no `MemorySwapMax=0`.
-
-### 19. A web UI defect the user met on 2026-12-04
-
-19c (the Hugging Face repo's own projector and drafter pickers, K1 to K4 and F, DR and NG, brief 40, 42, 43, 74) and 19e-A (the Draft model picker lists only the drafters the manager recognises, user 2026-12-06: MTP, DFlash, DSpark, Eagle3, from the models folder by the `mtp-`/`dflash-`/`dspark-`/`eagle3-` name rule; a profile that already names a plain draft model keeps and shows it) are built; the record is `git log`. 19e-B was dropped 2026-12-09 (brief 49 took every Hugging Face choice off the page and the manager refuses `hf-repo-draft` on every write since CM4). Left:
-
-- R: one real load on this node (the user's GPU go-ahead) of a profile whose projector and draft model are picked from the models folder (the Hugging Face repo picks went with brief 49, 2026-12-09). Done when the picks save, render into the launch and the instance loads.
 
 ### 1. Run llama-server as a service under `private-ai-manager`
 
@@ -567,6 +561,8 @@ manager runs and configures a Strata instance beside the llama.cpp ones.
   https://github.com/Niko1221/Strata/issues/7242#issuecomment-7970888993 (reported with the user's go-ahead) and rerun the test script
   in `~/.cache/private-ai/strata-0.2.38-hang-20261222` without the variable. Seen, not explained, in exact mode only: about 3.5 s
   before the first token on some requests that switch between a long conversation and another.
+- Deleting a profile leaves one blank line more at the end of `instance-profiles.ini` and `model-profiles.ini` than before it was
+  created (seen 2026-12-23 on the node): a create and a delete should give the same bytes back.
 - About 40 pai-manager tests still resolve the real `/etc/llama.cpp` and `/etc/strata` with no redirect (found 2026-12-22
   while fixing the 13 that read `/etc/private-ai/`: the pipe `*_as_*` and `version_*`, dv1*, cm8*, bls4, sd1, sd3, au3 and
   the observer's lv2* tests). They pass here today; one slice, with a seam rather than 40 isolated phases, and a guard
