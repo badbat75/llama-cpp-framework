@@ -819,6 +819,11 @@ download-unknown = "no download job named {0}: it was dropped or the manager was
 # carries the folder and the account; `node-models-dir-busy` carries no value.
 node-models-dir-busy = "a download is running: the models folder cannot change until it finishes"
 node-models-dir-no-access = "the models folder {0} cannot be listed and written by {1}: fix the folder's rights or choose another folder"
+# The same save on Windows (NS6w). {0} is the folder as typed; in `link`, {1} is
+# the real path to type; in `services-no-read`, {1} is the folder as the command quotes it.
+node-models-dir-not-local = "the models folder {0} must be on a fixed drive of this computer, typed as a drive path (X:\\folder), on a file system that keeps access rights"
+node-models-dir-link = "the models folder {0} goes through a junction, a link or a substituted drive: type the real path, {1}"
+node-models-dir-services-no-read = "the Windows group ALL SERVICES, which the instances belong to, cannot list and read the models folder {0}. As an administrator, in Command Prompt, run: icacls \"{1}\" /grant \"*S-1-5-80-0:(OI)(CI)RX\" and save again. To also let PAI delete model files there, write M in place of RX."
 
 # The bind choice of a listening service (BL1, ARCHITECTURE.md "Bind addresses
 # as a choice, and a dynamic port"): the grammar of a `Bind` value, an

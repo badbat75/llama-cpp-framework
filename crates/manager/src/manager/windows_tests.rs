@@ -3989,3 +3989,259 @@ fn s10d_18_the_tree_kill_runs_system32_s_taskkill_by_its_path() {
     }
     assert!(!code.contains(r#""taskkill""#), "a bare program name");
 }
+
+// ── NS6w-2: the checks of a models folder saved on Windows (decision 2) ──────
+
+/// A scripted disk that records what it was asked.
+struct Disk {
+    fixed: bool,
+    facts: Option<FolderFacts>,
+    read: Option<bool>,
+    asked: std::cell::RefCell<Vec<&'static str>>,
+}
+
+impl Disk {
+    /// Every check passes for `folder`.
+    fn good(folder: &str) -> Self {
+        Self {
+            fixed: true,
+            facts: Some(FolderFacts {
+                folder: true,
+                reparse: false,
+                final_path: Some(format!(r"\\?\{}", folder.trim_end_matches('\\'))),
+                persistent_acls: true,
+            }),
+            read: Some(true),
+            asked: Default::default(),
+        }
+    }
+    fn facts(&mut self) -> &mut FolderFacts {
+        self.facts.as_mut().expect("facts")
+    }
+    fn asked(&self) -> Vec<&'static str> {
+        self.asked.borrow().clone()
+    }
+}
+
+impl FolderDisk for Disk {
+    type Handle = ();
+    fn is_fixed_drive(&self, _folder: &str) -> bool {
+        self.asked.borrow_mut().push("drive");
+        self.fixed
+    }
+    fn open(&self, _folder: &str) -> std::io::Result<((), FolderFacts)> {
+        self.asked.borrow_mut().push("open");
+        match &self.facts {
+            Some(facts) => Ok(((), facts.clone())),
+            None => Err(std::io::ErrorKind::NotFound.into()),
+        }
+    }
+    fn services_may_read(&self, _handle: &()) -> std::io::Result<bool> {
+        self.asked.borrow_mut().push("services");
+        self.read
+            .ok_or_else(|| std::io::ErrorKind::PermissionDenied.into())
+    }
+}
+
+const FOLDER: &str = r"D:\models";
+
+/// The key `judge_models_folder` refuses `value` with on `disk`.
+fn refused_key(value: &str, disk: &Disk) -> &'static str {
+    judge_models_folder(value, disk).expect_err("a refusal").key
+}
+
+#[test]
+fn ns6w2_a_folder_passing_every_check_is_accepted() {
+    for folder in [FOLDER, r"D:\models\", r"d:\Models", "D:\\"] {
+        let disk = Disk::good(folder);
+        assert_eq!(judge_models_folder(folder, &disk), Ok(()), "{folder}");
+        assert_eq!(disk.asked(), ["drive", "open", "services"], "{folder}");
+    }
+}
+
+#[test]
+fn ns6w2_row_1_a_path_that_is_no_drive_path_is_refused_with_the_disk_never_asked() {
+    for value in [
+        r"\\server\share",
+        r"\\localhost\c$\models",
+        "//server/share",
+        r"\\?\D:\models",
+        r"\\.\D:\models",
+        r"\\?\UNC\server\share",
+        r"D:\models\..\other",
+        r"D:\models:stream",
+        "D:models",
+        r"\models",
+    ] {
+        let disk = Disk::good(FOLDER);
+        let refusal = judge_models_folder(value, &disk).expect_err("a refusal");
+        assert_eq!(refusal.key, "node-models-dir-not-local", "{value}");
+        assert_eq!(refusal.values, [value]);
+        assert!(disk.asked().is_empty(), "{value}: {:?}", disk.asked());
+    }
+}
+
+#[test]
+fn ns6w2_a_value_the_file_cannot_hold_is_refused_with_the_disk_never_asked() {
+    for value in [
+        r"D:\a;b",
+        r"D:\a#b",
+        "D:\\a\nb",
+        r" D:\models",
+        r"D:\models ",
+    ] {
+        let disk = Disk::good(FOLDER);
+        assert_eq!(
+            refused_key(value, &disk),
+            "node-models-dir-refused",
+            "{value:?}"
+        );
+        assert!(disk.asked().is_empty(), "{value:?}: {:?}", disk.asked());
+    }
+}
+
+#[test]
+fn ns6w2_row_2_a_drive_that_is_not_fixed_is_refused_and_never_opened() {
+    let mut disk = Disk::good(FOLDER);
+    (disk.fixed, disk.facts) = (false, None);
+    assert_eq!(refused_key(FOLDER, &disk), "node-models-dir-not-local");
+    assert_eq!(disk.asked(), ["drive"]);
+}
+
+#[test]
+fn ns6w2_row_3_what_does_not_open_or_is_no_folder_is_missing() {
+    let mut absent = Disk::good(FOLDER);
+    absent.facts = None;
+    let mut file = Disk::good(FOLDER);
+    file.facts().folder = false;
+    file.facts().persistent_acls = false;
+    for disk in [absent, file] {
+        assert_eq!(refused_key(FOLDER, &disk), "node-models-dir-missing");
+        assert_eq!(disk.asked(), ["drive", "open"]);
+    }
+}
+
+#[test]
+fn ns6w2_row_4_a_link_anywhere_is_refused_naming_the_real_path() {
+    for reparse in [true, false] {
+        let mut disk = Disk::good(FOLDER);
+        disk.facts().reparse = reparse;
+        disk.facts().final_path = Some(r"\\?\E:\real\models".into());
+        // The later checks fail too: the link is the answer.
+        disk.facts().persistent_acls = false;
+        disk.read = Some(false);
+        let refusal = judge_models_folder(FOLDER, &disk).expect_err("a refusal");
+        assert_eq!(refusal.key, "node-models-dir-link", "reparse {reparse}");
+        assert_eq!(
+            refusal.values,
+            [FOLDER, r"E:\real\models"],
+            "reparse {reparse}"
+        );
+        assert!(
+            refusal.text().contains(r"E:\real\models"),
+            "{}",
+            refusal.text()
+        );
+        assert_eq!(disk.asked(), ["drive", "open"]);
+    }
+}
+
+/// No plain drive path to type (none read, a UNC share, a volume with no drive
+/// letter): not local, never a `link` naming a path that would be refused again.
+#[test]
+fn ns6w2_row_4_a_real_path_that_cannot_be_typed_is_not_local() {
+    for final_path in [
+        None,
+        Some(r"\\?\UNC\server\share\models"),
+        Some(r"\\?\Volume{0b1c2d3e-0000-0000-0000-100000000000}\models"),
+    ] {
+        for reparse in [true, false] {
+            let mut disk = Disk::good(FOLDER);
+            disk.facts().reparse = reparse;
+            disk.facts().final_path = final_path.map(str::to_string);
+            assert_eq!(
+                refused_key(FOLDER, &disk),
+                "node-models-dir-not-local",
+                "{final_path:?}, reparse {reparse}"
+            );
+        }
+    }
+}
+
+#[test]
+fn ns6w2_row_5_a_volume_that_keeps_no_rights_is_not_local() {
+    let mut disk = Disk::good(FOLDER);
+    disk.facts().persistent_acls = false;
+    disk.read = Some(false);
+    assert_eq!(refused_key(FOLDER, &disk), "node-models-dir-not-local");
+    assert_eq!(disk.asked(), ["drive", "open"]);
+}
+
+#[test]
+fn ns6w2_row_6_services_that_cannot_read_or_cannot_be_judged_are_refused_with_the_command() {
+    for read in [Some(false), None] {
+        let mut disk = Disk::good(FOLDER);
+        disk.read = read;
+        let refusal = judge_models_folder(FOLDER, &disk).expect_err("a refusal");
+        assert_eq!(refusal.key, "node-models-dir-services-no-read", "{read:?}");
+        assert_eq!(refusal.values.first().map(String::as_str), Some(FOLDER));
+        let command = r#"icacls "D:\models" /grant "*S-1-5-80-0:(OI)(CI)RX""#;
+        assert!(refusal.text().contains(command), "{}", refusal.text());
+    }
+}
+
+/// The command of the refusal never ends its quoted path in a backslash, which
+/// would escape the quote: trailing ones go, and a drive root is written `D:\.`.
+#[test]
+fn ns6w2_the_command_quotes_no_trailing_backslash() {
+    for (folder, quoted) in [
+        (r"D:\models\", r#""D:\models""#),
+        (r"D:\models\\", r#""D:\models""#),
+        ("D:\\", r#""D:\.""#),
+    ] {
+        let mut disk = Disk::good(folder);
+        disk.read = Some(false);
+        let refusal = judge_models_folder(folder, &disk).expect_err("a refusal");
+        assert_eq!(refusal.key, "node-models-dir-services-no-read", "{folder}");
+        let command = format!(r#"icacls {quoted} /grant "*S-1-5-80-0:(OI)(CI)RX""#);
+        assert!(
+            refusal.text().contains(&command),
+            "{folder}: {}",
+            refusal.text()
+        );
+    }
+}
+
+/// The three new keys cross the pipe and the bus, and each has its own text.
+#[test]
+fn ns6w2_the_new_refusals_decode_and_have_their_texts() {
+    for key in [
+        "node-models-dir-not-local",
+        "node-models-dir-link",
+        "node-models-dir-services-no-read",
+    ] {
+        let wire = format!("{key}\u{1f}D:\\models\u{1f}E:\\models");
+        let refusal = pai_core::checks::Refusal::decode(&wire)
+            .unwrap_or_else(|| panic!("{key} does not decode"));
+        let text = refusal.text();
+        assert!(
+            text.contains(r"D:\models") || text.contains(r"E:\models"),
+            "{key}: {text}"
+        );
+    }
+}
+
+/// The manager sets no rights on a folder a save names (decision 4).
+#[test]
+fn ns6w2_the_models_folder_glue_sets_no_rights() {
+    let glue = include_str!("windows/models_folder.rs");
+    for call in [
+        "SetSecurityInfo",
+        "SetNamedSecurityInfo",
+        "SetFileSecurity",
+        "secure_folder",
+        "Command::new",
+    ] {
+        assert!(!glue.contains(call), "models_folder.rs holds {call}");
+    }
+}

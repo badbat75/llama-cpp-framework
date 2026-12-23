@@ -6,6 +6,7 @@
 //! to create and delete for the instances on disk, and the instance's log
 //! file. The Win32 calls that feed and use them are the `cfg(windows)` glue.
 
+use super::remove_files::same_final;
 use super::service::{os_key_random, Action, Authority, Caller, ServiceError, UnitState};
 use pai_core::engine::Engine;
 use pai_core::paths::WindowsStrataDirs;
@@ -18,6 +19,8 @@ pub mod folders;
 #[cfg(windows)]
 pub mod logon;
 #[cfg(windows)]
+pub mod models_folder;
+#[cfg(windows)]
 mod pipe_server;
 #[cfg(windows)]
 pub mod protected_file;
@@ -27,6 +30,85 @@ pub mod remove_by_handle;
 pub mod scm;
 #[cfg(windows)]
 mod service_rights;
+
+/// What a models-folder save reads from the one handle it opens the folder with (NS6w).
+#[derive(Debug, Clone)]
+pub struct FolderFacts {
+    /// The object is a folder.
+    pub folder: bool,
+    /// The object is itself a reparse point.
+    pub reparse: bool,
+    /// The fully resolved path, `\\?\` prefix allowed; None when it cannot be read.
+    pub final_path: Option<String>,
+    /// The volume keeps rights (`FILE_PERSISTENT_ACLS`).
+    pub persistent_acls: bool,
+}
+
+/// The disk as a models-folder save asks it (NS6w).
+pub trait FolderDisk {
+    type Handle;
+    /// Whether the path's drive is `DRIVE_FIXED`.
+    fn is_fixed_drive(&self, folder: &str) -> bool;
+    /// Opens the folder once, without following a final link.
+    fn open(&self, folder: &str) -> std::io::Result<(Self::Handle, FolderFacts)>;
+    /// Whether the services may list and read the opened folder.
+    fn services_may_read(&self, handle: &Self::Handle) -> std::io::Result<bool>;
+}
+
+/// The checks of a models folder saved on Windows, in order (NS6w decision 2).
+/// The text is judged before `disk` is asked anything: a share would make the
+/// manager sign in to a machine the caller names.
+pub fn judge_models_folder<D: FolderDisk>(
+    value: &str,
+    disk: &D,
+) -> Result<(), pai_core::checks::Refusal> {
+    let refusal = |key, more: Option<&str>| pai_core::checks::Refusal {
+        key,
+        values: std::iter::once(value)
+            .chain(more)
+            .map(str::to_string)
+            .collect(),
+    };
+    let not_local = || refusal("node-models-dir-not-local", None);
+    if value.trim() != value || value.contains([';', '#']) || value.chars().any(char::is_control) {
+        return Err(refusal("node-models-dir-refused", None));
+    }
+    let typed = value.replace('/', "\\");
+    if !drive_path(&typed)
+        || typed[2..].contains(':')
+        || typed.split('\\').any(|part| part == "..")
+        || !disk.is_fixed_drive(value)
+    {
+        return Err(not_local());
+    }
+    let (handle, facts) = match disk.open(value) {
+        Ok((handle, facts)) if facts.folder => (handle, facts),
+        _ => return Err(refusal("node-models-dir-missing", None)),
+    };
+    // One trailing separator on each side: a drive root keeps its own.
+    let ended = |path: &str| format!("{}\\", path.trim_end_matches('\\'));
+    let real = facts
+        .final_path
+        .as_deref()
+        .map(|path| path.strip_prefix(r"\\?\").unwrap_or(path))
+        .filter(|path| drive_path(&ended(path)))
+        .ok_or_else(not_local)?;
+    if facts.reparse || !same_final(&ended(&typed), &ended(real)) {
+        return Err(refusal("node-models-dir-link", Some(real)));
+    }
+    if !facts.persistent_acls {
+        return Err(not_local());
+    }
+    if !matches!(disk.services_may_read(&handle), Ok(true)) {
+        return Err(refusal("node-models-dir-services-no-read", None));
+    }
+    Ok(())
+}
+
+/// Whether `path` starts `X:\`.
+fn drive_path(path: &str) -> bool {
+    path.as_bytes().first().is_some_and(u8::is_ascii_alphabetic) && path.get(1..3) == Some(":\\")
+}
 
 /// The manager's own service, registered by the MSI.
 pub const MANAGER_SERVICE: &str = "private-ai-manager";

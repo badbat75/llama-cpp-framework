@@ -18,7 +18,7 @@ use windows_sys::Win32::Security::{
     DACL_SECURITY_INFORMATION, GROUP_SECURITY_INFORMATION, OWNER_SECURITY_INFORMATION,
     PSECURITY_DESCRIPTOR, SID_AND_ATTRIBUTES,
 };
-use windows_sys::Win32::Storage::FileSystem::DELETE;
+use windows_sys::Win32::Storage::FileSystem::{DELETE, FILE_GENERIC_EXECUTE, FILE_GENERIC_READ};
 use windows_sys::Win32::System::SystemServices::SE_GROUP_ENABLED;
 
 /// `NT SERVICE\ALL SERVICES`.
@@ -32,6 +32,17 @@ const GROUPS: [&str; 4] = ["S-1-1-0", "S-1-5-11", "S-1-5-6", "S-1-5-32-545"];
 /// `DELETE` on that object; the parent's right to delete a child is not
 /// counted. The handle needs `READ_CONTROL`.
 pub fn services_may_delete(file: &File) -> io::Result<bool> {
+    services_may(file, DELETE)
+}
+
+/// Whether it grants them to list and read the folder `file` holds open, the
+/// read and execute of the MSI's SDDL.
+pub fn services_may_read(file: &File) -> io::Result<bool> {
+    services_may(file, FILE_GENERIC_READ | FILE_GENERIC_EXECUTE)
+}
+
+/// Whether it grants the services every right of `access`.
+fn services_may(file: &File, access: u32) -> io::Result<bool> {
     let mut descriptor: PSECURITY_DESCRIPTOR = null_mut();
     // SAFETY: the handle is open for the life of `file`; only the descriptor is
     // asked back.
@@ -55,7 +66,7 @@ pub fn services_may_delete(file: &File) -> io::Result<bool> {
     let context = Context::of_the_services()?;
 
     let request = AUTHZ_ACCESS_REQUEST {
-        DesiredAccess: DELETE,
+        DesiredAccess: access,
         ..AUTHZ_ACCESS_REQUEST::default()
     };
     let (mut granted, mut denied) = (0u32, 0u32);

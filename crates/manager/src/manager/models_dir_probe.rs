@@ -4,12 +4,13 @@
 //! written; the production impl runs the hidden `pai-manager probe-models-dir`
 //! child as that account, which runs [`probe_folder`].
 
+use pai_core::checks::Refusal;
 use std::path::{Path, PathBuf};
 
 /// The seam of the probe a models-folder save runs before it writes: asked the
 /// folder, it answers whether the instance account can list and write it.
 pub trait ModelsDirProbe: Send + Sync {
-    fn probe(&self, folder: &Path) -> bool;
+    fn probe(&self, folder: &Path) -> Result<(), Refusal>;
 }
 
 /// The in-process check the probe child runs (NS6a rule 4): list the folder,
@@ -77,7 +78,21 @@ impl ModelsDirProbeSpawner {
 
 #[cfg(target_os = "linux")]
 impl ModelsDirProbe for ModelsDirProbeSpawner {
-    fn probe(&self, folder: &Path) -> bool {
+    fn probe(&self, folder: &Path) -> Result<(), Refusal> {
+        if self.passes(folder) {
+            return Ok(());
+        }
+        Err(Refusal {
+            key: "node-models-dir-no-access",
+            values: vec![folder.display().to_string(), self.account.clone()],
+        })
+    }
+}
+
+#[cfg(target_os = "linux")]
+impl ModelsDirProbeSpawner {
+    /// Whether the child run as the account passes [`probe_folder`].
+    fn passes(&self, folder: &Path) -> bool {
         use nix::unistd::{getgrouplist, setgid, setgroups, setuid, Gid, Group, User};
         use std::ffi::CString;
         use std::os::unix::process::CommandExt;
@@ -189,9 +204,24 @@ impl ModelsDirProbeSpawner {
     }
 }
 
-#[cfg(not(target_os = "linux"))]
+/// No child on Windows: the folder is read on one handle and the services'
+/// rights computed from it.
+#[cfg(windows)]
 impl ModelsDirProbe for ModelsDirProbeSpawner {
-    fn probe(&self, _folder: &Path) -> bool {
-        false
+    fn probe(&self, folder: &Path) -> Result<(), Refusal> {
+        super::windows::judge_models_folder(
+            folder.to_str().unwrap_or_default(),
+            &super::windows::models_folder::NtfsFolder,
+        )
+    }
+}
+
+#[cfg(not(any(target_os = "linux", windows)))]
+impl ModelsDirProbe for ModelsDirProbeSpawner {
+    fn probe(&self, _folder: &Path) -> Result<(), Refusal> {
+        Err(Refusal {
+            key: "not-on-this-os",
+            values: Vec::new(),
+        })
     }
 }

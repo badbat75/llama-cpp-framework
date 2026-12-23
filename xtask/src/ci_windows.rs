@@ -1506,7 +1506,7 @@ fn installers_windows_tests_the_delete_by_handle_after_the_build() {
     after(
         &text,
         build,
-        "cargo test -p pai-manager --lib -- remove_by_handle cm3b_10 ns6w1 \
+        "cargo test -p pai-manager --lib -- remove_by_handle cm3b_10 ns6w1 ns6w2 \
          --skip ns6w1_a_real_service_token_holds_the_five_sids",
         "the delete-by-handle tests",
     );
@@ -1637,5 +1637,66 @@ fn s10e_the_strata_script_drives_the_whole_life_and_cleans_up() {
     let fake = read(STRATA_FAKE);
     for needle in ["--owner-fd", "STRATA_OWNER_ATTEST_KEY", "/health"] {
         assert!(fake.contains(needle), "the fake server lacks `{needle}`");
+    }
+}
+
+const MODELS_SCRIPT: &str = "installer/ci/models_folder.ps1";
+
+/// NS6w-2: the installed products save the models folder, on the Python of the Terminal the
+/// Strata step unpacks, before the repair that leaves llama.cpp's record and pool apart.
+#[test]
+fn ns6w2_the_workflow_saves_the_models_folder_through_the_installed_framework() {
+    let text = workflow();
+    let terminal = after(&text, 0, STRATA_SCRIPT, "the Terminal is unpacked");
+    let at = after(&text, terminal, MODELS_SCRIPT, "the models folder script");
+    after(
+        &text,
+        at,
+        "ci-repair-llama.cpp-pair.log",
+        "the second engine repair",
+    );
+    let open = text[..at].rfind("\n      - ").unwrap_or(0);
+    let close = text[at..].find("\n      - ").map_or(text.len(), |i| at + i);
+    let step = &text[open..close];
+    for needle in [
+        "timeout-minutes:",
+        r"strata-terminal\python",
+        "$LASTEXITCODE",
+    ] {
+        assert!(
+            step.contains(needle),
+            "the models folder step lacks `{needle}`"
+        );
+    }
+}
+
+/// NS6w-2: what the script must keep asking of the product, and what it cleans up.
+#[test]
+fn ns6w2_the_models_folder_script_asks_every_refusal_and_cleans_up() {
+    let script = read(MODELS_SCRIPT);
+    let code = code_lines(&script).join("\n");
+    for needle in [
+        "New-LocalUser",
+        "-Group pai ",
+        "pipe_call.py",
+        "SetNodeSetting",
+        "node-models-dir-services-no-read",
+        "node-models-dir-link",
+        "node-models-dir-not-local",
+        r"\\localhost\c$",
+        "mklink /J",
+        "0x1F",
+        "S-1-5-80-0:(OI)(CI)M",
+        ".Sddl",
+        "Get-FileHash",
+        "ModelFiles",
+        "'node', 'set', 'models-dir'",
+        "'--delete-files', 'all'",
+    ] {
+        assert!(code.contains(needle), "the script lacks `{needle}`");
+    }
+    let cleanup = &code[code.rfind("finally {").expect("a finally block")..];
+    for needle in ["'models-dir'", "Remove-LocalUser", "rmdir"] {
+        assert!(cleanup.contains(needle), "the cleanup lacks `{needle}`");
     }
 }

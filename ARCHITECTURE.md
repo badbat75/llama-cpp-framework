@@ -4501,7 +4501,7 @@ Nothing else learns a port: the shortcuts and the desktop file run `pai web`, wh
 
 Built: P1 `node_config::engine_ports`, P2 the manager's proposal and refusals, P3 the shipped defaults (each pinned by a test: `instances.ini` 23620, `gateway.ini` 23600, `DEFAULT_LISTEN` 8590, `DEFAULT_PORT` 9931, they are promises), P4 the first install's `bff.ini` (b9349c21); P5 the web UI's `instance-new-note` names no number ("the node's engine range"); P6 the docs.
 
-## Settings for PAI's own components (`PLAN.md` step 13f, user 2026-12-04): built (NS1 42d9be94 to NS7c 9982f41f, 2026-12-04 to 2026-12-10); NS6 amended 2026-12-10; the Windows save of `node.models-dir` designed 2026-12-23, not built (NS6w below)
+## Settings for PAI's own components (`PLAN.md` step 13f, user 2026-12-04): built (NS1 42d9be94 to NS7c 9982f41f, 2026-12-04 to 2026-12-10); NS6 amended 2026-12-10; the Windows save of `node.models-dir` built in the manager, not yet run on Windows, its page not built (NS6w below)
 
 The web UI's Settings menu sets the framework's own files, not the engines': Network (the web UI's address in `bff.ini` `[Bff]`, the
 gateway's in `gateway.ini` `[Gateway]`, the engines' range `manager.ini` `[Node] EnginePorts`), System (`manager.ini` `[Node] ModelsDir`)
@@ -4738,10 +4738,10 @@ refusing the trees `private-ai` cannot write.
 delete (as `private-ai`) may act, both bounded by `private-ai`'s own rights. A `pai` member already chooses every llama-server flag run
 as that account, so no right is added beyond that account's. Root writes nothing in the folder; the probe child is `private-ai`.
 
-**Windows** (decision 2): `set_node_setting` answers `not-on-this-os` for `node.models-dir`, as CM's downloads, adoption and file delete
+**Windows** (decision 2, until NS6w-2 replaced it): `set_node_setting` answered `not-on-this-os` for `node.models-dir`, as CM's downloads, adoption and file delete
 do: the probe cannot run as an instance's virtual account (each instance has its own, none can be logged on to from the manager), and
 without it the LocalSystem walk would list files the instances cannot read. `GET /api/settings` still shows the value; a hand edit of
-`manager.ini` sets it. The Windows save (user, 2026-12-11) is designed in "NS6w" below, not built.
+`manager.ini` sets it. The Windows save (user, 2026-12-11) is "NS6w" below.
 
 | Crossing | Authenticated by | An attacker there can | Fails closed |
 | --- | --- | --- | --- |
@@ -4763,7 +4763,7 @@ has gone missing since it was saved.
 2. **Windows.** **(a) Refused, `not-on-this-os`, until CM's Windows path (chosen).** (b) Allowed with the existence check only: the
    LocalSystem walk then lists files the virtual accounts may not read.
 
-### NS6w: the models folder saved on Windows (designed 2026-12-23; NS6w-1 built, green in CI 51236592484)
+### NS6w: the models folder saved on Windows (designed 2026-12-23; NS6w-1 built, green in CI 51236592484; NS6w-2 built, not yet run on Windows; NS6w-3 not built)
 
 **What the manager does in the folder on Windows, read in the code.** It lists names and sizes, and deletes a profile's files by handle
 (CM9w). It **writes nothing** there: the download job, the adoption and Strata's prepare answer `not-on-this-os`, and
@@ -4794,6 +4794,11 @@ DACL, and rights change later. So the bound is on each delete.
    | The real path: no junction, link, mount folder or `subst` anywhere in it | not a reparse point, and `same_final` against its final path, a trailing separator aside; CM9w deletes nothing through a link, so such a folder would half work | `node-models-dir-link`, naming the real path to type |
    | A file system that keeps rights | `FILE_PERSISTENT_ACLS` ("the FAT file system does not" [4]) | `node-models-dir-not-local` |
    | The services can list and read it | (3), asking `0x1200a9`, the read and execute the MSI's SDDL uses | `node-models-dir-services-no-read`, with the command below |
+
+   Before the table, NS6's text rule (surrounding space, `;`, `#`, a control character) answers `node-models-dir-refused`. A relative value answers
+   `node-models-dir-not-local` on Windows, not NS6's `-refused`: that text already says to type a drive path. A real path that cannot be typed
+   (unreadable, a share, a volume with no letter) is `not-local` too, never a `link` naming a path that would be refused again. The command writes
+   a drive root as `"D:\."`: a backslash before the closing quote would escape it.
 
    No list of forbidden trees, as NS6 rejected it: a folder in a user's profile normally fails the last check, and one an administrator opened to the
    services is his choice. An empty value still removes the line unchecked, the way back. Busy, `expected` and the write are NS6's, the same code.
@@ -4828,6 +4833,26 @@ manager: a planted junction then reaches only what that account may write. The h
 | A `pai` member to the manager (pipe or bff) | `configure`, as every node setting | Name any local folder the services can read: SYSTEM then lists its `.gguf` names and sizes, also in subfolders the services cannot open (names only, as root on Linux: accepted). Delete there only what the services could | the six checks, then 1 |
 | The folder's writers (services, `pai`, whoever the administrator allowed) to the manager | Nobody | Swap the folder for a junction after the save: the listing may show another folder's `.gguf` names; a delete stops at the final path and at the services' right | CM9w, 1 |
 
+**A symbolic link above the folder that leads to a share: accepted, no check added** (ruling, 2026-12-23). `FILE_FLAG_OPEN_REPARSE_POINT` covers the
+last component only, so for `D:\a\link\models` with `link` -> `\\host\share` the open contacts `host` as SYSTEM before the final path refuses the folder. The
+same holds wherever a stored path is used later: the listing (`walk_models_dir`), the stats before a delete (`linked_files`, `contained`) and the
+delete's own open (CM9w). The save and the delete still refuse; a listing
+through a link made later may show the share's `.gguf` names, as with a junction (the table above). What is left is the contact, and it gives nothing new:
+
+- A `pai` member needs no link for it. No check refuses a share in a model profile's `model`, so `ModelInfo` and `LinkedFiles` already open `\\host\share\x.gguf` as SYSTEM,
+  and an instance opens it to load it. On the network the two accounts are one: LocalSystem "presents the computer's credentials to remote servers" [10], and a
+  virtual account uses "the credentials of the computer account" [11].
+- Anyone else needs the right to create symbolic links, Administrators' by default [12], or Developer Mode [13], and write access above the folder. A junction, which needs neither,
+  may not name a network volume [14].
+
+| Option | What it closes | Verdict |
+| --- | --- | --- |
+| **Accept** | Nothing; stated here | **Chosen** |
+| Look at each prefix from the drive root down before the open | A link already there at the save. Not a swap during it, not a link made after it, which every listing follows, not a profile's own path | Rejected: code and a seam method for the one case that matters least |
+| Refuse shares in every path, open each component relative to its parent's handle | All of it | Rejected: it takes away models on a share, which work today (inferred, not run), and is a path resolver of our own |
+
+Row 1 of the table stays: it is a test on the text, and a share is no models folder here. **Reopen when** the manager's network identity becomes worth more than an instance's.
+
 **Not checked, said in the docs**: files inside with rights of their own (the load then fails with the engine's message), free space, a folder
 that changes after the save.
 
@@ -4856,7 +4881,12 @@ Sources: [1] https://learn.microsoft.com/en-us/windows-server/identity/ad-ds/man
 [6] https://learn.microsoft.com/en-us/windows/win32/api/authz/nf-authz-authzaddsidstocontext;
 [7] https://learn.microsoft.com/en-us/windows/win32/api/authz/nf-authz-authzaccesscheck;
 [8] https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/icacls;
-[9] https://learn.microsoft.com/en-us/windows/win32/api/aclapi/nf-aclapi-geteffectiverightsfromaclw. The final path and the open flags: CM9w's sources.
+[9] https://learn.microsoft.com/en-us/windows/win32/api/aclapi/nf-aclapi-geteffectiverightsfromaclw;
+[10] https://learn.microsoft.com/en-us/windows/win32/services/localsystem-account;
+[11] https://learn.microsoft.com/en-us/windows-server/identity/ad-ds/manage/understand-service-accounts;
+[12] https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/security-policy-settings/create-symbolic-links;
+[13] https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-createsymboliclinkw;
+[14] https://learn.microsoft.com/en-us/windows/win32/fileio/hard-links-and-junctions. The final path and the open flags: CM9w's sources.
 
 ### What `pai` gets
 
@@ -5449,7 +5479,7 @@ racing the delete (argued from the handle, not raced), a file held by a real lla
 web UI, folders on ReFS, exFAT or a share, and a real user's machine. Microsoft's pages read do not say that marking a full folder fails: hence the
 emptiness check first and the test.
 
-**NS6w** ("Settings for PAI's own components") adds one check to this delete: the services must hold `DELETE` on the object themselves.
+**NS6w** ("Settings for PAI's own components") adds one check to this delete: the services must hold `DELETE` on the object themselves. It also rules on a link above the file that leads to a share.
 
 Sources: [1] https://learn.microsoft.com/en-us/windows/win32/secauthz/impersonation-levels;
 [2] https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-createfilew;

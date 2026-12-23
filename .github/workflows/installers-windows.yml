@@ -103,7 +103,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           # The manager's Windows delete runs nowhere else: its tests on real
           # NTFS, and the phase where both verbs answer as on Linux.
-          cargo test -p pai-manager --lib -- remove_by_handle cm3b_10 ns6w1 --skip ns6w1_a_real_service_token_holds_the_five_sids
+          cargo test -p pai-manager --lib -- remove_by_handle cm3b_10 ns6w1 ns6w2 --skip ns6w1_a_real_service_token_holds_the_five_sids
           if ($LASTEXITCODE -ne 0) { throw "cargo test failed ($LASTEXITCODE)" }
 
       - name: Strata's paths, render, backend marker, services, folders and launch (S10b, S10c, S10d)
@@ -653,6 +653,15 @@ jobs:
           New-Item -Force -ItemType Directory "$PWD\build\windows" | Out-Null
           & ./installer/ci/strata_instance.ps1 -Terminal "$env:RUNNER_TEMP\strata-terminal" -Logs "$PWD\build\windows"
           if ($LASTEXITCODE -ne 0) { throw "the Strata instance expectations failed ($LASTEXITCODE)" }
+
+      - name: The models folder saved through the installed framework (NS6w)
+        timeout-minutes: 10
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -Force -ItemType Directory "$PWD\build\windows" | Out-Null
+          # The private Python of the Terminal the step before unpacked: the pipe calls run on it.
+          & ./installer/ci/models_folder.ps1 -Python "$env:RUNNER_TEMP\strata-terminal\python" -Logs "$PWD\build\windows"
+          if ($LASTEXITCODE -ne 0) { throw "the models folder expectations failed ($LASTEXITCODE)" }
 
       - name: Repair the engine with the record standing (test plan step 7, the IP8 pair)
         timeout-minutes: 20

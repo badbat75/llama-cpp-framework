@@ -3274,19 +3274,19 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     }
 
     /// The `node.models-dir` write of [`Self::set_node_setting`], under the
-    /// `writing` lock (NS6a, ARCHITECTURE.md "NS6 as designed on what NS4,
+    /// `writing` lock (NS6a, NS6w, ARCHITECTURE.md "NS6 as designed on what NS4,
     /// NS5 and CM built"): the checks in order, each refusal writing nothing.
     /// An empty value removes the line with no probe (the default folder then
     /// applies at the next use, the way back always open); the value is judged
-    /// by [`pai_core::checks::node_models_dir`]; no download runs, the check
+    /// by [`pai_core::checks::node_models_dir`], on Windows by the probe alone,
+    /// whose text rule comes before any disk call; no download runs, the check
     /// and the write under one holding of the jobs lock taken after `writing`
     /// (the design's lock order), so a job either started before (and is
     /// running: refused busy) or starts after the write (reading the new
-    /// folder); the folder is probed as the instance account before the write;
+    /// folder); the folder is probed for the instances before the write;
     /// `expected` is judged against the file's own line; and the one line is
     /// written, every other byte kept. Nothing restarts: the folder is read at
     /// each use.
-    #[cfg(not(windows))]
     fn set_models_dir(&self, value: &str, expected: &str) -> Result<(), ManagerError> {
         let path = crate::paths::manager_ini();
         let text = match std::fs::read_to_string(&path) {
@@ -3314,28 +3314,34 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         }
         // Rule 2: the value's rule: absolute, no `;`, `#` or control
         // character, an existing folder.
+        #[cfg(not(windows))]
         let folder = pai_core::checks::node_models_dir(value).map_err(ManagerError::Invalid)?;
+        // On Windows nothing asks the disk before the probe has judged the
+        // text ([`super::windows::judge_models_folder`]).
+        #[cfg(windows)]
+        let folder = std::path::PathBuf::from(value);
         // Rule 3: no download running. The check and the write happen under
         // one holding of the jobs lock, taken after `writing` (the design's
         // lock order), and `start_download` reads its folder under this same
         // lock: a job either started before (and is running: refused busy) or
         // starts after the write (and reads the new folder).
-        let jobs = self.download_jobs.lock().unwrap_or_else(|e| e.into_inner());
-        if super::download::any_job_running(&jobs) {
-            return Err(ManagerError::Invalid(pai_core::checks::Refusal {
-                key: "node-models-dir-busy",
-                values: Vec::new(),
-            }));
-        }
-        // Rule 4: the folder the instance account can list and write: the
-        // probe as that account, before the write. A failure or the bound is
-        // the refusal, with the folder and the account.
-        if !(self.models_dir_probe).probe(&folder) {
-            return Err(ManagerError::Invalid(pai_core::checks::Refusal {
-                key: "node-models-dir-no-access",
-                values: vec![folder.display().to_string(), INSTANCE_GROUP.to_string()],
-            }));
-        }
+        // Windows has no download jobs.
+        #[cfg(not(windows))]
+        let _jobs = {
+            let jobs = self.download_jobs.lock().unwrap_or_else(|e| e.into_inner());
+            if super::download::any_job_running(&jobs) {
+                return Err(ManagerError::Invalid(pai_core::checks::Refusal {
+                    key: "node-models-dir-busy",
+                    values: Vec::new(),
+                }));
+            }
+            jobs
+        };
+        // Rule 4: the folder the instances can use, probed before the write:
+        // the probe's refusal is the answer.
+        self.models_dir_probe
+            .probe(&folder)
+            .map_err(ManagerError::Invalid)?;
         // Rule 5: `expected` against the file's own line.
         if current != expected {
             return Err(ManagerError::Changed);
@@ -3348,19 +3354,6 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             value,
         );
         write_manager_ini(&path, &written)
-    }
-
-    /// The `node.models-dir` write of [`Self::set_node_setting`]. On Windows
-    /// the save answers `not-on-this-os` before any probe (NS6a, the design's
-    /// Windows decision): there the probe cannot run as an instance's virtual
-    /// account, and without it the walk would list files the instances cannot
-    /// read.
-    #[cfg(windows)]
-    fn set_models_dir(&self, _value: &str, _expected: &str) -> Result<(), ManagerError> {
-        Err(ManagerError::Invalid(pai_core::checks::Refusal {
-            key: "not-on-this-os",
-            values: Vec::new(),
-        }))
     }
 
     /// Make instance `id` start when the system starts, or not: the
@@ -11067,7 +11060,6 @@ fn make_config_dir(dir: &std::path::Path) -> std::io::Result<()> {
 /// Writes `manager.ini` whole (NS6a's models-folder save): the folder created
 /// when missing, the file written in place at the pool's mode, as the other
 /// settings' writes do.
-#[cfg(not(windows))]
 fn write_manager_ini(path: &std::path::Path, text: &str) -> Result<(), ManagerError> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| ManagerError::Io(e.kind()))?;

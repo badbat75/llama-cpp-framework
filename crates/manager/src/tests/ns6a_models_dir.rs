@@ -6,13 +6,14 @@
 //! own folder, and the action record.
 //!
 //! Names the tests assume, the contract for the coder:
-//! - `manager::models_dir_probe::ModelsDirProbe` (`probe(&self, &Path) -> bool`),
+//! - `manager::models_dir_probe::ModelsDirProbe` (`probe(&self, &Path) -> Result<(), Refusal>`),
 //!   wired by `Manager::with_models_dir_probe`; the production probe is the
 //!   child that runs as `private-ai`, and `probe_folder` is the in-process check
 //!   the child runs (list, create and remove a probe file);
 //! - a refusal is `Invalid(Refusal)` with the key of the criterion; a stale
 //!   `expected` is `Changed`; a running download job is
-//!   `node-models-dir-busy` (no values); on Windows `not-on-this-os`.
+//!   `node-models-dir-busy` (no values);
+//! - NS6w-2: the save is the same on Windows, and the probe's refusal is the answer.
 //!
 //! The phases redirect the data root, so each runs as an isolated test
 //! (registered in `tests/mod.rs`). The probe's own test touches no data root.
@@ -26,6 +27,7 @@ use crate::manager::models_dir_probe::probe_folder;
 use crate::manager::models_dir_probe::ModelsDirProbe;
 use crate::manager::service::fakes::{FakeAuthority, FakeGroup, FakeResolver, FakeService};
 use crate::manager::service::{ActionLog, AsRequester, Caller, Manager, ManagerError};
+use pai_core::checks::Refusal;
 use pai_core::hf::HfError;
 use pai_core::hf_download::{Progress, PARTIALS_DIR};
 use std::path::{Path, PathBuf};
@@ -59,9 +61,15 @@ impl FakeProbe {
 }
 
 impl ModelsDirProbe for FakeProbe {
-    fn probe(&self, folder: &Path) -> bool {
+    fn probe(&self, folder: &Path) -> Result<(), Refusal> {
         self.asked.lock().expect("asked").push(folder.to_path_buf());
-        self.answer
+        if self.answer {
+            return Ok(());
+        }
+        Err(Refusal {
+            key: "node-models-dir-no-access",
+            values: vec![folder.display().to_string(), "private-ai".into()],
+        })
     }
 }
 
@@ -769,20 +777,63 @@ pub(crate) fn ns6a_16_an_empty_value_is_allowed_while_a_download_runs_phase() {
         .expect("NS6a 16: the job stops");
 }
 
-// ── Windows ──────────────────────────────────────────────────────────────────
+// ── NS6w-2: the probe's refusal, and Windows ────────────────────────────────
 
-/// 11: on Windows the save answers `not-on-this-os` and the probe is not asked.
-/// Type-checked only on Linux.
-#[cfg(windows)]
-pub(crate) fn ns6a_11_on_windows_the_save_answers_not_on_this_os_phase() {
+/// A probe that refuses as the Windows checks do.
+struct LinkProbe;
+
+impl LinkProbe {
+    fn refusal() -> Refusal {
+        Refusal {
+            key: "node-models-dir-link",
+            values: vec![r"D:\link".into(), r"E:\real".into()],
+        }
+    }
+}
+
+impl ModelsDirProbe for LinkProbe {
+    fn probe(&self, _folder: &Path) -> Result<(), Refusal> {
+        Err(Self::refusal())
+    }
+}
+
+/// NS6w-2: whatever the probe refuses with is the save's answer, key and values,
+/// and `manager.ini` keeps its bytes.
+pub(crate) fn ns6w2_the_probes_refusal_is_the_saves_answer_phase() {
     let fx = fixture();
-    let folder = fx.folder("windows");
-    let probe = FakeProbe::answering(true);
-    let m = base(probe.clone(), Log::default());
+    let text = "[Node]\n; kept\nEnginePorts = 23700-23710\n";
+    seed_manager_ini(text);
+    let folder = fx.folder("refused");
+    let m = base(FakeProbe::answering(true), Log::default()).with_models_dir_probe(LinkProbe);
     let answer = save(&m, &folder.display().to_string(), "");
     assert!(
-        is_refused_with(&answer, "not-on-this-os"),
-        "NS6a 11: on Windows the save is not-on-this-os, got {answer:?}"
+        matches!(&answer, Err(ManagerError::Invalid(r)) if *r == LinkProbe::refusal()),
+        "NS6w-2: the probe's refusal is the answer, got {answer:?}"
     );
-    assert!(probe.asked().is_empty(), "NS6a 11: no probe call");
+    assert_eq!(read_manager_ini(), text, "NS6w-2: the bytes are kept");
+}
+
+/// NS6w-2: on Windows the save asks the probe, writes the line and takes it away
+/// again. Run by the Windows CI only.
+#[cfg(windows)]
+pub(crate) fn ns6w2_on_windows_the_save_writes_and_the_blank_value_removes_phase() {
+    let fx = fixture();
+    let folder = fx.folder("windows");
+    let typed = folder.display().to_string();
+    let probe = FakeProbe::answering(true);
+    let m = base(probe.clone(), Log::default());
+    let answer = save(&m, &typed, "");
+    assert!(answer.is_ok(), "NS6w-2: saved on Windows: {answer:?}");
+    assert_eq!(probe.asked(), vec![folder], "NS6w-2: the probe is asked");
+    assert_eq!(m.models_dir(), typed, "NS6w-2: the folder applies at once");
+    let answer = save(&m, "", &typed);
+    assert!(
+        answer.is_ok(),
+        "NS6w-2: the blank value is saved: {answer:?}"
+    );
+    assert_eq!(
+        m.models_dir(),
+        crate::paths::default_models_dir().display().to_string(),
+        "NS6w-2: the default applies again"
+    );
 }

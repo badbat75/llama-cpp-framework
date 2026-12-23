@@ -5388,10 +5388,10 @@ fn ns6a_16_an_empty_value_is_allowed_while_a_download_runs() {
 
 #[test]
 #[cfg(windows)]
-fn ns6a_11_on_windows_the_save_answers_not_on_this_os() {
+fn ns6w2_on_windows_the_save_writes_and_the_blank_value_removes() {
     isolated(
-        "tests::ns6a_11_on_windows_the_save_answers_not_on_this_os",
-        crate::tests::ns6a_models_dir::ns6a_11_on_windows_the_save_answers_not_on_this_os_phase,
+        "tests::ns6w2_on_windows_the_save_writes_and_the_blank_value_removes",
+        crate::tests::ns6a_models_dir::ns6w2_on_windows_the_save_writes_and_the_blank_value_removes_phase,
     );
 }
 
@@ -9426,5 +9426,14 @@ fn nb9b_a_refused_record_rename_is_logged_and_drops_nothing_e2e() {
     isolated(
         "tests::nb9b_a_refused_record_rename_is_logged_and_drops_nothing_e2e",
         rekey_wire_e2e::nb9b_a_refused_record_rename_is_logged_and_drops_nothing_e2e,
+    );
+}
+
+// NS6w-2: the probe's refusal is the save's answer.
+#[test]
+fn ns6w2_the_probes_refusal_is_the_saves_answer() {
+    isolated(
+        "tests::ns6w2_the_probes_refusal_is_the_saves_answer",
+        crate::tests::ns6a_models_dir::ns6w2_the_probes_refusal_is_the_saves_answer_phase,
     );
 }

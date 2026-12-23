@@ -82,6 +82,9 @@ pub const KEYS: &[&str] = &[
     "node-models-dir-missing",
     "node-models-dir-no-access",
     "node-models-dir-busy",
+    "node-models-dir-not-local",
+    "node-models-dir-link",
+    "node-models-dir-services-no-read",
     "node-file-unreadable",
     "gateway-not-installed",
     "gateway-setting-invalid",
@@ -306,6 +309,12 @@ impl Refusal {
                 strings::fill("node-models-dir-no-access", &[&v(0), &v(1)])
             }
             "node-models-dir-busy" => strings::t("node-models-dir-busy"),
+            "node-models-dir-not-local" => strings::fill("node-models-dir-not-local", &[&v(0)]),
+            "node-models-dir-link" => strings::fill("node-models-dir-link", &[&v(0), &v(1)]),
+            "node-models-dir-services-no-read" => strings::fill(
+                "node-models-dir-services-no-read",
+                &[&v(0), &quoted_folder(v(0))],
+            ),
             "node-file-unreadable" => strings::fill("node-file-unreadable", &[&v(0)]),
             "gateway-not-installed" => strings::t("gateway-not-installed"),
             "gateway-setting-invalid" => strings::t("gateway-setting-invalid"),
@@ -2099,6 +2108,17 @@ pub fn node_models_dir(value: &str) -> Result<std::path::PathBuf, Refusal> {
         return Err(refusal("node-models-dir-missing"));
     }
     Ok(path)
+}
+
+/// A Windows folder as a command quotes it: a trailing backslash would escape
+/// the closing quote, so those go, and a drive root is written `D:\.`.
+fn quoted_folder(folder: &str) -> String {
+    let trimmed = folder.trim_end_matches(['\\', '/']);
+    if trimmed.ends_with(':') {
+        format!("{trimmed}\\.")
+    } else {
+        trimmed.to_string()
+    }
 }
 
 #[cfg(test)]
