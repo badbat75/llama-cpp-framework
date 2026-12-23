@@ -11,6 +11,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
+use tokio::sync::Semaphore;
 use tokio::time::MissedTickBehavior;
 
 use pai_core::client::{ClientError, GatewayConfig};
@@ -243,13 +244,14 @@ struct Serving {
 
 /// The task that serves `gateway` on one socket until this socket's `stop`
 /// resolves; the grace at the stop is the listener's (ARCHITECTURE.md "At a
-/// stop"). Every end of the serve, however it ends, is noted on the set's
+/// stop"). Every end of the serve, a panic included, is noted on the set's
 /// `ended` channel (BL4c) except one the close flag rules out: a socket closed
 /// by a follow has its flag set before the stop signal, so its end is never
-/// noted.
+/// noted. `places` is the connections cap of the whole set (BL4d).
 fn to_serving(
     gateway: &Arc<Gateway>,
     limits: Limits,
+    places: &Arc<Semaphore>,
     log: &Arc<dyn LogSink>,
     listener: std::net::TcpListener,
     addr: SocketAddr,
@@ -259,16 +261,18 @@ fn to_serving(
     let (stop, mut ending) = tokio::sync::watch::channel(false);
     let closed = Arc::new(AtomicBool::new(false));
     let gateway = gateway.clone();
+    let places = places.clone();
     let log = log.clone();
-    let note = closed.clone();
+    let note = EndNote {
+        closed: closed.clone(),
+        ended,
+    };
     let task = tokio::spawn(async move {
-        let _ = listener::serve(listener, gateway, limits, log, async move {
+        let _note = note;
+        let stop = async move {
             let _ = ending.wait_for(|ending| *ending).await;
-        })
-        .await;
-        if !note.load(Ordering::SeqCst) {
-            let _ = ended.send(());
-        }
+        };
+        let _ = listener::serve_sharing(listener, gateway, limits, places, log, stop).await;
     });
     Ok(Serving {
         addr,
@@ -278,11 +282,26 @@ fn to_serving(
     })
 }
 
+/// The note of a serve task's end, sent when it is dropped: at a return and at
+/// a panic alike.
+struct EndNote {
+    closed: Arc<AtomicBool>,
+    ended: tokio::sync::mpsc::UnboundedSender<()>,
+}
+
+impl Drop for EndNote {
+    fn drop(&mut self) {
+        if !self.closed.load(Ordering::SeqCst) {
+            let _ = self.ended.send(());
+        }
+    }
+}
+
 /// Serves one socket per address of the file's bind choice (BL4), and runs the
 /// driver, until `stop` resolves. A choice that names an interface is followed
 /// on each re-read: it gains the sockets of the addresses it resolves to now
 /// and closes the ones it no longer does; a bind that fails on a new address
-/// is a line, retried at the next tick. One line when the set goes empty and
+/// is retried at each tick and told once until it opens. One line when the set goes empty and
 /// one when it comes back. A file with no `Bind` is the one socket it always
 /// was. The driver or a socket that ends before a stop fails the service with
 /// its line (GW3b). At the stop every socket gives its open requests the grace.
@@ -312,6 +331,7 @@ pub async fn serve_set(
     // The grace at a stop is the cadence's, not the file's.
     limits.stop_grace = cadence.stop_grace;
     let gateway = Arc::new(Gateway::new(log.clone()).with_limits(limits));
+    let places = Arc::new(Semaphore::new(limits.connections));
     // The note of a socket's end (BL4c): every serve task notes its end here
     // when it ends. The sender is kept for the whole service, so the channel
     // never closes while it runs: a `recv` that resolves is always an end of
@@ -350,17 +370,24 @@ pub async fn serve_set(
     match &config.bind {
         Some(bind) => {
             let port = config.listen.port();
-            let candidates = pai_core::bind::resolve(bind, &interfaces);
             let listeners = pai_core::bind::open_choice_with(bind, &interfaces, port, open_one)
                 .map_err(|_| bind_failure(config.listen))?;
-            for (candidate, listener) in candidates.into_iter().zip(listeners) {
+            for listener in listeners {
                 let addr = match listener.local_addr() {
                     Ok(local) => SocketAddr::new(local.ip(), port),
-                    Err(_) => return Err(bind_failure(SocketAddr::new(candidate, port))),
+                    Err(_) => return Err(bind_failure(config.listen)),
                 };
                 served.push(
-                    to_serving(&gateway, limits, &log, listener, addr, ended_tx.clone())
-                        .map_err(|_| bind_failure(addr))?,
+                    to_serving(
+                        &gateway,
+                        limits,
+                        &places,
+                        &log,
+                        listener,
+                        addr,
+                        ended_tx.clone(),
+                    )
+                    .map_err(|_| bind_failure(addr))?,
                 );
             }
         }
@@ -368,8 +395,16 @@ pub async fn serve_set(
             for addr in &set {
                 let listener = open_one(addr.ip(), addr.port()).map_err(|_| bind_failure(*addr))?;
                 served.push(
-                    to_serving(&gateway, limits, &log, listener, *addr, ended_tx.clone())
-                        .map_err(|_| bind_failure(*addr))?,
+                    to_serving(
+                        &gateway,
+                        limits,
+                        &places,
+                        &log,
+                        listener,
+                        *addr,
+                        ended_tx.clone(),
+                    )
+                    .map_err(|_| bind_failure(*addr))?,
                 );
             }
         }
@@ -380,6 +415,10 @@ pub async fn serve_set(
         log.line(&log::bind(&pai_core::strings::t("bind-set-empty")));
     }
     let mut ticks = Some(net.ticks);
+    // The tasks of the sockets a follow closed, still giving their requests the
+    // grace: a stop waits for them too (BL4d).
+    let mut closing: Vec<tokio::task::JoinHandle<()>> = Vec::new();
+    let mut retries = pai_core::bind::Retries::default();
     // The end of the driver or of a socket before a stop is a failure (GW3b,
     // as `serve_at` did before BL4): the loop breaks with it, and the service
     // exits non-zero with its line. The stop is the one end that is not: it
@@ -428,21 +467,39 @@ pub async fn serve_set(
                         // aborted, its connections drain under the grace.
                         closed.closed.store(true, Ordering::SeqCst);
                         let _ = closed.stop.send(true);
+                        closing.retain(|task| !task.is_finished());
+                        closing.push(closed.task);
                     }
                 }
+                retries.keep(&fresh);
                 let port = config.listen.port();
                 for addr in &to_open {
                     let at = SocketAddr::new(*addr, port);
                     match open_one(*addr, port).and_then(|listener| {
-                        to_serving(&gateway, limits, &log, listener, at, ended_tx.clone())
+                        to_serving(
+                            &gateway,
+                            limits,
+                            &places,
+                            &log,
+                            listener,
+                            at,
+                            ended_tx.clone(),
+                        )
                     }) {
-                        Ok(serving) => served.push(serving),
-                        // A bind that fails on a new address is a line, and
-                        // is retried at the next tick.
-                        Err(_) => log.line(&log::bind(&pai_core::strings::fill(
-                            "gateway-listen-bind",
-                            &[&at],
-                        ))),
+                        Ok(serving) => {
+                            retries.opened(*addr);
+                            served.push(serving);
+                        }
+                        // A bind that fails on a new address is retried at
+                        // the next tick, and is a line the first time.
+                        Err(_) => {
+                            if retries.failed(*addr) {
+                                log.line(&log::bind(&pai_core::strings::fill(
+                                    "gateway-listen-bind",
+                                    &[&at],
+                                )));
+                            }
+                        }
                     }
                 }
                 let now = served.is_empty();
@@ -469,8 +526,11 @@ pub async fn serve_set(
         for serving in &mut served {
             let _ = serving.stop.send(true);
         }
-        for serving in served {
-            let _ = serving.task.await;
+        for task in closing
+            .into_iter()
+            .chain(served.into_iter().map(|s| s.task))
+        {
+            let _ = task.await;
         }
         driver.abort();
         return Ok(());

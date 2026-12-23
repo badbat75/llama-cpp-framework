@@ -641,6 +641,30 @@ pub fn follow(bound: &[IpAddr], resolved: &[IpAddr]) -> Follow {
     }
 }
 
+/// The addresses of a follow that keep failing to open, so a service writes one
+/// line for each, not one per retry (BL4d).
+#[derive(Debug, Default)]
+pub struct Retries {
+    failing: std::collections::HashSet<IpAddr>,
+}
+
+impl Retries {
+    /// Notes that `addr` failed to open; true when its line is to be written.
+    pub fn failed(&mut self, addr: IpAddr) -> bool {
+        self.failing.insert(addr)
+    }
+
+    /// Notes that `addr` opened.
+    pub fn opened(&mut self, addr: IpAddr) {
+        self.failing.remove(&addr);
+    }
+
+    /// Forgets every address that `resolved` no longer holds.
+    pub fn keep(&mut self, resolved: &[IpAddr]) {
+        self.failing.retain(|addr| resolved.contains(addr));
+    }
+}
+
 /// One socket per resolved address of a choice, on `port`, each opened by
 /// `open` (BL4): the service's own opener in production, the test's a fake.
 /// The one fallback of the design: `[::]` that cannot be bound because IPv6 is

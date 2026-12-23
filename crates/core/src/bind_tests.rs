@@ -1022,3 +1022,39 @@ fn bl5s_an_ipv4_link_local_address_is_kept_in_the_urls() {
         "BL5s leftover: the IPv4 link-local is kept, got {got:?}"
     );
 }
+
+// BL4d: one line per address that keeps failing to open.
+
+fn bl4d_addr(last: u8) -> IpAddr {
+    IpAddr::V4(Ipv4Addr::new(127, 0, 0, last))
+}
+
+#[test]
+fn bl4d_c_an_address_that_keeps_failing_is_told_once() {
+    let mut retries = Retries::default();
+    assert!(retries.failed(bl4d_addr(2)), "the first failure is told");
+    assert!(!retries.failed(bl4d_addr(2)), "a retry is not told again");
+    assert!(retries.failed(bl4d_addr(3)), "another address is told");
+}
+
+#[test]
+fn bl4d_c_an_address_that_opened_is_told_when_it_fails_again() {
+    let mut retries = Retries::default();
+    retries.failed(bl4d_addr(2));
+    retries.opened(bl4d_addr(2));
+    assert!(retries.failed(bl4d_addr(2)));
+    assert!(!retries.failed(bl4d_addr(2)));
+}
+
+#[test]
+fn bl4d_c_an_address_the_choice_dropped_is_forgotten_and_a_kept_one_is_not() {
+    let mut retries = Retries::default();
+    retries.failed(bl4d_addr(2));
+    retries.failed(bl4d_addr(3));
+    retries.keep(&[bl4d_addr(3)]);
+    assert!(
+        retries.failed(bl4d_addr(2)),
+        "it left the choice and came back"
+    );
+    assert!(!retries.failed(bl4d_addr(3)), "it stayed: still told once");
+}

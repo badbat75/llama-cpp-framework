@@ -108,14 +108,27 @@ impl<T: AsyncWrite + Unpin> AsyncWrite for Stalled<T> {
 /// Serves `gateway`'s router on `listener` until `stop` resolves; then it stops
 /// accepting, gives the open connections `limits.stop_grace`, and cuts the rest.
 pub async fn serve(
-    mut listener: TcpListener,
+    listener: TcpListener,
     gateway: Arc<Gateway>,
     limits: Limits,
     log: Arc<dyn LogSink>,
     stop: impl Future<Output = ()> + Send + 'static,
 ) -> std::io::Result<()> {
-    let app = gateway.router();
     let places = Arc::new(Semaphore::new(limits.connections));
+    serve_sharing(listener, gateway, limits, places, log, stop).await
+}
+
+/// [`serve`] with the connections cap's places given: the sockets of one set
+/// share them (BL4d).
+pub(crate) async fn serve_sharing(
+    mut listener: TcpListener,
+    gateway: Arc<Gateway>,
+    limits: Limits,
+    places: Arc<Semaphore>,
+    log: Arc<dyn LogSink>,
+    stop: impl Future<Output = ()> + Send + 'static,
+) -> std::io::Result<()> {
+    let app = gateway.router();
     let (ending, ended) = watch::channel(false);
     let mut connections = JoinSet::new();
     let mut full_told: Option<Instant> = None;

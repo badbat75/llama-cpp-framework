@@ -95,7 +95,8 @@ struct Serving {
 /// (BL4), one socket per resolved address, and follow the interfaces on each
 /// re-read: a choice that names an interface gains the sockets of the
 /// addresses it resolves to now and closes the ones it no longer does; a bind
-/// that fails on a new address is a line retried at the next tick. One line on
+/// that fails on a new address is retried at each tick and told once until it
+/// opens. One line on
 /// stderr when the set goes empty and one when it comes back. Each request
 /// carries the client's address (`ConnectInfo`), as [`serve`] gives them.
 pub fn serve_set(
@@ -158,6 +159,7 @@ pub fn serve_set(
             eprintln!("{}", pai_core::strings::t("bind-set-empty"));
         }
         let mut ticks = Some(net.ticks);
+        let mut retries = pai_core::bind::Retries::default();
         loop {
             tokio::select! {
                 () = async {
@@ -198,18 +200,23 @@ pub fn serve_set(
                             let _ = served.remove(at).stop.send(true);
                         }
                     }
+                    retries.keep(&fresh);
                     for addr in &to_open {
                         match open_one(*addr, port).and_then(|listener| to_serving(listener, *addr)) {
-                            Ok(serving) => served.push(serving),
-                            // A bind that fails on a new address is a line, and
-                            // is retried at the next tick.
-                            Err(e) => eprintln!(
+                            Ok(serving) => {
+                                retries.opened(*addr);
+                                served.push(serving);
+                            }
+                            // A bind that fails on a new address is retried at
+                            // the next tick, and is a line the first time.
+                            Err(e) if retries.failed(*addr) => eprintln!(
                                 "{}",
                                 pai_core::strings::fill(
                                     "bff-bind-failed",
                                     &[&SocketAddr::new(*addr, port), &e]
                                 )
                             ),
+                            Err(_) => {}
                         }
                     }
                     let now = served.is_empty();
