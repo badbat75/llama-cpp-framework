@@ -195,25 +195,8 @@ fn version_names_pai_bff() {
 #[test]
 fn it_serves_on_the_configured_address() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let addr: SocketAddr = format!("127.0.0.1:{}", free_port()).parse().expect("addr");
-    write_bff_ini(dir.path(), &addr.to_string());
-    let mut child = Serving(command(dir.path(), &[]).spawn().expect("spawn pai-bff"));
-
-    let deadline = Instant::now() + DEADLINE;
-    let (status, headers, body) = loop {
-        if let Some(status) = child.0.try_wait().expect("try_wait") {
-            let mut err = String::new();
-            if let Some(mut e) = child.0.stderr.take() {
-                let _ = e.read_to_string(&mut err);
-            }
-            panic!("pai-bff exited ({status}) instead of serving: {err}");
-        }
-        match get(addr, "/api/version") {
-            Ok(reply) => break reply,
-            Err(_) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(50)),
-            Err(e) => panic!("nothing served on {addr} after {DEADLINE:?}: {e}"),
-        }
-    };
+    let (_child, addr) = serving(dir.path());
+    let (status, headers, body) = get(addr, "/api/version").expect("GET /api/version");
     assert!(status.contains(" 401 "), "{status}\n{body}");
     assert!(
         headers.contains("content-type: application/json"),
@@ -285,21 +268,71 @@ fn it_serves_on_a_wildcard_address() {
 
 /// A pai-bff serving on a free loopback port, once it answers
 /// `/api/version` (so the signal reaches a running server, not one still
-/// starting).
-#[cfg(unix)]
-fn serving(root: &Path) -> Serving {
-    // The port is picked, then released, before the child binds it: another
-    // process may take it in between, and the child then exits. Retried on a
-    // fresh port, bounded.
+/// starting), and the address it serves on.
+fn serving(root: &Path) -> (Serving, SocketAddr) {
+    serving_from(root, &[], free_port)
+}
+
+/// `serving` with more environment, the ports taken from `pick`. A port is
+/// picked, then released, before the child binds it: another process may take
+/// it in between. The child then exits with "address in use" (10048 on
+/// Windows) and is started again on the next port, a bounded number of times.
+/// Any other exit fails at once with the child's own text.
+fn serving_from(
+    root: &Path,
+    env: &[(&str, &str)],
+    mut pick: impl FnMut() -> u16,
+) -> (Serving, SocketAddr) {
     let mut last = String::new();
     for _ in 0..5 {
-        let addr: SocketAddr = format!("127.0.0.1:{}", free_port()).parse().expect("addr");
-        match try_serving_on(root, addr) {
-            Ok(child) => return child,
-            Err(err) => last = err,
+        let addr: SocketAddr = format!("127.0.0.1:{}", pick()).parse().expect("addr");
+        write_bff_ini(root, &addr.to_string());
+        let mut cmd = command(root, &[]);
+        cmd.envs(env.iter().copied());
+        let mut child = Serving(cmd.spawn().expect("spawn pai-bff"));
+        let deadline = Instant::now() + DEADLINE;
+        loop {
+            if let Some(status) = child.0.try_wait().expect("try_wait") {
+                last.clear();
+                if let Some(mut e) = child.0.stderr.take() {
+                    let _ = e.read_to_string(&mut last);
+                }
+                assert!(
+                    last.contains("Address already in use") || last.contains("os error 10048"),
+                    "pai-bff exited ({status}) instead of serving: {last}"
+                );
+                break;
+            }
+            match get(addr, "/api/version") {
+                // A port's other holder may hang up without an HTTP answer.
+                Ok(reply) if reply.0.starts_with("HTTP/") => return (child, addr),
+                _ if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(50)),
+                other => panic!("nothing served on {addr} after {DEADLINE:?}: {other:?}"),
+            }
         }
     }
     panic!("pai-bff never started on a free port: {last}");
+}
+
+/// A port taken between the pick and the bind costs one more start, on the
+/// next port.
+#[test]
+fn a_taken_port_is_retried_on_another() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let holder = TcpListener::bind("127.0.0.1:0").expect("hold a port");
+    let held = holder.local_addr().expect("local addr").port();
+    std::thread::spawn(move || holder.incoming().for_each(drop));
+    let mut picked = 0;
+    let (_child, addr) = serving_from(dir.path(), &[], || {
+        picked += 1;
+        if picked == 1 {
+            held
+        } else {
+            free_port()
+        }
+    });
+    assert_eq!(picked, 2);
+    assert_ne!(addr.port(), held);
 }
 
 /// Sends `signal` (a `kill` name: TERM, INT) to the child and waits for it
@@ -338,7 +371,7 @@ fn stop_with(child: &mut Serving, signal: &str) -> (Option<i32>, String) {
 #[test]
 fn sigterm_stops_it_with_exit_code_0() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let mut child = serving(dir.path());
+    let (mut child, _) = serving(dir.path());
     let (code, stderr) = stop_with(&mut child, "TERM");
     assert_eq!(
         code,
@@ -353,7 +386,7 @@ fn sigterm_stops_it_with_exit_code_0() {
 #[test]
 fn ctrl_c_stops_it_with_exit_code_0() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let mut child = serving(dir.path());
+    let (mut child, _) = serving(dir.path());
     let (code, stderr) = stop_with(&mut child, "INT");
     assert_eq!(
         code,
@@ -410,32 +443,13 @@ fn reads_under_the_test_redirect_answer_before_the_manager() {
     let bus = dir.path().join("bus");
     let listener = UnixListener::bind(&bus).expect("listen on the fake bus");
     listener.set_nonblocking(true).expect("nonblocking");
-    let addr: SocketAddr = format!("127.0.0.1:{}", free_port()).parse().expect("addr");
-    write_bff_ini(dir.path(), &addr.to_string());
-    let mut cmd = command(dir.path(), &[]);
-    cmd.env(
-        "DBUS_SYSTEM_BUS_ADDRESS",
-        format!("unix:path={}", bus.display()),
-    );
-    let mut child = Serving(cmd.spawn().expect("spawn pai-bff"));
-
-    let deadline = Instant::now() + DEADLINE;
-    let first = loop {
-        if let Some(status) = child.0.try_wait().expect("try_wait") {
-            let mut err = String::new();
-            if let Some(mut e) = child.0.stderr.take() {
-                let _ = e.read_to_string(&mut err);
-            }
-            panic!("pai-bff exited ({status}) instead of serving: {err}");
-        }
-        match get(addr, "/api/instances") {
-            Ok(reply) => break reply,
-            Err(_) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(50)),
-            Err(e) => panic!("nothing served on {addr} after {DEADLINE:?}: {e}"),
-        }
-    };
+    let bus = format!("unix:path={}", bus.display());
+    let (_child, addr) = serving_from(dir.path(), &[("DBUS_SYSTEM_BUS_ADDRESS", &bus)], free_port);
     for (uri, (status, headers, body)) in [
-        ("/api/instances", first),
+        (
+            "/api/instances",
+            get(addr, "/api/instances").expect("GET /api/instances"),
+        ),
         (
             "/api/version",
             get(addr, "/api/version").expect("GET /api/version"),
@@ -500,8 +514,7 @@ fn post_json(
 #[test]
 fn sign_in_under_the_test_redirect_is_unavailable() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let addr: SocketAddr = format!("127.0.0.1:{}", free_port()).parse().expect("addr");
-    let mut child = serving_on(dir.path(), addr);
+    let (mut child, addr) = serving(dir.path());
     let r = post_json(
         addr,
         "/api/session",
@@ -517,35 +530,4 @@ fn sign_in_under_the_test_redirect_is_unavailable() {
         serde_json::json!({ "key": "session-unavailable", "args": [] }),
         "{body}"
     );
-}
-
-/// `serving` on a given address.
-/// `serving` on a given address.
-#[cfg(unix)]
-fn serving_on(root: &Path, addr: SocketAddr) -> Serving {
-    try_serving_on(root, addr).unwrap_or_else(|err| panic!("{err}"))
-}
-/// `serving_on`, but a child that exits before it answers is `Err` with its
-/// stderr, so `serving` can pick another port.
-#[cfg(unix)]
-fn try_serving_on(root: &Path, addr: SocketAddr) -> Result<Serving, String> {
-    write_bff_ini(root, &addr.to_string());
-    let mut child = Serving(command(root, &[]).spawn().expect("spawn pai-bff"));
-    let deadline = Instant::now() + DEADLINE;
-    loop {
-        if let Some(status) = child.0.try_wait().expect("try_wait") {
-            let mut err = String::new();
-            if let Some(mut e) = child.0.stderr.take() {
-                let _ = e.read_to_string(&mut err);
-            }
-            return Err(format!(
-                "pai-bff exited ({status}) instead of serving: {err}"
-            ));
-        }
-        match get(addr, "/api/version") {
-            Ok(_) => return Ok(child),
-            Err(_) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(50)),
-            Err(e) => panic!("nothing served on {addr} after {DEADLINE:?}: {e}"),
-        }
-    }
 }

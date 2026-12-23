@@ -591,12 +591,15 @@ async fn gw7b2_a_request_that_was_not_held_shows_in_none_of_the_three() {
     for line in &lines {
         assert!(line.get("waited_ms").is_none(), "{line}");
     }
-    let keys: Vec<&str> = lines[0]
+    // Sorted here: the map's own order depends on serde_json's features,
+    // which a workspace build unifies across crates.
+    let mut keys: Vec<&str> = lines[0]
         .as_object()
         .unwrap()
         .keys()
         .map(String::as_str)
         .collect();
+    keys.sort_unstable();
     assert_eq!(
         keys,
         [

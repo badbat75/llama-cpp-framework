@@ -199,3 +199,4 @@ the isolated e2e phases, `PAI_TEST_ISOLATED_BOUND_MS`) is in `crates/README.md` 
 - When a stream or poll becomes on by default, first make every old fetch wrapper answer its route apart, or the request-count pins go red for the wrong reason.
 - In a jsdom scroll test, set `scrollTop` without firing the event to pin what the page does when lines arrive before the reader's scroll event.
 - `fakeBff`'s history answer never sees the query: wrap it with `historyBff` (`fe/src/test/metrics.ts`) to answer by `series` and `range`, and give a window fixture the range's own `step`.
+- A `-p <crate>` run lacks serde_json's `preserve_order` (from `pai-app`), which workspace and packaged builds have: compare JSON key sets sorted, and add `-p pai-app` to reproduce an order red.
