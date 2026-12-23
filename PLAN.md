@@ -467,12 +467,8 @@ step keeps only what is open and the rulings that still bind it.
 Windows CI 51170694143 green on 32e5b8b7, macOS CI 51192866430 green on 6d61e602, the release's code). The earlier 2.99 releases are Linux-only pre-releases too
 (Windows and macOS installers have run only in CI with a minimal engine).
 
-**Left from the 2.99.6 list:**
-
-- CM7g's short Save-bar alert at 320 px when the refusal names a marked field.
-- Also on the list and kept above this step (step 13f and step 19): LV7 part C (the log screen's Follow),
-  the node page items, the 'Usage memory used' wording.
-- GW5e's leftovers, the real Hugging Face check and the runs on real Windows and macOS machines (below).
+**Left from the 2.99.6 list:** LV7 part C, the log screen's Follow (brief 71 section 5, LG.21 to LG.33; the
+stream route is served since a3d7fbf0), and the runs on real Windows and macOS machines (below).
 
 **Rulings that bind the rest of the step**
 
@@ -495,42 +491,21 @@ Windows CI 51170694143 green on 32e5b8b7, macOS CI 51192866430 green on 6d61e602
 
 **What items 6 to 13a left open** (checked against the code on 2026-12-03)
 
-- `client-not-authorized` could say how to join `pai`. Not planned: `PAM_RHOST`, zeroing the password.
+- Not planned: `PAM_RHOST`, zeroing the password.
 - With step 9 (Windows): the bff's start error has no log file (reported only as an SCM start failure),
   instance services have no dependency on the manager, and `installer/msi-stop-processes.ps1` runs
   `pai control stop` with no `--instance`, which a node of several instances refuses, so it falls to its
   kill of pai (TEST-PLAN step 22 makes a server file by hand).
 - 9d (the restore at an instance's start): its first run on Windows, and the 240 s and 300 s from a first
   measured save of a real conversation (the user's GPU window).
-- Later: `Secure` and `__Host-` cookies with step 14's TLS; `GET /api/engines` with 13c.
+- Later: `Secure` and `__Host-` cookies with step 14's TLS.
 - The user or Windows: SI3's call site and SI4 (Windows only); `WRITE_TIMEOUT` from a first real save; the
   bff's account reading `config\`; the network logon right.
 - M5, the Hugging Face token: the real check needs the user's OAuth client id and one accepted gated
   repository; it also checks whether the old access token survives its refresh (the 2.99.3 leftover).
-  Watch: the `33 E2.9 ... no Connect button` pin was seen red once, focus on the h1 at HfConnect33 1120,
-  not reproduced.
 - IP7b: the real-machine check, one short sweep on the GPUs, needs the user's go-ahead.
-- Nits left by built slices, none rechecked: on a CRLF `instances.ini` the appended section is LF;
-  ReadAgain's `void onRead().finally` leaves a rejection unhandled if a read throws, and a read that ends
-  after a navigation focuses the new page's h1; U17d's stale entry key of a same-address arrival and the
-  cards' position kept; `onFolder` in ModelSource.tsx captures the first host and ArrowDown while loading
-  lacks `preventDefault`; the address host check accepts `a..b`, `999.1.1.1` and unbalanced IPv6 brackets;
-  the Ctrl+S hint says Ctrl on a Mac; `keep()` (collapsible cards) writes storage inside a setState updater
-  and `CARD_OF` ids are plain strings that could drift from `CARD_IDS`; the designer's D4, WebKit draws
-  every select 42 px (`height: var(--control-h)` in the global `select` rule); the GPU card at 1280 px
-  (Move down drops under Move up, the "Free memory as of" line and Auto/Even sit in the label column);
-  ServerForm.tsx's address refusal cases look dead and the address save maps no 409 `stale-revision` or
-  400 `address-malformed`; `fe/src/test/bff.ts` comments name routes IP4f removed; `model-profile-bad-value`
-  in `checks.rs` and `en_US.toml` may be dead, and `assignments_lint.rs` cuts a line at the first `//`; the
-  CP2 and CP3 nits (the both-sources 422 test accepts any `field`; a `port` beside `from` is validated then
-  ignored; the 422 key `instance-profile-bad-source` has no fe string; the copy choice stays checked if the
-  pool empties; StartFrom.tsx duplicates the model profile form's radios; the `from` refusal reads "There is
-  no server profile gone"); IP7e accepts `--host ""` and `server show` prints "-" on a refused read; IP7b's
-  leftover-marker warning names no file or entry; the M7 notes (saves render over a mixed tree while a
-  failed re-key's map is on disk; an enabled instance whose old unit is inactive at a boot is not started by
-  the re-key; user drop-ins of old units are not moved); the stale doc comments at `service.rs` ~8660 and
-  ~8878 and `devices.rs`:5 on the retired every-GPU memory rule; `windows/mod.rs`'s `build_config` name;
-  clippy on aarch64-apple-darwin reporting dead code in `common/components.rs` and `util.rs`.
+- The nits left by built slices were rechecked one by one on 2026-12-23: gone, or dropped as harmless; the one
+  real defect is the gateway's "shutdown" wording (step 13f, BL leftovers).
 
 **13c. Strata as the second engine** (user, 2026-11-17; open, after the manager's instance slices): the
 manager runs and configures a Strata instance beside the llama.cpp ones.
