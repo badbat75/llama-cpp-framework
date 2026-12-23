@@ -601,10 +601,11 @@ and the user's restart of the node.
 - Decided (user, 2026-12-23): for each path who would answer now, and how many requests each is serving at this moment. No list of
   recent requests.
 - Also (user, 2026-12-23): the traffic seen live as animated lines, a wave moving along the line while something is served, with its
-  direction, in or out, over a tree: clients, gateway, then the paths with their engines and models.
+  direction, in or out, over a tree: the clients as one, the gateway, then the paths with their engines and models.
 - For that design: "in" is a request on its way to the engine and its prompt being read, "out" the answer streaming back, so the gateway
   must tell the two apart; a poll every 5 s is too coarse for it (a stream of events, as the logs have, or a faster poll, against the cost
-  on the gateway); how a client is named (its API key's name, never its key; no address without asking the user); the same facts in words
+  on the gateway); the clients one single node, with no names, keys or
+  addresses (user, 2026-12-23: not that much detail on the client); the same facts in words
   beside the drawing, and still lines under `prefers-reduced-motion`; the animation costs nothing with the window hidden.
 - To design (architect, then designer): how the gateway knows which model answers which endpoint (an embedding or a rerank model answers
   only its own; which endpoints Strata answers), `/v1/models` answered by the gateway itself, the requests in flight counted per path
