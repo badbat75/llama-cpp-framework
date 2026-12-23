@@ -181,3 +181,4 @@ does not hold, stop and report rather than widening the scope or guessing a valu
 - `DynamicPort = true` draws the port at create or save only, not at start: a held port fails the start.
 - Stopping `private-ai-observer.service` leaves its socket active, so a client starts it again: check `is-active` after each run that needs it stopped.
 - `sudo -u <account> -g <group>` is refused on this node: read as a service account with `sudo setpriv --reuid .. --regid .. --groups ..`.
+- To try a patched libllama on one instance: a runtime drop-in (`/run/systemd/system/<unit>.d/`) with LD_LIBRARY_PATH to a root-owned copy; check the child's /proc maps (libggml* must stay in /usr/lib/private-ai). A restart loses the instance's cached conversations (SaveStateOnShutdown off): say so before asking for one.

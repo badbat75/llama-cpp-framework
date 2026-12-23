@@ -445,11 +445,12 @@ record: `git log`). Its open items were rechecked against the code on 2026-12-23
 Waiting for a start, a measurement or upstream:
 
 - **NemoChonk's graph reallocations** (user, 2026-12-23; 42725 log lines in two days): the patch is written, proven on CPU with a tiny
-  random model and reviewed, in `patches/llama.cpp/next/` because v1.2.0 has no `nemochonk`. The user approved the run on the real model on
-  2026-12-23, installing it only if nothing gets worse. Left: that run against the
-  unpatched build: no `sched_graph_realloc` line across 2048 tokens, with an image and with the draft; the same greedy
-  answers; decode, short-prompt prefill, splits per draft decode and VRAM. Then into this node's build, and out of `next/` at the first
-  release that has `nemochonk`.
+  random model and reviewed, in `patches/llama.cpp/next/` because v1.2.0 has no `nemochonk`. Run on the real model on 2026-12-23
+  and taken off again (the user: only if nothing gets worse): the same answers token by token (51 requests), 0 `sched_graph_realloc` lines
+  against 2014 a pass, prefill of a 98.8k prompt 1603 t/s against 1070-1096, but decode 4 to 7 % slower (long 65 t/s against 69.7; at 98.8k
+  59.7 against 61.4), VRAM up to 58 MiB less. Raw results: `~/.cache/private-ai/nemo-realloc/live-2026-12-23` on this machine. Left: which of
+  the patch's two parts costs the decode and which gives the prefill, a version that keeps the second alone, then a second live run (user's
+  go-ahead). Into this node's build only then, and out of `next/` at the first release that has `nemochonk`.
 - **At the next llama.cpp release, patch 0006 needs one context line refreshed** (`hparams.n_embd_out()` is `n_embd_nextn()` upstream, seen at
   b13550 on 2026-12-23): it was left out of this node's `+pai5+b13550` build for that (user), and is back, refreshed, in `+pai6+b13550`.
 - **At the next llama.cpp or Strata release, first the newest SDKs** (user, 2026-12-23; not in 2.99.8): seen that day CUDA 13.5.1 (here

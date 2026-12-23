@@ -224,3 +224,4 @@ the isolated e2e phases, `PAI_TEST_ISOLATED_BOUND_MS`) is in `crates/README.md` 
 - For per-query answers a `fakeBff` answer function can read `bff.calls.at(-1)!.path`, with no `fetch` wrapper.
 - A date-only axis end over UTC day steps is tested with the last step still filling.
 - Tests in `examples/x.rs` need `[[example]] test = true`, else `xtask test` skips them; the test file goes in `examples/x/`, or cargo builds it as another example.
+- An observer `Node` commits nothing while `node.now` is under `NOW`: set it to at least `NOW` before `minute()`.
