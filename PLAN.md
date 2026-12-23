@@ -776,8 +776,8 @@ carrying its own.
 
 S10 designed 2026-12-23 (ARCHITECTURE.md "Strata as the second engine", section (12)): upstream runs natively on Windows; the
 manager finds a machine-wide tree through `HKLM\Software\strata`, runs `strata_<id>` under its own virtual account and stops it by
-closing a pipe. Slices: S10a the real Terminal with its mock engine in CI, first, since it proves the stop; S10b install, paths,
-render; S10c service and folder rights; S10d launch, stop, logs; S10e a fake Strata instance end to end in CI. S10f, our MSI of
+closing a pipe. S10a done: the real Terminal of 0.2.38 with its mock engine started,
+stopped cleanly in 1.1 s on the closed pipe and started again on Windows (CI 51207602220). Slices left: S10b install, paths, render; S10c service and folder rights; S10d launch, stop, logs; S10e a fake Strata instance end to end in CI. S10f, our MSI of
 upstream's archives, waits for the user (with a Windows machine to run it on; which HIP card families); until then Windows has no
 supported way to install Strata.
 
