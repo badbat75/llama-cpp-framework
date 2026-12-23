@@ -1271,7 +1271,7 @@ fn concurrency_scenarios_read_the_entry_parallel_under_the_manager() {
     let mut c = FakeClient::new(&log, InstanceState::Inactive)
         .with_instance("default", "default", 8080)
         .with_file("models.ini", "[Qwen]\nmodel = /models/Qwen.gguf\n")
-        .with_profile_entry_keys("prof", "default", "Qwen", &[("parallel", "1")]);
+        .with_shadow("prof", "default", "22222222", "Qwen", &[("parallel", "1")]);
     c.instances[0].instance_profile = Some("prof".into());
     let scenarios =
         fake::scoped(fake::backend(c), || all_scenarios("Qwen")).expect("the scenarios of Qwen");
@@ -1279,6 +1279,30 @@ fn concurrency_scenarios_read_the_entry_parallel_under_the_manager() {
         scenarios,
         vec![crate::bench::Concurrency::Single],
         "the entry says one slot: no concurrent scenario"
+    );
+}
+
+/// Several Shadows of one model are not a refusal here: the scenarios are sized
+/// by the entry a run measures, the first one switched on (file order).
+#[test]
+fn concurrency_scenarios_of_several_shadows_read_the_measured_entry() {
+    use crate::server_control::fake::{self, FakeClient};
+    use pai_core::client::InstanceState;
+    let log = fake::log();
+    let mut c = FakeClient::new(&log, InstanceState::Inactive)
+        .with_instance("default", "default", 8080)
+        .with_file("models.ini", "[Qwen]\nmodel = /models/Qwen.gguf\n");
+    for (drawn, keys) in [
+        ("11111111", [("enabled", "false"), ("parallel", "4")]),
+        ("22222222", [("enabled", "true"), ("parallel", "1")]),
+        ("33333333", [("enabled", "true"), ("parallel", "4")]),
+    ] {
+        c = c.with_shadow("prof", "default", drawn, "Qwen", &keys);
+    }
+    c.instances[0].instance_profile = Some("prof".into());
+    assert_eq!(
+        fake::scoped(fake::backend(c), || all_scenarios("Qwen")),
+        Ok(vec![crate::bench::Concurrency::Single])
     );
 }
 
@@ -1299,7 +1323,7 @@ fn parallel_fake(
             "models.ini",
             "[Qwen]\nmodel = /models/Qwen.gguf\n[Other]\nmodel = /models/Other.gguf\n",
         )
-        .with_profile_entry_keys("prof", "default", "Qwen", keys);
+        .with_shadow("prof", "default", "22222222", "Qwen", keys);
     c.instances[0].instance_profile = Some("prof".into());
     c
 }

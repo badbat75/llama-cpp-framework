@@ -424,12 +424,8 @@ fn run(plan: &Plan, cancel: &Arc<AtomicBool>, emit: &impl Fn(Event)) -> Result<S
     let mut rec = Recorder::begin(&super::db::work_path(), as_pinned, &stamp)
         .map_err(|e| strings::fill("bench-db-unwritable", &[&e]))?;
 
-    // Once per run, so a sweep leg reads the entry it wrote. llama-bench runs
-    // without the entry, so the synthetic mode records none of it.
-    let measured = match plan.mode {
-        Mode::Live => measured(&chosen)?,
-        Mode::Synthetic => Vec::new(),
-    };
+    // Once per run, so a sweep leg reads the entry it wrote.
+    let measured = measured(&chosen)?;
     rec.set_entries(
         measured
             .iter()
@@ -502,7 +498,7 @@ fn run(plan: &Plan, cancel: &Arc<AtomicBool>, emit: &impl Fn(Event)) -> Result<S
 
     let outcome = match plan.mode {
         Mode::Live => run_live(&mut run, &cfg, &chosen, &measured, cancel, emit),
-        Mode::Synthetic => run_synthetic(&mut run, &cfg, &chosen, cancel, emit),
+        Mode::Synthetic => run_synthetic(&mut run, &cfg, &chosen, &measured, cancel, emit),
     };
 
     // Read back off the rows rather than assumed from the model profiles: a model profile that
@@ -798,6 +794,56 @@ impl Measured {
     }
 }
 
+/// The instance profile the measured instance runs; the inner error says why it
+/// runs none.
+pub(super) fn running_profile(
+    backend: &crate::server_control::Backend,
+) -> Result<Result<String, String>, String> {
+    let id = backend.instance_id();
+    let instance = backend
+        .instances()
+        .map_err(|e| e.text())?
+        .into_iter()
+        .find(|i| i.id == id);
+    Ok(match instance {
+        None => Err(strings::t("client-no-instance")),
+        Some(i) => i
+            .instance_profile
+            .ok_or_else(|| strings::t("client-no-instance-profile")),
+    })
+}
+
+/// The entries of the instance profile `profile`.
+pub(super) fn profile_entries(
+    backend: &crate::server_control::Backend,
+    profile: &str,
+) -> Result<Vec<instance_profiles::Entry>, String> {
+    // The revision is that profile's pool text.
+    let pool = backend
+        .instance_profile_detail(profile)
+        .map_err(|e| e.text())?
+        .revision;
+    Ok(instance_profiles::parse(&pool)
+        .into_iter()
+        .find(|p| p.id.eq_ignore_ascii_case(profile))
+        .map(|p| p.entries)
+        .unwrap_or_default())
+}
+
+/// The entry a run of the model profile `model` measures: the first Shadow of it
+/// switched on (file order).
+pub(super) fn measured_entry<'a>(
+    entries: &'a [instance_profiles::Entry],
+    model: &str,
+) -> Option<&'a instance_profiles::Entry> {
+    entries.iter().find(|e| {
+        e.enabled
+            && e.same_as
+                .as_deref()
+                .is_some_and(|s| s.eq_ignore_ascii_case(model))
+    })
+}
+
 /// [`Measured`] for each of `chosen`; no Shadow, and `Direct`, give the model
 /// profile's own name and no keys.
 fn measured(chosen: &[model_profiles::ModelProfile]) -> Result<Vec<Measured>, String> {
@@ -805,24 +851,8 @@ fn measured(chosen: &[model_profiles::ModelProfile]) -> Result<Vec<Measured>, St
     let mut entries = Vec::new();
     let mut models = String::new();
     if backend.kind() == crate::server_control::Kind::Manager {
-        let id = backend.instance_id();
-        let profile = backend
-            .instances()
-            .map_err(|e| e.text())?
-            .into_iter()
-            .find(|i| i.id == id)
-            .and_then(|i| i.instance_profile);
-        // The revision is that profile's pool text.
-        if let Some(profile) = profile {
-            let pool = backend
-                .instance_profile_detail(&profile)
-                .map_err(|e| e.text())?
-                .revision;
-            entries = instance_profiles::parse(&pool)
-                .into_iter()
-                .find(|p| p.id.eq_ignore_ascii_case(&profile))
-                .map(|p| p.entries)
-                .unwrap_or_default();
+        if let Ok(profile) = running_profile(backend)? {
+            entries = profile_entries(backend, &profile)?;
         }
         models = backend
             .read_config(crate::server_control::ConfigFile::Models)?
@@ -831,12 +861,7 @@ fn measured(chosen: &[model_profiles::ModelProfile]) -> Result<Vec<Measured>, St
     Ok(chosen
         .iter()
         .map(|model_profile| {
-            let entry = entries.iter().find(|e| {
-                e.enabled
-                    && e.same_as
-                        .as_deref()
-                        .is_some_and(|s| s.eq_ignore_ascii_case(&model_profile.id))
-            });
+            let entry = measured_entry(&entries, &model_profile.id);
             Measured {
                 name: model_profile.name.clone(),
                 served: entry
@@ -1145,6 +1170,7 @@ fn run_synthetic(
     run: &mut Run,
     cfg: &server_cfg::ServerConfig,
     chosen: &[model_profiles::ModelProfile],
+    measured: &[Measured],
     cancel: &Arc<AtomicBool>,
     emit: &impl Fn(Event),
 ) -> Result<(), String> {
@@ -1160,8 +1186,16 @@ fn run_synthetic(
     // Two invocations per model profile (prefill, then decode): see
     // `bench::synthetic_sweeps` for why they are not one.
     let sweeps = super::synthetic_sweeps(&plan);
-    for model_profile in chosen {
+    for (model_profile, measured) in chosen.iter().zip(measured) {
         run.begin_model_profile(model_profile, cfg);
+        // llama-bench reads no preset: it is handed the placement the engine runs.
+        let placed = model_profiles::ModelProfile {
+            name: model_profile.name.clone(),
+            ..model_profiles::ModelProfile::from_keys(
+                &model_profile.id,
+                &super::record::engine_preset(&model_profile.id, &measured.keys),
+            )
+        };
         for sweep in &sweeps {
             if cancelled(cancel) {
                 return Err("Cancelled.".into());
@@ -1170,7 +1204,7 @@ fn run_synthetic(
                 "llama-bench-sweep",
                 &[&model_profile.name, &sweep.name],
             )));
-            let argv = super::synthetic_argv(model_profile, cfg, &plan, sweep);
+            let argv = super::synthetic_argv(&placed, cfg, &plan, sweep);
             run.note(&format!(
                 "\n--- {} / {} ---\n{} {}",
                 model_profile.name,
@@ -1178,7 +1212,7 @@ fn run_synthetic(
                 exe.display(),
                 argv.join(" ")
             ));
-            run_one(run, &exe, &argv, cfg, model_profile, cancel, emit)?;
+            run_one(run, &exe, &argv, cfg, &placed, cancel, emit)?;
         }
     }
     Ok(())

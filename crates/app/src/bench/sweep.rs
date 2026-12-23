@@ -1226,17 +1226,26 @@ pub fn all_scenarios(model_profile: &str) -> Result<Vec<Concurrency>, String> {
     Ok(scenarios_for(n))
 }
 
-/// The `parallel` a model profile runs with: under the manager the entry
-/// `[<profile>/<model>]` of the instance profile the instance runs (a placement
-/// key, so models.ini does not carry it), on `Direct` models.ini. `None` = absent.
+/// The `parallel` a model profile runs with: under the manager that of the
+/// entry a run measures (`exec::measured_entry`; a placement key, so models.ini
+/// does not carry it), on `Direct` models.ini. `None` = absent.
 pub(super) fn parallel_of(
     model_profile: &model_profiles::ModelProfile,
 ) -> Result<Option<i32>, String> {
-    if matches!(server_control::backend(), server_control::Backend::Direct) {
+    let backend = server_control::backend();
+    if matches!(backend, server_control::Backend::Direct) {
         return Ok(model_profile.parallel);
     }
-    let (_, _, keys) = entry_of(&model_profile.id)?;
-    Ok(keys
+    let profile = super::exec::running_profile(backend)??;
+    let entries = super::exec::profile_entries(backend, &profile)?;
+    let entry = super::exec::measured_entry(&entries, &model_profile.id).ok_or_else(|| {
+        strings::fill(
+            "no-instance-profile-model",
+            &[&profile, &model_profile.name],
+        )
+    })?;
+    Ok(entry
+        .keys
         .iter()
         .find(|(k, _)| k == "parallel")
         .and_then(|(_, v)| ini::parse_int(v)))

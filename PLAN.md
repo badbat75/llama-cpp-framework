@@ -516,9 +516,8 @@ manager runs and configures a Strata instance beside the llama.cpp ones.
   https://github.com/Niko1221/Strata/issues/7242#issuecomment-7970888993 (reported with the user's go-ahead) and rerun the test script
   in `~/.cache/private-ai/strata-0.2.38-hang-20261222` without the variable. Seen, not explained, in exact mode only: about 3.5 s
   before the first token on some requests that switch between a long conversation and another.
-- `pai bench` leftovers (2026-12-23): the synthetic mode builds llama-bench's arguments from the model profile alone, though the
-  placement keys live in the instance profile's entry (`bench.rs` ~650); concurrency's `parallel` comes from `sweep::parallel_of`, a second
-  rule for picking the entry beside `exec.rs` `measured`; the `[*]` keys of models.ini reach the engine and are not recorded.
+- `pai bench` leftovers (2026-12-23, minor): the `[*]` keys of models.ini reach the engine and are not recorded; a sweep over an entry
+  key of a model whose only configuration is switched off writes the key and measures without it: refuse it.
 - macOS: pai-manager's test build does not compile (2026-12-22: `ask_raw` missing at `crates/manager/src/tests/pipe_client.rs`,
   maybe more behind it) and a few items are unused there (`f32_decimal` in pai-app, six in `xtask/src/common/`); the CI builds
   no tests, so nothing goes red.

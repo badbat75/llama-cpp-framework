@@ -802,7 +802,7 @@ impl ModelProfile {
         }
     }
 
-    fn from_keys(id: &str, k: &std::collections::BTreeMap<String, String>) -> Self {
+    pub(crate) fn from_keys(id: &str, k: &std::collections::BTreeMap<String, String>) -> Self {
         let get = |key: &str| k.get(key).cloned().unwrap_or_default();
         // The plain flags and `load-on-startup` read as llama-server reads them (`flags`).
         let flag = |key: &str| k.get(key).map(|v| flags::flag_on(v));

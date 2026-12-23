@@ -45,6 +45,17 @@ pub struct Recorder {
     entries: Vec<(String, Vec<(String, String)>)>,
 }
 
+/// The engine's preset of the model profile `id`: its section, the measured
+/// instance's entry winning.
+pub(super) fn engine_preset(
+    id: &str,
+    entry: &[(String, String)],
+) -> std::collections::BTreeMap<String, String> {
+    let mut preset = server_control::read_section(ConfigFile::Models, id);
+    preset.extend(entry.iter().cloned());
+    preset
+}
+
 /// The run being measured, held in memory until it is committed or dropped.
 struct Pending {
     model_profile: String,
@@ -117,11 +128,8 @@ impl Recorder {
         } else {
             devices.to_vec()
         };
-        // The engine's preset: the model profile's section, the measured
-        // instance's entry winning.
-        let mut preset = server_control::read_section(ConfigFile::Models, &model_profile.id);
         let entry = self.entries.iter().find(|(n, _)| *n == model_profile.name);
-        preset.extend(entry.into_iter().flat_map(|(_, keys)| keys.clone()));
+        let mut preset = engine_preset(&model_profile.id, entry.map_or(&[], |(_, k)| k));
         preset.retain(|k, _| !pai_core::profile_ids::is_name_key(k));
         self.current = Some(Pending {
             model_profile: model_profile.name.clone(),

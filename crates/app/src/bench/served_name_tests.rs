@@ -90,8 +90,18 @@ fn backend(port: u16, shadows: &[Shadow]) -> crate::server_control::Backend {
 
 /// `backend`, with `more` lines in the model profile's section.
 fn backend_with(port: u16, more: &str, shadows: &[Shadow]) -> crate::server_control::Backend {
+    backend_in(InstanceState::Active, port, more, shadows)
+}
+
+/// `backend_with`, the instances in `state`.
+fn backend_in(
+    state: InstanceState,
+    port: u16,
+    more: &str,
+    shadows: &[Shadow],
+) -> crate::server_control::Backend {
     let log = fake::log();
-    let mut c = FakeClient::new(&log, InstanceState::Active)
+    let mut c = FakeClient::new(&log, state)
         .with_instance("a", "default", port)
         .with_file(
             "models.ini",
@@ -405,4 +415,241 @@ pub(crate) fn the_entrys_device_is_the_runs_gpu_phase() {
         )
     });
     assert_eq!(gpus.keys().collect::<Vec<_>>(), ["ROCm1"]);
+}
+
+// ── Several Shadows: a concurrent run is sized by the measured entry ─────
+
+/// The slots of a concurrent run are the `parallel` of the entry it measures,
+/// the first Shadow switched on; other Shadows of the model do not refuse it.
+pub(crate) fn several_shadows_size_the_run_by_the_measured_entry_phase() {
+    let (ran, seen) = measure(
+        &[
+            ("pb", "11111111", &[("enabled", "false"), ("parallel", "1")]),
+            (
+                "pb",
+                "22222222",
+                &[("display-name", "First"), ("parallel", "2")],
+            ),
+            (
+                "pb",
+                "33333333",
+                &[("display-name", "Second"), ("parallel", "4")],
+            ),
+        ],
+        8,
+        Plan {
+            concurrency: Concurrency::PrefillDecode,
+            ..one_turn()
+        },
+    );
+    ran.expect("the run succeeds");
+    // Warm-up, the priming of one slot, two slots.
+    assert_eq!(asked(&seen), ["First"; 4]);
+}
+
+// ── The synthetic mode measures the entry's placement ────────────────────
+// Bug (2026-12-23): llama-bench's arguments and its device names came from the
+// model profile's section alone.
+
+/// The model profile's own section: keys the entry overrides, and two
+/// (`n-gpu-layers`, `temp`) it does not hold.
+#[cfg(unix)]
+const SECTION: &str = "device = CUDA0\nubatch-size = 128\nn-gpu-layers = 99\ntemp = 0.5\n";
+
+/// Run `body` in a hard link of this test binary, beside a stand-in
+/// `llama-bench` that writes its first command line to the file `body` is given,
+/// one argument a line. The inner run's output is kept from the outer one, whose
+/// `isolated` counts exactly one passing test.
+#[cfg(unix)]
+fn beside_llama_bench(name: &str, body: fn(&std::path::Path)) {
+    use std::os::unix::fs::PermissionsExt;
+    let exe = std::env::current_exe().expect("exe");
+    if std::env::var_os("PAI_TEST_BESIDE_BENCH").is_some() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        crate::paths::redirect_for_tests(dir.path());
+        return body(&exe.with_file_name("argv"));
+    }
+    let dir = tempfile::tempdir_in(exe.parent().unwrap()).expect("bin dir");
+    let copy = dir.path().join("pai-app-test");
+    std::fs::hard_link(&exe, &copy).expect("link");
+    let bench = dir.path().join("llama-bench");
+    std::fs::write(
+        &bench,
+        "#!/bin/sh\n\
+         f=\"$(dirname \"$0\")/argv\"\n\
+         [ -e \"$f\" ] || printf '%s\\n' \"$@\" > \"$f\"\n\
+         echo '{\"avg_ts\":1.0,\"n_prompt\":512,\"n_gen\":0}'\n",
+    )
+    .expect("stand-in");
+    std::fs::set_permissions(&bench, std::fs::Permissions::from_mode(0o755)).expect("mode");
+    let out = std::process::Command::new(copy)
+        .args(["--exact", name, "--nocapture"])
+        .env("PAI_TEST_BESIDE_BENCH", "1")
+        .output()
+        .expect("spawn");
+    let (stdout, stderr) = (
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr),
+    );
+    assert!(
+        out.status.success() && stdout.contains("1 passed"),
+        "the phase beside llama-bench failed:\n{stdout}\n{stderr}"
+    );
+}
+
+/// Instance `b`, stopped, with a Shadow switched off before the one the engine
+/// serves and another after it; instance `a` holds its own.
+#[cfg(unix)]
+fn stopped_with_an_entry() -> crate::server_control::Backend {
+    backend_in(
+        InstanceState::Inactive,
+        1,
+        SECTION,
+        &[
+            ("pa", "11111111", &[("device", "CUDA5")]),
+            (
+                "pb",
+                "22222222",
+                &[("enabled", "false"), ("device", "CUDA7")],
+            ),
+            (
+                "pb",
+                "33333333",
+                &[
+                    ("display-name", "Nano-B"),
+                    ("enabled", "true"),
+                    ("device", "ROCm0,ROCm1"),
+                    ("tensor-split", "3,1"),
+                    ("split-mode", "layer"),
+                    ("override-tensor", "a=CPU,b=ROCm0"),
+                    ("n-cpu-moe", "4"),
+                    ("cache-type-k", "f16"),
+                    ("cache-type-v", "q8_0"),
+                    ("batch-size", "1024"),
+                    ("ubatch-size", "512"),
+                    ("load-mode", "mmap"),
+                    // No llama-bench flag.
+                    ("ctx-size", "8192"),
+                    ("parallel", "2"),
+                ],
+            ),
+            ("pb", "44444444", &[("device", "CUDA6")]),
+        ],
+    )
+}
+
+/// A synthetic run of the model profile under `campaign`.
+#[cfg(unix)]
+fn synthetic(campaign: &str) -> Plan {
+    let plan = Plan {
+        mode: crate::bench::Mode::Synthetic,
+        model_profiles: vec![PROFILE.into()],
+        reps: 1,
+        prompt_file: None,
+        campaign: Some(crate::bench::record::Campaign {
+            name: campaign.into(),
+            question: campaign.into(),
+            label: None,
+        }),
+        ..Plan::default()
+    };
+    super::run(&plan, &Arc::new(AtomicBool::new(false)), &|_| {}).expect("the run succeeds");
+    plan
+}
+
+/// The arguments before the sweep's own, of the command line in `argv`, which is
+/// removed for the next run.
+#[cfg(unix)]
+fn model_args(argv: &std::path::Path, plan: &Plan) -> Vec<String> {
+    let line = std::fs::read_to_string(argv).expect("llama-bench ran");
+    std::fs::remove_file(argv).expect("remove");
+    let first = crate::bench::synthetic_sweeps(plan)[0].args[0].clone();
+    line.lines()
+        .take_while(|a| *a != first)
+        .map(str::to_string)
+        .collect()
+}
+
+/// llama-bench's command line holds the measured entry's placement, the entry
+/// winning over the model profile.
+#[cfg(unix)]
+pub(crate) fn synthetic_argv_takes_the_entrys_placement(name: &str) {
+    beside_llama_bench(name, |argv| {
+        let plan = fake::scoped(stopped_with_an_entry(), || synthetic("argv"));
+        assert_eq!(
+            model_args(argv, &plan).join(" "),
+            "-m /models/Big.gguf -dev ROCm0/ROCm1 -ts 3/1 -sm layer -ot a=CPU;b=ROCm0 \
+             -ngl 99 -ncmoe 4 -ctk f16 -ctv q8_0 -b 1024 -ub 512 -lm mmap"
+        );
+    });
+}
+
+/// A synthetic run records what a live one does: the entry's keys in scope
+/// `preset`, and the cards of the entry's `device`.
+#[cfg(unix)]
+pub(crate) fn synthetic_run_records_the_entry(name: &str) {
+    beside_llama_bench(name, |_| {
+        let (preset, gpus) = fake::scoped(stopped_with_an_entry(), || {
+            synthetic("record");
+            let conn = crate::bench::db::open(&crate::bench::db::work_path()).expect("bench.db");
+            let read = |sql: &str| -> std::collections::BTreeMap<String, String> {
+                conn.prepare(sql)
+                    .expect("query")
+                    .query_map(["record"], |row| Ok((row.get(0)?, row.get(1)?)))
+                    .expect("rows")
+                    .map(|r| r.expect("row"))
+                    .collect()
+            };
+            (
+                read(PRESET),
+                read(
+                    "SELECT g.device, g.gpu FROM run_gpu g JOIN run r ON r.id = g.run_id \
+                     JOIN campaign c ON c.id = r.campaign_id WHERE c.name = ?1",
+                ),
+            )
+        });
+        let expected: std::collections::BTreeMap<String, String> = [
+            ("model", "Big.gguf"),
+            ("temp", "0.5"),
+            ("n-gpu-layers", "99"),
+            ("device", "ROCm0,ROCm1"),
+            ("tensor-split", "3,1"),
+            ("split-mode", "layer"),
+            ("override-tensor", "a=CPU,b=ROCm0"),
+            ("n-cpu-moe", "4"),
+            ("cache-type-k", "f16"),
+            ("cache-type-v", "q8_0"),
+            ("batch-size", "1024"),
+            ("ubatch-size", "512"),
+            ("load-mode", "mmap"),
+            ("ctx-size", "8192"),
+            ("parallel", "2"),
+        ]
+        .iter()
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect();
+        assert_eq!(preset, expected);
+        assert_eq!(gpus.keys().collect::<Vec<_>>(), ["ROCm0", "ROCm1"]);
+    });
+}
+
+/// With no entry switched on, llama-bench gets the model profile's section, as
+/// before.
+#[cfg(unix)]
+pub(crate) fn synthetic_argv_without_an_entry_is_the_sections(name: &str) {
+    beside_llama_bench(name, |argv| {
+        let today = "-m /models/Big.gguf -dev CUDA0 -ngl 99 -ub 128";
+        let off = backend_in(
+            InstanceState::Inactive,
+            1,
+            SECTION,
+            &[(
+                "pb",
+                "22222222",
+                &[("enabled", "false"), ("device", "CUDA7")],
+            )],
+        );
+        let plan = fake::scoped(off, || synthetic("off"));
+        assert_eq!(model_args(argv, &plan).join(" "), today, "no entry on");
+    });
 }

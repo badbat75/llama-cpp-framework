@@ -343,3 +343,38 @@ fn run_gpus_follow_the_entrys_device() {
         crate::bench::exec::served_name_tests::the_entrys_device_is_the_runs_gpu_phase,
     );
 }
+
+#[test]
+fn concurrent_run_of_several_shadows_is_sized_by_the_measured_entry() {
+    isolated(
+        "tests::concurrent_run_of_several_shadows_is_sized_by_the_measured_entry",
+        crate::bench::exec::served_name_tests::several_shadows_size_the_run_by_the_measured_entry_phase,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn synthetic_bench_args_take_the_entrys_placement() {
+    let name = "tests::synthetic_bench_args_take_the_entrys_placement";
+    isolated(name, || {
+        crate::bench::exec::served_name_tests::synthetic_argv_takes_the_entrys_placement(name)
+    });
+}
+
+#[cfg(unix)]
+#[test]
+fn synthetic_run_records_the_measured_entry() {
+    let name = "tests::synthetic_run_records_the_measured_entry";
+    isolated(name, || {
+        crate::bench::exec::served_name_tests::synthetic_run_records_the_entry(name)
+    });
+}
+
+#[cfg(unix)]
+#[test]
+fn synthetic_bench_args_without_an_entry_are_the_sections() {
+    let name = "tests::synthetic_bench_args_without_an_entry_are_the_sections";
+    isolated(name, || {
+        crate::bench::exec::served_name_tests::synthetic_argv_without_an_entry_is_the_sections(name)
+    });
+}

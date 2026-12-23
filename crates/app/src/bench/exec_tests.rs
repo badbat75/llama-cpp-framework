@@ -82,7 +82,7 @@ fn concurrency_refusal_names_the_setting_it_read() {
     let mut c = FakeClient::new(&log, InstanceState::Inactive)
         .with_instance("default", "default", 8080)
         .with_file("models.ini", "[Qwen]\nmodel = /models/Qwen.gguf\n")
-        .with_profile_entry_keys("prof", "default", "Qwen", &[("parallel", "1")]);
+        .with_shadow("prof", "default", "22222222", "Qwen", &[("parallel", "1")]);
     c.instances[0].instance_profile = Some("prof".into());
     let profile = crate::model_profiles::ModelProfile {
         id: "Qwen".into(),
