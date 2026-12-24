@@ -6054,7 +6054,8 @@ main:has(> .logs-bar) > button {
   margin-top: var(--space-4);
 }
 
-.speed-list + p {
+.speed-list + p,
+.speed + p {
   margin-top: var(--space-2);
 }
 

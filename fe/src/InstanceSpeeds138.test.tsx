@@ -255,6 +255,11 @@ test('138 design review: with no time yet the live row holds its place, an empty
   )
   expect(declOf(rule?.body ?? '', 'flex')).toBe('0 0 11rem')
   expect(declOf(rule?.body ?? '', 'height')).toBe('1lh')
+  // The waiting block is no list: the note keeps its room under it too.
+  const under = sheet.find(
+    (r) => !r.inAt && /^\.speed-list \+ p,\s*\.speed \+ p$/.test(r.selector),
+  )
+  expect(declOf(under?.body ?? '', 'margin-top')).toBe('var(--space-2)')
 })
 
 test('138 SP138.19: Off then On while a read is open starts no second read, and its answer is drawn', async () => {
