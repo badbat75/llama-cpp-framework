@@ -296,7 +296,7 @@ RUNPATH described below.
 | `private-ai-framework-bff` | `pai-bff` (the web service), `private-ai-bff.service` and the sysusers entry of its user; a first install writes `/etc/private-ai/bff.ini` with `127.0.0.1:23601` (a removal keeps it, `dpkg --purge` removes it, the `.rpm` keeps it on erase) | `<framework>` | not measured |
 | `private-ai-framework-gateway` | `pai-gateway` (`/usr/libexec/private-ai/`), `private-ai-gateway.service`, the sysusers.d entry of its user `private-ai-gateway`, and the conffile `/etc/private-ai/gateway.ini` (`Listen`, `Source`); requires no other framework package | `<framework>` | not measured |
 | `private-ai-framework-core` | `pai-manager`, `private-ai-manager.service`, the D-Bus and polkit policies, the polkit rule, the sysusers entry for `private-ai`, `pai` and `pai-automation`, the observer's `private-ai-observer.socket`, `private-ai-observer.service` and sysusers entry `private-ai-observer.conf`, the tmpfiles.d entry `private-ai.conf` (the home and the models folder), the PAM service `/etc/pam.d/private-ai`, `cli.toml`, the manager's maintainer scripts | `<framework>` | not measured |
-| `llama.cpp` | llama.cpp's executables and libraries, the ggml backends (`libggml-hip.so`, `libggml-cuda.so`, `libggml-vulkan.so`), libomp, a folder link into each GPU runtime, the version files, the instance unit `llama.cpp@.service`, the static `llama.cpp.target` with the `multi-user.target.wants` link that pulls it in, and the scripts that stop and restart the instances; nothing else of the framework | `1:<release>+pai<N>`, `1:1.2.0+pai6` | 286 / 367 MiB |
+| `llama.cpp` | llama.cpp's executables and libraries, the ggml backends (`libggml-hip.so`, `libggml-cuda.so`, `libggml-vulkan.so`), libomp, a folder link into each GPU runtime, the version files, the instance unit `llama.cpp@.service`, the static `llama.cpp.target` with the `multi-user.target.wants` link that pulls it in, and the scripts that stop and restart the instances; nothing else of the framework | `1:<release>+pai<N>`, `1:1.2.0+pai7` | 286 / 367 MiB |
 | `private-ai-rocm-<dist>` | The ROCm libraries with RCCL, the kernel stores, and the `hiprtc` pair only Strata loads | `<n>`, `1` | 851 / 940 MiB |
 | `private-ai-cuda-<dist>` | The CUDA libraries and NCCL | `<n>+nccl.<nccl>`, `1+nccl.2.32.6` | 579 / 590 MiB |
 | `private-ai-vulkan-<dist>` | The Vulkan loader | `<n>`, `1` | 2 / 2 MiB |
@@ -798,7 +798,7 @@ it, take ROCm's libraries from the same folder; NemoChonk wrote 72.28 tokens per
 morning on 2.99.8's packages (the same request, one run at a time, not in bench.db). CUDA cannot be tried on this node (no NVIDIA card). The `.rpm` files have not been installed.
 
 **Going back to 2.99.8** is one command with that release's engine, its three runtime packages and its
-framework, with no request in flight. 2.99.9's `core` needs an engine at `+pai6`, so the framework goes back
+framework, with no request in flight. 2.99.9's `core` needs an engine at `+pai6` (`+pai7` when built since 2026-12-24), so the framework goes back
 too. Add the `private-ai-rocm` file if that package is no longer installed.
 
 ```sh

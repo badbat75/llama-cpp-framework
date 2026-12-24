@@ -164,45 +164,29 @@ under `load_all_data`.
 
 ## `next/0009-nemochonk-graph-realloc`
 
-sha256 `ab69cdb950d4f6007feb75d0b31656473792bf96ec2fd01378bb66b1ceffbf27`. Our patch, not published. Applies
-after `0008` on `b13550`. **It does not apply to `v1.2.0`**, which has no `src/models/nemochonk.cpp`, and a build
-stops on a patch that does not apply: so it waits in `next/`, which the build does not read, and moves up here at
-the first bundled release that has `nemochonk`. `0006` needs `git apply -C1` on `b13550`.
+sha256 `87f881acf902841529db640963873c23abef56c69e60d0f2f209ae776af8c781`. Our patch, not published (called
+variant C2 in the measurements). Applies after `0008` on `b13550`. **It does not apply to `v1.2.0`**, which has no
+`src/models/nemochonk.cpp`, and a build stops on a patch that does not apply: so it waits in `next/`, which the build
+does not read, and moves up here at the first bundled release that has `nemochonk`. `0006` needs `git apply -C1` on
+`b13550`.
 
 **What it does.** A graph with another node count than the planned one replaces the reserved plan with one
-sized for the current ubatch, and each later growth plans again. Two things changed the count:
+sized for the current ubatch, and each later growth plans again. The patch keeps one topology:
 
 - `build_indexer_mask` built no mask up to `indexer.top_k` cells. It now always builds it, keeping
-  `min(top_k, cells)` of them.
+  `min(top_k, cells)` of them, and selects the plain mask up to `indexer.top_k` cells (2048 on this model), so the
+  indexer is not computed there.
+- A `ggml_get_rows` after the attention, never computed, reads the attention mask, so that each GPU's copy of it is
+  kept until then.
 - The MTP draft took its state from the target's device rows (catch-up decodes) or from the host (draft
   decodes), one node apart. It now builds both and selects one, and does the same for the token or embedding
   input. In `llama-graph.cpp` only `nemochonk` asks for this; other architectures build what they built.
 
-**Measured** (CPU only, a tiny random model with the real layer layout, `draft-mtp` with 2 drafts, partial
-rejections, ubatches of 1 to 512, embedding inputs, a context crossing 2048 cells; the device rows enabled by
-a test-only change, the CPU having no events). After the reserves, re-plans in both contexts: hundreds without
-the patch, 0 with it. Target logits and draft tokens with their probabilities: bit-identical.
-
 **Measured on the real model** (2026-12-23: NemoChonk-Nano-95B-A7B with its MTP draft on llama.cpp `b13550`,
-two R9700, only `libllama` replaced; two passes without the patch and two with it; not a bench.db campaign):
-
-| | Without | With |
-| --- | --- | --- |
-| Answers to the 51 requests, token by token (images: text) | | the same |
-| `sched_graph_realloc` lines a pass | 2014 | 0 |
-| Prefill, 98.8k-token prompt (t/s) | 1070-1096 | 1603 |
-| Decode, long answers (t/s) | 69.5-69.8 | 65.0-65.3 |
-| Decode, short answers (t/s) | 86.5-87.9 | 82.2-82.5 |
-| Decode after the 98.8k prompt (t/s) | 61.4 | 59.7-59.8 |
-| Decode, image requests (t/s) | 95.8-95.9 | 89.5-90.0 |
-| VRAM used at the end, second card (MiB; the first unchanged) | 31374-31433 | 31316-31345 |
-
-**Variant C2, not this file** (same day, model and terms; two passes a build, raw results outside the repo).
-It always builds the indexer's mask but does not compute the indexer up to 2048 cells, and a never computed
-`ggml_get_rows` keeps each GPU's mask copy alive. Against the installed build: the same tokens and draft counts
-on 57 of 57 requests, 0 re-plans against 2064 a pass, no new warning, free VRAM within 7 MiB. Prefill at 98.8k
-tokens 1590-1610 t/s against 1070-1098, first token after 61-62 s against 90-92. Decode slower, outside the
-spread (t/s):
+two R9700, only `libllama` replaced; two passes a build, raw results outside the repo; not a bench.db campaign).
+Against the installed build without the patch: the same tokens and draft counts on 57 of 57 requests, 0 re-plans
+against 2064 a pass, no new warning, free VRAM within 7 MiB. Prefill at 98.8k tokens 1590-1610 t/s against
+1070-1098, first token after 61-62 s against 90-92. Decode slower, outside the spread (t/s):
 
 | Decode | Installed | C2 |
 | --- | --- | --- |
@@ -213,12 +197,14 @@ spread (t/s):
 | Image requests | 94.3-95.7 | 91.4-91.5 |
 | At 98.8k, then follow-ups | 61.3, 69.2-70.1 | 59.6, 68.5-68.7 |
 
-An earlier variant C was wrong on GPUs (it freed the mask's copy before its last reader): do not use it.
+An earlier variant, which computed the indexer below 2048 cells too, also removed the re-plans and also lost
+decode speed. An earlier variant C was wrong on GPUs (it freed the mask's copy before its last reader): do not
+use it.
 
-**Not in use.** Decode was slower both times: this file was taken off the node again, and C2 was not installed
-(the rule: only if nothing gets worse).
+**In use** on this node's `b13550` build from `+pai7` (user, 2026-12-24: the prefill gain is worth the decode
+loss).
 
-**Not known.** Why decode is slower, and which of this file's two changes costs it and which gives the prefill.
+**Not known.** Why decode is slower, and which of the file's changes costs it and which gives the prefill.
 
 **Confirming it is live.** After the load, requests from an empty context past 2048 tokens log no
 `sched_graph_realloc` line. That line is silent when the backend assignments changed, so also compare the splits.

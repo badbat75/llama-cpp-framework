@@ -233,11 +233,11 @@ fn packages_carry_the_project_or_the_engine_name() {
 /// not a version the framework ever ships.
 #[test]
 fn the_engine_version_carries_the_epoch_and_the_build_revision() {
-    assert_eq!(LLAMA_CPP_REVISION, 6);
-    assert_eq!(llama_cpp_version("v1.0.0", None), "1:1.0.0+pai6");
-    assert_eq!(llama_cpp_version("v1.2.10", None), "1:1.2.10+pai6");
-    assert_eq!(llama_cpp_min("v1.0.0"), "1:1.0.0+pai6");
-    assert_eq!(llama_cpp_min("v1.2.10"), "1:1.2.10+pai6");
+    assert_eq!(LLAMA_CPP_REVISION, 7);
+    assert_eq!(llama_cpp_version("v1.0.0", None), "1:1.0.0+pai7");
+    assert_eq!(llama_cpp_version("v1.2.10", None), "1:1.2.10+pai7");
+    assert_eq!(llama_cpp_min("v1.0.0"), "1:1.0.0+pai7");
+    assert_eq!(llama_cpp_min("v1.2.10"), "1:1.2.10+pai7");
 }
 
 /// A clone built from a build-number ref (HEAD at a `bNNNN` tag, e.g.
@@ -248,14 +248,14 @@ fn the_engine_version_carries_the_epoch_and_the_build_revision() {
 /// pinned here so that rule does not change silently.
 #[test]
 fn the_engine_version_carries_a_build_tag_ref() {
-    assert_eq!(llama_cpp_version("v1.2.0", None), "1:1.2.0+pai6");
+    assert_eq!(llama_cpp_version("v1.2.0", None), "1:1.2.0+pai7");
     assert_eq!(
         llama_cpp_version("v1.2.0", Some("b13550")),
-        "1:1.2.0+pai6+b13550"
+        "1:1.2.0+pai7+b13550"
     );
     assert_eq!(
         llama_cpp_min("v1.2.0"),
-        "1:1.2.0+pai6",
+        "1:1.2.0+pai7",
         "the minimum never carries the ref"
     );
 }
@@ -291,18 +291,18 @@ fn the_hf_oauth_token_patch_is_checked_in_and_listed() {
 /// The minimum ranks as the package managers rank versions (the epoch
 /// first, then the release and the build revision, the order
 /// `util::version_gt` gives, the one `install.rs` compares installed
-/// packages with): a framework built against `+pai6` refuses the engine
+/// packages with): a framework built against `+pai7` refuses the engine
 /// of an earlier build revision of the same release (the fixture
-/// `+pai5`, the revision just below ours), takes its own,
+/// `+pai6`, the revision just below ours), takes its own,
 /// and takes a later release at its own revision.
 #[test]
 fn a_framework_refuses_the_engine_of_an_earlier_build_revision() {
     let min = llama_cpp_min("v1.0.0");
-    assert_eq!(min, "1:1.0.0+pai6");
+    assert_eq!(min, "1:1.0.0+pai7");
     // `>= min` is satisfied by `v` when `min` is not newer than `v`.
     let satisfies = |v: &str| !crate::common::util::version_gt(&min, v);
     assert!(
-        !satisfies("1:1.0.0+pai5"),
+        !satisfies("1:1.0.0+pai6"),
         "the engine of an earlier build revision must not satisfy the minimum"
     );
     assert!(
@@ -310,11 +310,11 @@ fn a_framework_refuses_the_engine_of_an_earlier_build_revision() {
         "the bare release, which carries no build revision, must not satisfy it"
     );
     assert!(
-        satisfies("1:1.0.0+pai6"),
+        satisfies("1:1.0.0+pai7"),
         "the engine this framework was built with satisfies it"
     );
     assert!(
-        satisfies("1:1.0.1+pai6"),
+        satisfies("1:1.0.1+pai7"),
         "a later release at this revision satisfies it"
     );
 }

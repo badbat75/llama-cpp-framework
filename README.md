@@ -142,7 +142,7 @@ The packages (about 1.7 GiB in all, 4.7 GiB installed) are self-contained, so th
 | `private-ai-framework-bff` | `pai-bff`, the web service, its systemd unit and its user (requires `core` at the same version) | framework |
 | `private-ai-framework-gateway` | `pai-gateway`, the OpenAI-compatible gateway, its systemd unit (shipped disabled) and its user (requires no other framework package) | framework |
 | `private-ai-framework-core` | `pai-manager`, its systemd unit, the log observer's socket, unit and user, the D-Bus and polkit policies and rule, the service user, the empty groups `pai` and `pai-automation`, the PAM service of the web sign-in and the text every program prints (requires `llama.cpp` at least) | framework |
-| `llama.cpp` | The engine: llama.cpp's programs and libraries, the ggml backends included, and its instance unit `llama.cpp@.service` (it runs only with the framework's `pai-manager` installed), with the static `llama.cpp.target` every instance is ordered before | `1:<release>+pai<N>`, `1:1.2.0+pai6` |
+| `llama.cpp` | The engine: llama.cpp's programs and libraries, the ggml backends included, and its instance unit `llama.cpp@.service` (it runs only with the framework's `pai-manager` installed), with the static `llama.cpp.target` every instance is ordered before | `1:<release>+pai<N>`, `1:1.2.0+pai7` |
 | `private-ai-rocm-<sdkVersion>` | The ROCm runtime libraries and kernel files, shared by llama.cpp and Strata | A counter |
 | `private-ai-cuda-<sdkVersion>` | The CUDA and NCCL runtime libraries | A counter, with NCCL's version |
 | `private-ai-vulkan-<sdkVersion>` | The Vulkan loader | A counter |

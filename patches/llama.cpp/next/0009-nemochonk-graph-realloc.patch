@@ -1,13 +1,13 @@
-Subject: [PATCH] llama : fix NemoChonk graph reallocations, target and MTP draft
+Subject: [PATCH] llama : fix NemoChonk graph reallocations, indexer computed only past top_k (candidate)
 
-The indexer mask is built below top_k too, and the MTP draft builds both of its
-inputs (token or embedding, host state or device rows) and selects one.
+As 0009, but up to top_k cells the indexer is built and not computed: the graph
+keeps one topology and decode does the same work as without the patch.
 
 ---
 diff --git a/src/llama-graph.cpp b/src/llama-graph.cpp
 --- a/src/llama-graph.cpp
 +++ b/src/llama-graph.cpp
-@@ -222,7 +222,7 @@ void llm_graph_input_embd_h::set_input(c
+@@ -222,7 +222,7 @@
          ubatch->set_input_embd(embd);
      }
  
@@ -16,7 +16,7 @@ diff --git a/src/llama-graph.cpp b/src/llama-graph.cpp
          GGML_ASSERT(ubatch->data && ubatch->data->embd_state_row.size() == (size_t) n_tokens);
          ggml_backend_tensor_set(h_rows, ubatch->data->embd_state_row.data(), 0, n_tokens*ggml_element_size(h_rows));
          return;
-@@ -231,7 +231,8 @@ void llm_graph_input_embd_h::set_input(c
+@@ -231,7 +231,8 @@
      GGML_ASSERT(ubatch->embd_state && "this graph requires a state embedding, see llama_batch_ext_set_embd_state()");
      GGML_ASSERT(n_embd_state == h->ne[0]);
  
@@ -26,7 +26,7 @@ diff --git a/src/llama-graph.cpp b/src/llama-graph.cpp
  }
  
  bool llm_graph_input_embd_h::can_reuse(const llm_graph_params & params) {
-@@ -242,7 +243,7 @@ bool llm_graph_input_embd_h::can_reuse(c
+@@ -242,7 +243,7 @@
      res &= (!params.ubatch.embd_state) || (h      && h->ne[1]      == params.ubatch.n_tokens);
  
      const bool has_rows = params.ubatch.data && !params.ubatch.data->embd_state_row.empty();
@@ -35,7 +35,7 @@ diff --git a/src/llama-graph.cpp b/src/llama-graph.cpp
      res &= !has_rows || h_rows->ne[0] == params.ubatch.n_tokens;
  
      return res;
-@@ -3082,22 +3083,39 @@ ggml_tensor * llm_graph_context::build_i
+@@ -3082,22 +3083,39 @@
      return cur;
  }
  
@@ -82,7 +82,7 @@ diff --git a/src/llama-graph.cpp b/src/llama-graph.cpp
 diff --git a/src/llama-graph.h b/src/llama-graph.h
 --- a/src/llama-graph.h
 +++ b/src/llama-graph.h
-@@ -168,6 +168,8 @@ public:
+@@ -168,6 +168,8 @@
      ggml_tensor * embd   = nullptr; // F32 [n_embd, n_batch]
      ggml_tensor * h      = nullptr; // F32 [n_embd_state, n_batch], the host input or the rows gathered with h_rows
      ggml_tensor * h_rows = nullptr; // I32 [n_batch], rows of the h_nextn device buffer of ctx_state_src, nullptr on the host path
@@ -91,7 +91,7 @@ diff --git a/src/llama-graph.h b/src/llama-graph.h
  
      const int64_t n_embd       = 0;
      const int64_t n_embd_state = 0;
-@@ -1353,7 +1355,8 @@ struct llm_graph_context {
+@@ -1353,7 +1355,8 @@
  
      // the state input of an MTP graph: rows of the h_nextn device buffer of ctx_state_src (see llama_set_ctx_state_src()),
      // or uploaded from ubatch.embd_state
@@ -104,7 +104,7 @@ diff --git a/src/llama-graph.h b/src/llama-graph.h
 diff --git a/src/models/nemochonk.cpp b/src/models/nemochonk.cpp
 --- a/src/models/nemochonk.cpp
 +++ b/src/models/nemochonk.cpp
-@@ -291,8 +291,16 @@ ggml_tensor * llama_model_nemochonk::gra
+@@ -291,8 +291,16 @@
      input->embd = ggml_new_tensor_2d(ctx0, GGML_TYPE_F32, n_embd, n_tokens);
      ggml_set_input(input->tokens);
      ggml_set_input(input->embd);
@@ -123,7 +123,26 @@ diff --git a/src/models/nemochonk.cpp b/src/models/nemochonk.cpp
      auto * h = input->h;
      res->add_input(std::move(input));
  
-@@ -353,10 +361,7 @@ ggml_tensor * llama_model_nemochonk::gra
+@@ -313,7 +321,17 @@
+     auto * k = ggml_reshape_3d(ctx0, build_lora_mm(l.wk, x), n_embd_head_k, hparams.n_head_kv(il), n_tokens);
+     auto * v = ggml_reshape_3d(ctx0, build_lora_mm(l.wv, x), n_embd_head_v, hparams.n_head_kv(il), n_tokens);
+     auto * mask = build_indexer_mask(inp, x, il);
+-    return build_attn(inp->get_attn(), l.wo, nullptr, q, k, v, nullptr, nullptr, nullptr, 1.0f/sqrtf(n_embd_head_k), il, mask);
++    auto * cur = build_attn(inp->get_attn(), l.wo, nullptr, q, k, v, nullptr, nullptr, nullptr, 1.0f/sqrtf(n_embd_head_k), il, mask);
++
++    // the allocation plan is made with the indexer's mask selected, where the plain mask is last read before the attention,
++    // while the plain graph reads it in the attention: a reader after the attention, never computed, keeps the memory of
++    // the mask of each device until then; get_rows because every backend with the mask also runs it on its type
++    ggml_build_forward_expand(gf, cur);
++    auto * kq_mask = inp->get_attn()->self_attn_mask.raw;
++    auto * row = ggml_new_tensor_3d(ctx0, GGML_TYPE_I32, 1, kq_mask->ne[2], kq_mask->ne[3]);
++    ggml_build_forward_order(gf, ggml_get_rows(ctx0, kq_mask, row));
++
++    return cur;
+ }
+ 
+ ggml_tensor * llama_model_nemochonk::graph::build_moe(ggml_tensor * x, ggml_tensor * routed, int il) {
+@@ -353,10 +371,6 @@
      k = ggml_reshape_3d(ctx0, k, dim, 1, n_tokens);
      ggml_build_forward_expand(gf, cache->cpy_k(ctx0, k, attn->get_k_idxs(), il));
  
@@ -131,16 +150,21 @@ diff --git a/src/models/nemochonk.cpp b/src/models/nemochonk.cpp
 -        return nullptr;
 -    }
 -
-+    // the mask is built even when top_k keeps every cell, so the graph does not change when the context passes top_k
      auto * keys = cache->get_k(ctx0, il);
      const int64_t streams = keys->ne[3];
      const int64_t tokens = n_tokens / streams;
-@@ -369,7 +374,7 @@ ggml_tensor * llama_model_nemochonk::gra
+@@ -369,9 +383,12 @@
      auto * scores = ggml_lightning_indexer(ctx0, q, keys, weights,
              mask->type == GGML_TYPE_F16 ? mask : ggml_cast(ctx0, mask, GGML_TYPE_F16));
      cb(scores, "indexer_score", il);
 -    auto * indices = ggml_top_k(ctx0, scores, hparams.indexer_top_k);
 +    auto * indices = ggml_top_k(ctx0, scores, std::min<int64_t>(hparams.indexer_top_k, scores->ne[0]));
      cb(indices, "indexer_top_k", il);
-     return build_top_k_mask(mask, indices, il);
+-    return build_top_k_mask(mask, indices, il);
++    // the indexer is built even when top_k keeps every cell, so the graph does not change when the context passes top_k;
++    // it is computed only when it can drop a cell
++    ggml_tensor * masks[] = { build_top_k_mask(mask, indices, il), mask };
++    return ggml_build_forward_select(gf, masks, 2, cache->get_n_kv() <= hparams.indexer_top_k ? 1 : 0);
  }
+ 
+ ggml_tensor * llama_model_nemochonk::graph::build_gdp(llm_graph_input_rs * inp, ggml_tensor * x, int il) {

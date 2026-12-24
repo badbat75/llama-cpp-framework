@@ -451,8 +451,10 @@ Waiting for a start, a measurement or upstream:
   to `top_k`, the same answers and no re-plan on CPU; but its review found that
   on a GPU the mask's copy could be freed before its last reader (wrong answers, reproduced on two rpc-server devices). `variant-C2` corrects it
   and ran live on 2026-12-23 (23:06 to 23:34): same tokens and draft counts in 57 of 57 requests, 0 re-plans, prefill at 98.8k 47% faster,
-  but decode 1.5 to 4.5% slower, cause unknown, so by the user's rule (nothing worse) it is not installed. Closed (user, 2026-12-24): the search
-  for the cause stops, the patch is kept in `patches/llama.cpp/next/0009`, not installed (`patches/llama.cpp/README.md`).
+  but decode 1.5 to 4.5% slower, cause unknown, so by the user's rule (nothing worse) it is not installed. Decided (user, 2026-12-24): C2 goes
+  into use, the prefill being worth the decode loss: it is `patches/llama.cpp/next/0009`, built into this node's `+pai7+b13550` (the worktree
+  `~/.cache/private-ai/wt-deploy` holds it beside the others). The search for the cause stops. Do not put a layer's `output_attn` on another GPU
+  than its attention with `override-tensor` (review, by reading: possible wrong answers). Not known: from which prompt length the prefill gains.
 - **At the next llama.cpp release, patch 0006 needs one context line refreshed** (`hparams.n_embd_out()` is `n_embd_nextn()` upstream, seen at
   b13550 on 2026-12-23): it was left out of this node's `+pai5+b13550` build for that (user), and is back, refreshed, in `+pai6+b13550`.
 - Settled (user, 2026-12-23): Strata's engine package stays one per backend, never split by model shape or number of cards.
