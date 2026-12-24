@@ -29,7 +29,7 @@ pub const SERIES_MAX: usize = 128;
 /// The gateway's unit, whose lines are its requests'.
 pub(super) const GATEWAY_UNIT: &str = "private-ai-gateway.service";
 /// The most characters of a served name.
-pub const NAME_MAX_CHARS: usize = 128;
+const NAME_MAX_CHARS: usize = 128;
 
 /// The journal read: the program is `journalctl` in the role; a test names
 /// another, `prefix` going before the argv.
@@ -532,7 +532,7 @@ fn count(
 
 /// `answer` into `sums`, by (tier, start of the step): each tier's steps that
 /// are within its life at `now_s`.
-pub fn fold_answer(sums: &mut BTreeMap<(usize, u64), Sums>, answer: &Answer, now_s: u64) {
+fn fold_answer(sums: &mut BTreeMap<(usize, u64), Sums>, answer: &Answer, now_s: u64) {
     for (tier, t) in TIERS.iter().enumerate() {
         let oldest = store::oldest_start(t, now_s);
         for (start, step) in spread(answer, t.step_s) {

@@ -5027,7 +5027,7 @@ the refused configuration in the third.
 
 A client can write nothing here: a request's text reaches the line only as its user agent, inside a JSON string of a field nobody reads.
 
-**(9) The past (SH9)**: approved by the user, designed and built 2026-12-23. Run on this node with `--write` on 2026-12-23 at 22:10 for three of the four ties of the table below (`17bb7add`, `0de0c63e`, `ff9d9a4a`); `5742ca71` (Qwen4) waits for the user, and would be a second run. One run of a program of the repository puts the answers before the first line with `config` into the same tables. Nothing new is installed, and the page does not change.
+**(9) The past (SH9)**: approved by the user, designed and built 2026-12-23. Run on this node with `--write` on 2026-12-23 at 22:10 for three of the four ties of the table below (`17bb7add`, `0de0c63e`, `ff9d9a4a`); `5742ca71` (Qwen4) in a second run on 2026-12-24, at the user's yes. The program was then removed from the repository (its last commit with it: eab782b3). One run of a program of the repository puts the answers before the first line with `config` into the same tables. Nothing new is installed, and the page does not change.
 
 What the journals hold (this node, read only, 2026-12-23; keys, tokens, secrets and bearers filtered out; not a benchmark, no campaign):
 
@@ -5288,7 +5288,7 @@ one busy minute here is some hundred lines, a day missed is made up in three rea
   is the new id at once; an `applied` of three lines whose pair stands gives `config` and `settings` and no version, and one whose pair moved gives none; a `[*]` key marks, one
   the section sets again does not, nor does the port; no instance reads "restart pending" because of the upgrade; the first, second and last for Strata too.
 - **SH8, the page** (`fe`), after the designer's brief: the live charts after SH5, the window after SH4.
-- **SH9, the past** (approved by the user, 2026-12-23; (9); built, and run on this node 2026-12-23 at 22:10 for three of the four ties) (`crates/manager/examples/recover-speeds.rs` with its tests, `crates/manager/Cargo.toml`). Done when, on given journal lines and a store in a temporary directory: a llama.cpp answer and its gateway line give the sums the observer makes of the same answer's line with `config`; two engine lines for one gateway line, or two gateway lines for one, give none;
+- **SH9, the past** (approved by the user, 2026-12-23; (9); built, and run on this node 2026-12-23 at 22:10 and 2026-12-24 for the four ties, then removed) (it was `crates/manager/examples/recover-speeds.rs`). Done when, on given journal lines and a store in a temporary directory: a llama.cpp answer and its gateway line give the sums the observer makes of the same answer's line with `config`; two engine lines for one gateway line, or two gateway lines for one, give none;
   an answer with no gateway line counts before the gateway's moment and not after; Strata gives generation with its context, and no prefill or cached token; an answer after the cut, before its tie's time, under no tie, cancelled or in error is left out and listed; the model follows a child's restart on another port; a second `--write` changes no row; the day of the cut holds both parts; without `--write` the file is untouched; the copy is there before the first write, and one already there stops the run;
   a store another process holds beyond the wait is left as it was; cursor and marks are the same after. Then on this node: the dry run read against the table of (9), `--write`, and the page shows it with the observer never restarted.
 - **SH10, before and after a change** (approved by the user, 2026-12-23; (10)). Two parts, the first before the designer's brief is needed, and soon: the sums start with it.
@@ -10786,7 +10786,7 @@ at its `lib/`: ROCm looks for `.kpack` one level above `lib`, and this way both 
 | `private-ai-rocm-10.2.0` | `1` | Same files, same bytes: Strata's `Depends (>= 1)` and its 7,885 links stand, `strata-hip` stays `+pai3` |
 | `private-ai-cuda-13.5.0` | `1+nccl.2.32.6` | The name and folder carry CUDA alone. NCCL is part of the file set, so a new NCCL on the same CUDA is a higher version of the same package, with no counter to remember; both engines then take the newer NCCL. A name with both versions would keep a second 800 MB copy for each NCCL |
 | `private-ai-vulkan-1.4.363.1` | `1` | 1 MB, asked for by the user; nothing breaks |
-| `llama.cpp` | `1:1.2.0+pai6`, and `+pai6+b13550` on this node | `LLAMA_CPP_REVISION` 6. The framework's lowest accepted engine moves with it |
+| `llama.cpp` | `1:1.2.0+pai7`, and `+pai7+b13550` on this node | `LLAMA_CPP_REVISION` 7. The framework's lowest accepted engine moves with it |
 
 | `llama.cpp` says | `.deb` | `.rpm` |
 | --- | --- | --- |

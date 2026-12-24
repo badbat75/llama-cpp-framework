@@ -140,7 +140,7 @@ struct SpeedsCommit {
 }
 
 /// The oldest start a speeds' tier keeps at `now_s`.
-pub fn oldest_start(tier: &Step, now_s: u64) -> u64 {
+pub(super) fn oldest_start(tier: &Step, now_s: u64) -> u64 {
     (now_s / tier.step_s).saturating_sub(tier.steps - 1) * tier.step_s
 }
 
@@ -320,7 +320,7 @@ fn insert_speeds(tx: &Transaction, speeds: &SpeedsCommit) -> rusqlite::Result<Sa
 }
 
 /// Adds `sums` to the rows of the series `id`, by (tier, start of the step).
-pub fn add_sums(
+fn add_sums(
     conn: &Connection,
     id: i64,
     sums: &BTreeMap<(usize, u64), Sums>,
@@ -659,15 +659,6 @@ fn store_state(conn: &Connection, stats: &mut OpenStats) -> StoreState {
         Err(e) if is_bad_store(&e) => StoreState::Replace,
         Err(e) => StoreState::Failed(e),
     }
-}
-
-/// True when `conn` is a store of today's tables that passes its check; nothing
-/// is set aside.
-pub fn is_current(conn: &Connection) -> bool {
-    matches!(
-        store_state(conn, &mut OpenStats::default()),
-        StoreState::Good
-    )
 }
 
 /// Sets the store in `dir` aside: an older `.bad` gives way, the WAL files
