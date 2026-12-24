@@ -596,48 +596,26 @@ restart of the node, in step 42's order.
 
 ### 53. The history of the engines' speeds (user, 2026-12-23)
 
-- Asked: "raccogli le metriche storiche per prefill e generation per configurazione/motore/istanza". Read as a lasting record, not a
-  one-off report: tokens per second of prefill and of generation over time, for each engine, instance and configuration (the model
-  entry the instance serves).
-- Today the gateway reads each answer's own timings, but its totals end with its process, and the observer's `metrics.db` holds the
-  node's figures alone. What goes around the gateway is not counted there.
-- Added by the user (2026-12-23): "nel gateway a questo punto metti i grafici di prefill e generation degli ultimi 5 minuti ogni 5
-  secondi come nelle istanze. e cliccando sui grafici si va allo storico": the gateway's view has live charts of prefill and generation,
-  the last 5 minutes, a point every 5 s, as the node page's charts; a click opens the history in its own window, as theirs does.
-  The charts are per configuration (user, 2026-12-23: "i grafici sono per configurazione"): each has its own prefill and generation.
-- Designed 2026-12-23: ARCHITECTURE.md "The history of the engines' speeds, and the live charts", slices SH1 to SH9. SH1 and SH2 (the
-  gateway writes each answer's timings with its configuration) go first: the record starts at their install. SH6 (its cost on the GPUs)
-  needs the user's go-ahead; SH9 (the past from the journals) was approved by the user, built and run on
-  2026-12-23 at 22:10: 1113 answers of NemoChonk, 2448 of Swift on Strata (generation only) and 73 of Swift on llama.cpp, from 2026-12-17.
-  Left of it: the user says whether the 4701 answers of Qwen4 (5742ca71, tied by name, file and instance) go in with a second run (the copy
-  metrics.db.before-sh9 moved first); then the program and the copy are removed.
-- Settled (user, 2026-12-23): the speeds reach the observer through the gateway's journal lines, read once a minute, and the live 5 minutes
-  stay in the gateway's memory alone, empty after its restart; no direct channel between the two services.
-- **Requirement changed (user, 2026-12-23, late):** "se e' il motore che offre i numeri, perche' e' il gateway a prenderseli. oltretutto
-  potrebbe essere su un altro host": the speeds belong to the instance and are collected on the instance's own node, by the observer,
-  whether or not a request came through a gateway and wherever the gateway runs. It replaces the settled point above. The architect redesigns the source
-  (SH11); what is built stays in use until then.
-- SH11 designed 2026-12-23 (ARCHITECTURE.md, the same section, (11)): the observer reads the engines' own journals. Slices: SH11a the launch
-  line and SH11b llama.cpp's history (installed together); SH11c the notice of a changed format; SH11d Strata's patch, parser and package;
-  SH11e the live charts from the observer; SH11f the gateway's live points removed; SH11g the page's texts. SH6 is dropped with SH11f. Approved by the user (2026-12-23),
-  Strata's patch in our package included; offering that patch upstream needs his own yes. Built 2026-12-24: SH11a, SH11b, and
-  SH11d's patch and build (+pai4, not yet packaged). Requests sent to a port, our tests and benchmarks too, count.
-- Where they are shown (the designer's advice, approved by the user 2026-12-23): the speeds leave the traffic window for a "Speeds" section of
-  the node page, above System, and each instance page shows its own rows; the traffic tree keeps its window, opened from the Overview beside the node's name. The node page does not keep the session alive. Slices: PL1 the Overview's link (built 2026-12-23; with PL2,
-  a smaller gap under a wrapped name, and `WindowLink`'s icons kept beside their words at 320 px with 200 % text); with PL2 the traffic
-  link leaves Settings > Gateway, the Overview's being enough (user, 2026-12-24); PL2 the node page and the traffic
-  window, PL3 the instance pages, both with SH11e (brief 138, which holds SH11g's texts).
-- Built and reviewed 2026-12-23: SH1 to SH5, SH7, SH8a and SH8b. Installed 21:37 from
-  81468c95 with the engines left running; the first 28 real answers of NemoChonk are in metrics.db with the journal's own sums. Left: the user
-  sees them in the live charts and in the history window; at an engine's next start, that its `applied` has a `version` line (its account must be able to read the engine's
-  version); SH6 (its cost on the GPUs).
-- SH10 (approved by the user, 2026-12-23): beside each change, the averages before and after it; built and reviewed the same day (SH10a,
-  SH10b, brief 137). Left: a real change of settings seen in the table on this node.
-- The designer's brief for where it is shown (the charts most likely in the live traffic window, since
-  Settings > Gateway keeps only its link) is brief 136; its page, SH8, after the traffic window (step 49).
-- Done when: after a gateway restart, the web UI still shows the prefill and generation speed of the last days for a chosen
-  configuration, instance and engine, equal to what the answers' timings say, and no prompt or answer text is stored; and the live
-  charts move every 5 s while an engine reads or answers, and open that history at a click.
+- Asked: "raccogli le metriche storiche per prefill e generation per configurazione/motore/istanza": a lasting record of the tokens per
+  second read and written, for each engine, instance and configuration, with live charts of the last 5 minutes, a point every 5 s, one per
+  configuration, whose click opens the history.
+- What binds (user): the speeds belong to the instance and are collected on its own node by the observer, whether or not a request came
+  through a gateway and wherever the gateway runs (2026-12-23); so requests sent to a port, our tests and benchmarks count too. The live
+  charts are on the node page and on each instance page; the traffic window holds the tree alone and is opened from the Overview only
+  (2026-12-24). The node page does not keep the session alive. Strata's engine package carries our patch; offering it upstream needs his yes.
+- Design: ARCHITECTURE.md "The history of the engines' speeds, and the live charts" and its section (11), DATA-MODEL.md, briefs 136 to 138.
+  Built, reviewed and documented 2026-12-24: SH1 to SH5, SH7 to SH11g, PL1 to PL3 (SH6 dropped). Installed that night from 212dca12.
+  Proven live on llama.cpp: one answer through the gateway and one straight to the port, both counted once with the right tokens.
+- Left:
+  - Strata's package with the patch: 0.2.41 came out on 2026-12-23, so it is built from that release (`+pai1`); it goes in after a run on
+    the GPUs, which needs the user (the rule on new SDKs in step 10 holds for that release). Until then Swift is counted by the
+    gateway's lines.
+  - The user looks at the live charts and the history with real work, and at a real change of settings in the Changes table (SH10).
+  - The user says whether the 4701 past answers of Qwen4 (5742ca71) go in with a second run of the recovery (metrics.db.before-sh9 moved
+    first); then the program (`crates/manager/examples/recover-speeds*`) and the copy are removed.
+- Done when: after a restart of the gateway or of an engine, the web UI still shows the speeds of the last days for a chosen configuration,
+  instance and engine, equal to what the answers' timings say, and no prompt or answer text is stored; and the live charts move every
+  5 s while an engine reads or answers, and open that history at a click.
 
 ### 38. Strata on Windows: our MSI (S10f) (user, 2026-12-17)
 
