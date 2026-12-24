@@ -670,7 +670,7 @@ loader finds by SONAME.
 engine 0.1.83. The coordinator checked its stage against what `02-build.sh` leaves; the values above are read back from
 `build-info.sh`. Checked again 2026-12-21: Strata v0.2.36.1, engine 0.1.88, the first build with the NemoChonk engine;
 its package carries `shapes/nemochonk/engine/0.1.88-linux-x86_64-hip/strata-nemochonk`, whose `--version` names
-0.1.88. Checked again 2026-12-23: Strata v0.2.40, engine 0.1.92, the build installed on this node. The NemoChonk instance `609b1812` started and answered
+0.1.88. Checked again 2026-12-23: Strata v0.2.40, engine 0.1.92; on 2026-12-24 v0.2.41, engine 0.1.93, is the build installed on this node. The NemoChonk instance `609b1812` started and answered
 requests on engine 0.1.88 (2026-12-21). The start, packages and remaining 13c NM
 work: [build-packaging.md](build-packaging.md#the-strata-packages-linux) and [PLAN.md](../PLAN.md) step 13c. The `cuda` build has not run.
 

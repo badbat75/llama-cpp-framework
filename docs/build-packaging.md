@@ -683,7 +683,7 @@ instance is started by hand, through the manager, once its run exists (S6).
 | 0.2.38 `+pai3`, links into the shared runtime | 250,303,024 | 253,675,719 |
 | 0.2.40 `+pai3`, links into the shared runtime | 253,958,512 | 257,485,303 |
 
-The 0.2.40+pai3 `.deb`s are installed beside `private-ai-rocm-10.2.0` (`dpkg -l`, 2026-12-23). On 0.2.38+pai3
+The 0.2.40+pai3 `.deb`s were installed beside `private-ai-rocm-10.2.0` (`dpkg -l`, 2026-12-23), and 0.2.41+pai1 in their place on 2026-12-24. On 0.2.38+pai3
 Swift on Strata and NemoChonk both loaded ROCm from the shared folder with no GPU page fault; on 0.2.40+pai3
 Swift passed the long prompts below (both 2026-12-23, by hand, not in bench.db; NemoChonk was not tried on 0.2.40).
 No `+pai3` `.rpm` was installed.

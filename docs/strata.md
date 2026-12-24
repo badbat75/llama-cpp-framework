@@ -5,7 +5,7 @@ status: draft
 engine: strata
 gpus: [AMD Radeon AI PRO R9700]
 platforms: [linux, windows]
-updated: 2026-12-23
+updated: 2026-12-24
 ---
 
 # Strata: configuration reference (draft)
@@ -13,7 +13,7 @@ updated: 2026-12-23
 Reference for [Strata](https://github.com/Niko1221/Strata), an inference engine of its own (not llama.cpp) that serves
 Qwen models, Inkling-2-Mini and NemoChonk-Nano on AMD Radeon AI PRO R9700s, on Linux and, for part of the work, on Windows. Its settings are
 `strata.conf` keys, `ENV_*` lines (environment variables the engine reads at start) and run-config JSON, not
-llama.cpp's `models.ini` profile keys. Measured with Strata 0.2.7 to 0.2.40. Each row gives its date, or says "undated in the source"; the method of
+llama.cpp's `models.ini` profile keys. Measured with Strata 0.2.7 to 0.2.41. Each row gives its date, or says "undated in the source"; the method of
 a measurement is in the section that states it (the 2026-10-29 rows use an older method, [section 4](#4-profiling)).
 No Strata run is in `benchmarks/bench.db`: no value on this page is in bench.db. Model facts
 are in [Qwen3.8-Flash-Next](qwen3.8_flash_next.md#8-on-strata), card and host facts in
@@ -25,11 +25,14 @@ chipset uplink first, holding 22 layers (`GPUS=1,0`, `LAYER_SPLIT=22`), the MTP 
 on the second and third of them (2026-11-10), and a median of 93 tok/s over a day of traffic (2026-11-27). For two conversations at once,
 `PARALLEL=2` with `--batch-mtp` and `ENV_STRATA_PIPED_MTP=1` gave 52 to 69 tok/s each (late October 2026).
 
-**Long prompts: use 0.2.40, or exact mode.** On the two R9700s, 0.2.37 and 0.2.38 in their default "fast" R9700 mode
+**Long prompts: use 0.2.40 or later, or exact mode.** On the two R9700s, 0.2.37 and 0.2.38 in their default "fast" R9700 mode
 stop on prompts of about 33,000 tokens on Swift-Qwen4-35B-A3B-Q8_K_XL, with GPU page faults (seen by hand,
 2026-12-22). 0.2.40 passes them in both modes (layer split, 2026-12-23, by hand): 4 of 4 long prompts in exact mode,
-8 of 8 in fast mode (`STRATA_R9700_Q4=1`), then two mixed rounds in each, with no GPU page fault. The machine was busy,
-so that test gives no speed. The framework's manager sets no mode, so a `hip` Strata runs fast; if it hangs, set
+8 of 8 in fast mode (`STRATA_R9700_Q4=1`), then two mixed rounds in each, with no GPU page fault. 0.2.41+pai1 passes
+in fast mode (layer split, 2026-12-24, by hand, one run): 8 of 8 fresh 33,390-token prompts answered right, then two mixed
+rounds, with no GPU page fault and no hang. Prefill over those 8 prompts was 2,770 tok/s on average (2,325 to 3,077,
+n = 8), and 2,160 (1,882 to 2,397, n = 8) in 0.2.40's run. The machine was busy during the 0.2.40 run, so the two figures
+do not compare the releases. The framework's manager sets no mode, so a `hip` Strata runs fast; if it hangs, set
 `STRATA_R9700_Q4_EXACT=1` in a drop-in of the instance's unit, which the engine inherits. A 0.2.37 or 0.2.38 started by
 hand needs `STRATA_R9700_Q4_EXACT=1` in its environment (in `strata.conf`, `ENV_STRATA_R9700_Q4_EXACT=1`). Upstream:
 [issue #7242](https://github.com/Niko1221/Strata/issues/7242#issuecomment-7970888993).
@@ -40,7 +43,7 @@ hand needs `STRATA_R9700_Q4_EXACT=1` in its environment (in `strata.conf`, `ENV_
   NVIDIA. Its CMake refuses both in one build, and it has no Vulkan engine. On Linux, `xtask build strata --backend hip|cuda`
   and `xtask package strata --backend hip|cuda` do it ([build-compiling.md](build-compiling.md#strata-engine-build),
   [build-packaging.md](build-packaging.md#the-strata-packages-linux)); the hip build has run, the cuda one has not.
-- **Versions.** The Linux machine has 0.2.40+pai3 (engine 0.1.92) installed (`dpkg -l`, 2026-12-23). The measurements
+- **Versions.** The Linux machine has 0.2.41+pai1 (engine 0.1.93) installed (`dpkg -l`, 2026-12-24). The measurements
   here were made on earlier releases, from 0.2.7 (2026-10-29); each row names its release or gives its date.
 - **Server.** OpenAI-compatible, on the `PORT` and `HOST` of the conf: `/v1/chat/completions`, `/v1/models`,
   `/v1/messages` (Anthropic), `/health`, `/props`, `/slots`, `/models`, `/metrics` (2026-10-29, 0.2.7). `MODEL_NAME` is
@@ -210,6 +213,7 @@ The server answered about 22 s after the start (engine load 14.8 s), with no amd
 
 | option | result |
 | --- | --- |
+| NemoChonk on two R9700s (`--peer-device`, a second card for experts) | not available: CUDA only, and the HIP build says so and goes on with one card (read in the 0.2.41 source, not run; upstream [issue 10334](https://github.com/Niko1221/Strata/issues/10334): on CUDA the launcher plans one card too) |
 | `--ple-io ram` (the n-gram table in RAM) | no measurable gain; the table was already in the page cache (2026-10-29, old method) |
 | `LAYER_SPLIT=18` (the chipset card holds all its experts and 4.3 GiB of VRAM stays free) | the RAM copy overflows: prefill about 580 tok/s against 2,100 at 22, and the other experts are read from SSD on every chunk (2026-11-09, Windows) |
 | `--resident-budget-gib` below the RAM copy | binds: experts that fit nowhere are read from SSD on every chunk; above the copy it changes nothing (2026-11-09, 2026-11-10) |
@@ -293,7 +297,6 @@ runs; record the Strata and engine versions and the conf without its keys. Resul
 | illegal memory access at a conversation snapshot (Qwen4, 2026-10-30 and 2026-12-20) | once on 2026-10-30 and twice on 2026-12-20, also with no stop around it; GPU page fault in the kernel log | cause, an upstream fix or a workaround | TBD |
 | `rocprofv3` on the engine | not run | does the profiler trace the engine as a child of the server | TBD: the first run |
 | NemoChonk, speed on a quiet box | first look under load, 2026-12-23 | prompt read and decode with nothing else running, beside llama.cpp's | TBD: needs a quiet box |
-| NemoChonk on two cards | one card | can it use both? one engine takes one card | TBD |
 | NemoChonk, switching between long conversations | one 8,473-token conversation parked | what a switch costs between two long ones | TBD |
 | NemoChonk images | not tried | does the vision pack fit and answer on one card? | TBD |
 | NemoChonk above 131,072 context | 131,072 | what a longer context costs in expert slots and speed | TBD |

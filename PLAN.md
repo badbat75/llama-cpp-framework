@@ -611,7 +611,7 @@ restart of the node, in step 42's order.
   Proven live on llama.cpp: one answer through the gateway and one straight to the port, both counted once with the right tokens.
 - Left:
   - Strata's part is done: 0.2.41+pai1 (hip) installed 2026-12-24 at the user's word and run with Swift on the two R9700: 8 of 8 new
-    33k-token prompts, two mixed rounds, no page fault, prefill about 28 % faster than 0.2.40 (mean of the 8). The history holds the engine's own
+    33k-token prompts, two mixed rounds, no page fault, prefill 2770 t/s (mean of the 8; 0.2.40's 2160 was read on a busy machine, so they do not compare). The history holds the engine's own
     sums: 24 answers, 301055 prompt and 4992 generated tokens (the first token of each answer counts with the reading). Seen once, not explained: in one mixed round a one-word
     question on a cached 33k prompt thought up to its 400-token limit without an answer (never in 0.2.40's rounds): look again in real use.
     Results: `~/.cache/private-ai/strata-0.2.41-20261224`.

@@ -19,7 +19,7 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
 - `:8580` is the gateway, not an engine; the OpenCode agents of this repo run on it, so an engine you
   restart is the model other agents are using. The engine's own port is the instance's
   (`llama.cpp :23620` = `e3c2f44b`, `:23621` = the embedding instance, `strata :23622`).
-- A `hip` Strata runs its R9700 path's own default, fast (0.2.37 and 0.2.38 hung on long prompts in it, 0.2.40 did not). If a
+- A `hip` Strata runs its R9700 path's own default, fast (0.2.37 and 0.2.38 hung on long prompts in it, 0.2.40 and 0.2.41 did not). If a
   long prompt hangs, set `STRATA_R9700_Q4_EXACT=1` in a drop-in of the instance's unit and restart it.
 - Config, all root-owned, all the manager's: `/etc/private-ai/model-profiles.ini` is the record of
   every model profile, one for both engines (name, sampling, `reasoning-effort`; the tags in `model-tags.ini`
