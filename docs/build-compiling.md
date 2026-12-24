@@ -99,15 +99,16 @@ so a tag, a branch, a commit or a `bNNNN` nightly all work; fetch, the patches a
 behaviour are the default path's. On Linux the engine package built from a `bNNNN` HEAD carries the
 ref after the pai counter, `1:<ver>+pai<N>+<ref>` (e.g. `1:1.2.0+pai4+b13550`; the `.rpm` writes it
 into its Release), at the newest release reachable from the tag as its base:
-[packaging](build-packaging.md) states the version rule in full. Caveat: nightlies move, a ref build
-is for testing a build number, not for a frozen artifact.
+[packaging](build-packaging.md) states the version rule in full. A release packages a release tag unless
+the user decides otherwise: 2.99.9's Linux engine is `b13550`, because v1.2.0 has no `nemochonk`.
 
-**Patches are provisional.** `patches/llama.cpp/*.patch` apply onto the fresh release tag (v1.1.0 at the last
-refresh, 2026-11-26). Four are carried: `0001` (FastMTP sidecars on `qwen35`), `0005` and `0006` (draft
-reallocations after an image on `qwen35` and `qwen4exp`), `0007` (an OAuth token for Hugging Face's listing).
+**Patches are provisional.** `patches/llama.cpp/*.patch` apply onto the fresh release tag. A ref that is not a release tag (`--revision`) also takes `patches/llama.cpp/next/*.patch`,
+a file there replacing the base one of the same name, all in name order. Carried: `0001` (FastMTP sidecars on `qwen35`), `0005` and `0006` (draft
+reallocations after an image on `qwen35` and `qwen4exp`), `0007` (an OAuth token for Hugging Face's listing),
+`0008` (the HIP staged upload's small rows) and, in `next/`, a refreshed `0006` and `0009` (graph reallocations on `nemochonk`).
 
-- They are reverted before a checkout that moves HEAD, or when one applies in neither direction,
-  because a tag bump touching a patched file would abort the checkout.
+- They are reverted before a checkout that moves HEAD, when one applies in neither direction, or when
+  one that left the set is still applied, because a tag bump touching a patched file would abort the checkout.
 - A re-run on the same tag rewrites nothing, so nothing recompiles.
 - What the reverts leave behind, such as an older patch revision or a hand edit, is stashed in the
   clone and never discarded.

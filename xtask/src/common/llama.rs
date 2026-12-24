@@ -68,7 +68,8 @@ pub fn selected_ref(newest: Option<&str>, requested: Option<&str>) -> Result<Str
 /// Clone or fetch, check out `revision` when given (a tag, a branch or a
 /// commit, a `bNNNN` nightly included), else the newest release tag
 /// (vX.Y.Z): never master HEAD and never a nightly on that path, and apply
-/// patches/llama.cpp/*.patch.
+/// patches/llama.cpp/*.patch, plus next/ for a ref that is not a release tag
+/// (`patch_set`).
 pub fn checkout(dir: &Path, revision: Option<&str>) -> Result<()> {
     if !dir.join("CMakeLists.txt").is_file() {
         ui::warn(format!(
@@ -85,13 +86,6 @@ pub fn checkout(dir: &Path, revision: Option<&str>) -> Result<()> {
         run_cmd(git(dir).args(["fetch", "origin", "--tags"]))?;
     }
 
-    // Out-of-tree source patches, PROVISIONAL by design, shared with the
-    // Windows build: reverted before a checkout that moves HEAD, re-applied
-    // onto the fresh tag, and FATAL when one applies in neither direction
-    // (patches/llama.cpp/README.md).
-    let patch_dir = util::repo_root().join("patches/llama.cpp");
-    let patches = patch_files(&patch_dir);
-
     let newest = if revision.is_none() {
         Some(util::newest_release_tag(dir).with_context(|| {
             format!(
@@ -104,12 +98,50 @@ pub fn checkout(dir: &Path, revision: Option<&str>) -> Result<()> {
     };
     let tag = selected_ref(newest.as_deref(), revision)?;
 
-    // Clean the tree only when the checkout actually moves HEAD, or when a
-    // patch applies in neither direction (the clone holds an older revision
-    // of it): rewriting a patched file on a re-run would bump its mtime and
-    // cost a needless recompile. Whatever the reverts leave behind (a stale
-    // patch revision, a hand edit) is stashed, never discarded: `git stash
-    // list` in the clone has it back.
+    apply_patches(dir, &util::repo_root().join("patches/llama.cpp"), &tag)?;
+    check_speed_texts(dir)
+}
+
+/// The patches `reference` is built with, in file name order: those of `dir`,
+/// and for a ref that is not a release tag those of `dir/next` too, each
+/// replacing the one of its name.
+pub fn patch_set(dir: &Path, reference: &str) -> Vec<PathBuf> {
+    let mut patches = patch_files(dir);
+    if !util::is_release_tag(reference) {
+        for next in patch_files(&dir.join("next")) {
+            patches.retain(|p| p.file_name() != next.file_name());
+            patches.push(next);
+        }
+        patches.sort_by_key(|p| patch_name(p));
+    }
+    patches
+}
+
+/// Checks `reference` out in the clone at `dir` and patches it with the set
+/// `patch_dir` has for it.
+///
+/// Out-of-tree source patches are PROVISIONAL by design, shared with the
+/// Windows build: reverted before a checkout that moves HEAD or changes the
+/// set, re-applied onto the fresh ref, and FATAL when one applies in neither
+/// direction (patches/llama.cpp/README.md).
+pub fn apply_patches(dir: &Path, patch_dir: &Path, reference: &str) -> Result<()> {
+    let tag = reference;
+    let patches = patch_set(patch_dir, reference);
+    // The clone may hold patches of either set.
+    let mut known = patch_files(patch_dir);
+    known.extend(patch_files(&patch_dir.join("next")));
+    known.sort_by_key(|p| patch_name(p));
+    let shown = |p: &Path| {
+        let rel = p.strip_prefix(patch_dir).unwrap_or(p);
+        format!("patches/llama.cpp/{}", rel.display())
+    };
+
+    // Clean the tree only when the checkout actually moves HEAD, when a patch
+    // applies in neither direction (the clone holds an older revision of it),
+    // or when one that left the set is still applied: rewriting a patched file
+    // on a re-run would bump its mtime and cost a needless recompile. Whatever
+    // the reverts leave behind (a stale patch revision, a hand edit) is
+    // stashed, never discarded: `git stash list` in the clone has it back.
     let head = util::output(git(dir).args(["rev-parse", "HEAD"]));
     let target = util::output(git(dir).args(["rev-parse", &format!("{tag}^{{commit}}")]));
     let mut needs_clean = head != target;
@@ -118,8 +150,18 @@ pub fn checkout(dir: &Path, revision: Option<&str>) -> Result<()> {
             needs_clean = true;
         }
     }
+    // Two files of one name that both reverse make the same change.
+    for p in known.iter().filter(|p| !patches.contains(p)) {
+        let in_set = patches
+            .iter()
+            .any(|q| q.file_name() == p.file_name() && can_apply(dir, true, q));
+        if !in_set && can_apply(dir, true, p) {
+            needs_clean = true;
+        }
+    }
     if needs_clean {
-        for p in &patches {
+        // Last applied first: a later patch may touch an earlier one's lines.
+        for p in known.iter().rev() {
             if !can_apply(dir, true, p) {
                 continue;
             }
@@ -147,22 +189,22 @@ pub fn checkout(dir: &Path, revision: Option<&str>) -> Result<()> {
     }
 
     ui::head(format!("Checking out llama.cpp release tag: {tag}"));
-    run_cmd(git(dir).args(["checkout", "--quiet", "--detach", &tag]))?;
+    run_cmd(git(dir).args(["checkout", "--quiet", "--detach", tag]))?;
 
     for p in &patches {
-        let name = patch_name(p);
+        let name = shown(p);
         if can_apply(dir, false, p) {
             run_cmd(git(dir).args(["apply", "--"]).arg(p))?;
-            ui::head(format!("Applied patch: patches/llama.cpp/{name}"));
+            ui::head(format!("Applied patch: {name}"));
         } else if can_apply(dir, true, p) {
-            ui::dim(format!("Patch already applied: patches/llama.cpp/{name}"));
+            ui::dim(format!("Patch already applied: {name}"));
         } else {
             bail!(
-                "patches/llama.cpp/{name} applies in neither direction to {tag}. Upstream moved the code it touches: refresh the patch, or delete it if upstream now ships the same support. See patches/llama.cpp/README.md."
+                "{name} applies in neither direction to {tag}. Upstream moved the code it touches: refresh the patch, or delete it if upstream now ships the same support. See patches/llama.cpp/README.md."
             );
         }
     }
-    check_speed_texts(dir)
+    Ok(())
 }
 
 /// Stops when the clone lacks a text the speeds are read from.
@@ -364,6 +406,10 @@ pub fn print_version(exe: &Path, with_stderr: bool) -> Result<()> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "llama_patch_tests.rs"]
+mod patch_tests;
 
 #[cfg(test)]
 mod tests {

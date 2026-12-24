@@ -455,10 +455,12 @@ Waiting for a start, a measurement or upstream:
   into use, the prefill being worth the decode loss: it is `patches/llama.cpp/next/0009`, built into this node's `+pai7+b13550` (the worktree
   `~/.cache/private-ai/wt-deploy` holds it beside the others). The search for the cause stops. Do not put a layer's `output_attn` on another GPU
   than its attention with `override-tensor` (review, by reading: possible wrong answers). Not known: from which prompt length the prefill gains.
-  **It stays in our releases until upstream solves it** (user, 2026-12-24): v1.2.0 has no `nemochonk`, so 2.99.9's public engine cannot carry it; at the
-  first llama.cpp release that has the model, move it from `next/` to `patches/llama.cpp/`, and drop it only when upstream keeps one topology.
+  **It stays in our releases until upstream solves it** (user, 2026-12-24): v1.2.0 has no `nemochonk`, so 2.99.9's public Linux
+  engine is built from `b13550` (`--revision b13550`, `1:1.2.0+pai7+b13550`), whose build takes the patches of `next/` too. At the first llama.cpp
+  release that has the model, move it from `next/` to `patches/llama.cpp/`, and drop it only when upstream keeps one topology.
 - **At the next llama.cpp release, patch 0006 needs one context line refreshed** (`hparams.n_embd_out()` is `n_embd_nextn()` upstream, seen at
-  b13550 on 2026-12-23): it was left out of this node's `+pai5+b13550` build for that (user), and is back, refreshed, in `+pai6+b13550`.
+  b13550 on 2026-12-23): the refreshed copy is
+  `patches/llama.cpp/next/0006`, taken by a build of a ref that is not a release: move it over the base one then.
 - Settled (user, 2026-12-23): Strata's engine package stays one per backend, never split by model shape or number of cards.
 - **At the next llama.cpp or Strata release, first the newest SDKs** (user, 2026-12-23; not in 2.99.8): seen that day CUDA 13.5.1 (here
   13.5.0), NCCL 2.32.7 (2.32.6), Vulkan SDK 1.4.370.0 (1.4.363.1); ROCm 10.2.0 is the newest. Look again then: `xtask prereq`, `xtask

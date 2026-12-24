@@ -1,7 +1,9 @@
 # Patches applied to llama.cpp
 
 `xtask build` checks out the newest `vX.Y.Z` tag in `build/<os>/llama.cpp` and applies every
-`*.patch` here in file-name order. Before a checkout that moves to another tag it reverts them;
+`*.patch` here in file-name order. A ref that is not a release tag (`--revision`, a `bNNNN` nightly
+for instance) also takes `next/*.patch`, a file there replacing the one of the same name here, all in
+file-name order. Before a checkout that moves HEAD or changes the set it reverts them;
 whatever the revert leaves behind is stashed in the clone (`git stash list`), never discarded.
 
 **A patch that no longer applies stops the build.** Either refresh it for the new tag or delete
@@ -12,9 +14,10 @@ it. Refresh with `git apply --3way` on a clean checkout of the tag, and update i
 | `0001-qwen35-fastmtp-d2t` | Load-time checks on the FastMTP `d2t` sidecar on `qwen35` | Trim itself in v1.2.0 (commit `04b24aa53`, PR #29143); not its checks |
 | `0005-qwen35-mtp-graph-realloc-pr31415` | Stops draft reallocations after an image on `qwen35` | PR #31415, open |
 | `0006-qwen4exp-mtp-graph-realloc` | The same fix on `qwen4exp` (Qwen3.8-Flash-Next) | Our port, not published |
+| `next/0006-qwen4exp-mtp-graph-realloc` | Replaces `0006` for a ref that is not a release tag: the same fix with the context `b13550` has | Our port, not published |
 | `0007-hf-oauth-token` | Accepts Hugging Face OAuth access tokens (`hf_oauth_`) in `is_valid_hf_token` | No equivalent |
 | `0008-hip-staged-upload-multirow-pr35322` | Groups the HIP staged upload's small rows into ~1 MiB chunks, so a split-mode tensor load does not hang | Upstream PR #35322, merged 2026-12-22 |
-| `next/0009-nemochonk-graph-realloc` | Stops graph reallocations on `nemochonk`, target and MTP draft; not applied by the build until the bundled release has `nemochonk` | Our patch, not published |
+| `next/0009-nemochonk-graph-realloc` | Stops graph reallocations on `nemochonk`, target and MTP draft; applied only to a ref that is not a release tag, until the bundled release has `nemochonk` | Our patch, not published |
 
 `0002`, `0003` and `0004` were dropped to reduce upkeep, and performance has dropped since. Whether to bring
 them back is open: see "Decide whether to bring back patches 0002 to 0004" in
@@ -105,6 +108,14 @@ the `ggml_dup` branch (`token_embd` on a GPU) is untested here.
 
 **Drop it** when the bundled release fixes `qwen4exp`. Merging #31415 as it stands does not.
 
+## `next/0006-qwen4exp-mtp-graph-realloc`
+
+sha256 `6718bf00c280ab0b53c9b894996c8a56b4f4d8cbaf485282a8d05d254853cd23`. The refresh of `0006` for `b13550`:
+one context line differs (`n_embd_nextn` where `v1.2.0` has `n_embd_out`), the change itself is the same.
+It replaces `0006` for a ref that is not a release tag.
+
+**Drop it** when the bundled release has that context: it then moves up over `0006`.
+
 ## `0007-hf-oauth-token`
 
 sha256 `0b68f9950ba13424bfddbd00393bbc63ebe1ffe941bce6e90c3784d0aba9b728`. Applies after `0006`. Applies as is on
@@ -167,8 +178,7 @@ under `load_all_data`.
 sha256 `87f881acf902841529db640963873c23abef56c69e60d0f2f209ae776af8c781`. Our patch, not published (called
 variant C2 in the measurements). Applies after `0008` on `b13550`. **It does not apply to `v1.2.0`**, which has no
 `src/models/nemochonk.cpp`, and a build stops on a patch that does not apply: so it waits in `next/`, which the build
-does not read, and moves up here at the first bundled release that has `nemochonk`. `0006` needs `git apply -C1` on
-`b13550`.
+reads only for a ref that is not a release tag, and moves up here at the first bundled release that has `nemochonk`.
 
 **What it does.** A graph with another node count than the planned one replaces the reserved plan with one
 sized for the current ubatch, and each later growth plans again. The patch keeps one topology:
