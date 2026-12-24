@@ -51,7 +51,7 @@ Rules are in `AGENTS.md` and `PLAN.md`. Format of this file: `AGENTS.md`, under 
 - RAM is the other limit: up to three local agents at once, one cargo build, one `fe/` user (pair a
   crate run with an `fe/` or a docs run, not two cargo builds) and a third that builds nothing (a
   review, docs, a brief); never the designer's browsers (the UX check) and a Vitest run together.
-- Every commit that touches `fe/` waits for the FULL UX check, green apart from the failures PLAN records as pre-existing (user, 2026-12-17: not a filtered run; 309 states in 3 browsers x `UX_SHARDS` workers): start it in the background as soon as the coder is green and keep the next slice's tester, coder and reviewer going meanwhile (no Vitest run beside it). While a slice iterates, the designer checks only the states it touches with `UX_STATES` (user, 2026-12-17). Brief it as `UX_SHARDS=16 node check.js` from `fe/ux/` under `timeout --foreground --kill-after=30 3300`, not the npm script (a timeout orphans npm's node).
+- A commit that touches `fe/` waits for the UX check of the touched pages' states, 0 failing (user, 2026-12-23: only that part, not the whole suite as before); the full run is for a release. How: the designer playbook.
 
 ### The tree and the services
 
