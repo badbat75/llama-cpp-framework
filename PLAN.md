@@ -607,8 +607,8 @@ restart of the node, in step 42's order.
   Built, reviewed and documented 2026-12-24: SH1 to SH5, SH7 to SH11g, PL1 to PL3 (SH6 dropped). Installed that night from 212dca12.
   Proven live on llama.cpp: one answer through the gateway and one straight to the port, both counted once with the right tokens.
 - Left:
-  - Strata's package with the patch: 0.2.41 came out on 2026-12-23, so it is built from that release (`+pai1`); it goes in after a run on
-    the GPUs, which needs the user (the rule on new SDKs in step 10 holds for that release). Until then Swift is counted by the
+  - Strata's package with the patch: 0.2.41 came out on 2026-12-23, so it is built from that release (`+pai1`, hip,
+    2026-12-24, in `~/.cache/private-ai/wt-deploy/dist/`, not installed); it goes in after a run on the GPUs, which needs the user (the rule on new SDKs in step 10 holds for that release). Until then Swift is counted by the
     gateway's lines.
   - The user looks at the live charts and the history with real work, and at a real change of settings in the Changes table (SH10).
   - The user says whether the 4701 past answers of Qwen4 (5742ca71) go in with a second run of the recovery (metrics.db.before-sh9 moved
