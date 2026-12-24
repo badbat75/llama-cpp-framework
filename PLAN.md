@@ -477,6 +477,9 @@ Waiting for a start, a measurement or upstream:
   fault of the fast mode on two cards: if a hang comes back, set `STRATA_R9700_Q4_EXACT=1` in a unit drop-in. Seen, not explained,
   in both modes: about 3.5 s before the first token on some requests that switch between a long conversation and another.
 - Conversation-snapshot illegal memory access recurs (2026-12-20): twice on `strata@0f902a3d` (13:51:51 and 14:05:16), Strata v0.2.33 engine 0.1.83-hip, kernel 7.0.0-48, `restoring parked conversation: conversation snapshot copy: an illegal memory access was encountered`, with the amdgpu SDMA0 page fault signature of 2026-11-23 and no hugetlb tunable set, with no stop around it (docs/strata.md updated). While the engine was gone the unit stayed active: after 14:05:16 the engine exited (exit code 1) and the gateway logged no backend down event, listed only the embedding model and answered 503 `model_unavailable` until a direct request at 14:30:05 made the Strata server restart the engine (gateway up 14:30:56); a restart at 14:30:43 cleared it. Find why the gateway's probe kept the backend up with no model listed, and why the engine was restarted only on a request. Open: chase the upstream issues or test a workaround; neither done.
+- NemoChonk on Strata uses one card on AMD: the engine's helper card for experts (`--peer-device`) is CUDA only, a stub in the HIP build
+  (`engine/src/nemochonk/ncx/ncx_peer_hip_stub.cpp`, read in v0.2.41 on 2026-12-24), so the user's trial of it was not run. Look again at each
+  Strata release, with upstream issue 10334 (the launcher does not use a second card on CUDA either).
 - hy4 and inkling2 have never been started: which tokenizer serve reads, whether hy4 needs `--engram`, whether the HIP launcher takes
   `auto` for inkling2's `kv` (its page offers it; the launcher's text names fp16 and fp8), and `kv`'s default, read from a usage text.
 - Carried from the strata-framework repo (archived 2026-12-23), what `docs/strata.md` section 5 does not hold already:
@@ -607,9 +610,11 @@ restart of the node, in step 42's order.
   Built, reviewed and documented 2026-12-24: SH1 to SH5, SH7 to SH11g, PL1 to PL3 (SH6 dropped). Installed that night from 212dca12.
   Proven live on llama.cpp: one answer through the gateway and one straight to the port, both counted once with the right tokens.
 - Left:
-  - Strata's package with the patch: 0.2.41 came out on 2026-12-23, so it is built from that release (`+pai1`, hip,
-    2026-12-24, in `~/.cache/private-ai/wt-deploy/dist/`, not installed); it goes in after a run on the GPUs, which needs the user (the rule on new SDKs in step 10 holds for that release). Until then Swift is counted by the
-    gateway's lines.
+  - Strata's part is done: 0.2.41+pai1 (hip) installed 2026-12-24 at the user's word and run with Swift on the two R9700: 8 of 8 new
+    33k-token prompts, two mixed rounds, no page fault, prefill about 28 % faster than 0.2.40 (mean of the 8). The history holds the engine's own
+    sums: 24 answers, 301055 prompt and 4992 generated tokens (the first token of each answer counts with the reading). Seen once, not explained: in one mixed round a one-word
+    question on a cached 33k prompt thought up to its 400-token limit without an answer (never in 0.2.40's rounds): look again in real use.
+    Results: `~/.cache/private-ai/strata-0.2.41-20261224`.
   - The user looks at the live charts and the history with real work, and at a real change of settings in the Changes table (SH10).
   - The user says whether the 4701 past answers of Qwen4 (5742ca71) go in with a second run of the recovery (metrics.db.before-sh9 moved
     first); then the program (`crates/manager/examples/recover-speeds*`) and the copy are removed.
