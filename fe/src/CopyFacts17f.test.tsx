@@ -141,8 +141,11 @@ function nodeText(readAt: string, updated: string, asOf: string): string {
     // follows Usage now (NM.1); in probe mode the blocks hold no Memory row
     // (NM.5).
     // 130 NC130.15, .27: System; each tile is its label and its figure.
-    'System',
+    // 138 SP138.5: the live row's Updated line, then Speeds, then System; the
+    // switch and the section's note are left out (SP138.15).
     `Updated at ${updated}`,
+    'Speeds',
+    'System',
     'CPU load',
     '25 % busy',
     'System memory (RAM)',

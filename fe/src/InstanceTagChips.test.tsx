@@ -727,9 +727,15 @@ test('15 C1.2 (as 15 section 10 R5 amends it): the tab order is Start at boot, A
   const boot = await within(p.main).findByRole('checkbox', {
     name: en('boot-toggle'),
   })
+  // 138 SP138.21: the Speeds section's link and switch follow Start at boot.
+  const live = await within(p.main).findByRole('switch', {
+    name: en('node-usage-live'),
+  })
   const stops = tabbable(p.main)
   const order = [
     boot,
+    p.main.querySelector<HTMLElement>('a[href="#/speeds"]')!,
+    live,
     // 16 17f2.8: the display name pencil is the page's first stop, before
     // Start, so it is outside this window, which starts at Start at boot.
     within(p.main).getByRole('button', {

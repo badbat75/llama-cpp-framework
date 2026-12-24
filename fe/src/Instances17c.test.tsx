@@ -1671,8 +1671,8 @@ test('16 17c.1a: the headings the bare rule moved keep the sheet’s own room: e
         (h.textContent ?? '')
           .replace(h.querySelector('button')?.textContent ?? '', '')
           .trim(),
-        // 138 SP138.4: the Overview's head row holds its h2's room.
-        marginTop(h.closest('.instances-head') ?? h, TOP),
+        // 138 SP138.4, .16: a head row holds its h2's room.
+        marginTop(h.closest('.instances-head, .speeds-head') ?? h, TOP),
       ]),
     )
   const { main } = await overview()
@@ -1702,6 +1702,7 @@ test('16 17c.1a: the headings the bare rule moved keep the sheet’s own room: e
     tops(page),
     'the instance page’s section headings keep --space-6 above them',
   ).toEqual({
+    [en('speeds-title')]: 'var(--space-6)',
     [en('instance-profile-title')]: 'var(--space-6)',
     [en('instance-address-title')]: 'var(--space-6)',
     [en('on-request-title')]: 'var(--space-6)',

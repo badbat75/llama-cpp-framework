@@ -1,7 +1,7 @@
 // Brief 138 (fe/briefs/138-speeds-placement.md), slice PL1: the link to the
 // live traffic beside the node's name on the Overview. "138 SP138.n" is the
-// brief's criterion n. SP138.3's Settings > Gateway links are pinned by
-// GatewayWindow134 (LT134.2), the stale line's place by OverviewPoll131;
+// brief's criterion n. The link is the only way to the window: the Gateway
+// page has none (GatewayWindow134). The stale line's place is OverviewPoll131's;
 // geometry and wrapping are the UX check's (states `overview`,
 // `overview-no-gateway`).
 import { readFileSync } from 'node:fs'
@@ -78,7 +78,11 @@ test('138 SP138.1: the Instances section starts with div.instances-head, the h2 
   expect(h2().textContent).toBe(VERSION_HOST.name)
   expect(a.textContent).toContain(en('gateway-show-traffic'))
   expect(a.classList.contains('instance-show-log')).toBe(true)
-  expect(a.querySelectorAll('svg[aria-hidden="true"]')).toHaveLength(2)
+  const icons = a.querySelectorAll('svg[aria-hidden="true"]')
+  expect(icons).toHaveLength(2)
+  const nav = document.querySelector('#nav a[href="#/settings/gateway"] svg')!
+  expect(icons[0]!.innerHTML, 'the gateway menu’s icon').toBe(nav.innerHTML)
+  expect(a.getAttribute('rel')).toBeNull()
 })
 
 test('138 SP138.1: it opens the one traffic window: target private-ai-traffic, 960 by 860', async () => {
@@ -183,7 +187,9 @@ test('138 SP138.4: the row is a wrapping, centred flex row that holds the room o
   expect(row('display')).toBe('flex')
   expect(row('flex-wrap')).toBe('wrap')
   expect(row('align-items')).toBe('center')
-  expect(row('gap')).toBe('var(--space-4)')
+  expect(row('gap'), 'PL1 review: less under a wrapped name').toBe(
+    'var(--space-1) var(--space-4)',
+  )
   expect(row('justify-content'), 'right after the name').toBeUndefined()
   expect(row('margin'), "today's room of the h2").toBe(of(['h2'], 'margin'))
   expect(name('margin')).toBe('0')

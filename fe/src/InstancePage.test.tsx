@@ -459,7 +459,7 @@ test('1a.20: an unknown state is shown by its name in the header', async () => {
   ).toBeTruthy()
 })
 
-test('1a.22 (17a.10): no tab list; the Instance profile section follows the header', async () => {
+test('1a.22 (17a.10, 138 SP138.16): no tab list; Speeds follows the header', async () => {
   const main = await loadedInstance()
   expect(within(main).queryByRole('tablist')).toBeNull()
   const headings = within(main)
@@ -467,7 +467,7 @@ test('1a.22 (17a.10): no tab list; the Instance profile section follows the head
     .map((h) => `${h.tagName}:${h.textContent}`)
   expect(headings.slice(0, 2)).toEqual([
     'H1:default',
-    `H2:${en('instance-profile-title')}`,
+    `H2:${en('speeds-title')}`,
   ])
 })
 
@@ -1151,6 +1151,9 @@ const TAB_PATH_INSTANCE = [
   en('run-restart'),
   about(en('boot-label')),
   en('boot-toggle'),
+  // 138 SP138.21: the Speeds section (the fixture has no configuration).
+  `${en('speeds-history')} ${en('logs-opens-window')}`,
+  `${en('node-usage-live')}${en('node-usage-live-on')}`,
   // fe/briefs/12-instance-tags.md, section 5, as fe/briefs/15-tag-chips.md
   // section 3 leaves it: the field's About toggle, then the + button (the
   // instances of this fixture have no tag, so the field shows no chip).
@@ -1278,6 +1281,7 @@ test('6 (17a.10, 26.13, 26.14): Tab goes skip link, product link, Menu, theme sw
   })
   // 78 GN.1: the Gateway entry lands under the node after the nav's read.
   await screen.findByRole('link', { name: en('nav-node-gateway') })
+  await within(main).findByRole('switch', { name: en('node-usage-live') })
   expect(tabbable().map(nameOf)).toEqual(TAB_PATH_INSTANCE)
   expect(
     screen

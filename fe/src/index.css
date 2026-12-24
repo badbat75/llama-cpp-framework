@@ -1496,7 +1496,7 @@ table.used-by {
    the words. */
 .instance-show-log {
   display: inline-flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   gap: var(--space-2);
 }
@@ -1527,7 +1527,7 @@ table.used-by {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-4);
+  gap: var(--space-1) var(--space-4);
   margin: var(--space-6) 0 var(--space-2);
   overflow-wrap: anywhere;
 }
@@ -2697,6 +2697,12 @@ h3 button:has(> .card-changed) {
 
 .usage-updated > p {
   margin: 0;
+}
+
+/* The room of the time, before there is one. */
+.usage-updated > p:empty {
+  flex: 0 0 11rem;
+  height: 1lh;
 }
 
 @media (min-width: 45em) {
@@ -5947,7 +5953,7 @@ main:has(> .logs-bar) > button {
 /* The link covers its tile (NC130.23), and the focus ring goes with the cover. */
 .metric a {
   display: inline-flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   gap: var(--space-2);
 }
@@ -5979,7 +5985,7 @@ main:has(> .logs-bar) > button {
   border-color: var(--accent);
 }
 
-/* ── The live speeds above the traffic tree (brief 136, slice SH8a) ───────
+/* ── The live speeds (briefs 136 and 138) ─────────────────────────────────
    A row is also a .metric, for the link that covers it, its hover and its
    focus ring; these rules follow to lay it out. The section is the box the
    rows ask their width of. */
@@ -5994,7 +6000,7 @@ main:has(> .logs-bar) > button {
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2) var(--space-4);
-  margin-bottom: var(--space-3);
+  margin: var(--space-6) 0 var(--space-3);
 }
 
 .speeds-head h2 {
@@ -6019,9 +6025,7 @@ main:has(> .logs-bar) > button {
   font-size: var(--fs-sm);
 }
 
-/* The name alone is underlined, not the space before the link's icon. */
 .speed a {
-  display: inline;
   text-decoration: none;
 }
 
@@ -6031,6 +6035,23 @@ main:has(> .logs-bar) > button {
 
 .gateway-speeds > p {
   margin-block: 0;
+}
+
+.gateway-speeds > p.notice {
+  margin-bottom: var(--space-3);
+}
+
+.gateway-speeds > p.muted + p.muted {
+  margin-top: var(--space-2);
+}
+
+/* The live row of the node page, between the host list and the Speeds head. */
+.usage-updated:has(+ .gateway-speeds) {
+  margin-top: var(--space-6);
+}
+
+.usage-updated + .gateway-speeds > .speeds-head {
+  margin-top: var(--space-4);
 }
 
 .speed-list + p {
@@ -6068,7 +6089,7 @@ main:has(> .logs-bar) > button {
 
 /* A tile too narrow for one line: the figure takes its own, in every state, so
    an answer moves nothing (LT136.10). */
-@container (width < 18rem) {
+@container (width < 17rem) {
   .speed-tile p {
     column-gap: var(--space-1);
   }

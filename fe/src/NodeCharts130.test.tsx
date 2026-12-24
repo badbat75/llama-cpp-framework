@@ -609,20 +609,30 @@ test('NC130.19: in probe mode a card keeps its Use tile and has no Memory tile',
 
 // ── NC130.14 to .18: the page ───────────────────────────────────────────
 
-test('NC130.14: the h2s are System, GPUs, the account and Engines; no history section and no range', async () => {
+test('NC130.14: the h2s are Speeds (138 SP138.5), System, GPUs, the account and Engines; no history section and no range', async () => {
   await open()
   expect(
     [...main().querySelectorAll('h2')].map((h) => h.textContent?.trim()),
-  ).toEqual(['System', en('node-gpus'), en('hf-title'), en('node-engines')])
+  ).toEqual([
+    // 138 SP138.5: Speeds before System.
+    en('speeds-title'),
+    'System',
+    en('node-gpus'),
+    en('hf-title'),
+    en('node-engines'),
+  ])
   expect(main().textContent).not.toContain('Usage history')
   expect(within(main()).queryByRole('radio')).toBeNull()
 })
 
-test('NC130.15: under System the Updated line and the switch, the stale line, the muted note, then the CPU and RAM tiles', async () => {
+test('NC130.15 (as 138 SP138.5): under System the stale line, the muted note, then the CPU and RAM tiles; the live row is above it', async () => {
   await open()
   const head = within(main()).getByRole('heading', { name: 'System' })
+  expect(
+    head.compareDocumentPosition(main().querySelector('.usage-updated')!) &
+      Node.DOCUMENT_POSITION_PRECEDING,
+  ).toBeTruthy()
   const order = [
-    main().querySelector('.usage-updated')!,
     main().querySelector('.stale-state')!,
     note()!,
     ...tilesUnder(main(), 'System'),
@@ -903,6 +913,8 @@ test('NC130.28: Tab goes Read again, Copy this page, Live updates, CPU, RAM, eac
     within(main()).getByRole('button', { name: en('read-again') }),
     within(main()).getByRole('button', { name: en('page-copy') }),
     liveSwitch(),
+    // 138 SP138.15: Speed history, then System's tiles.
+    main().querySelector('a[href="#/speeds"]'),
     link(cpuTile()),
     link(tile(system(), RAM)),
     ...[CARD1, CARD2].flatMap((c) => [

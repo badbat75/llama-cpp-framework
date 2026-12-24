@@ -241,16 +241,15 @@ test.each([
   },
 )
 
-test('58 GS.2: div.gateway-switch holds the Switch with its word, the state, then the live traffic link (134 LT134.2) and the log link (129 LW129.6)', async () => {
+test('58 GS.2: div.gateway-switch holds the Switch with its word, the state, then the log link (129 LW129.6; no live traffic link, 138)', async () => {
   const { main } = await loaded()
   const row = main.querySelector('div.gateway-switch')!
   const items = Array.from(row.children)
   expect(
     items.map((e) => e.tagName),
-    'two spans and the two links',
-  ).toEqual(['SPAN', 'SPAN', 'A', 'A'])
-  expect(items[2]!.getAttribute('href')).toBe('#/traffic')
-  expect(items[3]!.getAttribute('href')).toBe('#/logs/gateway')
+    'two spans and the log link',
+  ).toEqual(['SPAN', 'SPAN', 'A'])
+  expect(items[2]!.getAttribute('href')).toBe('#/logs/gateway')
   expect(items[0]!.contains(sw()), 'the Switch in the first').toBe(true)
   expect(items[0]!.contains(main.querySelector('#settings-gateway-word'))).toBe(
     true,
@@ -814,9 +813,8 @@ test('58 GS.11 (amended by 60 CU.4, 61 GK.6, 68 GQ.1): in the tab order the Swit
     main.querySelectorAll('a, button, input, select, textarea, [tabindex]'),
   ).filter((el) => el.getAttribute('tabindex') !== '-1')
   const ids = focusable.map((el) => el.id || el.getAttribute('href'))
-  expect(ids.slice(0, 4)).toEqual([
+  expect(ids.slice(0, 3)).toEqual([
     'settings-gateway-switch',
-    '#/traffic',
     '#/logs/gateway',
     'settings-gateway-client-url-copy',
   ])

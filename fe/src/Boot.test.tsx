@@ -1075,6 +1075,17 @@ test('1c.46a: Tab goes the display name pencil, Start, Stop, Restart, the run Si
   const showLog = within(main).getByRole('link', {
     name: `${en('instance-show-log')} ${en('logs-opens-window')}`,
   })
+  // 138 SP138.21: the Speeds section's link and switch stand before Tags.
+  // A findBy never resolves under the fake clock.
+  await flush()
+  within(main).getByRole('switch', { name: en('node-usage-live') })
+  const speedsStops = (root: HTMLElement): [string, HTMLElement][] => [
+    ['Speed history', root.querySelector<HTMLElement>('a[href="#/speeds"]')!],
+    [
+      'Live updates',
+      within(root).getByRole('switch', { name: en('node-usage-live') }),
+    ],
+  ]
   const names = (expected: [string, HTMLElement][]) => {
     const map = new Map(expected.map(([n, el]) => [el as Element, n]))
     return tabbable(main)
@@ -1090,6 +1101,7 @@ test('1c.46a: Tab goes the display name pencil, Start, Stop, Restart, the run Si
     ['Restart', button(main, 'run-restart')],
     ['About Start at boot', aboutBoot(main)],
     ['Start at boot', bootBox(main)],
+    ...speedsStops(main),
     ['About Instance tags', tagsAbout],
     ['Add tag', tagAdd],
     ['Instance profile switch', profileSelect],
@@ -1113,6 +1125,7 @@ test('1c.46a: Tab goes the display name pencil, Start, Stop, Restart, the run Si
     ['About Start at boot', aboutBoot(main)],
     ['Start at boot', bootBox(main)],
     ['boot Sign in', bootSignIns(main)[0]!],
+    ...speedsStops(main),
     ['About Instance tags', tagsAbout],
     ['Add tag', tagAdd],
     ['Instance profile switch', profileSelect],

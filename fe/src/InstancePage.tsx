@@ -65,6 +65,7 @@ import {
   type RunGate,
 } from './InstanceFailure.tsx'
 import { Lines, Loading } from './Skeleton.tsx'
+import { InstanceSpeeds } from './Speeds.tsx'
 import { alertText, TagsField } from './TagsField.tsx'
 import type { Runs } from './ServerForm.tsx'
 import type { Session, SignedOut } from './session.ts'
@@ -809,6 +810,7 @@ export default function InstancePage({
                 onSignIn={() => setAsking('boot')}
               />
             </div>
+            <InstanceSpeeds key={id} id={id} instances={rows} />
             <TagsField
               key={`tags-${signIns.rereads}`}
               fieldId={`${uid}-tags`}

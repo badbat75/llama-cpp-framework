@@ -195,8 +195,12 @@ const switchEl = () =>
   within(main()).getByRole('switch', {
     name: en('node-usage-live'),
   }) as HTMLInputElement
-const updated = (): HTMLElement | undefined =>
-  usage().find((el) => (el.textContent ?? '').startsWith('Updated at'))
+// 138 SP138.5: the live row stands above Speeds, outside System.
+const liveRow = () => main().querySelector<HTMLElement>('div.usage-updated')
+const updated = (): HTMLElement | undefined => {
+  const row = liveRow()
+  return row?.textContent?.startsWith('Updated at') ? row : undefined
+}
 const time = (iso: string) =>
   new Date(iso).toLocaleTimeString(undefined, { timeStyle: 'medium' })
 
@@ -619,7 +623,7 @@ const NOTHING = {
   cpuReason: null,
 }
 
-test('MT.8: a sample with readAt null is one sentence under the h2 and nothing else: no Updated line, no switch, no row', async () => {
+test('MT.8: a sample with readAt null is one sentence under the h2 and nothing else: no Updated line, no row (138 SP138.5: the Switch stands above)', async () => {
   await open({ metrics: NOTHING })
   const els = usage()
   expect(
@@ -627,7 +631,7 @@ test('MT.8: a sample with readAt null is one sentence under the h2 and nothing e
       .filter((e) => e.tagName !== 'DIV' || !e.matches('.stale-state'))
       .map((e) => e.textContent),
   ).toEqual([en('node-usage-no-sample')])
-  expect(within(main()).queryByRole('switch')).toBeNull()
+  expect(updated()).toBeUndefined()
   expect(main().querySelector('[role="meter"]')).toBeNull()
 })
 
@@ -766,7 +770,7 @@ test('MT.11: a good sample replaces the figures and the Updated line carries rea
 
 test('MT.11: a readAt that does not parse leaves the time out', async () => {
   await open({ metrics: sample({ readAt: 'soon' }) })
-  expect(usage()[0]!.querySelector('time')).toBeNull()
+  expect(liveRow()!.querySelector('time')).toBeNull()
   expect(rowsOf().length, 'the rows still show').toBeGreaterThan(0)
 })
 
@@ -843,7 +847,7 @@ test('MT.12: a switch named Live updates, On at every arrival, with the word On 
   // 131 UL131.7: label, Switch, word.
   expect(sw.previousSibling?.textContent).toBe(en('node-usage-live'))
   expect(sw.nextElementSibling?.textContent).toBe(en('node-usage-live-on'))
-  expect(usage()[0]!.contains(sw)).toBe(true)
+  expect(liveRow()!.contains(sw)).toBe(true)
 })
 
 test('MT.12: Off stops the poll at once, the word says Off, the Updated line keeps its time and nothing is written to the server', async () => {
@@ -972,9 +976,12 @@ test('MT.13 (79 NM.6, NM.11): Copy this page writes the Usage label and text lin
   const at = lines.indexOf(en('node-usage-title'))
   expect(at, 'the heading').toBeGreaterThan(-1)
   // 79 NM.4 moved the card rows into the blocks: the Usage part ends at RAM.
-  expect(lines.slice(at, at + 6)).toEqual([
+  // 138 SP138.5: the Updated line is above Speeds, not under System.
+  expect(lines.indexOf(en('node-usage-updated', time(READ_AT)))).toBeLessThan(
+    lines.indexOf(en('speeds-title')),
+  )
+  expect(lines.slice(at, at + 5)).toEqual([
     en('node-usage-title'),
-    en('node-usage-updated', time(READ_AT)),
     en('node-usage-cpu'),
     '25 % busy',
     en('node-usage-ram'),

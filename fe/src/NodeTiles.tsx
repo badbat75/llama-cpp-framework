@@ -90,6 +90,7 @@ export function Plot({
       viewBox="0 0 60 100"
       preserveAspectRatio="none"
       aria-hidden="true"
+      focusable="false"
     >
       {runsOf(points, step).map((run) => {
         if (run.kind !== 'points') return null

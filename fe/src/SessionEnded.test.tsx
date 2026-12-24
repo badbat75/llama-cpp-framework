@@ -589,10 +589,15 @@ test('09 S1b.2: on the instance page, the polled GET /api/instances answering 40
     'the run controls are where they were',
   ).toBeTruthy()
   expectSignedInBanner()
+  // 138 SP138.19: the Speeds section reads beside the list's poll; `poll=1`
+  // keeps both from renewing the session.
   expect(
-    bff.calls.length,
+    bff.calls
+      .slice(before)
+      .map((c) => `${c.method} ${c.path}`)
+      .sort(),
     'the failed poll sent nothing else (36)',
-  ).toBeLessThanOrEqual(before + 1)
+  ).toEqual(['GET /api/gateway/speeds?range=5m&instance=default&poll=1', LIST])
 })
 
 test('09 S1b.6: a boot read of the instance page that fails for another reason keeps its own paragraph (bootReadText) and the session', async () => {

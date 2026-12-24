@@ -17,10 +17,13 @@ import {
   sessionRevoked,
 } from './api.ts'
 import { engineName } from './engines.ts'
-import { scaleTop } from './GatewaySpeeds.tsx'
-import { pathsIn } from './GatewayRoutes.tsx'
 import { rate } from './GatewayTree.tsx'
-import { instanceName, type InstancesStore } from './Instances.tsx'
+import { Icon } from './Icon.tsx'
+import {
+  instanceName,
+  type Instance,
+  type InstancesStore,
+} from './Instances.tsx'
 import {
   useArrivalFocus,
   useLiveWindow,
@@ -42,6 +45,12 @@ import { RANGES, type HistoryRange } from './node.ts'
 import PageHeading from './PageHeading.tsx'
 import { ReadAgain, focusHeading } from './ReadAgain.tsx'
 import { Box, Loading, LoadingText } from './Skeleton.tsx'
+import {
+  fetchSpeeds,
+  notCounted,
+  scaleTop,
+  type SpeedsAnswer,
+} from './Speeds.tsx'
 import { t } from './strings.ts'
 
 type SpeedRange = HistoryRange | '1y'
@@ -134,51 +143,37 @@ async function readList(): Promise<ListRead> {
   }
 }
 
-type Instance = {
-  id: string
-  engine: string
-  label: string | null
-  port: number
-}
-/** What names a configuration's instances: the routes, null when they did not
- * answer, and the manager's list. */
+/** What names a configuration and its instances beside the history: the live
+ * speeds and the manager's list, each null when it did not answer. */
 type Known = {
-  routed: (Instance & { config: string | null; model: string })[] | null
-  instances: Instance[]
+  live: SpeedsAnswer | null
+  instances: Instance[] | null
 }
 
-/** The list, routes and instances, read together (LT136.14). The list's own
- * answer stands without the two others, which only name things. */
+/** The list, the live speeds and the instances, read together (LT136.14,
+ * SP138.14). The list's own answer stands without the two others. */
 function useConfigurations(
   store: InstancesStore,
   onSignedOut: Ends['onSignedOut'],
 ) {
   const [list, setList] = useState<ListRead | null>(null)
-  const [routed, setRouted] = useState<Known['routed'] | undefined>(undefined)
-  const [instances, setInstances] = useState<Instance[] | null>(null)
+  const [live, setLive] = useState<Known['live'] | undefined>(undefined)
+  const [instances, setInstances] = useState<Known['instances'] | undefined>(
+    undefined,
+  )
 
   const read = useCallback(async () => {
     const rows = readList().then((got) => {
       if (got.kind === 'ended' || got.kind === 'revoked') onSignedOut(got.kind)
       else setList(got)
     })
-    void call('/api/gateway/routes')
-      .catch(() => null)
-      .then((reply) => {
-        if (reply !== null && sessionEnded(reply)) return onSignedOut('ended')
-        if (reply !== null && sessionRevoked(reply))
-          return onSignedOut('revoked')
-        const paths = reply?.ok ? pathsIn(reply.body) : null
-        setRouted(
-          paths &&
-            paths.flatMap((p) =>
-              p.models.flatMap((m) =>
-                m.instances.map((i) => ({ ...i, model: m.name })),
-              ),
-            ),
-        )
-      })
-    void store.read().then((got) => setInstances(Array.isArray(got) ? got : []))
+    void fetchSpeeds().then((got) => {
+      if (got.kind === 'ended' || got.kind === 'revoked') onSignedOut(got.kind)
+      else setLive(got.kind === 'ok' ? got.data : null)
+    })
+    void store
+      .read()
+      .then((got) => setInstances(Array.isArray(got) ? got : null))
     await rows
   }, [store, onSignedOut])
 
@@ -187,10 +182,10 @@ function useConfigurations(
   }, [read])
 
   const known: Known = {
-    routed: routed ?? null,
-    instances: instances ?? [],
+    live: live ?? null,
+    instances: instances ?? null,
   }
-  const all = routed !== undefined && instances !== null
+  const all = live !== undefined && instances !== undefined
   const again = () => {
     setList(null)
     return read()
@@ -199,14 +194,27 @@ function useConfigurations(
 }
 
 function nameOfInstance(known: Known, id: string): string {
-  const found =
-    known.instances.find((i) => i.id === id) ??
-    known.routed?.find((i) => i.id === id)
+  const found = known.instances?.find((i) => i.id === id)
   return found === undefined ? id : instanceName(found)
 }
 
+/** Whether no running instance serves the configuration, said only when both
+ * reads answered and none of its instances may (SP138.27). */
+function notRunning(
+  config: string,
+  instances: string[],
+  { live, instances: list }: Known,
+): boolean {
+  if (live === null || list === null || !live.accounted) return false
+  const current = live.configurations.find((c) => c.config === config)?.current
+  return (
+    !list.some((i) => i.state === 'active' && current?.includes(i.id)) &&
+    !notCounted(live, list).some((i) => instances.includes(i.id))
+  )
+}
+
 /** The muted line under a configuration's name: engine, instances, `more`, and
- * that no route has it, said only when the routes answered. */
+ * that it is not running now. */
 function Who({
   config,
   engine,
@@ -228,10 +236,9 @@ function Who({
       <span>{engineName(engine)}</span>{' '}
       <span>{instances.map((id) => nameOfInstance(known, id)).join(', ')}</span>{' '}
       {more !== undefined && <span>{more}</span>}{' '}
-      {known.routed !== null &&
-        !known.routed.some((i) => i.config === config) && (
-          <span>{t('speeds-not-offered')}</span>
-        )}{' '}
+      {notRunning(config, instances, known) && (
+        <span>{t('speeds-not-offered')}</span>
+      )}{' '}
       {children}
     </p>
   )
@@ -348,7 +355,7 @@ function arrival(last: number): SpeedRange {
   return HOLDS.find(([, holds]) => ago < holds)?.[0] ?? '1y'
 }
 
-/** The configuration as the list, else the routes, name it (LT136.16). */
+/** The configuration as the list, else the live speeds, name it (LT136.16). */
 function subjectOf(
   config: string,
   list: ListRead,
@@ -358,14 +365,13 @@ function subjectOf(
     list.kind === 'ok' ? list.rows.find((c) => c.config === config) : undefined
   if (listed !== undefined)
     return { ...listed, range: arrival(listed.last), fresh: false }
-  const routed = known.routed?.filter((i) => i.config === config) ?? []
-  const first = routed[0]
-  if (first === undefined) return null
+  const running = known.live?.configurations.find((c) => c.config === config)
+  if (running === undefined) return null
   return {
     config,
-    name: first.model,
-    engine: first.engine,
-    instances: [...new Set(routed.map((i) => i.id))],
+    name: running.name,
+    engine: running.engine,
+    instances: running.instances,
     range: '24h',
     fresh: list.kind === 'ok',
   }
@@ -540,7 +546,7 @@ function Charts({
     onSignedOut,
     onRenewed,
   })
-  // Known from the routes alone until a read brings its history (LT136.22).
+  // Known from the live speeds alone until a read brings its history (LT136.22).
   const [fresh, setFresh] = useState(subject.fresh)
   if (
     fresh &&
@@ -611,6 +617,14 @@ function Charts({
             </div>
           </fieldset>
         )}
+        {subject.instances
+          .filter((id) => known.live?.unread.includes(id))
+          .map((id) => (
+            <p key={id} className="notice">
+              <Icon name="triangle-alert" />
+              <span>{t('speeds-unread', nameOfInstance(known, id))}</span>
+            </p>
+          ))}
         {view.kind === 'loading' ? (
           <Loading
             key={view.n}

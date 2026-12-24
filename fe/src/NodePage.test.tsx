@@ -457,11 +457,12 @@ test("18 AN.8 (amended by 64 LO.2, 79 NM.1): the engines of the brief sit under 
   // card with a reading opening with its Memory row (79 NM.2). The history,
   // Hugging Face and Engines sections follow, the engines last.
   expect(
-    order.slice(0, 5),
+    order.slice(0, 6),
     'the page, in the order it reads, to the first GPU block',
   ).toEqual([
     `DL ${en('node-host')}${NODE.name as string}${en('system-os')}${OS.name} ${OS.version}${en('system-kernel')}${OS.kernel as string}${en('app-name')}${NODE.version as string}${en('node-gateway')}${en('instance-state-inactive')}`,
-    // 70 MT.3: the Usage h2 right after the host list.
+    // 138 SP138.5: Speeds, then System, after the host list.
+    'H2 ' + en('speeds-title'),
     'H2 ' + en('node-usage-title'),
     // 79 NM.1: the GPUs h2 right after Usage.
     'H2 ' + en('node-gpus'),
@@ -677,8 +678,9 @@ test('18 AN.8 (as 24 A10.1 amends it): the page is text: its focusable elements 
   // memory section and its second Read again are gone (70 MT.3).
   expect(
     focusable.map((el) => el.tagName),
-    'no link, the Live updates switch (70 MT.12) the one input, the h1 and the section h2 as the tabindexes, and only buttons besides',
-  ).toEqual(['H1', 'BUTTON', 'BUTTON', 'INPUT', 'H2'])
+    'the Speed history link, the Live updates switch (70 MT.12) the one input, the h1 and the section h2 as the tabindexes, and only buttons besides',
+    // 138 SP138.15: the Speed history link after the switch.
+  ).toEqual(['H1', 'BUTTON', 'BUTTON', 'INPUT', 'A', 'H2'])
   expect(
     focusable
       .filter((el) => el.tagName === 'BUTTON')
@@ -696,7 +698,13 @@ test('18 AN.8 (amended by 64 LO.2): the page uses no class beside the ones of th
       // 64 LO.2 (amended): the Gateway row's state shape is the StateShape of
       // the instance tiles, its classes shape and shape-<state>.
       // 130 NC130.17: the tiles' classes are their own namespace.
-      if (!/^(shape|metric)(-|$)/.test(c)) classes.add(c)
+      // 138 SP138.6: the Speeds section's classes (brief 136) and its link's.
+      if (
+        !/^(shape|metric|speed|speeds|gateway-speeds)(-|$)|^instance-show-log$/.test(
+          c,
+        )
+      )
+        classes.add(c)
   // 33 E1.2: the Hugging Face section adds its status line, the boot-status class
   // every status line of the app carries; the section adds no other class.
   // 33 E5: the section's own class, hf-account, the rule that spaces its status line.

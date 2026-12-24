@@ -1031,6 +1031,10 @@ test('section 4 (1.4.12): every fixed height is a box without text, and the cont
     '.metric-plot',
     // Brief 70 MT.19: the node history's chart is an svg drawn at a fixed height.
     '.node-history-plot > svg',
+    // Brief 138 SP138.19: the live row's place for the time before there is
+    // one, an aria-hidden p that `:empty` keeps without text; 1lh follows the
+    // text size.
+    '.usage-updated > p:empty',
   ]
   const textFree = (flat: string): boolean =>
     flat

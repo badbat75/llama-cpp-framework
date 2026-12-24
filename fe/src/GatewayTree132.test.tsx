@@ -841,12 +841,7 @@ test('132 LT132.11 (as 134 LT134.19): Tab: Live updates, Animation, the box, the
       .slice(4)
       .filter((e) => e.matches('a'))
       .map((a) => a.getAttribute('href')),
-  ).toEqual([
-    // 136 LT136.12: Speed history first in the box.
-    '#/speeds',
-    '#/instances/0f902a3d',
-    '#/instances/39740683',
-  ])
+  ).toEqual(['#/instances/0f902a3d', '#/instances/39740683'])
 })
 
 // ── Strings (section 6) ─────────────────────────────────────────────────

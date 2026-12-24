@@ -584,10 +584,9 @@ test("36 NS3b.6 (amended by 58 GS.1, GS.11, 60 CU.1, CU.4, 61 GK.1, GK.6, 68 GQ.
     .filter((el) => el.closest('nav') === null)
     .filter((el) => el.tagName !== 'H1')
     .map((el) => el.id || el.getAttribute('href'))
-  expect(stops.slice(0, 4), 'the Switch, its windows, the Copy button').toEqual(
+  expect(stops.slice(0, 3), 'the Switch, its windows, the Copy button').toEqual(
     [
       'settings-gateway-switch',
-      '#/traffic',
       '#/logs/gateway',
       'settings-gateway-client-url-copy',
     ],

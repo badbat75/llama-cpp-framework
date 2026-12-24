@@ -625,25 +625,46 @@ SPEED_MODELS = [
 ]
 
 
-def gw_speeds(mode):
-    """`speeds=`: `quiet` (no configuration), `live`, `busy` (every row has
-    figures), for the models of `gwroutes=speeds`."""
+def speed_instances():
+    """`list=speeds` (brief 138): the four instances of `SPEED_MODELS`, active,
+    each with a label of 27 characters."""
+    return [{"id": iid, "engine": "strata", "state": "active", "port": 23622 + n, "hostname": None,
+             "instanceProfile": None, "tags": [], "instanceTags": [], "boot": False, "serverProfile": None,
+             "label": f"Strata number {n} on this node"[:27].ljust(27, "x"), "removable": False}
+            for n, (iid, _) in enumerate(SPEED_MODELS)]
+
+
+def gw_speeds(mode, instance=None):
+    """`speeds=` (brief 138 section 5): `quiet` (no configuration), `live`
+    (one busy, one silent, one with old points, one with gaps), `busy` (every
+    row has figures), `one` (the instance page: one configuration of
+    `default`), `notices` (`live` with one instance not recorded and one not
+    counted yet)."""
     def line(rate, places):
         return [{"t": 1000 + i * 5, "rate": rate + (i % 7), "context": None} if i in places else None
                 for i in range(60)]
 
+    def entry(iid, name, prefill, generation, places):
+        return {"config": gw_config(iid), "name": name, "engine": "strata", "instances": [iid],
+                "current": [iid], "use": "text", "untimed": 0, "average": None, "marks": [],
+                "prefill": line(prefill, places), "generation": line(generation, places)}
+
     every, gaps = range(60), [*range(0, 15), *range(30, 40), 59]
+    live = [(0, 780.0, 38.0, every), (1, 0.0, 0.0, []), (2, 1240.0, 44.0, range(5, 30)),
+            (3, 61.0, 12.0, gaps)]
     shapes = {
-        "live": [(0, 780.0, 38.0, every), (2, 1240.0, 44.0, range(5, 30)), (3, 61.0, 12.0, gaps)],
+        "live": live,
+        # No entry for the second instance: active and in no `current`.
+        "notices": [live[0], live[2], (3, 0.0, 0.0, [])],
         "busy": [(0, 1400.0, 52.0, every), (1, 300.0, 20.0, every), (2, 90.0, 9.0, every), (3, 2.0, 1.0, every)],
     }.get(mode, [])
-    out = []
-    for n, prefill, generation, places in shapes:
-        iid, name = SPEED_MODELS[n]
-        out.append({"config": gw_config(iid), "name": name, "engine": "strata", "instances": [iid],
-                    "untimed": 0, "average": None, "marks": [],
-                    "prefill": line(prefill, places), "generation": line(generation, places)})
-    return {"range": "5m", "step": 5, "start": 1000, "configurations": out}
+    out = [entry(*SPEED_MODELS[n], prefill, generation, places) for n, prefill, generation, places in shapes]
+    if mode == "one":
+        out = [entry("default", SPEED_MODELS[0][1], 780.0, 38.0, every)]
+    if instance is not None:
+        out = [c for c in out if instance in c["instances"]]
+    unread = [SPEED_MODELS[3][0]] if mode == "notices" else []
+    return {"range": "5m", "step": 5, "start": 1000, "configurations": out, "unread": unread}
 
 
 # Brief 136 section 6 (SH8b): the history's windows, `speeds=` as `hist` (three
@@ -2757,9 +2778,9 @@ class Handler(SimpleHTTPRequestHandler):
                     STATE["speeds"], query["range"], query.get("config")))
             if STATE["speeds"] == "failed":
                 return self.json(502, {"key": "client-other", "args": []})
-            if STATE["speeds"] == "old":
-                return self.json(422, {"key": "gateway-traffic-unsupported", "args": []})
-            return self.json(200, gw_speeds(STATE["speeds"]))
+            if STATE["speeds"] == "down":
+                return self.json(503, {"key": "metrics-unavailable", "args": []})
+            return self.json(200, gw_speeds(STATE["speeds"], query.get("instance")))
         # Brief 111: the Models offered section's read, shaped by `gwroutes=`.
         if p == "/api/gateway/routes":
             # Brief 134 LT134.15: the session gone under an open window.
@@ -2895,6 +2916,8 @@ class Handler(SimpleHTTPRequestHandler):
                 ]))
             if STATE["list"] == "many":
                 return self.json(200, turns_fields(INSTANCES_MANY))
+            if STATE["list"] == "speeds":
+                return self.json(200, turns_fields(speed_instances()))
             # The one instance of the page the check opens: its port, its tags
             # (brief 15, `tags=`) where the profile brings one the instance does
             # not carry (12), its boot (13 N.1), on, as its /boot read says, and

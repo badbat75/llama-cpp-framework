@@ -277,7 +277,7 @@ async function fire(event: () => unknown) {
   await flush()
 }
 
-// ── LT134.1, .2, .3: the link ───────────────────────────────────────────
+// ── No link on the Gateway page ──────────────────────────────────────────
 
 async function settingsPage(options: Wire = {}) {
   const w = wire(options)
@@ -288,113 +288,22 @@ async function settingsPage(options: Wire = {}) {
   return w
 }
 
-const trafficLink = () =>
-  within(main()).getByRole('link', {
-    name: new RegExp(
-      `^${en('gateway-show-traffic')}\\s*${en('logs-opens-window').replace(/[()]/g, '\\$&')}$`,
-    ),
-  })
-
-test('134 LT134.1: Show live traffic is a window link: #/traffic, target private-ai-traffic, the gateway menu’s icon, no rel', async () => {
-  await settingsPage()
-  const a = trafficLink()
-  expect(a.getAttribute('href')).toBe('#/traffic')
-  expect(a.getAttribute('target')).toBe('private-ai-traffic')
-  expect(a.getAttribute('rel')).toBeNull()
-  expect(a.classList.contains('instance-show-log')).toBe(true)
-  const icons = a.querySelectorAll('svg[aria-hidden="true"]')
-  expect(icons).toHaveLength(2)
-  const nav = document.querySelector('#nav a[href="#/settings/gateway"] svg')!
-  expect(icons[0]!.innerHTML).toBe(nav.innerHTML)
-})
-
-test('134 LT134.1: a plain click opens a 960 by 860 popup under that name and focuses it; a second click reuses the name', async () => {
-  await settingsPage()
-  const win = { focus: vi.fn() }
-  const spy = vi.spyOn(window, 'open').mockReturnValue(win as unknown as Window)
-  expect(fireEvent.click(trafficLink()), 'default prevented').toBe(false)
-  fireEvent.click(trafficLink())
-  expect(spy.mock.calls).toHaveLength(2)
-  for (const [href, target, features] of spy.mock.calls) {
-    expect(String(href)).toMatch(/#\/traffic$/)
-    expect(target).toBe('private-ai-traffic')
-    expect(features).toBe('popup,width=960,height=860')
-  }
-  expect(win.focus).toHaveBeenCalledTimes(2)
-  expect(window.location.hash).toBe('#/settings/gateway')
-})
-
-test('134 LT134.1: a blocked popup, and a click with Ctrl, are left to the browser', async () => {
-  await settingsPage()
-  const spy = vi.spyOn(window, 'open').mockReturnValue(null)
-  const a = trafficLink()
-  expect(fireEvent.click(a, { ctrlKey: true })).toBe(true)
-  expect(spy).not.toHaveBeenCalled()
-  expect(fireEvent.click(a)).toBe(true)
-  expect(spy).toHaveBeenCalledOnce()
-})
-
 test.each(['active', 'inactive', 'activating', 'failed'])(
-  '134 LT134.2: with the unit %s the link stands in the Switch row, after the state and right before the log’s',
+  '138 (user): with the unit %s Settings > Gateway has no link to the traffic window',
   async (state) => {
-    await settingsPage({
-      settings: { ...SETTINGS, gateway: unit(state) },
-    })
-    const row = main().querySelector('.gateway-switch')!
-    const a = trafficLink()
-    expect(a.parentElement).toBe(row)
-    expect(a.nextElementSibling?.getAttribute('href')).toBe('#/logs/gateway')
-    expect(a.previousElementSibling?.id).toBe('settings-gateway-state')
+    await settingsPage({ settings: { ...SETTINGS, gateway: unit(state) } })
+    expect(main().querySelector('a[href="#/logs/gateway"]')).not.toBeNull()
+    expect(main().querySelector('a[href="#/traffic"]')).toBeNull()
   },
 )
 
-test('134 LT134.2: not installed, or still loading: no link; a failed read: under the failure a p with it, then the log’s p', async () => {
-  let resolve!: (r: Response) => void
-  wire({ settings: () => new Promise<Response>((r) => (resolve = r)) })
+test('138 (user): with the settings read failed the Gateway page has the log’s link and none to the traffic window', async () => {
+  wire({ settings: () => refused(500, 'other') })
   startAt('#/settings/gateway')
   render(<App />)
-  await screen.findByText(en('settings-loading'))
-  expect(main().querySelector('a[href="#/traffic"]')).toBeNull()
-  await act(async () => resolve(refused(500, 'other')))
   await within(main()).findByRole('button', { name: en('read-again') })
-  const a = trafficLink()
-  expect(a.parentElement!.tagName).toBe('P')
-  expect(
-    a.parentElement!.nextElementSibling?.querySelector(
-      'a[href="#/logs/gateway"]',
-    ),
-  ).not.toBeNull()
-  cleanup()
-  vi.unstubAllGlobals()
-  const rows = { ...SETTINGS.settings }
-  delete rows.gateway
-  wire({
-    settings: {
-      ...SETTINGS,
-      settings: rows,
-      gateway: unit('inactive', false),
-    },
-  })
-  startAt('#/settings/gateway')
-  render(<App />)
-  await screen.findByText(en('settings-gateway-not-installed'))
+  expect(main().querySelector('a[href="#/logs/gateway"]')).not.toBeNull()
   expect(main().querySelector('a[href="#/traffic"]')).toBeNull()
-})
-
-test('134 LT134.3: with unsaved Address and limits the link opens the window: no Discard dialog, the edit stays', async () => {
-  await settingsPage()
-  const port = main().querySelector<HTMLInputElement>(
-    'input[inputmode="numeric"]',
-  )!
-  expect(port.disabled).toBe(false)
-  fireEvent.change(port, { target: { value: '4242' } })
-  vi.spyOn(window, 'open').mockReturnValue({
-    focus: vi.fn(),
-  } as unknown as Window)
-  expect(fireEvent.click(trafficLink())).toBe(false)
-  expect(screen.queryByRole('dialog')).toBeNull()
-  expect(port.value).toBe('4242')
-  expect(window.location.hash).toBe('#/settings/gateway')
 })
 
 // ── LT134.4, .5: the page it leaves ─────────────────────────────────────
@@ -420,15 +329,14 @@ test.each(['active', 'inactive', 'activating'])(
   },
 )
 
-test('134 LT134.5: Tab: the Switch, Show live traffic, Show log, Copy', async () => {
+test('134 LT134.5 (as 138): Tab: the Switch, Show log, Copy', async () => {
   await settingsPage()
   expect(
     tabStops()
-      .slice(0, 4)
+      .slice(0, 3)
       .map((e) => e.id || e.getAttribute('href')),
   ).toEqual([
     'settings-gateway-switch',
-    '#/traffic',
     '#/logs/gateway',
     'settings-gateway-client-url-copy',
   ])
@@ -449,10 +357,9 @@ test('134 LT134.6: the window has no shell, one main, and asks only the session,
     'footer',
   ])
     expect(document.querySelector(s), s).toBeNull()
-  // 136 LT136.10: the speeds are read with the routes.
+  // 138 SP138.13: the window reads no speeds.
   expect([...new Set(w.seen)].sort()).toEqual([
     '/api/gateway/routes',
-    '/api/gateway/speeds?range=5m&poll=1',
     '/api/gateway/traffic',
     '/api/logs/gateway',
     '/api/session',
@@ -517,16 +424,15 @@ test('134 LT134.9: the box is a focusable region named by the h1; its column hol
   expect(main().lastElementChild).toBe(box())
   const content = box().firstElementChild!
   expect(content.matches('div.traffic-content')).toBe(true)
-  // 136 LT136.1: the speeds first.
+  // 138 SP138.13: the legend and the tree come first.
   const parts = [
-    'section#gateway-speeds',
     'ul.gateway-legend',
     'div.gateway-board',
     'p.muted:not(#gateway-routes-on-request-hint)',
     'p.muted#gateway-routes-on-request-hint',
   ].map((s) => content.querySelector(`:scope > ${s}`))
   expect(Array.from(content.children)).toEqual(parts)
-  expect(text(parts[3])).toBe(en('gateway-traffic-note-speed'))
+  expect(text(parts[2])).toBe(en('gateway-traffic-note-speed'))
 })
 
 test('134 LT134.9: the sheet: the box fills and scrolls, the column is 80rem at most and centred, the live line at the bar’s end', () => {
@@ -756,8 +662,6 @@ test('134 LT134.19: with the session ended, Tab: Live updates, Animation, Sign i
     document.querySelector('#gateway-traffic-animation'),
     signInButton(),
     box(),
-    // 136 LT136.12: Speed history before the tree.
-    box().querySelector('#gateway-speeds a[href="#/speeds"]'),
     box().querySelector('h2 button'),
     box().querySelector('.gateway-tree a'),
   ])

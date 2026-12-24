@@ -1197,7 +1197,7 @@ function Page({
   }
   if (route.page === 'node') {
     // What is installed on this host, read again at every arrival (18 AN.5).
-    return <NodePage onSignedOut={onSignedOut} host={host} />
+    return <NodePage store={store} onSignedOut={onSignedOut} host={host} />
   }
   if (route.page === 'settings-network') {
     // The node's network settings, read at every arrival (brief 36, NS3.4);

@@ -1242,6 +1242,87 @@ const figureLine = (text, count) => ({
   text,
   count,
 })
+// Brief 138 section 8 (PL2, SH11g): the speeds on the node page, with no gateway
+// installed. `list=speeds` gives the four instances their configurations name.
+const nodeSpeeds = ({ name, speeds, list = 'speeds', expect, extra = {} }) => ({
+  name,
+  set: `session=admin&node=live&metrics=live&settings=nogateway&list=${list}&speeds=${speeds}`,
+  hash: '#/node',
+  expect: [{ selector: 'main h2', text: S['speeds-title'] }, ...expect],
+  ...extra,
+})
+const speedSentence = (key) => ({ selector: 'main section > p.muted', text: S[key] })
+const NODE_SPEED_STATES = [
+  // One silent, one with old points, one with gaps; the probe turns every row
+  // busy on the state's clock: nothing may move.
+  nodeSpeeds({
+    name: 'node-speeds',
+    speeds: 'live',
+    extra: { clock: true, probe: 'speeds', textProbe: 'window-link-icons', opens: [{ wait: 'main li.speed path.node-history-avg >> nth=0' }] },
+    expect: [
+      { selector: 'main li.speed', count: 4 },
+      { selector: 'main .speed-tile svg.metric-plot', count: 8 },
+      speedSentence('speeds-live-note'),
+      { selector: 'main li.speed .muted', text: S['speeds-figure-none'] },
+      { selector: 'main li.speed .muted', text: S['speeds-figure-last'] && S['speeds-figure-last'].split('{0}')[0] },
+      { selector: 'main a[href="#/speeds"]', count: 1 },
+      // 138 SP138.5: the live row, then Speeds, then System.
+      { selector: 'main .usage-updated ~ section:has(li.speed)' },
+    ],
+  }),
+  nodeSpeeds({
+    name: 'node-speeds-none',
+    speeds: 'quiet',
+    list: 'one',
+    expect: [speedSentence('speeds-live-none'), { selector: 'main li.speed', absent: true }],
+  }),
+  nodeSpeeds({
+    name: 'node-speeds-failed',
+    speeds: 'failed',
+    expect: [speedSentence('speeds-live-failed'), { selector: 'main li.speed', absent: true }],
+  }),
+  nodeSpeeds({
+    name: 'node-speeds-notices',
+    speeds: 'notices',
+    expect: [
+      { selector: 'main section p.notice', count: 1 },
+      { selector: 'main section p', text: S['speeds-not-yet'] && S['speeds-not-yet'].split('{0}')[1] },
+      { selector: 'main li.speed', count: 3 },
+    ],
+  }),
+  // PL3: the instance page.
+  {
+    name: 'instance-speeds',
+    set: 'session=admin&speeds=one',
+    hash: '#/instances/default',
+    probe: 'speeds-arrival',
+    expect: [
+      { selector: 'main div.instance-header + section li.speed', count: 1 },
+      { selector: 'main div.instance-header + section input[role="switch"]', count: 1 },
+      { selector: 'main div.instance-header + section a[href="#/speeds"]', count: 1 },
+    ],
+  },
+  {
+    name: 'instance-speeds-stopped',
+    set: 'session=admin&inst=inactive&speeds=quiet',
+    hash: '#/instances/default',
+    expect: [
+      { selector: 'main div.instance-header + section > p.muted', text: S['speeds-live-none'] },
+      { selector: 'main li.speed', absent: true },
+    ],
+  },
+  {
+    name: 'instance-speeds-unavailable',
+    set: 'session=admin&speeds=down',
+    hash: '#/instances/default',
+    expect: [
+      { selector: 'main div.instance-header + section > p.muted', text: S['speeds-unavailable'] },
+      { selector: 'main div.instance-header + section input[role="switch"]', absent: true },
+      { selector: 'main a[href="#/speeds"]', absent: true },
+    ],
+  },
+]
+
 const charts = ({ name, set = '', expect }) => ({
   name,
   set: `session=admin&node=live&metrics=live${set}`,
@@ -1256,6 +1337,8 @@ const CHART_STATES = [
     { selector: '.metric:has(a[href="#/metrics/ram"]) p.metric-figures:has-text("°C")', absent: true },
     { selector: '.metric-plot path.node-history-avg', message: 'the charts are drawn' },
     { selector: 'p', text: S['node-charts-note'] },
+    // 138 SP138.5: the live row above Speeds.
+    { selector: 'main .usage-updated ~ section h2', text: S['speeds-title'] },
   ] }),
   charts({ name: 'node-charts-idle', set: '&sensors=idle', expect: [tileCount(8), figureLine(S['node-gpu-idle'], 1)] }),
   charts({ name: 'node-charts-failed', set: '&sensors=failed', expect: [
@@ -1284,6 +1367,7 @@ const STATES = [
   ...METRIC_STATES,
   ...CHART_STATES,
   ...SPEED_STATES,
+  ...NODE_SPEED_STATES,
   ...STRATA_STATES,
   ...ENTRY_MODEL_STATES,
   // 09 S1a.1: signed out, the sign-in page is the whole of main at every
@@ -1316,6 +1400,7 @@ const STATES = [
   },
   {
     name: 'overview',
+    textProbe: 'window-link-icons',
     // 138 SP138.1, SP138.4: the live traffic link beside a long host name.
     set: 'session=admin&vhost=long',
     hash: '#/',
@@ -5651,6 +5736,10 @@ const STATES = [
     expect: [
       { selector: 'h2', text: S['node-usage-title'] },
       { selector: 'p', text: S['node-usage-unavailable'] },
+      // 138 SP138.10: no Speeds section and no live row.
+      { selector: 'main li.speed', absent: true },
+      { selector: 'main a[href="#/speeds"]', absent: true },
+      { selector: 'main .usage-updated', absent: true },
       { selector: '[role="meter"]', count: 3, message: 'the probe rows' },
       { selector: '.metric', absent: true },
       { selector: 'a[href^="#/metrics"]', absent: true },
@@ -6651,6 +6740,8 @@ const STATES = [
       { selector: '#gateway-routes a[href="#/instances/39740683"]', count: 1 },
       { selector: '#gateway-routes .gateway-tree li', text: S['gateway-traffic-self'], count: 1 },
       { selector: '#gateway-routes .gateway-tree li', text: S['gateway-traffic-none'], count: 1 },
+      { selector: '#gateway-speeds', absent: true },
+      { selector: 'main a[href="#/speeds"]', absent: true },
       { selector: '#gateway-routes .gateway-routes-reason', absent: true },
     ],
   },
@@ -6992,47 +7083,11 @@ const STATES = [
       { selector: '#gateway-routes-message a[href="#/settings/gateway"][target="_blank"]', text: S['gateway-traffic-open-settings'], count: 1 },
       { selector: '.traffic-bar input[role="switch"]', count: 2 },
       { selector: '#gateway-routes .gateway-board', absent: true },
-      // 136 LT136.9: the history link stands under the message.
-      { selector: '#gateway-routes a[href="#/speeds"]', count: 1 },
+      // 138 SP138.13: no history link and no speeds in the window.
+      { selector: 'main a[href="#/speeds"]', absent: true },
       { selector: '#gateway-speeds', absent: true },
     ],
   },
-  {
-    name: 'traffic-speeds',
-    // Brief 136 section 6 (SH8a): four configurations, one silent, one on
-    // request with recent points, one with gaps; no row for the embedding.
-    // The probe flips to every row busy and ticks: nothing may move.
-    set: 'session=admin&settings=gwactive&gwkeys=empty&gwroutes=speeds&speeds=live',
-    hash: '#/traffic',
-    clock: true,
-    probe: ['gateway-tree', 'speeds', 'speeds-960'],
-    opens: [{ wait: '#gateway-speeds li.speed path.node-history-avg >> nth=0' }],
-    expect: [
-      { selector: '#gateway-speeds li.speed', count: 4 },
-      { selector: '#gateway-speeds .speed-tile svg.metric-plot', count: 8 },
-      { selector: '#gateway-speeds-note', text: S['speeds-live-note'] },
-      { selector: '#gateway-speeds li.speed .muted', text: S['speeds-figure-none'] },
-      { selector: '#gateway-speeds li.speed .muted', text: S['speeds-figure-last'] && S['speeds-figure-last'].split('{0}')[0] },
-      { selector: '#gateway-speeds a[href="#/speeds"]', count: 1 },
-    ],
-  },
-  ...[
-    ['traffic-speeds-none', 'gwroutes=embed&speeds=quiet', 'speeds-live-none', 0],
-    ['traffic-speeds-failed', 'gwroutes=speeds&speeds=failed', 'speeds-live-failed', 6],
-    ['traffic-speeds-old', 'gwroutes=speeds&speeds=old', 'speeds-live-unsupported', 0],
-  ].map(([name, query, key, frames]) => ({
-    name,
-    set: `session=admin&settings=gwactive&gwkeys=empty&${query}`,
-    hash: '#/traffic',
-    probe: 'gateway-tree',
-    opens: [{ wait: `#gateway-speeds-note:has-text("${S[key]}")` }],
-    // The on-request row has no point, so no row (LT136.2): 3 rows of 2.
-    expect: [
-      frames === 0
-        ? { selector: '#gateway-speeds svg.metric-plot', absent: true }
-        : { selector: '#gateway-speeds svg.metric-plot', count: frames },
-    ],
-  })),
   {
     name: 'traffic-starting',
     // 134 LT134.11: the unit activating.
@@ -7083,15 +7138,14 @@ const STATES = [
   },
   {
     name: 'settings-gateway-traffic-link',
-    // 134 LT134.1, .2, .4: the link to the window in the Switch row, before the
-    // log's; no tree on the page.
+    // The user's change after brief 138: no link to the traffic window here;
+    // the Overview's is the only way in. No tree on the page.
     set: 'session=admin&settings=gwactive&gwkeys=empty',
     hash: '#/settings/gateway',
     probe: 'gateway-switch-row',
-    opens: [{ wait: '.gateway-switch a[href="#/traffic"]' }],
+    opens: [{ wait: '.gateway-switch a[href="#/logs/gateway"]' }],
     expect: [
-      { selector: '.gateway-switch a[href="#/traffic"] .visually-hidden', text: S['logs-opens-window'], count: 1 },
-      { selector: '.gateway-switch a[href="#/traffic"] + a[href="#/logs/gateway"]', count: 1 },
+      { selector: 'main a[href="#/traffic"]', absent: true },
       { selector: '#gateway-routes', absent: true },
     ],
   },
@@ -9723,19 +9777,22 @@ async function instanceProfileServerOne(page, width) {
 
 // 134 LT134.8: at 320 px the strip's icon stands on the row of the first line of
 // its text, not alone above it.
-/** Brief 136 section 6: the frames in two columns at 1280 px, rows 80 px at
- *  most with one-line names, two frames side by side at 320 px; then every row
- *  turns busy on the state's clock, and no row, frame or tree may move. */
+/** Brief 136 section 6 and 138's design review: the frames in two columns at
+ *  1280 px; there, with four one-line names, rows 72 px at most and System's
+ *  heading by 920 px, idle and busy; two frames side by side at 320 px; then
+ *  every row turns busy on the state's clock, and no row, frame or System may
+ *  move. */
 async function speedsRows(page, width) {
-  const measure = () => page.evaluate(() => {
+  const measure = () => page.evaluate((title) => {
     const rect = (e) => {
       const r = e.getBoundingClientRect()
-      return { left: r.left, right: r.right, top: r.top, height: r.height }
+      return { left: r.left, right: r.right, top: r.top + window.scrollY, height: r.height }
     }
-    const tree = document.querySelector('#gateway-routes .gateway-tree')
+    // What stands under Speeds: System's heading must not move.
+    const tree = [...document.querySelectorAll('main h2')].find((h) => h.textContent === title) ?? null
     return {
       tree: tree === null ? null : rect(tree),
-      rows: [...document.querySelectorAll('#gateway-speeds li.speed')].map((li) => {
+      rows: [...document.querySelectorAll('main li.speed')].map((li) => {
         const name = li.querySelector('.speed-name')
         return {
           ...rect(li),
@@ -9744,8 +9801,15 @@ async function speedsRows(page, width) {
         }
       }),
     }
-  })
+  }, S['node-usage-title'])
   const found = []
+  const room = ({ rows, tree }, when) => {
+    if (width < 1280 || rows.length !== 4 || !rows.every((r) => r.oneLine)) return
+    for (const r of rows)
+      if (r.height > 72) found.push(`speeds: a ${when} row is ${Math.round(r.height)} px high, not 72 at most (138 design review)`)
+    if (tree === null || tree.top > 920)
+      found.push(`speeds: System's heading starts at ${Math.round(tree?.top ?? -1)} px ${when}, not by 920 (138 design review)`)
+  }
   const before = await measure()
   if (before.rows.length === 0) return ['speeds: no li.speed (136 LT136.2)']
   if (before.rows.some((r) => r.frames.length !== 2)) return ['speeds: a row without its two frames (136 LT136.3)']
@@ -9757,9 +9821,8 @@ async function speedsRows(page, width) {
           found.push(`speeds: the ${what} frames' ${side} edges differ by ${Math.round(Math.max(...at) - Math.min(...at))} px (136 section 6)`)
       }
     }
-    for (const r of before.rows)
-      if (r.oneLine && r.height > 80) found.push(`speeds: a row is ${Math.round(r.height)} px high, not 80 at most (136 section 6)`)
   }
+  room(before, 'idle')
   if (width === 320)
     for (const { frames: [a, b] } of before.rows)
       if (Math.abs(a.top - b.top) > 1 || b.left < a.right)
@@ -9772,11 +9835,12 @@ async function speedsRows(page, width) {
       page.clock.fastForward(5000),
     ])
     // The second row is silent until the busy answer is drawn.
-    await page.locator('#gateway-speeds li.speed strong >> nth=7').waitFor({ timeout: RENDER_MS })
+    await page.locator('main li.speed strong >> nth=7').waitFor({ timeout: RENDER_MS })
   } catch {
     return [...found, 'speeds: the busy answer never drew 8 figures (136 LT136.5, LT136.10)']
   }
   const after = await measure()
+  room(after, 'busy')
   const moved = (a, b) => Math.abs(a.top - b.top) > 1 || Math.abs(a.height - b.height) > 1
   before.rows.forEach((r, i) => {
     const now = after.rows[i]
@@ -9786,53 +9850,43 @@ async function speedsRows(page, width) {
       found.push(`speeds: a frame of row ${i + 1} moved when a point arrived (136 LT136.10)`)
   })
   if (before.tree !== null && after.tree !== null && Math.abs(before.tree.top - after.tree.top) > 1)
-    found.push('speeds: the tree moved when a point arrived (136 LT136.10)')
+    found.push('speeds: System moved when a point arrived (136 LT136.10)')
   return found
 }
 
-/** Brief 136 as amended at the design review: at 960 x 860 with four
- *  configurations the rows are 72 px at most and the tree's first model row is
- *  in sight, whole; a failed read there does not move the tree. */
-async function speeds960(page, width) {
-  if (width !== 1280) return []
-  const size = page.viewportSize()
-  await page.setViewportSize({ width: 960, height: 860 })
-  await page.waitForTimeout(200)
-  const measure = () => page.evaluate(() => {
-    const box = document.querySelector('#gateway-routes')
-    box.scrollTop = 0
-    const tree = box.querySelector('.gateway-tree')
-    const leaf = box.querySelector('li.gateway-leaf')
-    const r = leaf?.getBoundingClientRect()
-    return {
-      rows: [...box.querySelectorAll('#gateway-speeds li.speed')].map((li) => li.getBoundingClientRect().height),
-      tree: tree?.getBoundingClientRect().top,
-      leaf: r && { top: r.top, bottom: r.bottom },
-      end: Math.min(box.getBoundingClientRect().bottom, window.innerHeight),
-    }
-  })
-  const found = []
-  const before = await measure()
-  if (before.rows.length !== 4) found.push(`speeds-960: ${before.rows.length} rows, not 4`)
-  if (Math.max(0, ...before.rows) > 72)
-    found.push(`speeds-960: rows of ${before.rows.map(Math.round).join(', ')} px, not 72 at most (136 Room)`)
-  if (before.leaf === undefined || before.leaf.bottom > before.end + 1)
-    found.push(`speeds-960: the first model row ends at ${Math.round(before.leaf?.bottom ?? -1)} px, the box at ${Math.round(before.end)} (136 Room)`)
-  const res = await page.evaluate(() => fetch('/__set?speeds=failed').then((r) => r.ok))
-  if (!res) found.push('speeds-960: the set request failed')
-  else {
-    try {
-      await page.clock.fastForward(5000)
-      await page.locator(`#gateway-speeds-note:has-text("${S['speeds-live-failed']}")`).waitFor({ timeout: RENDER_MS })
-      const after = await measure()
-      if (Math.abs(after.tree - before.tree) > 1)
-        found.push(`speeds-960: a failed read moved the tree by ${Math.round(after.tree - before.tree)} px (136 section 4, the note's one line)`)
-    } catch {
-      found.push('speeds-960: the failed read never said so (136 LT136.11)')
-    }
+/** 138's design review (SP138.19): the first answer of an instance page's
+ *  speeds moves Tags, what stands under the section, by 8 px at most. The page
+ *  is loaded again with that answer held. */
+async function speedsArrival(page) {
+  const url = (u) => u.pathname === '/api/gateway/speeds'
+  let release
+  const held = new Promise((resolve) => (release = resolve))
+  const hold = async (route) => {
+    await held
+    await route.fallback()
   }
-  await page.setViewportSize(size)
-  return found
+  const top = () =>
+    page.evaluate(() => {
+      const under = document.querySelector('main .gateway-speeds')?.nextElementSibling
+      return under ? under.getBoundingClientRect().top + window.scrollY : null
+    })
+  await page.route(url, hold)
+  try {
+    await page.reload()
+    await page.locator('main .gateway-speeds + *').waitFor({ timeout: RENDER_MS })
+    // The rest of the page is drawn: only the section still holds a skeleton.
+    await page.locator('main .skeleton:not(.gateway-speeds .skeleton)').first().waitFor({ state: 'detached', timeout: RENDER_MS })
+    const before = await top()
+    release()
+    await page.locator('main li.speed path.node-history-avg >> nth=0').waitFor({ timeout: RENDER_MS })
+    const after = await top()
+    return Math.abs(after - before) > 8
+      ? [`speeds-arrival: Tags moved ${Math.round(after - before)} px at the first answer, 8 at most (138 SP138.19)`]
+      : []
+  } finally {
+    release()
+    await page.unroute(url, hold)
+  }
 }
 
 async function stripIconRow(page, width) {
@@ -13097,7 +13151,7 @@ const PROBES = {
   'gateway-fold-states': gatewayFoldStates,
   'strip-icon-row': stripIconRow,
   speeds: speedsRows,
-  'speeds-960': speeds960,
+  'speeds-arrival': speedsArrival,
   'speeds-plots': speedsPlots,
   'speeds-labels': speedsLabels,
   'speeds-changes': speedsChanges,
@@ -13148,7 +13202,35 @@ const PROBES = {
   'run-verbs-centre': runVerbsCentre,
 }
 
+/** PL1's design review: at 320 px and 200 % text a window link's icons stay
+ *  beside its words, between the top of the first word line and the bottom of
+ *  the last, none alone on a line of its own. */
+async function windowLinkIcons(page) {
+  return page.evaluate(() => {
+    const found = []
+    for (const a of document.querySelectorAll('main a[target^="private-ai-"]')) {
+      if (a.offsetParent === null) continue
+      const words = []
+      const walk = document.createTreeWalker(a, NodeFilter.SHOW_TEXT)
+      for (let n = walk.nextNode(); n !== null; n = walk.nextNode()) {
+        if (n.textContent.trim() === '' || n.parentElement.closest('.visually-hidden')) continue
+        const range = document.createRange()
+        range.selectNodeContents(n)
+        words.push(...range.getClientRects())
+      }
+      for (const icon of a.querySelectorAll('svg')) {
+        const r = icon.getBoundingClientRect()
+        const middle = r.top + r.height / 2
+        if (!(middle > Math.min(...words.map((w) => w.top)) && middle < Math.max(...words.map((w) => w.bottom))))
+          found.push(`window-link-icons: an icon of "${a.textContent.trim().slice(0, 40)}" stands on a line with no word (PL1 review)`)
+      }
+    }
+    return found
+  })
+}
+
 const TEXT_PROBES = {
+  'window-link-icons': windowLinkIcons,
   'origin-button-room': (page) => originButtonRoom(page, TEXT_WIDTH),
   // Brief 120 FU120.1, .2: the boxes stay centred on their first lines at 200 % text.
   'choice-centred': (page) => choiceCentred(page, TEXT_WIDTH),

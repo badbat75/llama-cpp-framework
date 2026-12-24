@@ -22,7 +22,11 @@ import {
   type BffOptions,
 } from './test/bff.ts'
 import { showTab, signIn } from './test/logWindow.ts'
-import { inst, model, routes, type Obj } from './test/traffic.tsx'
+import {
+  answer as speedsAnswer,
+  speeds as configuration,
+} from './test/speeds.ts'
+import { type Obj } from './test/traffic.tsx'
 
 const NOW = Date.parse('2026-12-23T12:00:00Z')
 const NOW_S = NOW / 1000
@@ -39,6 +43,11 @@ const GONE = 'dead0001'
 const SPEEDS = '/api/gateway/speeds'
 const LIST = '/api/gateway/speeds/configurations'
 const ROUTES = '/api/gateway/routes'
+/** 138 SP138.14: what the windows read for running and silent ones. */
+const LIVE_READ = '/api/gateway/speeds?range=5m&poll=1'
+/** C1 running on I1. */
+const running = (over: Obj = {}) =>
+  configuration({ config: C1, name: 'Swift', instances: [I1], ...over })
 const INSTANCES = '/api/instances'
 
 const RANGE: Record<string, { step: number; places: number }> = {
@@ -191,18 +200,24 @@ async function tick(ms: number) {
 
 async function open(
   hash: string,
-  { answer = good, ...options }: BffOptions & { answer?: Answer } = {},
+  {
+    answer = good,
+    live = () => speedsAnswer([running()]),
+    ...options
+  }: BffOptions & {
+    answer?: Answer
+    live?: () => Response | Promise<Response>
+  } = {},
 ) {
   startAt(hash)
-  const ctx = { answer, reads: [] as Read[] }
+  const ctx = { answer, live, reads: [] as Read[] }
   const bff = fakeBff({
     instances: [instance(I1, 'Left', 23622)] as never,
-    gatewayRoutes: () =>
-      reply(200, routes(model('Swift', [inst({ config: C1 })]))),
     gatewaySpeedsList: list(listed()),
     gatewaySpeeds: () => {
       const path = bff.calls.at(-1)!.path
       const q = new URLSearchParams(path.split('?')[1])
+      if (q.get('range') === '5m') return ctx.live()
       const read = {
         range: q.get('range')!,
         config: q.get('config'),
@@ -219,6 +234,8 @@ async function open(
   return Object.assign(ctx, { bff })
 }
 type Page = Awaited<ReturnType<typeof open>>
+const liveReads = (page: Page) =>
+  page.bff.calls.filter((c) => c.path === LIVE_READ)
 const asked = (page: Page, path: string) =>
   page.bff.calls.filter((c) => c.path.split('?')[0] === path)
 
@@ -433,20 +450,22 @@ test('136 LT136.14: the latest answer first; name, engine, instances, last answe
   expect(second).toContain(en('speeds-not-offered'))
 })
 
-test('136 LT136.14, .15: with the routes unreadable nothing is called not offered, and the list stands', async () => {
+test('138 SP138.14, .27: with the live read failed nothing is called not running, nothing is said of it, and the list stands', async () => {
   await open('#/speeds', {
-    gatewayRoutes: refusal(503, 'gateway-unreachable'),
+    live: FAIL,
     gatewaySpeedsList: list(listed({ config: C2 })),
   })
   expect(within(main()).getAllByRole('listitem')).toHaveLength(1)
   expect(says(en('speeds-not-offered'))).toBe(false)
+  expect(says(en('node-history-failed'))).toBe(false)
 })
 
 test('136 LT136.14, .15: the three reads go together; the list waits for the first alone, and is read once', async () => {
   const held = deferred()
-  const page = await open('#/speeds', { gatewayRoutes: () => held.promise })
+  const page = await open('#/speeds', { live: () => held.promise })
   expect(asked(page, LIST)).toHaveLength(1)
-  expect(asked(page, ROUTES)).toHaveLength(1)
+  expect(liveReads(page)).toHaveLength(1)
+  expect(asked(page, ROUTES)).toHaveLength(0)
   expect(asked(page, INSTANCES)).toHaveLength(1)
   expect(within(main()).getAllByRole('listitem')).toHaveLength(1)
   await tick(HOUR * 1000)
@@ -468,7 +487,7 @@ test('136 LT136.14: the last answer is written in the browser’s zone', async (
 
 // ── .16 to .18 Who it is, the bar, the instances ────────────────────────
 
-test('136 LT136.16: a configuration in neither the history nor the routes is unknown, and no speeds are read', async () => {
+test('136 LT136.16: a configuration in neither the history nor the live answer is unknown (138 SP138.14), and no speeds are read', async () => {
   const page = await open(`#/speeds/${C3}`)
   expect(says(en('speeds-unknown'))).toBe(true)
   expect(
@@ -477,7 +496,7 @@ test('136 LT136.16: a configuration in neither the history nor the routes is unk
   expect(page.reads).toEqual([])
 })
 
-test('136 LT136.16, .22: a configuration only in the routes is read at 24 hours and says it has no history yet; the timer brings the charts', async () => {
+test('136 LT136.16, .22: a configuration only in the live answer (138 SP138.14) is read at 24 hours and says it has no history yet; the timer brings the charts', async () => {
   const page = await open(ONE, {
     gatewaySpeedsList: list(),
     answer: (r) => history(r.range),
@@ -511,7 +530,7 @@ test('136 LT136.16: the line under the bar says since when it is recorded, not t
   expect(words.endsWith(en('speeds-all'))).toBe(true)
 })
 
-test('136 LT136.16: a configuration only in the routes says no since when (design review)', async () => {
+test('136 LT136.16: a configuration only in the live answer says no since when (design review)', async () => {
   await open(ONE, { gatewaySpeedsList: list() })
   expect(
     within(main()).getByRole('link', { name: en('speeds-all') }),
@@ -521,7 +540,7 @@ test('136 LT136.16: a configuration only in the routes says no since when (desig
 
 test('136 LT136.16: a renamed or removed configuration is named by the history, with its engine, its gone instance’s id and not offered now', async () => {
   await open(ONE, {
-    gatewayRoutes: () => reply(200, routes()),
+    live: () => speedsAnswer([]),
     gatewaySpeedsList: list(listed({ name: 'Old-Name', instances: [GONE] })),
   })
   expect(h1().textContent).toBe(en('speeds-title-of', 'Old-Name'))
@@ -879,19 +898,11 @@ test('136 LT136.22: an instance with nothing in the range says so', async () => 
   alone()
 })
 
-test('136 LT136.22: once the timer brought charts to a configuration only in the routes, a range or an instance with nothing says the range is empty, not that there is no history (review)', async () => {
+test('136 LT136.22: once the timer brought charts to a configuration only in the live answer, a range or an instance with nothing says the range is empty, not that there is no history (review)', async () => {
   const page = await open(ONE, {
     instances: TWO as never,
-    gatewayRoutes: () =>
-      reply(
-        200,
-        routes(
-          model('Swift', [
-            inst({ config: C1 }),
-            inst({ id: I2, config: C1, port: 23624 }),
-          ]),
-        ),
-      ),
+    live: () =>
+      speedsAnswer([running({ instances: [I1, I2], current: [I1, I2] })]),
     gatewaySpeedsList: list(),
     answer: (r) => history(r.range),
   })
@@ -1577,4 +1588,79 @@ test("137 BA137.14: the axis top's unit is a span of its own, the text unchanged
     expect(text(top), key).toMatch(new RegExp(`^[\\d.,]+ ${unit}$`))
     expect(text(top.querySelector('span')), key).toBe(unit)
   }
+})
+
+// ── Brief 138: .14 the live answer, .24 not recorded, .27 not running ───
+
+test('138 SP138.14: a silent running configuration with no history is named, with its engine and instance, from the live answer, never from the routes', async () => {
+  const page = await open(`#/speeds/${C2}`, {
+    gatewaySpeedsList: list(),
+    live: () => speedsAnswer([running({ config: C2, name: 'Silent-Model' })]),
+    answer: (r) => history(r.range),
+  })
+  expect(h1().textContent).toBe(en('speeds-title-of', 'Silent-Model'))
+  for (const words of [en('engine-name-strata'), 'Left'])
+    expect(says(words), words).toBe(true)
+  expect(says(en('speeds-not-offered'))).toBe(false)
+  expect(liveReads(page)).toHaveLength(1)
+  expect(asked(page, ROUTES)).toHaveLength(0)
+})
+
+const stopped = [{ ...instance(I1, 'Left', 23622), state: 'inactive' }]
+test.each<[string, boolean, BffOptions & { live?: () => Response }]>([
+  ['an active instance is in current', false, {}],
+  [
+    'its current is empty and its instance is accounted for elsewhere',
+    true,
+    { live: () => speedsAnswer([running({ config: C2, name: 'Other' })]) },
+  ],
+  [
+    'only a stopped instance is in current',
+    true,
+    { instances: stopped as never },
+  ],
+  [
+    'the instance is stopped and in no current',
+    true,
+    { instances: stopped as never, live: () => speedsAnswer([]) },
+  ],
+  ['its instance is not counted yet', false, { live: () => speedsAnswer([]) }],
+  ['its instance is unread', true, { live: () => speedsAnswer([], [I1]) }],
+  [
+    'the list of instances failed',
+    false,
+    {
+      instances: refusal(502, 'client-other') as never,
+      live: () => speedsAnswer([]),
+    },
+  ],
+])(
+  '138 SP138.27: in the list, when %s, "not running now" is said: %s',
+  async (_name, said, options) => {
+    await open('#/speeds', options)
+    expect(within(main()).getAllByRole('listitem')).toHaveLength(1)
+    expect(says(en('speeds-not-offered'))).toBe(said)
+  },
+)
+
+test('138 SP138.27: the window of a configuration says it too', async () => {
+  await open(ONE, { live: () => speedsAnswer([]), instances: stopped as never })
+  expect(says(en('speeds-not-offered'))).toBe(true)
+})
+
+test('138 SP138.24: the window of a configuration says which of its instances is not recorded, above the charts, no alert; the list says nothing', async () => {
+  const live = () => speedsAnswer([running()], [I1, I2])
+  await open(ONE, { live, instances: TWO as never })
+  const found = [...main().querySelectorAll('p.notice')]
+  expect(found.map(text)).toEqual([en('speeds-unread', 'Left')])
+  expect(found[0]!.querySelector('svg')).not.toBeNull()
+  expect(found[0]!.getAttribute('role')).toBeNull()
+  expect(
+    found[0]!.compareDocumentPosition(chart('speeds-prefill')) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy()
+  cleanup()
+  await open('#/speeds', { live, instances: TWO as never })
+  expect(main().querySelector('p.notice')).toBeNull()
+  expect(says(en('speeds-unread', 'Left'))).toBe(false)
 })

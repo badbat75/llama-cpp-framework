@@ -44,8 +44,16 @@ import {
 } from './NodeTiles.tsx'
 import PageCopy from './PageCopy.tsx'
 import PageHeading from './PageHeading.tsx'
+import type { Instance, InstancesStore } from './Instances.tsx'
 import { ReadAgain, focusHeading } from './ReadAgain.tsx'
 import { Lines, Loading } from './Skeleton.tsx'
+import {
+  LiveRow,
+  NO_SPEEDS,
+  SpeedsSection,
+  fetchSpeeds,
+  nextSpeeds,
+} from './Speeds.tsx'
 import type { SignedOut } from './session.ts'
 import { StateShape, stateLabel } from './StateBadge.tsx'
 import { StaleLine, useStaleState } from './StaleState.tsx'
@@ -314,12 +322,6 @@ function shown(moment: Date): string {
   })
 }
 
-/** A moment as the Updated line writes it (MT.11): the time alone, to the
- * second. */
-function clock(moment: Date): string {
-  return moment.toLocaleTimeString(undefined, { timeStyle: 'medium' })
-}
-
 /** A sentence that holds a moment as a `time` element, the moment as sent in
  * its `datetime`: the text is split on its one placeholder. */
 function WithTime({
@@ -507,8 +509,7 @@ function UsageGpus({
 }
 
 /** The Usage section (MT.3): the h2, then the state's own words. Live: the
- * Updated line and the Live updates switch on one row, the Stale state line,
- * the charts' note, the CPU and RAM tiles and the probe's part. No sample yet: one sentence.
+ * Stale state line, the charts' note, the CPU and RAM tiles and the probe's part. No sample yet: one sentence.
  * Unavailable or failed: the sentence and the probe's rows. The section is
  * also the probe's live region's home (M6Af): the region is one keyed element
  * the section holds from its first render, in the DOM and empty before the
@@ -524,9 +525,7 @@ function Usage({
   chartsFailed,
   probe,
   probeState,
-  liveOn,
   stale,
-  onToggle,
   onRead,
 }: {
   /** The metrics view, undefined while the reads are open (MT.2): the heading
@@ -540,9 +539,7 @@ function Usage({
   chartsFailed: boolean
   probe: GpuProbe | null
   probeState: ProbeState
-  liveOn: boolean
   stale: Date | null
-  onToggle: (on: boolean) => void
   onRead: () => Promise<void>
 }) {
   if (node === null) return null
@@ -581,32 +578,6 @@ function Usage({
         </>
       ) : (
         <>
-          <div className="usage-updated">
-            {/* A readAt that does not parse leaves the Updated line out
-                entirely (MT.11): no raw text of the value shows. */}
-            {view.sample.readAt !== null &&
-              !Number.isNaN(Date.parse(view.sample.readAt)) && (
-                <p>
-                  <WithTime
-                    text={t('node-usage-updated')}
-                    iso={view.sample.readAt}
-                    at={clock(new Date(view.sample.readAt))}
-                  />
-                </p>
-              )}
-            <label className="check" data-copy="skip">
-              {t('node-usage-live')}
-              <input
-                type="checkbox"
-                role="switch"
-                checked={liveOn}
-                onChange={(e) => onToggle(e.target.checked)}
-              />
-              <span aria-hidden="true">
-                {liveOn ? t('node-usage-live-on') : t('node-usage-live-off')}
-              </span>
-            </label>
-          </div>
           <StaleLine since={stale} />
           <p className="muted" data-copy="skip">
             {chartsFailed ? t('node-charts-failed') : t('node-charts-note')}
@@ -636,9 +607,12 @@ function Usage({
 }
 
 export default function NodePage({
+  store,
   onSignedOut,
   host,
 }: {
+  /** The app's one read of the instances, for the speeds' rows. */
+  store: InstancesStore
   /** Raised when the read answers 401, the session being gone, or 403, the
    * manager refusing its user (18 AN.9, 09 S1b.1). */
   onSignedOut: (reason: SignedOut) => void
@@ -713,6 +687,18 @@ export default function NodePage({
   const probeRef = useRef<GpuProbe | null>(null)
   const [probeState, setProbeState] = useState<ProbeState>('none')
   const { stale, good, failed } = useStaleState()
+  // The speeds (138 PL2), read with each read of the metrics, and the app's
+  // list, which names their instances and says which run.
+  const [speeds, setSpeeds] = useState(NO_SPEEDS)
+  const speedsSeq = useRef(0)
+  const [instances, setInstances] = useState<Instance[]>([])
+  useEffect(
+    () =>
+      store.watch((a) => {
+        if (Array.isArray(a)) setInstances(a)
+      }),
+    [store],
+  )
 
   /** The probe read (MT.2, MT.7): started once the page's reads have answered,
    * never awaited by the page's render; its answer fills the GPU rows when it
@@ -797,7 +783,18 @@ export default function NodePage({
     }
   }, [onSignedOut])
 
-  /** The poll's read (MT.11, NC130.21): the metrics and the charts, started
+  /** The speeds' read and the list's (SP138.8), counted as the charts'. */
+  const readSpeeds = useCallback(async () => {
+    const n = ++speedsSeq.current
+    readsInFlight.current += 1
+    const [got] = await Promise.all([fetchSpeeds(), store.read()])
+    readsInFlight.current -= 1
+    if (!mounted.current || speedsSeq.current !== n) return
+    if (got.kind === 'ended' || got.kind === 'revoked') onSignedOut(got.kind)
+    else setSpeeds((now) => nextSpeeds(now, got))
+  }, [onSignedOut, store])
+
+  /** The poll's read (MT.11, NC130.21): the metrics, the charts and the speeds, started
    * only when no read runs, so a Read again and a poll never overlap. A good sample replaces the
    * figures and the Updated line; a failed answer keeps them and ages the
    * Stale state line; the session's two answers sign out. The probe is read
@@ -808,7 +805,7 @@ export default function NodePage({
   const poll = async () => {
     if (readsInFlight.current > 0 || !mounted.current) return
     const seq = readSeq.current
-    const charted = readCharts()
+    const charted = Promise.all([readCharts(), readSpeeds()])
     readsInFlight.current += 1
     let m: NodeMetricsRead
     try {
@@ -863,7 +860,7 @@ export default function NodePage({
         const m = readMetrics()
         // NC130.21: the charts go out with them and nothing waits for them;
         // the next poll is armed once both have answered.
-        const charted = readCharts()
+        const charted = Promise.all([readCharts(), readSpeeds()])
         const arm = () =>
           void charted.then(() => {
             if (mounted.current && readSeq.current === seq) schedulePoll()
@@ -926,7 +923,15 @@ export default function NodePage({
         readsInFlight.current -= 1
       }
     },
-    [onSignedOut, schedulePoll, good, readProbe, showMetrics, readCharts],
+    [
+      onSignedOut,
+      schedulePoll,
+      good,
+      readProbe,
+      showMetrics,
+      readCharts,
+      readSpeeds,
+    ],
   )
 
   // MT.2: the arrival sends the four reads together; the skeleton holds for
@@ -982,10 +987,17 @@ export default function NodePage({
     }
   }
 
+  // The skeleton holds for the speeds' first answer too (SP138.9).
+  const waiting =
+    node === undefined ||
+    gateway === undefined ||
+    metrics === undefined ||
+    speeds.status === 'pending'
+
   return (
     <>
       <PageHeading text={host ?? t('nav-this-node')} />
-      {node === undefined || gateway === undefined || metrics === undefined ? (
+      {waiting ? (
         // The page's skeleton (17a.4, 18 AN.9, MT.2): six lines, the rows of
         // the host list and the engine's to come. It holds for the node, the
         // gateway and the metrics (64 LO.5, MT.2), so the row never pops in
@@ -1053,28 +1065,32 @@ export default function NodePage({
           region is in the DOM before the probe read is sent and stays the same
           element through the read. It leaves itself out when the node reply is
           a failure. */}
+      {/* 138 SP138.5: the live row stands above all it stops. With no
+          observer System alone says so (SP138.10). */}
+      {!waiting && node !== null && metrics.kind !== 'unavailable' && (
+        <>
+          <LiveRow
+            at={metrics.kind === 'live' ? metrics.sample.readAt : null}
+            on={liveOn}
+            onToggle={toggleLive}
+          />
+          <SpeedsSection read={speeds} instances={instances} />
+        </>
+      )}
       <Usage
-        view={
-          node === undefined || gateway === undefined || metrics === undefined
-            ? undefined
-            : metrics
-        }
+        view={waiting ? undefined : metrics}
         node={node}
         charts={charts}
         chartsFailed={chartsFailed}
         probe={probe}
         probeState={probeState}
-        liveOn={liveOn}
         stale={stale}
-        onToggle={toggleLive}
         onRead={readAgain}
       />
       {/* The Hugging Face section stands at this one place in the tree in both
           the failed and the loaded state (33 E1.1), so the read that carries
           the node from failed to loaded keeps its fiber, not a remount. */}
-      {node === undefined ||
-      gateway === undefined ||
-      metrics === undefined ? null : node === null ? (
+      {waiting ? null : node === null ? (
         <>
           <HfAccount
             key="hf-account"
