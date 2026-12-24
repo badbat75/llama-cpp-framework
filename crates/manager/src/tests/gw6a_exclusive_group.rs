@@ -328,12 +328,9 @@ pub(crate) fn gw6a_the_rows_carry_group_and_startable_phase() {
         "server@srv.ini",
         "[Server]\nName = Swift\nBackend = hip\n",
     );
-    let bin = crate::paths::strata_install_dir()
-        .expect("a Strata install folder under the redirect")
-        .join("hip")
-        .join("bin");
-    std::fs::create_dir_all(&bin).expect("the backend folder");
-    std::fs::write(bin.join("strata"), "").expect("bin/strata");
+    let install =
+        crate::paths::strata_install_dir().expect("a Strata install folder under the redirect");
+    super::mark_strata_backend(&install.join("hip"));
     write(
         Engine::Strata,
         "instances.ini",

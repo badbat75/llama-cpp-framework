@@ -92,12 +92,9 @@ fn seed_strata(shadows: &str, profile: &str, server: bool) {
         )
         .expect("Strata's server profile");
     }
-    let bin = crate::paths::strata_install_dir()
-        .expect("S7a: Strata has an install folder under the redirect")
-        .join("hip")
-        .join("bin");
-    std::fs::create_dir_all(&bin).expect("the backend folder");
-    std::fs::write(bin.join("strata"), "").expect("bin/strata");
+    let install = crate::paths::strata_install_dir()
+        .expect("S7a: Strata has an install folder under the redirect");
+    super::mark_strata_backend(&install.join("hip"));
     std::fs::write(
         dir.join("instances.ini"),
         format!(

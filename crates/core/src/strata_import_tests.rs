@@ -1160,7 +1160,7 @@ fn rendered_nemochonk(extra_shadow: &[(&str, &str)]) -> Value {
     ]);
     let mut shadow = map(&[("max-context", "65536")]);
     shadow.extend(map(extra_shadow));
-    let text = strata_cfg::render_run(&RunInputs {
+    let inputs = RunInputs {
         id: "nemo",
         server: &server,
         host: "127.0.0.1",
@@ -1171,9 +1171,15 @@ fn rendered_nemochonk(extra_shadow: &[(&str, &str)]) -> Value {
         models: &root.path().join("models"),
         install: &install,
         state: &root.path().join("state"),
-    })
-    .expect("the framework nemochonk render");
-    serde_json::from_str(&text).expect("the framework run config is JSON")
+    };
+    // The import is Linux's alone, and so is the fixture's install.
+    let text = strata_cfg::render_run_for(&inputs, strata_cfg::Layout::Linux)
+        .expect("the framework nemochonk render");
+    let mut run: Value = serde_json::from_str(&text).expect("the framework run config is JSON");
+    // A Linux run config separates its paths with `/`, whatever the test's host.
+    let exe = run["exe"].as_str().expect("exe");
+    run["exe"] = json!(exe.replace(std::path::MAIN_SEPARATOR, "/"));
+    run
 }
 
 /// NM6c: a framework-rendered default config imports back to an explicit zero cap.

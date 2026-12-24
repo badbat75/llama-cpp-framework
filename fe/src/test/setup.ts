@@ -5,3 +5,11 @@
 import { configure } from '@testing-library/react'
 
 configure({ asyncUtilTimeout: 5000 })
+
+// The pages write numbers in the reader's locale, the tests expect English
+// ones. Node on Windows takes the locale from the system and ignores LC_ALL,
+// so an Italian machine would write `41,7`: the default is set here.
+const toLocaleString = Number.prototype.toLocaleString
+Number.prototype.toLocaleString = function (locales, options) {
+  return toLocaleString.call(this, locales ?? 'en-US', options)
+}

@@ -126,9 +126,15 @@ pub(crate) fn ns2_the_four_values_are_answered_with_the_line_and_the_effective_v
     let _dir = fresh_root();
     write_system("bff.ini", "[Bff]\nListen = 0.0.0.0:23601\n");
     write_system("gateway.ini", "[Gateway]\nListen = 127.0.0.1:23650\n");
+    // An absolute path of the OS: any other is refused.
+    let models = if cfg!(windows) {
+        r"D:\models"
+    } else {
+        "/srv/models"
+    };
     write_system(
         "manager.ini",
-        "[Node]\nEnginePorts = 23700-23710\nModelsDir = /srv/models\n",
+        &format!("[Node]\nEnginePorts = 23700-23710\nModelsDir = {models}\n"),
     );
     let reply = read(DESKTOP, FakeComponents::unit(UnitState::Active, true)).expect("answered");
     let names: Vec<&str> = reply.settings.iter().map(|r| r.name.as_str()).collect();
@@ -165,7 +171,7 @@ pub(crate) fn ns2_the_four_values_are_answered_with_the_line_and_the_effective_v
         ("web.listen", "0.0.0.0:23601", "0.0.0.0:23601"),
         ("gateway.listen", "127.0.0.1:23650", "127.0.0.1:23650"),
         ("node.engine-ports", "23700-23710", "23700-23710"),
-        ("node.models-dir", "/srv/models", "/srv/models"),
+        ("node.models-dir", models, models),
     ] {
         let got = row(&reply, name);
         let mut expected = NodeSettingRow {

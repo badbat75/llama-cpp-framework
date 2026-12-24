@@ -54,6 +54,10 @@ fn with_defaults(mut doc: Value) -> Value {
     for (name, default) in defaults {
         doc["settings"][name]["default"] = json!(default);
     }
+    // On Windows alone the row says so, for the page's own words on it.
+    if cfg!(windows) {
+        doc["settings"]["node.models-dir"]["windows"] = json!(true);
+    }
     doc
 }
 const PAST: Duration = Duration::from_secs(30 * 60 + 1);

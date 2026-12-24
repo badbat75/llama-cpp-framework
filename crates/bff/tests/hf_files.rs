@@ -1119,11 +1119,13 @@ fn m2_review_g2_the_runner_passes_the_pinned_argv_to_the_process() {
         pai_bff::hf::curl_argv(),
         "the argv reaching the process is the pinned one"
     );
-    assert_eq!(
-        cmd.get_program().to_string_lossy(),
-        "curl",
-        "the runner runs curl"
-    );
+    // On Windows by its full path in System32, so nothing on PATH stands in.
+    let program = cmd.get_program().to_string_lossy().to_ascii_lowercase();
+    if cfg!(windows) {
+        assert!(program.ends_with(r"\system32\curl.exe"), "{program}");
+    } else {
+        assert_eq!(program, "curl", "the runner runs curl");
+    }
 }
 
 /// `Runner::run` builds no command and adds no argument of its own: it spawns

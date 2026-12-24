@@ -1542,6 +1542,8 @@ fn a_scaled_list_stamps_the_file_of_its_second_entry() {
     );
 }
 
+// Unix only: a Windows folder name holds no colon.
+#[cfg(unix)]
 #[test]
 fn a_scaled_entry_path_is_cut_at_its_last_colon() {
     // The scale follows the LAST colon, so a folder with a colon in its name

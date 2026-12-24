@@ -71,6 +71,7 @@ fn the_server_save_is_the_profile_default_names() {
 /// The path the user is shown is the file the seam reads.
 #[test]
 fn the_path_shown_is_the_profile_file() {
+    let _config = pai_core::paths::no_machine_config();
     let (_log, c) = manager_with_big();
     let b = fake::backend(c);
     let p = b.config_path(ConfigFile::Server);

@@ -1349,7 +1349,7 @@ fn app_with_hf(on: &str, off: &str, answers: Vec<(u16, String)>) -> HfApp {
     );
     let clock = fixture_clock(&tick);
     let router = pai_bff::router_with_session_and_hf(
-        connect,
+        hermetic::wrap(connect),
         TIMEOUT,
         Arc::new(FakeAuth),
         clock,

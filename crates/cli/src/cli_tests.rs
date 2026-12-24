@@ -10278,7 +10278,8 @@ fn dl1_f4_an_unreachable_start_polls_nothing() {
 
 /// DL1 f5: `--id` under the manager is refused with the text of
 /// `download-id-under-manager` (the verb carries only a display name), before
-/// any start or file fetch.
+/// any start or file fetch. Not on Windows, whose download keeps `--id`.
+#[cfg(not(windows))]
 #[test]
 fn dl1_f5_id_is_refused_under_the_manager_with_its_key_text() {
     pai_core::isolated::isolated(
@@ -10821,16 +10822,17 @@ fn dl1_r12_a_done_job_without_a_profile_names_the_entry_it_did_not_change() {
 
 // ── PLAN 35: under the manager, `--instance-profile` also saves the fit's
 // placement into the entry, derived from the files the created profile's section
-// names. The machine's budget is injected (`p35_budget_override`): the test
-// process has no llama-server, so without it there is no GPU and no estimate.
+// names. The machine's budget is injected (`p35_budget_override`), a machine
+// with no GPU included: an installed llama-server would list the real cards.
 
 thread_local! {
-    static P35_BUDGET: std::cell::RefCell<Option<crate::hf_fit::Budget>> =
+    static P35_BUDGET: std::cell::RefCell<Option<Option<crate::hf_fit::Budget>>> =
         const { std::cell::RefCell::new(None) };
 }
 
-/// The budget a test set on this thread, read by `machine_budget`.
-pub(super) fn p35_budget_override() -> Option<crate::hf_fit::Budget> {
+/// What a test set on this thread, read by `machine_budget`: `Some(None)` is
+/// a machine with no GPU.
+pub(super) fn p35_budget_override() -> Option<Option<crate::hf_fit::Budget>> {
     P35_BUDGET.with(|b| b.borrow().clone())
 }
 
@@ -10840,7 +10842,7 @@ fn p35_set_budget() -> crate::hf_fit::Budget {
         "Available devices:\n  CUDA0: NVIDIA GeForce RTX 4070 (8192 MiB, 8000 MiB free)\n",
     );
     let budget = crate::hf_fit::budget(&devs, Some(64 << 30)).expect("a budget");
-    P35_BUDGET.with(|b| *b.borrow_mut() = Some(budget.clone()));
+    P35_BUDGET.with(|b| *b.borrow_mut() = Some(Some(budget.clone())));
     budget
 }
 
@@ -11064,7 +11066,7 @@ fn p35_2_without_an_estimate_the_entry_has_no_placement_and_says_so() {
             assert_eq!(probe.shadows.lock().unwrap().len(), 1, "the entry is added");
             assert!(probe.sets.lock().unwrap().is_empty(), "no placement");
         };
-        // No budget: no llama-server beside the test binary, so no GPU.
+        P35_BUDGET.with(|b| *b.borrow_mut() = Some(None));
         run();
         p35_set_budget();
         std::fs::remove_file(&written.model).expect("the model the fit cannot read");

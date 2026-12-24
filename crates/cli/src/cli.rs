@@ -3085,7 +3085,7 @@ fn run_model_profile_download(a: ModelProfileDownload) -> Result<()> {
 fn machine_budget() -> Option<crate::hf_fit::Budget> {
     #[cfg(test)]
     if let Some(budget) = tests::p35_budget_override() {
-        return Some(budget);
+        return budget;
     }
     crate::hf_fit::budget(&crate::devices::list(), crate::hf_fit::system_ram_total())
 }

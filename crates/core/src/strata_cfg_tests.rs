@@ -62,6 +62,12 @@ fn install_tree(root: &Path, backend: &str) -> PathBuf {
     install
 }
 
+/// `path` as the render writes it, with the host's separators throughout.
+fn rendered(path: &Path) -> serde_json::Value {
+    let path: PathBuf = path.components().collect();
+    serde_json::json!(path.to_string_lossy())
+}
+
 #[cfg(unix)]
 fn link_current(terminal: &Path) {
     std::os::unix::fs::symlink("0.1.80", terminal.join("current")).expect("current");
@@ -73,6 +79,7 @@ fn link_current(terminal: &Path) {
 }
 
 /// The render of one instance under `root`: the state folder and the models folder are its own.
+/// [`install_tree`] is a Linux install, so the layout is Linux's on every OS.
 fn render_with(
     root: &Path,
     install: &Path,
@@ -83,7 +90,7 @@ fn render_with(
     original_id: &str,
 ) -> Result<String, crate::checks::Refusal> {
     let server = server_from_ini(server_text, installed).expect("the fixture server");
-    render_run(&RunInputs {
+    let inputs = RunInputs {
         id: "swift",
         server: &server,
         host: "127.0.0.1",
@@ -94,7 +101,8 @@ fn render_with(
         models: &root.join("models"),
         install,
         state: &root.join("state"),
-    })
+    };
+    render_run_for(&inputs, Layout::Linux)
 }
 
 /// The render of the Swift fixture on a hip install.
@@ -443,6 +451,8 @@ fn s5_24_a_write_path_outside_the_two_folders_is_refused() {
 }
 
 /// S5.25: an absolute write path under a folder of the node is accepted (a day-one guard).
+/// Unix only: the path is not absolute on Windows.
+#[cfg(unix)]
 #[test]
 fn s5_25_a_write_path_under_a_node_folder_is_accepted() {
     let folders = [Path::new("/var/lib/models"), Path::new("/var/lib/state")];
@@ -497,10 +507,7 @@ fn s5_30_the_render_runs_the_backend_engine() {
     let root = tempfile::tempdir().expect("tempdir");
     let install = install_tree(root.path(), "hip");
     let json = json_of(&swift_render(root.path(), &install));
-    assert_eq!(
-        json["exe"],
-        serde_json::json!(install.join("hip/engine/strata").to_string_lossy()),
-    );
+    assert_eq!(json["exe"], rendered(&install.join("hip/engine/strata")));
 }
 
 /// S5.31: the render's cwd is the terminal's version folder, not the `current` link.
@@ -540,7 +547,7 @@ fn s5_33_lib_dirs_names_the_engine_folder_on_cuda() {
     .expect("the cuda render");
     assert_eq!(
         json_of(&text)["lib_dirs"],
-        serde_json::json!([install.join("cuda/engine").to_string_lossy()]),
+        serde_json::json!([rendered(&install.join("cuda/engine"))]),
     );
 }
 
@@ -727,7 +734,9 @@ fn s5_39_the_tokenizer_defaults_to_the_pack_tokenizer() {
     let json = json_of(&swift_render(root.path(), &install));
     assert_eq!(
         json["tokenizer"],
-        serde_json::json!("/models/swift/pack/tokenizer")
+        serde_json::json!(Path::new("/models/swift/pack")
+            .join("tokenizer")
+            .to_string_lossy())
     );
 }
 
@@ -750,10 +759,7 @@ fn s5_40_a_shape_renders_its_own_engine() {
     .expect("the render");
     let expected =
         install.join("hip/shapes/q4_lite/engine/0.1.80-linux-x86_64-hip-framework/strata");
-    assert_eq!(
-        json_of(&text)["exe"],
-        serde_json::json!(expected.to_string_lossy())
-    );
+    assert_eq!(json_of(&text)["exe"], rendered(&expected));
 }
 
 /// S5.41: a shape with no engine in the install is refused at the render (strata-shape-engine).
@@ -823,10 +829,7 @@ fn shape_render(
 fn sh1_1_the_hy4_shape_renders_its_strata_hy4_engine() {
     let (folder, out, _root) = shape_render("hy4", &["strata-hy4", "libamdhip64.so.7"]);
     let text = out.expect("the hy4 shape is accepted");
-    assert_eq!(
-        json_of(&text)["exe"],
-        serde_json::json!(folder.join("strata-hy4").to_string_lossy())
-    );
+    assert_eq!(json_of(&text)["exe"], rendered(&folder.join("strata-hy4")));
 }
 
 /// SH1.2: the inkling2 shape's engine is named `strata-inkling`; the render runs it.
@@ -839,7 +842,7 @@ fn sh1_2_the_inkling2_shape_renders_its_strata_inkling_engine() {
     let text = out.expect("the inkling2 shape is accepted");
     assert_eq!(
         json_of(&text)["exe"],
-        serde_json::json!(folder.join("strata-inkling").to_string_lossy())
+        rendered(&folder.join("strata-inkling"))
     );
 }
 
@@ -887,10 +890,7 @@ fn sh1_4_q4_lite_with_strata_beside_its_variants_still_runs_strata() {
         "swift-profile",
     )
     .expect("the render");
-    assert_eq!(
-        json_of(&text)["exe"],
-        serde_json::json!(folder.join("strata").to_string_lossy())
-    );
+    assert_eq!(json_of(&text)["exe"], rendered(&folder.join("strata")));
 }
 
 /// SH1.5: the default shape still runs the backend's own `engine/strata`.
@@ -901,7 +901,7 @@ fn sh1_5_the_default_shape_still_runs_the_backend_engine() {
     let text = swift_render(root.path(), &install);
     assert_eq!(
         json_of(&text)["exe"],
-        serde_json::json!(install.join("hip/engine/strata").to_string_lossy())
+        rendered(&install.join("hip/engine/strata"))
     );
 }
 
@@ -3448,7 +3448,7 @@ fn nm1_engine_folder_finds_the_shapes_package() {
     let exe = json_of(&out.expect("the render"))["exe"]
         .as_str()
         .expect("exe")
-        .to_string();
+        .replace(std::path::MAIN_SEPARATOR, "/");
     assert!(
         exe.ends_with("shapes/nemochonk/engine/0.1.83-linux-x86_64-hip-framework/strata-nemochonk"),
         "{exe}"

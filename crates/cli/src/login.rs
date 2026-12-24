@@ -603,7 +603,9 @@ mod tests {
 
     // (1) The entry is the running user's, under $XDG_CONFIG_HOME when that
     // names an absolute path: the XDG spec ignores an empty or relative value,
-    // and the default is `~/.config`.
+    // and the default is `~/.config`. Unix only: `/home/dev` is not absolute on
+    // Windows, whose entry is in the registry.
+    #[cfg(unix)]
     #[test]
     fn gr2b1_the_autostart_path_follows_an_absolute_xdg_config_home() {
         let home = Path::new("/home/dev");

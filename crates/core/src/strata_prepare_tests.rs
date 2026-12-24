@@ -49,7 +49,13 @@ fn job_paths() -> (PathBuf, Vec<(&'static str, PathBuf)>, PathBuf) {
 /// The argv a full Unsloth prepare with the picture reader and the draft layer on takes, without
 /// `--custom-label`.
 fn full_argv() -> Vec<String> {
-    let p = |rel: &str| text(&Path::new("/node/models").join(rel));
+    // Piece by piece, so that the separators are the host's, as the code's are.
+    let p = |rel: &str| {
+        text(
+            &rel.split('/')
+                .fold(PathBuf::from("/node/models"), |at, piece| at.join(piece)),
+        )
+    };
     vec![
         s("install"),
         s("--"),
@@ -579,6 +585,8 @@ fn s8d1_placed_path_refuses_the_root_itself() {
     assert_eq!(err.key, "strata-placed-path-refused");
 }
 
+// Unix only: a Windows name holds no newline.
+#[cfg(unix)]
 #[test]
 fn s8d1_placed_path_refuses_a_name_with_a_newline() {
     let tmp = tempfile::tempdir().expect("tempdir");

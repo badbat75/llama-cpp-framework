@@ -540,8 +540,8 @@ pub(crate) fn s8d8_wire_pipe_kept() {
 
 // ── Windows ────────────────────────────────────────────────────────────────
 
-/// On Windows the four download verbs and the two linked-files verbs answer
-/// `not-on-this-os` before anything runs, whoever asks (type-checked only here).
+/// On Windows the four download verbs answer `not-on-this-os` before anything
+/// runs, whoever asks; the two linked-files verbs are served.
 #[cfg(windows)]
 pub(crate) fn cm3_wire_windows_not_on_this_os() {
     use crate::manager::service::ManagerError;
@@ -572,16 +572,17 @@ pub(crate) fn cm3_wire_windows_not_on_this_os() {
         refused(c.discard_download(&who, "dl00000001").unwrap_err()),
         "not-on-this-os"
     );
+    // The linked files are served on Windows too: an unknown id is their own refusal.
     assert_eq!(
         refused(c.linked_files(&who, "alpha").unwrap_err()),
-        "not-on-this-os"
+        "no-model-profile-named"
     );
     assert_eq!(
         refused(
             c.delete_model_profile_with_files(&who, "alpha", &[Role::Model], false)
                 .unwrap_err()
         ),
-        "not-on-this-os"
+        "no-model-profile-named"
     );
 }
 

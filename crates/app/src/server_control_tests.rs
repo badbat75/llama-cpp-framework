@@ -351,15 +351,15 @@ fn a_failed_connect_is_retried_on_the_next_call() {
     assert_eq!(fake::actions(&log), ["stop default"]);
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(not(target_os = "macos"))]
 #[test]
-fn the_backend_on_linux_is_the_manager() {
+fn the_backend_on_linux_and_windows_is_the_manager() {
     assert!(matches!(os_backend(), Backend::Manager(_)));
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(target_os = "macos")]
 #[test]
-fn the_backend_off_linux_is_direct() {
+fn the_backend_on_macos_is_direct() {
     assert!(matches!(os_backend(), Backend::Direct));
 }
 

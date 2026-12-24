@@ -52,12 +52,10 @@ fn llama_dir() -> std::path::PathBuf {
     crate::paths::engine_config_dir()
 }
 
-/// An installed Strata backend: its `bin/strata` under the install root (S6's fixture shape).
+/// An installed Strata backend under the install root (S6's fixture shape).
 fn install_backend(backend: &str) {
     let install = crate::paths::strata_install_dir().expect("the redirect gives an install root");
-    let bin = install.join(backend).join("bin");
-    std::fs::create_dir_all(&bin).expect("bin folder");
-    std::fs::write(bin.join("strata"), "").expect("bin/strata");
+    super::mark_strata_backend(&install.join(backend));
 }
 
 /// Strata's fixture: the pool, the instance profiles, the record, the server profile `srv`, and

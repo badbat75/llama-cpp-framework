@@ -1857,8 +1857,10 @@ pub(crate) fn manager_instance_files_e2e() {
 
     let dir = tempfile::tempdir().expect("tempdir");
     crate::paths::redirect_for_tests(dir.path());
+    #[cfg(unix)]
     let sys = crate::paths::engine_config_dir();
     let alice = Caller(":1.42".into());
+    #[cfg(unix)]
     let names = || -> std::collections::BTreeSet<String> {
         std::fs::read_dir(&sys)
             .expect("read_dir")
@@ -1892,11 +1894,13 @@ pub(crate) fn manager_instance_files_e2e() {
             Ok(())
         );
         let c = group_calls.lock().unwrap().clone();
-        assert_eq!(c.len(), 1, "one group change, the instance file's: {c:?}");
-        assert_eq!(c[0].group, INSTANCE_GROUP);
-        assert_eq!(c[0].path.parent(), Some(sys.as_path()));
+        #[cfg(windows)]
+        assert!(c.is_empty(), "a Windows file has no group: {c:?}");
         #[cfg(unix)]
         {
+            assert_eq!(c.len(), 1, "one group change, the instance file's: {c:?}");
+            assert_eq!(c[0].group, INSTANCE_GROUP);
+            assert_eq!(c[0].path.parent(), Some(sys.as_path()));
             use std::os::unix::fs::PermissionsExt;
             let mode =
                 |n: &str| std::fs::metadata(sys.join(n)).unwrap().permissions().mode() & 0o7777;
@@ -1933,6 +1937,8 @@ pub(crate) fn manager_instance_files_e2e() {
     }
 
     // ── No group private-ai: the write refused, the old file kept ────────
+    // (a Windows file has no group: its folder's DACL rules)
+    #[cfg(unix)]
     {
         let m = Manager::new(
             FakeService::new(),
@@ -7833,15 +7839,17 @@ pub(crate) fn manager_server_profile_crud_e2e() {
         want.sort();
         assert_eq!(listing(), want, "one new file, and no temp file left");
         let g = calls.lock().unwrap().clone();
-        assert_eq!(g.len(), 1, "the group set once, on the way in");
-        assert_eq!(g[0].group, INSTANCE_GROUP, "the group of a served file");
-        assert_eq!(
-            g[0].path.file_name().and_then(|n| n.to_str()),
-            Some("server@big.ini.tmp"),
-            "the group is set on the temp file, before the rename"
-        );
+        #[cfg(windows)]
+        assert!(g.is_empty(), "a Windows file has no group: {g:?}");
         #[cfg(unix)]
         {
+            assert_eq!(g.len(), 1, "the group set once, on the way in");
+            assert_eq!(g[0].group, INSTANCE_GROUP, "the group of a served file");
+            assert_eq!(
+                g[0].path.file_name().and_then(|n| n.to_str()),
+                Some("server@big.ini.tmp"),
+                "the group is set on the temp file, before the rename"
+            );
             use std::os::unix::fs::PermissionsExt;
             assert_eq!(
                 std::fs::metadata(profile_path("big"))
@@ -8221,7 +8229,7 @@ pub(crate) fn manager_server_profile_crud_e2e() {
             "the same for a delete"
         );
         assert_eq!(
-            m.create_server_profile(&vouching, "llama.cpp", "x", Some(8123)),
+            m.create_server_profile(&vouching, "llama.cpp", "vouched", Some(8123)),
             Err(ManagerError::NotAuthorized),
             "a caller that is not the bff vouches for nobody"
         );
@@ -8231,7 +8239,7 @@ pub(crate) fn manager_server_profile_crud_e2e() {
             "and cannot delete through one either"
         );
         assert!(
-            !profile_path("bob-p").exists() && !profile_path("x").exists(),
+            !profile_path("bob-p").exists() && !profile_path("vouched").exists(),
             "the refused `As` calls created nothing"
         );
         // The tree's own profiles survive the refusals, pinned by name, never
@@ -8268,7 +8276,7 @@ pub(crate) fn manager_server_profile_crud_e2e() {
             ),
             (
                 got[4].as_str(),
-                r#"action="create_server_profile" target="x" caller=":1.42""#,
+                r#"action="create_server_profile" target="vouched" caller=":1.42""#,
             ),
             (
                 got[5].as_str(),
@@ -15592,6 +15600,12 @@ pub(crate) fn manager_model_profile_create_e2e() {
 /// current member of `pai`, one record of the action log per call.
 #[cfg(test)]
 pub(crate) fn manager_model_profile_delete_e2e() {
+    /// What reading a folder as a file answers on this OS.
+    const READ_OF_A_FOLDER: std::io::ErrorKind = if cfg!(windows) {
+        std::io::ErrorKind::PermissionDenied
+    } else {
+        std::io::ErrorKind::IsADirectory
+    };
     use fakes::{
         FakeActionLog, FakeAuthority, FakeGroup, FakePasswords, FakeResolver, FakeService,
     };
@@ -15810,7 +15824,7 @@ pub(crate) fn manager_model_profile_delete_e2e() {
 
         assert_eq!(
             m.delete_model_profile(&desktop, "repeated"),
-            Err(ManagerError::Io(std::io::ErrorKind::IsADirectory)),
+            Err(ManagerError::Io(READ_OF_A_FOLDER)),
             "the entries are the ground of the refusal: their file cannot be read, so the \
              delete answers the read's own kind, not the empty list of a node with no profile"
         );
@@ -15854,7 +15868,7 @@ pub(crate) fn manager_model_profile_delete_e2e() {
         std::fs::create_dir(sys.join("models.ini")).expect("a directory in its place");
         assert_eq!(
             m.delete_model_profile(&desktop, "repeated"),
-            Err(ManagerError::Io(std::io::ErrorKind::IsADirectory)),
+            Err(ManagerError::Io(READ_OF_A_FOLDER)),
             "the pool is the file the delete writes: its read's failure is the answer"
         );
         assert_eq!(
@@ -16251,7 +16265,13 @@ pub(crate) fn manager_model_files_e2e() {
         std::fs::write(&p, vec![b'g'; bytes]).expect("file");
     };
     let row = |rel: &str, size: u64, shards: u64, category: Option<&str>| ModelFileRow {
-        path: models.join(rel).to_string_lossy().into_owned(),
+        // Component by component: the separators are the host's throughout.
+        path: models
+            .join(rel)
+            .components()
+            .collect::<std::path::PathBuf>()
+            .to_string_lossy()
+            .into_owned(),
         size,
         shards,
         category: category.map(str::to_string),
@@ -16435,14 +16455,13 @@ pub(crate) fn manager_model_files_e2e() {
         file("d1/d2/d3/d4/d5/d6/d7/deep7.gguf", 3);
         let (m, _lines) = core(true, true);
         let got = m.model_files(&member).expect("served");
-        let deep6 = models
-            .join("d1/d2/d3/d4/d5/d6/deep6.gguf")
-            .to_string_lossy()
-            .into_owned();
-        let deep7 = models
-            .join("d1/d2/d3/d4/d5/d6/d7/deep7.gguf")
-            .to_string_lossy()
-            .into_owned();
+        // Component by component, for the host's separator.
+        let listed = |rel: &str| {
+            let path = rel.split('/').fold(models.to_path_buf(), |p, c| p.join(c));
+            path.to_string_lossy().into_owned()
+        };
+        let deep6 = listed("d1/d2/d3/d4/d5/d6/deep6.gguf");
+        let deep7 = listed("d1/d2/d3/d4/d5/d6/d7/deep7.gguf");
         assert!(
             got.files.iter().any(|f| f.path == deep6),
             "a file at depth 6 is listed: {deep6}"
@@ -16629,7 +16648,8 @@ pub(crate) fn manager_model_files_walk_bound_e2e() {
         }
         file(&models, "sub/marker.gguf");
         let marker = models
-            .join("sub/marker.gguf")
+            .join("sub")
+            .join("marker.gguf")
             .to_string_lossy()
             .into_owned();
 
@@ -19473,15 +19493,17 @@ pub(crate) fn manager_cp1_copy_profile_e2e() {
             "and reaches no unit: the copy is a plain content write"
         );
         let g = gcalls.lock().unwrap().clone();
-        assert_eq!(g.len(), 1, "the group set once, on the way in");
-        assert_eq!(g[0].group, INSTANCE_GROUP, "the group of a served file");
-        assert_eq!(
-            g[0].path.file_name().and_then(|n| n.to_str()),
-            Some("server@team.ini.tmp"),
-            "the group is set on the temp file, before the rename"
-        );
+        #[cfg(windows)]
+        assert!(g.is_empty(), "a Windows file has no group: {g:?}");
         #[cfg(unix)]
         {
+            assert_eq!(g.len(), 1, "the group set once, on the way in");
+            assert_eq!(g[0].group, INSTANCE_GROUP, "the group of a served file");
+            assert_eq!(
+                g[0].path.file_name().and_then(|n| n.to_str()),
+                Some("server@team.ini.tmp"),
+                "the group is set on the temp file, before the rename"
+            );
             use std::os::unix::fs::PermissionsExt;
             assert_eq!(
                 std::fs::metadata(profile_path("team"))
@@ -22231,10 +22253,12 @@ pub(crate) fn manager_n5_server_profile_create_e2e() {
         "N5: the name key is written: {written}"
     );
     let g = calls.lock().unwrap().clone();
-    assert_eq!(g.len(), 1, "N5: the group is set once, on the way in");
-    assert_eq!(g[0].group, INSTANCE_GROUP, "N5: the group of a served file");
+    #[cfg(windows)]
+    assert!(g.is_empty(), "N5: a Windows file has no group: {g:?}");
     #[cfg(unix)]
     {
+        assert_eq!(g.len(), 1, "N5: the group is set once, on the way in");
+        assert_eq!(g[0].group, INSTANCE_GROUP, "N5: the group of a served file");
         use std::os::unix::fs::PermissionsExt;
         let path = sys.join(format!("server@{id}.ini"));
         assert_eq!(
@@ -28497,14 +28521,15 @@ arch = qwen4exp_q4_lite\nshape = default\n",
     std::fs::write(root.join("models").join("swift").join("swift.gguf"), "").expect("gguf");
     let hip = root.join("opt-strata").join("hip");
     std::fs::create_dir_all(hip.join("bin")).expect("bin folder");
-    std::fs::write(hip.join("bin").join("strata"), "").expect("bin/strata");
+    let strata = crate::paths::binary_name("strata");
+    std::fs::write(hip.join("bin").join(&strata), "").expect("bin/strata");
     std::fs::create_dir_all(hip.join("engine")).expect("engine folder");
-    std::fs::write(hip.join("engine").join("strata"), "").expect("engine");
+    std::fs::write(hip.join("engine").join(&strata), "").expect("engine");
     std::fs::create_dir_all(hip.join("terminal").join("0.1.80")).expect("terminal");
     #[cfg(unix)]
     std::os::unix::fs::symlink("0.1.80", hip.join("terminal").join("current")).expect("current");
     #[cfg(not(unix))]
-    std::fs::create_dir_all(hip.join("terminal").join("current")).expect("current");
+    crate::tests::mark_strata_backend(&hip);
     std::fs::create_dir_all(
         hip.join("shapes")
             .join("q4_lite")
@@ -29873,9 +29898,7 @@ pub(crate) fn s6c_29_rename_to_a_name_another_strata_profile_holds_is_refused_e2
 pub(crate) fn s6c_30_a_fresh_strata_create_with_two_backends_installed_is_accepted_e2e() {
     let _tree = s6c_tree(true);
     let install = crate::paths::strata_install_dir().expect("S6c.30: Strata's install folder");
-    let cuda = install.join("cuda");
-    std::fs::create_dir_all(cuda.join("bin")).expect("cuda bin folder");
-    std::fs::write(cuda.join("bin").join("strata"), "").expect("cuda bin/strata");
+    crate::tests::mark_strata_backend(&install.join("cuda"));
     let bff = Caller(":1.9".into());
     let who = ip3fix_member(&bff, "alice");
     let m = ip3fix_manager(&bff);

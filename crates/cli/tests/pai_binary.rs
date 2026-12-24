@@ -55,6 +55,12 @@ fn version_names_pai() {
     assert_eq!(r.stdout, format!("pai {}\n", env!("CARGO_PKG_VERSION")));
 }
 
+/// The start of the usage line: clap names the program by its file, `pai.exe`
+/// on Windows.
+fn usage() -> String {
+    format!("Usage: pai{} ", std::env::consts::EXE_SUFFIX)
+}
+
 /// `--help` is `pai`'s: the configurator's commands, no `gui` command, and
 /// no other name.
 #[test]
@@ -62,7 +68,7 @@ fn help_lists_the_commands_and_no_gui() {
     let dir = tempfile::tempdir().expect("tempdir");
     let r = pai(dir.path(), &["--help"]);
     assert_eq!(r.code, Some(0), "stderr: {}", r.stderr);
-    assert!(r.stdout.contains("Usage: pai "), "{}", r.stdout);
+    assert!(r.stdout.contains(&usage()), "{}", r.stdout);
     let commands: Vec<&str> = r
         .stdout
         .lines()
@@ -105,7 +111,7 @@ fn no_arguments_is_a_usage_error() {
     let dir = tempfile::tempdir().expect("tempdir");
     let r = pai(dir.path(), &[]);
     assert_eq!(r.code, Some(2), "stdout: {} stderr: {}", r.stdout, r.stderr);
-    assert!(r.stderr.contains("Usage: pai "), "{}", r.stderr);
+    assert!(r.stderr.contains(&usage()), "{}", r.stderr);
 }
 
 /// The GUI's own arguments are pai-config's alone: `gui` and the HW
@@ -211,9 +217,20 @@ fn every_start_removes_a_stale_autostart_entry() {
 #[test]
 fn pai_moves_the_old_tree_at_start() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let old = dir.path().join(".config").join(concat!("llama", ".cpp"));
-    std::fs::create_dir_all(&old).expect("old tree");
-    std::fs::write(old.join("settings.ini"), "[Settings]\nLogRotate = false\n").expect("w");
+    // Windows had one tree, its config files under `config\`; Linux had two.
+    let (old, old_config) = if cfg!(windows) {
+        let old = dir.path().join(concat!("llama", ".cpp"));
+        (old.clone(), old.join("config"))
+    } else {
+        let old = dir.path().join(".config").join(concat!("llama", ".cpp"));
+        (old.clone(), old)
+    };
+    std::fs::create_dir_all(&old_config).expect("old tree");
+    std::fs::write(
+        old_config.join("settings.ini"),
+        "[Settings]\nLogRotate = false\n",
+    )
+    .expect("w");
     let r = pai(dir.path(), &["--version"]);
     assert_eq!(r.code, Some(0), "stderr: {}", r.stderr);
     let new = dir
@@ -235,7 +252,8 @@ fn pai_moves_the_old_tree_at_start() {
 }
 
 /// `pai strata import` with a conf that does not exist fails before it reaches the manager, and says
-/// which path it could not read.
+/// which path it could not read. On Linux alone: elsewhere the command is refused.
+#[cfg(target_os = "linux")]
 #[test]
 fn strata_import_of_a_missing_conf_fails_and_names_the_path() {
     let dir = tempfile::tempdir().expect("tempdir");

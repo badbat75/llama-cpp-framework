@@ -492,6 +492,8 @@ fn s8c_5_the_output_names_the_instance_and_its_port() {
 }
 
 /// S8c.6: the output lists each file path outside the node's models folder, and no path under it.
+/// Unix only: the import reads a Linux install's paths (`pai strata import` refuses elsewhere).
+#[cfg(unix)]
 #[test]
 fn s8c_6_the_output_lists_the_paths_outside_the_models_folder() {
     let c = case(&run_config());

@@ -672,7 +672,7 @@ fn seed_strata(entry: &str, keys: &str) {
     put(&dir, "models.ini", "[swift]\nmodel = /models/qwen.gguf\n");
     put(&dir, "server@srv.ini", "[Server]\nBackend = hip\n");
     let install = crate::paths::strata_install_dir().expect("an install folder");
-    put(&install.join("hip").join("bin"), "strata", "");
+    super::mark_strata_backend(&install.join("hip"));
     put(
         &dir,
         "instances.ini",

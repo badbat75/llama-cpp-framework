@@ -734,7 +734,14 @@ pub(crate) fn instance_launch_e2e() {
     );
     assert_eq!(
         cmd.get_current_dir(),
-        Some(crate::paths::data_root().as_path()),
+        Some(
+            instance_current_dir(
+                cfg!(windows),
+                &crate::paths::data_root(),
+                &crate::paths::instance_state_dir(),
+            )
+            .as_path()
+        ),
         "cwd as start() sets it"
     );
     let envs = envs_of(&cmd);

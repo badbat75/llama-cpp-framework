@@ -411,7 +411,10 @@ async fn gw4_the_retry_stays_on_the_first_choices_profile() {
 }
 
 // 5. A refused connect takes the backend down at once.
+// Unix only, as the gateway is Linux only: Windows retries a refused loopback
+// connect for longer than the test's timings allow.
 
+#[cfg(unix)]
 #[tokio::test]
 async fn gw4_a_refused_connect_takes_the_backend_down_for_the_next_request() {
     let a = Upstream::start(&["alpha"], json_answer("{}")).await;

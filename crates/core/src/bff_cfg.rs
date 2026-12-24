@@ -344,7 +344,9 @@ mod tests {
     /// The same for a path whose parent is a regular file: the read fails
     /// because a component of it is no directory, and `Path::exists` is false
     /// for such a path, so "no file, so the default" is the wrong reading: the
-    /// service will not start on it either.
+    /// service will not start on it either. Unix only: Windows answers "path not
+    /// found" there, as for a file that is not there.
+    #[cfg(unix)]
     #[test]
     fn a_path_under_a_regular_file_holds_no_address() {
         let dir = tempfile::tempdir().expect("tempdir");

@@ -225,6 +225,7 @@ fn ubuntu_root() -> tempfile::TempDir {
 
 /// A root with no os-release at all (the file is unreadable, the reader's rule):
 /// no name, no version.
+#[cfg(unix)]
 fn empty_root() -> tempfile::TempDir {
     tempfile::tempdir().expect("tempdir")
 }
@@ -452,7 +453,9 @@ async fn the_operating_system_is_the_fixtures_os_release() {
 /// A root that answers nothing (no os-release to read) is an `os` whose name and
 /// version are `null`: the page has a word for an unknown system, and the read
 /// is still a 200. The member is there all the same, with the kernel beside the
-/// two nulls, so the page reads one object and not a hole.
+/// two nulls, so the page reads one object and not a hole. Not on Windows, which
+/// answers from the registry whatever the root is.
+#[cfg(unix)]
 #[tokio::test]
 async fn a_root_that_answers_nothing_is_no_operating_system() {
     let app = app_of(empty_root());

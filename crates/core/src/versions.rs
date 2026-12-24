@@ -377,7 +377,8 @@ mod tests {
         let path = dir.join(rel);
         std::fs::write(&path, bytes).expect("write");
         std::fs::OpenOptions::new()
-            .append(true)
+            // Not append: Windows refuses set_len on an append-only handle.
+            .write(true)
             .open(&path)
             .expect("open")
             .set_len(len)

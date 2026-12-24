@@ -13,6 +13,18 @@
 //! beside these tests, and the redirect of a phase's child is process-wide.
 use pai_core::isolated::isolated;
 
+/// Puts in `backend` (`<install>/hip`) the file that marks a Strata engine as
+/// installed on this OS (`strata_installed_backends_for`).
+pub(crate) fn mark_strata_backend(backend: &std::path::Path) {
+    let marker = backend.join(if cfg!(windows) {
+        "terminal/current/python/python.exe"
+    } else {
+        "bin/strata"
+    });
+    std::fs::create_dir_all(marker.parent().expect("a folder")).expect("the marker's folder");
+    std::fs::write(marker, "").expect("the marker");
+}
+
 // pai-core's D-Bus client against the interface (Linux only).
 #[cfg(target_os = "linux")]
 mod dbus_client;
@@ -5309,6 +5321,9 @@ fn ns5a_a_restart_that_fails_is_recorded_with_its_outcome() {
 }
 
 // NS6a (ARCHITECTURE.md step 13f, "NS6 as designed on what NS4, NS5 and CM built"): one isolated phase per test in `ns6a_models_dir.rs`.
+// 1a to 1c not on Windows: its production probe makes these checks itself (`windows.rs`), and the
+// phases replace the probe with a fake.
+#[cfg(not(windows))]
 #[test]
 fn ns6a_1a_a_relative_path_is_refused_with_no_probe_call() {
     isolated(
@@ -5317,6 +5332,7 @@ fn ns6a_1a_a_relative_path_is_refused_with_no_probe_call() {
     );
 }
 
+#[cfg(not(windows))]
 #[test]
 fn ns6a_1b_a_semicolon_or_hash_is_refused_with_no_probe_call() {
     isolated(
@@ -5325,6 +5341,7 @@ fn ns6a_1b_a_semicolon_or_hash_is_refused_with_no_probe_call() {
     );
 }
 
+#[cfg(not(windows))]
 #[test]
 fn ns6a_1c_a_missing_folder_or_a_file_is_refused_with_no_probe_call() {
     isolated(

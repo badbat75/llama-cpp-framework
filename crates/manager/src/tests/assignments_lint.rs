@@ -103,12 +103,13 @@ fn production_sources() -> Vec<PathBuf> {
     found
 }
 
-/// `path` repo-relative, with the repo root's separators.
+/// `path` repo-relative, with `/` on every OS, as `RECORD_ALLOWED` names it.
 fn shown(path: &Path) -> String {
     path.strip_prefix(root())
         .unwrap_or(path)
         .display()
         .to_string()
+        .replace('\\', "/")
 }
 
 #[test]
