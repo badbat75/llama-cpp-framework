@@ -385,8 +385,9 @@ Covers: R11. Started once the steps the coordinator can do alone were done (user
 released work is in `git log` and the guides (`crates/bff/README.md`, `fe/DESIGN.md`, `fe/briefs/`); this
 step keeps only what is open and the rulings that still bind it.
 
-**Latest release: 2.99.8 on 2026-12-23** (tag `2.99.8` on 6ed46ab2, Linux pre-release, twenty-two packages, Strata's four and the shared
-ROCm libraries' two among them; Windows CI 51350374437 green on bdac1c3d; the macOS CI got no hosted runner, last green 51192866430 on 6d61e602). The earlier 2.99 releases are Linux-only pre-releases too
+**Latest release: 2.99.9 on 2026-12-24** (tag `2.99.9`, Linux pre-release, twenty packages, Strata's four and the shared `private-ai-*` GPU
+libraries' six among them; the engine is llama.cpp `b13550`, the user's decision; built from a800fcfe with CUDA 13.5.1, NCCL 2.32.7 and Vulkan SDK
+1.4.370.0; Windows CI 51577519575 on a800fcfe; the macOS CI got no hosted runner, last green 51192866430 on 6d61e602). The earlier 2.99 releases are Linux-only pre-releases too
 (Windows and macOS installers have run only in CI with a minimal engine).
 
 **Left from the 2.99.6 list:** the runs on real Windows and macOS machines (below).
@@ -462,9 +463,8 @@ Waiting for a start, a measurement or upstream:
   b13550 on 2026-12-23): the refreshed copy is
   `patches/llama.cpp/next/0006`, taken by a build of a ref that is not a release: move it over the base one then.
 - Settled (user, 2026-12-23): Strata's engine package stays one per backend, never split by model shape or number of cards.
-- **At the next llama.cpp or Strata release, first the newest SDKs** (user, 2026-12-23; not in 2.99.8): seen that day CUDA 13.5.1 (here
-  13.5.0), NCCL 2.32.7 (2.32.6), Vulkan SDK 1.4.370.0 (1.4.363.1); ROCm 10.2.0 is the newest. Look again then: `xtask prereq`, `xtask
-  configure`, rebuild, and a run on the GPUs before the packages go out.
+- **At every new llama.cpp or Strata release, first the newest SDKs** (user, 2026-12-23): `xtask prereq`, `xtask configure`, rebuild, and a run on the
+  GPUs before the packages go out. In use since 2.99.9: ROCm 10.2.0, CUDA 13.5.1, NCCL 2.32.7, Vulkan SDK 1.4.370.0.
 - To check (seen 2026-12-23): Strata's process has neither `HSA_USERPTR_FOR_PAGED_MEM` nor `HSA_SVM_FOR_PAGED_MEM`, which GT1 sets to 0
   for llama.cpp on HIP; whether Strata needs them is not measured. The delay at a conversation switch is Strata's own
   `conversation cache: parked/restored` (strata.log, 2026-12-23, 0.2.38+pai3): with two conversations of ~10,000 tokens each switch
