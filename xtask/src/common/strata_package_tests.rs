@@ -7,9 +7,9 @@ use crate::Backend;
 use std::fs;
 
 const TAG: &str = "v0.2.31";
-const VERSION: &str = "0.2.31+pai4";
+const VERSION: &str = "0.2.31+pai1";
 const FOUR_TAG: &str = "v0.2.36.1";
-const FOUR_VERSION: &str = "0.2.36.1+pai4";
+const FOUR_VERSION: &str = "0.2.36.1+pai1";
 const RELEASE: &str = "2.5.0";
 const STRATA_LICENCE: &str = "MIT License\n\nCopyright (c) 2026 Strata authors\n";
 
@@ -367,10 +367,10 @@ fn s3_backend_package_ships_its_version_file_and_copyright() {
 
 #[test]
 fn s3_backend_package_depends_on_the_core_at_its_own_version() {
-    assert_eq!(deb_depends(Backend::Hip, VERSION), "strata (= 0.2.31+pai4)");
+    assert_eq!(deb_depends(Backend::Hip, VERSION), "strata (= 0.2.31+pai1)");
     assert_eq!(
         deb_depends(Backend::Cuda, VERSION),
-        "strata (= 0.2.31+pai4)"
+        "strata (= 0.2.31+pai1)"
     );
 }
 
@@ -523,7 +523,7 @@ fn s3_the_backend_rpm_requires_the_core_at_its_rpm_version() {
     for backend in [Backend::Hip, Backend::Cuda] {
         let lines = norm(&rpm_relations(Some(backend), VERSION, RELEASE));
         assert!(
-            lines.contains(&"Requires: strata = 0.2.31-pai4".to_string()),
+            lines.contains(&"Requires: strata = 0.2.31-pai1".to_string()),
             "{backend:?}: no exact Requires on the core:\n{lines:?}"
         );
     }
@@ -587,22 +587,22 @@ fn s3_the_core_wants_link_points_at_the_target_unit() {
 }
 
 #[test]
-fn sh11d_the_revision_sorts_above_the_installed_pai3() {
-    let version = package_version("v0.2.38").expect("a release");
-    assert_eq!(version, "0.2.38+pai4");
+fn a_new_release_starts_at_pai1_and_sorts_above_the_previous_one() {
+    let version = package_version("v0.2.41").expect("a release");
+    assert_eq!(version, "0.2.41+pai1");
     let ran =
         |program: &str, args: &[&str]| std::process::Command::new(program).args(args).output().ok();
     if let Some(out) = ran(
         "dpkg",
-        &["--compare-versions", &version, "gt", "0.2.38+pai3"],
+        &["--compare-versions", &version, "gt", "0.2.40+pai4"],
     ) {
         assert!(
             out.status.success(),
-            "dpkg does not sort {version} above +pai3"
+            "dpkg does not sort {version} above 0.2.40+pai4"
         );
     }
     let lua = format!(
-        "%{{lua:print(rpm.vercmp(\"{}\", \"0.2.38-pai3\"))}}",
+        "%{{lua:print(rpm.vercmp(\"{}\", \"0.2.40-pai4\"))}}",
         version.replace('+', "-")
     );
     if let Some(out) = ran("rpm", &["--eval", &lua]) {
@@ -620,7 +620,7 @@ fn gs4_strata_hip_depends_on_the_runtime_of_its_dist_and_cuda_does_not() {
         );
         let rpm = norm(&rpm_runtime_relations(Backend::Hip, VERSION, RELEASE, dist));
         for line in [
-            "Requires: strata = 0.2.31-pai4".to_string(),
+            "Requires: strata = 0.2.31-pai1".to_string(),
             format!("Requires: private-ai-rocm-{dist} >= 1"),
         ] {
             assert!(rpm.contains(&line), "no {line:?}: {rpm:?}");
