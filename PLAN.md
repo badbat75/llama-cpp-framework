@@ -455,6 +455,8 @@ Waiting for a start, a measurement or upstream:
   into use, the prefill being worth the decode loss: it is `patches/llama.cpp/next/0009`, built into this node's `+pai7+b13550` (the worktree
   `~/.cache/private-ai/wt-deploy` holds it beside the others). The search for the cause stops. Do not put a layer's `output_attn` on another GPU
   than its attention with `override-tensor` (review, by reading: possible wrong answers). Not known: from which prompt length the prefill gains.
+  **It stays in our releases until upstream solves it** (user, 2026-12-24): v1.2.0 has no `nemochonk`, so 2.99.9's public engine cannot carry it; at the
+  first llama.cpp release that has the model, move it from `next/` to `patches/llama.cpp/`, and drop it only when upstream keeps one topology.
 - **At the next llama.cpp release, patch 0006 needs one context line refreshed** (`hparams.n_embd_out()` is `n_embd_nextn()` upstream, seen at
   b13550 on 2026-12-23): it was left out of this node's `+pai5+b13550` build for that (user), and is back, refreshed, in `+pai6+b13550`.
 - Settled (user, 2026-12-23): Strata's engine package stays one per backend, never split by model shape or number of cards.
