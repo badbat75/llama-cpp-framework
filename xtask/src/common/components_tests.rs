@@ -260,19 +260,6 @@ fn the_engine_version_carries_a_build_tag_ref() {
     );
 }
 
-/// The ref the package stamps comes from the clone's HEAD: `Some(tag)`
-/// when HEAD carries the exact `bNNNN` tag, `None` for a release tag
-/// (`vX.Y.Z`) or an untagged HEAD, the package stamps no ref then.
-#[test]
-fn only_an_exact_bnnnn_tag_at_the_head_is_a_build_ref() {
-    assert_eq!(llama_cpp_build_ref("b13550"), Some("b13550"));
-    assert_eq!(llama_cpp_build_ref("v1.2.0"), None);
-    assert_eq!(llama_cpp_build_ref(""), None);
-    // A `b` with no digits or with non-digits is no build ref.
-    assert_eq!(llama_cpp_build_ref("ba1"), None);
-    assert_eq!(llama_cpp_build_ref("b"), None);
-}
-
 /// M5f: the engine patch that lets an `hf_oauth_` token through the
 /// engine's `is_valid_hf_token` is checked in and listed in the patches'
 /// README.

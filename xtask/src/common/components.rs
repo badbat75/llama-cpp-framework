@@ -324,15 +324,6 @@ pub fn llama_cpp_version(llama_build: &str, build_ref: Option<&str>) -> String {
     }
 }
 
-/// The build ref of a tag, the one after the pai counter in the package
-/// version: `Some(tag)` only for an exact `bNNNN` tag (a build number at the
-/// clone's HEAD), `None` for a release tag (`vX.Y.Z`) or anything else.
-pub fn llama_cpp_build_ref(tag: &str) -> Option<&str> {
-    tag.strip_prefix('b')
-        .is_some_and(|digits| !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()))
-        .then_some(tag)
-}
-
 /// The lowest llama.cpp package version a framework package built against
 /// release `llama_build` (`v1.1.0`) accepts: `1:1.1.0+pai<LLAMA_CPP_REVISION>`,
 /// the release with the epoch (Ubuntu 26.04 ships its own `llama.cpp` at

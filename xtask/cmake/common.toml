@@ -2,8 +2,8 @@
 # the build phase (`cmake_options` in xtask/src/common/cmake_options.rs).
 # The options that say WHAT the framework builds (which backends, which
 # features, release rather than dev), identical on every machine. The
-# options of one OS are in <os>.toml beside this file (today macos.toml
-# only), whose entries follow these and REPLACE the entry of the same NAME.
+# options of one OS are in <os>.toml beside this file, whose entries follow
+# these and REPLACE the entry of the same NAME.
 # Everything derived from THIS machine (compiler and linker paths, GPU
 # targets, the OpenSSL root, the Vulkan SDK, what depends on an installed
 # dist such as RCCL on Linux, the sccache launchers, build type and job

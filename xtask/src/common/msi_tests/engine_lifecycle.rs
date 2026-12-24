@@ -75,8 +75,9 @@ fn tokens(cond: &str) -> Vec<Tok> {
             let n: String = c[i..i + len].iter().collect();
             out.push(Tok::Int(n.parse().unwrap()));
             i += len;
-        } else if ch.is_alphabetic() || ch == '_' {
-            let len = c[i..]
+        } else if ch.is_alphabetic() || ch == '_' || ch == '$' {
+            // `$X` is the action Windows Installer takes on component X.
+            let len = 1 + c[i + 1..]
                 .iter()
                 .take_while(|x| x.is_alphanumeric() || **x == '_' || **x == '.')
                 .count();
@@ -312,12 +313,22 @@ fn scenario(name: &'static str) -> Scenario {
             (KEEP_INSTANCES, "1"),
             ("UILevel", "3"),
         ],
+        "change: a component added" => vec![
+            ("Installed", "1"),
+            ("ADDLOCAL", "VulkanFeature"),
+            ("UILevel", "5"),
+        ],
+        "change: a component removed" => vec![
+            ("Installed", "1"),
+            ("REMOVE", "RocmFeature"),
+            ("UILevel", "5"),
+        ],
         other => panic!("no scenario {other}"),
     };
     Scenario { name, props }
 }
 
-const ALL_SCENARIOS: [&str; 7] = [
+const ALL_SCENARIOS: [&str; 9] = [
     "first install",
     "repair",
     "upgrade: the new release installed",
@@ -325,6 +336,8 @@ const ALL_SCENARIOS: [&str; 7] = [
     "uninstall from Apps",
     "silent uninstall",
     "downgrade: xtask install removes the newer release",
+    "change: a component added",
+    "change: a component removed",
 ];
 
 /// The scenarios in which the sequence entry of custom action `id` runs.
@@ -423,14 +436,46 @@ fn running_instances_are_stopped_before_an_upgrade_or_repair_replaces_files() {
             "repair",
             "upgrade: the old release removed",
             "downgrade: xtask install removes the newer release",
+            // A running llama-server holds its backends' libraries.
+            "change: a component added",
+            "change: a component removed",
         ]
     );
 }
 
+/// The process stopper runs on every run that removes or replaces `pai.exe`,
+/// a change of components that takes it included, and leaves a running `pai`
+/// (a benchmark) alone when only an icon, the PATH entry or the web UI goes.
+#[test]
+fn the_process_stopper_runs_when_pai_is_removed_or_replaced() {
+    let text = read(WXS);
+    let doc = Document::parse(&text).expect("the .wxs is XML");
+    assert_eq!(
+        runs_in(&doc, "StopProcesses"),
+        [
+            "first install",
+            "repair",
+            "upgrade: the new release installed",
+            "upgrade: the old release removed",
+            "uninstall from Apps",
+            "silent uninstall",
+            "downgrade: xtask install removes the newer release",
+        ]
+    );
+    let cond = custom(&doc, "StopProcesses")
+        .attribute("Condition")
+        .expect("a condition");
+    // 2 is INSTALLSTATE_ABSENT: the component is being removed.
+    let change = [("Installed", "1"), ("REMOVE", "CliFeature")];
+    assert!(holds(cond, &[&change[..], &[("$PaiExe", "2")]].concat()));
+    assert!(!holds(cond, &change), "pai.exe stays");
+}
+
 /// After the files are in place, the recorded instances are started again:
-/// on a repair, in the new release of an upgrade, and on a first install
-/// (the older release a downgrade installs after the removal that recorded
-/// them is a first install to Windows Installer). Never on a removal.
+/// on a repair, a change of components, in the new release of an upgrade,
+/// and on a first install (the older release a downgrade installs after the
+/// removal that recorded them is a first install to Windows Installer).
+/// Never on a removal.
 #[test]
 fn recorded_instances_start_again_once_the_files_are_in_place() {
     let text = engine_text();
@@ -456,6 +501,8 @@ fn recorded_instances_start_again_once_the_files_are_in_place() {
             "first install",
             "repair",
             "upgrade: the new release installed",
+            "change: a component added",
+            "change: a component removed",
         ]
     );
 }

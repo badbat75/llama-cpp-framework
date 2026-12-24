@@ -6,8 +6,11 @@
   holds no llama.cpp file. Built by xtask package, which passes:
     Version            the llama.cpp release without its v (1.0.0)
     StagingDir         the engine's staging tree: the tree that ships, as is
-    HasLib, HasKpack   1 when staging holds lib\ / .kpack\ (no .kpack\ without
-                       the HIP backend), else 0
+    RocmDir, CudaDir, VulkanDir
+                       the staging tree of each GPU backend, passed only when
+                       the build has it (the minimal one has none)
+    HasLib, HasKpack   1 when StagingDir holds lib\ / RocmDir holds .kpack\,
+                       else 0
     EstimatedSizeKb    the payload size, for the Apps list
     LicenseRtf         the licence page xtask package writes
     RemoveInstancesCmd installer\msi-remove-instances.ps1 as -EncodedCommand base64
@@ -135,10 +138,13 @@
     </StandardDirectory>
 
     <!--
-      The payload, harvested at build time: llama.cpp's executables and DLLs,
-      the ggml backends and the GPU runtimes flat in bin\; share\ with the
-      licences and the read-only defaults (share\defaults); for ROCm, lib\ and
-      the kernel archives beside bin\.
+      The payload, harvested at build time: llama.cpp's executables and DLLs
+      and the CPU backend flat in bin\; lib\; share\ with the licences and the
+      read-only defaults (share\defaults). Then one group for each GPU backend
+      the user can leave out: the backend's library and the runtime it loads,
+      in the same bin\, its version file in share\versions, and for ROCm the
+      kernel archives beside bin\. xtask package puts each in a staging tree of
+      its own.
     -->
     <ComponentGroup Id="Payload">
       <Files Directory="BINFOLDER" Include="$(var.StagingDir)\bin\**" />
@@ -146,10 +152,28 @@
 <?if $(var.HasLib) = 1 ?>
       <Files Directory="LIBFOLDER" Include="$(var.StagingDir)\lib\**" />
 <?endif?>
+    </ComponentGroup>
+<?ifdef RocmDir ?>
+    <ComponentGroup Id="RocmPayload">
+      <Files Directory="BINFOLDER" Include="$(var.RocmDir)\bin\**" />
+      <Files Directory="SHAREFOLDER" Include="$(var.RocmDir)\share\**" />
 <?if $(var.HasKpack) = 1 ?>
-      <Files Directory="KPACKFOLDER" Include="$(var.StagingDir)\.kpack\**" />
+      <Files Directory="KPACKFOLDER" Include="$(var.RocmDir)\.kpack\**" />
 <?endif?>
     </ComponentGroup>
+<?endif?>
+<?ifdef CudaDir ?>
+    <ComponentGroup Id="CudaPayload">
+      <Files Directory="BINFOLDER" Include="$(var.CudaDir)\bin\**" />
+      <Files Directory="SHAREFOLDER" Include="$(var.CudaDir)\share\**" />
+    </ComponentGroup>
+<?endif?>
+<?ifdef VulkanDir ?>
+    <ComponentGroup Id="VulkanPayload">
+      <Files Directory="BINFOLDER" Include="$(var.VulkanDir)\bin\**" />
+      <Files Directory="SHAREFOLDER" Include="$(var.VulkanDir)\share\**" />
+    </ComponentGroup>
+<?endif?>
 
     <!--
       HKLM\Software\llama.cpp (64-bit view): InstallDir, where pai-manager
@@ -239,7 +263,7 @@
     </Component>
 
     <Feature Id="Main" Title="llama.cpp (required)"
-             Description="llama.cpp's programs, the ggml backends and the bundled AMD ROCm and NVIDIA CUDA runtime libraries."
+             Description="llama.cpp's programs and the CPU backend."
              Level="1" AllowAbsent="no" AllowAdvertise="no" ConfigurableDirectory="INSTALLFOLDER" Display="expand">
       <ComponentGroupRef Id="Payload" />
       <ComponentRef Id="EngineRegistration" />
@@ -252,6 +276,35 @@
       <ComponentRef Id="DefaultPresetsIni" />
       <ComponentRef Id="DefaultInstanceProfilesIni" />
       <ComponentRef Id="DefaultInstancesIni" />
+      <!--
+        The GPU backends, each a checkbox of ComponentsDlg and all installed by
+        default, a silent install included (ADDLOCAL=VulkanFeature picks one:
+        inside Main, so Windows Installer installs llama.cpp with it).
+        ggml loads the backends it finds beside llama-server, so one left out
+        is one llama-server does not list. An upgrade keeps the choice
+        (MajorUpgrade migrates the feature states by Id: never rename one).
+      -->
+<?ifdef RocmDir ?>
+      <Feature Id="RocmFeature" Title="AMD ROCm"
+               Description="The ROCm backend with its runtime libraries and kernels, for AMD GPUs."
+               Level="1" AllowAdvertise="no">
+        <ComponentGroupRef Id="RocmPayload" />
+      </Feature>
+<?endif?>
+<?ifdef CudaDir ?>
+      <Feature Id="CudaFeature" Title="NVIDIA CUDA"
+               Description="The CUDA backend with its runtime libraries, for NVIDIA GPUs."
+               Level="1" AllowAdvertise="no">
+        <ComponentGroupRef Id="CudaPayload" />
+      </Feature>
+<?endif?>
+<?ifdef VulkanDir ?>
+      <Feature Id="VulkanFeature" Title="Vulkan"
+               Description="The Vulkan backend with its loader, for GPUs of any vendor."
+               Level="1" AllowAdvertise="no">
+        <ComponentGroupRef Id="VulkanPayload" />
+      </Feature>
+<?endif?>
     </Feature>
 
     <!-- ── Custom actions ── -->
@@ -287,7 +340,9 @@
       anything); once the files are in place, the recorded ones are started
       again (installer\msi-start-instances.ps1): a repair, the new release of
       an upgrade, and a first install (the older release a downgrade
-      installs). Deferred, as LocalSystem; Return="ignore": an instance that
+      installs). A change of components stops and starts them too: a running
+      llama-server holds its backends' libraries, and finds a new backend only
+      at its start. Deferred, as LocalSystem; Return="ignore": an instance that
       does not stop or start never rolls the installation back.
     -->
     <SetProperty Id="StopInstances" Sequence="execute" Before="StopInstances"
@@ -310,7 +365,7 @@
 
     <InstallExecuteSequence>
       <Custom Action="StopInstances" Before="DeleteServices"
-              Condition="Installed AND (REINSTALL OR UPGRADINGPRODUCTCODE OR KEEPINSTANCES)" />
+              Condition="Installed AND (REINSTALL OR UPGRADINGPRODUCTCODE OR KEEPINSTANCES OR ADDLOCAL OR (REMOVE AND NOT (REMOVE~=&quot;ALL&quot;)))" />
       <Custom Action="RemoveInstanceServices" After="StopServices"
               Condition="REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE AND NOT KEEPINSTANCES" />
       <Custom Action="StartInstances" After="StartServices"
@@ -340,28 +395,45 @@
 
       <!--
         First install: LlamaCppWelcomeDlg (the runtime-requirements notice) ->
-        LicenseAgreementDlg -> CustomizeDlg (Browse for the install folder) ->
-        VerifyReadyDlg, as the framework's MSI.
+        LicenseAgreementDlg -> ComponentsDlg (the GPU backends, and Browse for
+        the install folder) -> VerifyReadyDlg, as the framework's MSI.
       -->
       <Publish Dialog="ExitDialog" Control="Finish" Event="EndDialog" Value="Return" Order="999" />
 
-      <Publish Dialog="LlamaCppWelcomeDlg" Control="Next" Event="NewDialog" Value="LicenseAgreementDlg" />
+      <!-- The boxes of ComponentsDlg open on the features' state: what is
+           chosen (an upgrade's migrated choice included), else what is
+           installed. Set by the button that starts each path to the page. -->
+<?ifdef RocmDir ?>
+      <Publish Dialog="LlamaCppWelcomeDlg" Control="Next" Property="InstallRocm" Value="1" Order="1" Condition="&amp;RocmFeature = 3 OR (&amp;RocmFeature = -1 AND !RocmFeature = 3)" />
+      <Publish Dialog="LlamaCppWelcomeDlg" Control="Next" Property="InstallRocm" Order="2" Condition="NOT (&amp;RocmFeature = 3 OR (&amp;RocmFeature = -1 AND !RocmFeature = 3))" />
+      <Publish Dialog="MaintenanceTypeDlg" Control="ChangeButton" Property="InstallRocm" Value="1" Order="1" Condition="&amp;RocmFeature = 3 OR (&amp;RocmFeature = -1 AND !RocmFeature = 3)" />
+      <Publish Dialog="MaintenanceTypeDlg" Control="ChangeButton" Property="InstallRocm" Order="2" Condition="NOT (&amp;RocmFeature = 3 OR (&amp;RocmFeature = -1 AND !RocmFeature = 3))" />
+<?endif?>
+<?ifdef CudaDir ?>
+      <Publish Dialog="LlamaCppWelcomeDlg" Control="Next" Property="InstallCuda" Value="1" Order="3" Condition="&amp;CudaFeature = 3 OR (&amp;CudaFeature = -1 AND !CudaFeature = 3)" />
+      <Publish Dialog="LlamaCppWelcomeDlg" Control="Next" Property="InstallCuda" Order="4" Condition="NOT (&amp;CudaFeature = 3 OR (&amp;CudaFeature = -1 AND !CudaFeature = 3))" />
+      <Publish Dialog="MaintenanceTypeDlg" Control="ChangeButton" Property="InstallCuda" Value="1" Order="3" Condition="&amp;CudaFeature = 3 OR (&amp;CudaFeature = -1 AND !CudaFeature = 3)" />
+      <Publish Dialog="MaintenanceTypeDlg" Control="ChangeButton" Property="InstallCuda" Order="4" Condition="NOT (&amp;CudaFeature = 3 OR (&amp;CudaFeature = -1 AND !CudaFeature = 3))" />
+<?endif?>
+<?ifdef VulkanDir ?>
+      <Publish Dialog="LlamaCppWelcomeDlg" Control="Next" Property="InstallVulkan" Value="1" Order="5" Condition="&amp;VulkanFeature = 3 OR (&amp;VulkanFeature = -1 AND !VulkanFeature = 3)" />
+      <Publish Dialog="LlamaCppWelcomeDlg" Control="Next" Property="InstallVulkan" Order="6" Condition="NOT (&amp;VulkanFeature = 3 OR (&amp;VulkanFeature = -1 AND !VulkanFeature = 3))" />
+      <Publish Dialog="MaintenanceTypeDlg" Control="ChangeButton" Property="InstallVulkan" Value="1" Order="5" Condition="&amp;VulkanFeature = 3 OR (&amp;VulkanFeature = -1 AND !VulkanFeature = 3)" />
+      <Publish Dialog="MaintenanceTypeDlg" Control="ChangeButton" Property="InstallVulkan" Order="6" Condition="NOT (&amp;VulkanFeature = 3 OR (&amp;VulkanFeature = -1 AND !VulkanFeature = 3))" />
+<?endif?>
+      <Publish Dialog="LlamaCppWelcomeDlg" Control="Next" Event="NewDialog" Value="LicenseAgreementDlg" Order="20" />
 
       <Publish Dialog="LicenseAgreementDlg" Control="Back" Event="NewDialog" Value="LlamaCppWelcomeDlg" />
-      <Publish Dialog="LicenseAgreementDlg" Control="Next" Event="NewDialog" Value="CustomizeDlg" Condition="LicenseAccepted = &quot;1&quot;" />
-
-      <Publish Dialog="CustomizeDlg" Control="Back" Event="NewDialog" Value="MaintenanceTypeDlg" Order="1" Condition="Installed" />
-      <Publish Dialog="CustomizeDlg" Control="Back" Event="NewDialog" Value="LicenseAgreementDlg" Order="2" Condition="NOT Installed" />
-      <Publish Dialog="CustomizeDlg" Control="Next" Event="NewDialog" Value="VerifyReadyDlg" />
+      <Publish Dialog="LicenseAgreementDlg" Control="Next" Event="NewDialog" Value="ComponentsDlg" Condition="LicenseAccepted = &quot;1&quot;" />
 
       <Publish Dialog="BrowseDlg" Control="OK" Event="SetTargetPath" Value="[_BrowseProperty]" Order="3" />
       <Publish Dialog="BrowseDlg" Control="OK" Event="EndDialog" Value="Return" Order="4" />
 
-      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="CustomizeDlg" Order="1" Condition="NOT Installed OR WixUI_InstallMode = &quot;Change&quot;" />
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="ComponentsDlg" Order="1" Condition="NOT Installed OR WixUI_InstallMode = &quot;Change&quot;" />
       <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="MaintenanceTypeDlg" Order="2" Condition="Installed AND WixUI_InstallMode &lt;&gt; &quot;Change&quot;" />
 
       <Publish Dialog="MaintenanceWelcomeDlg" Control="Next" Event="NewDialog" Value="MaintenanceTypeDlg" />
-      <Publish Dialog="MaintenanceTypeDlg" Control="ChangeButton" Event="NewDialog" Value="CustomizeDlg" />
+      <Publish Dialog="MaintenanceTypeDlg" Control="ChangeButton" Event="NewDialog" Value="ComponentsDlg" Order="20" />
       <Publish Dialog="MaintenanceTypeDlg" Control="RepairButton" Event="NewDialog" Value="VerifyReadyDlg" />
       <Publish Dialog="MaintenanceTypeDlg" Control="RemoveButton" Event="NewDialog" Value="LlamaCppRemoveDlg" />
       <Publish Dialog="MaintenanceTypeDlg" Control="Back" Event="NewDialog" Value="MaintenanceWelcomeDlg" />
@@ -377,7 +449,63 @@
         <Control Id="Title" Type="Text" X="135" Y="15" Width="225" Height="30" Transparent="yes" NoPrefix="yes"
                  Text="{\WixUI_Font_Bigger}llama.cpp v$(var.Version)" />
         <Control Id="Description" Type="Text" X="135" Y="45" Width="225" Height="185" Transparent="yes" NoPrefix="yes"
-                 Text="This installs llama.cpp v$(var.Version). The AMD ROCm, NVIDIA CUDA, Vulkan loader and OpenSSL runtime libraries are bundled.&#13;&#10;&#13;&#10;Not bundled, needed at runtime:&#13;&#10;- Visual C++ Redistributable x64: always required&#13;&#10;- AMD GPU: the Adrenalin driver&#13;&#10;- NVIDIA GPU: the NVIDIA driver&#13;&#10;- Vulkan: the driver of the GPU, any vendor&#13;&#10;&#13;&#10;A backend whose driver is missing is skipped when llama-server starts." />
+                 Text="This installs llama.cpp v$(var.Version). The AMD ROCm, NVIDIA CUDA, Vulkan loader and OpenSSL runtime libraries are bundled; you choose the GPU backends.&#13;&#10;&#13;&#10;Not bundled, needed at runtime:&#13;&#10;- Visual C++ Redistributable x64: always required&#13;&#10;- AMD GPU: the Adrenalin driver&#13;&#10;- NVIDIA GPU: the NVIDIA driver&#13;&#10;- Vulkan: the driver of the GPU, any vendor&#13;&#10;&#13;&#10;A backend whose driver is missing is skipped when llama-server starts." />
+      </Dialog>
+
+      <!--
+        The components: a checkbox for each GPU backend, and the install
+        folder, which only a first install can choose. Next turns the boxes
+        into the features' actions.
+      -->
+      <Dialog Id="ComponentsDlg" Width="370" Height="270" Title="!(loc.CustomizeDlg_Title)">
+<?ifdef RocmDir ?>
+        <Control Id="Rocm" Type="CheckBox" X="25" Y="85" Width="320" Height="17" Property="InstallRocm" CheckBoxValue="1"
+                 Text="AMD &amp;ROCm (AMD GPUs)" />
+<?endif?>
+<?ifdef CudaDir ?>
+        <Control Id="Cuda" Type="CheckBox" X="25" Y="105" Width="320" Height="17" Property="InstallCuda" CheckBoxValue="1"
+                 Text="NVIDIA &amp;CUDA (NVIDIA GPUs)" />
+<?endif?>
+<?ifdef VulkanDir ?>
+        <Control Id="Vulkan" Type="CheckBox" X="25" Y="125" Width="320" Height="17" Property="InstallVulkan" CheckBoxValue="1"
+                 Text="&amp;Vulkan (GPUs of any vendor)" />
+<?endif?>
+        <Control Id="Folder" Type="PathEdit" X="25" Y="185" Width="250" Height="18" Property="INSTALLFOLDER" DisableCondition="Installed" />
+        <Control Id="Browse" Type="PushButton" X="284" Y="185" Width="56" Height="17" Text="Br&amp;owse..." DisableCondition="Installed">
+          <Publish Property="_BrowseProperty" Value="INSTALLFOLDER" Order="1" />
+          <Publish Event="SpawnDialog" Value="BrowseDlg" Order="2" />
+        </Control>
+        <Control Id="Back" Type="PushButton" X="180" Y="243" Width="56" Height="17" Text="!(loc.WixUIBack)">
+          <Publish Event="NewDialog" Value="MaintenanceTypeDlg" Order="1" Condition="Installed" />
+          <Publish Event="NewDialog" Value="LicenseAgreementDlg" Order="2" Condition="NOT Installed" />
+        </Control>
+        <Control Id="Next" Type="PushButton" X="236" Y="243" Width="56" Height="17" Default="yes" Text="!(loc.WixUINext)">
+          <Publish Event="SetTargetPath" Value="INSTALLFOLDER" Order="1" Condition="NOT Installed" />
+<?ifdef RocmDir ?>
+          <Publish Event="AddLocal" Value="RocmFeature" Order="2" Condition="InstallRocm" />
+          <Publish Event="Remove" Value="RocmFeature" Order="3" Condition="NOT InstallRocm" />
+<?endif?>
+<?ifdef CudaDir ?>
+          <Publish Event="AddLocal" Value="CudaFeature" Order="4" Condition="InstallCuda" />
+          <Publish Event="Remove" Value="CudaFeature" Order="5" Condition="NOT InstallCuda" />
+<?endif?>
+<?ifdef VulkanDir ?>
+          <Publish Event="AddLocal" Value="VulkanFeature" Order="6" Condition="InstallVulkan" />
+          <Publish Event="Remove" Value="VulkanFeature" Order="7" Condition="NOT InstallVulkan" />
+<?endif?>
+          <Publish Event="NewDialog" Value="VerifyReadyDlg" Order="20" />
+        </Control>
+        <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17" Cancel="yes" Text="!(loc.WixUICancel)">
+          <Publish Event="SpawnDialog" Value="CancelDlg" />
+        </Control>
+        <Control Id="BannerBitmap" Type="Bitmap" X="0" Y="0" Width="370" Height="44" TabSkip="no" Text="!(loc.VerifyReadyDlgBannerBitmap)" />
+        <Control Id="BannerLine" Type="Line" X="0" Y="44" Width="373" Height="0" />
+        <Control Id="BottomLine" Type="Line" X="0" Y="234" Width="373" Height="0" />
+        <Control Id="Title" Type="Text" X="15" Y="15" Width="300" Height="15" Transparent="yes" NoPrefix="yes"
+                 Text="{\WixUI_Font_Title}Components" />
+        <Control Id="Text" Type="Text" X="25" Y="58" Width="320" Height="22" NoPrefix="yes"
+                 Text="llama.cpp and its CPU backend are always installed, along with any GPU backend ticked here." />
+        <Control Id="FolderText" Type="Text" X="25" Y="170" Width="320" Height="12" NoPrefix="yes" Text="Install folder:" />
       </Dialog>
 
       <!--

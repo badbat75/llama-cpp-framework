@@ -842,7 +842,7 @@ is the server profile the record names for the instance, `server@<server_profile
 (`profile_file`): the route asks `Instances()` before any file and never opens one named after the id,
 so an id the record does not list, and a section naming no profile, are 404 with nothing read. The
 shipped record has `[default]` with `ServerProfile = default` (the re-key of the id migration, M8, installed on this
-Linux node 2026-12-03 and on Windows only in CI, renames it), so the shipped instance's file is
+Linux node 2026-12-03 and on a real Windows machine 2026-12-24, renames it), so the shipped instance's file is
 `server@default.ini`, and a save there is judged as a profile in use (a `server@<x>.ini` no
 section names as its profile is a spare profile, judged against nothing,
 [crates/README.md](../README.md#through-the-manager-linux-windows)).

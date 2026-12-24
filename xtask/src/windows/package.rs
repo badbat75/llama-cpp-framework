@@ -23,6 +23,66 @@ use std::time::Instant;
 
 const GIB: u64 = 1 << 30;
 
+/// The staging tree of the engine's GPU backend `sdk`, beside the engine's.
+fn backend_stage(stage: &Path, sdk: &str) -> PathBuf {
+    let mut name = stage.file_name().unwrap_or_default().to_os_string();
+    name.push(format!("-{sdk}"));
+    stage.with_file_name(name)
+}
+
+/// Moves the files of each GPU backend out of `stage` into its own tree, and
+/// returns the `.wxs` defines naming the trees made. Refuses a file left with
+/// the engine, or with another backend, that imports a backend's: it could
+/// not load where the user leaves that backend out.
+fn split_backends(
+    stage: &Path,
+    files: &[PathBuf],
+    bundled: &BTreeMap<&str, Vec<String>>,
+) -> Result<Vec<(&'static str, String)>> {
+    let mut owners = Vec::new();
+    for f in files {
+        let rel = f.strip_prefix(stage)?;
+        owners.push((f, rel, msi::backend_of(&rel.to_string_lossy(), bundled)));
+    }
+    let library_owner: BTreeMap<String, &str> = owners
+        .iter()
+        .filter_map(|(f, _, o)| Some((name_of(f).to_ascii_lowercase(), (*o)?)))
+        .collect();
+    for (f, rel, owner) in owners.iter().filter(|(f, ..)| is_pe(f)) {
+        let image = pe_image_size(f)?;
+        if !msi::windows_loads_image(image) {
+            bail!(
+                "{} is an image of {image} bytes: Windows does not load one this large (error 193), and llama.cpp would start without that backend. Options: fewer HIP targets (GpuTargets), or --offload-compress missing from the build (xtask/cmake/windows.toml)",
+                rel.display()
+            );
+        }
+        for import in pe_imports(f)? {
+            let needs = library_owner.get(&import.to_ascii_lowercase()).copied();
+            if needs.is_some() && needs != *owner {
+                bail!(
+                    "{} is installed with {} but imports {import}, installed with {}: it could not load without that component",
+                    rel.display(),
+                    owner.unwrap_or("llama.cpp"),
+                    needs.unwrap_or_default()
+                );
+            }
+        }
+    }
+    let mut made = BTreeSet::new();
+    for (f, rel, owner) in owners {
+        let Some(sdk) = owner else { continue };
+        let to = backend_stage(stage, sdk).join(rel);
+        std::fs::create_dir_all(to.parent().context("a staged file has a folder")?)?;
+        std::fs::rename(f, &to).with_context(|| format!("moving {}", f.display()))?;
+        made.insert(sdk);
+    }
+    Ok(msi::BACKENDS
+        .iter()
+        .filter(|(sdk, ..)| made.contains(sdk))
+        .map(|(sdk, _, _, var)| (*var, backend_stage(stage, sdk).display().to_string()))
+        .collect())
+}
+
 fn name_of(p: &Path) -> String {
     p.file_name()
         .unwrap_or_default()
@@ -154,6 +214,20 @@ fn openssl_name_at(s: &[u8], prefix_len: usize) -> Option<String> {
         .then(|| String::from_utf8_lossy(&s[..end + tail.len()]).into_owned())
 }
 
+/// `SizeOfImage` of a PE image: what the Windows loader maps, not the file's
+/// size.
+fn pe_image_size(path: &Path) -> Result<u32> {
+    let mut f = std::fs::File::open(path)?;
+    let mut read_u32 = |off: u64| -> Result<u32> {
+        let mut b = [0u8; 4];
+        f.seek(SeekFrom::Start(off))?;
+        f.read_exact(&mut b)?;
+        Ok(u32::from_le_bytes(b))
+    };
+    let pe = read_u32(0x3C)? as u64;
+    read_u32(pe + 24 + 56)
+}
+
 /// The DLL names a PE32+ image imports, normal and delay-load, read from its
 /// import directories. Headers only: ggml-hip.dll is huge.
 fn pe_imports(path: &Path) -> Result<Vec<String>> {
@@ -277,10 +351,16 @@ pub fn run(product: Option<Product>, keep_staging: bool, wix_arg: Option<PathBuf
 
     // ── Versions ────────────────────────────────────────────────────────
     // The framework's MSI requires llama.cpp at the release it was built
-    // against, so both need a release checkout.
+    // against, so both need a release checkout, or a build number, whose
+    // release is the newest reachable from it: an MSI version holds no ref,
+    // so only the file name carries it.
     let framework_version = version::framework()?;
-    let llama_build = version::llama_build(Path::new(&cfg.llama_cpp_dir))?;
-    let llama_version = msi::product_version(&llama_build)?;
+    let (release, build_ref) = version::llama_build_and_ref(Path::new(&cfg.llama_cpp_dir))?;
+    let llama_version = msi::product_version(&release)?;
+    let llama_build = match build_ref {
+        Some(r) => format!("{release}+{r}"),
+        None => release,
+    };
 
     // Architecture token for the package name (native 64-bit build).
     let is_arm = ["PROCESSOR_ARCHITEW6432", "PROCESSOR_ARCHITECTURE"]
@@ -369,6 +449,11 @@ pub fn run(product: Option<Product>, keep_staging: bool, wix_arg: Option<PathBuf
         // ── Stage the product ───────────────────────────────────────────
         let mut defines: Vec<(&str, String)> = Vec::new();
         let mut hip_root = None;
+        // What the bundling takes from each dist, by label (llama.cpp's MSI).
+        let mut bundled: BTreeMap<&str, Vec<String>> = BTreeMap::new();
+        for (sdk, ..) in msi::BACKENDS {
+            util::remove_all(&backend_stage(&stage, sdk))?;
+        }
         if product == Product::Llama {
             let build_dir = build_root.join("llama.cpp-cmake");
             ui::head("Staging llama.cpp binaries...");
@@ -462,7 +547,6 @@ pub fn run(product: Option<Product>, keep_staging: bool, wix_arg: Option<PathBuf
             }
 
             ui::head("Bundling the GPU runtimes...");
-            let mut bundled: BTreeMap<&str, Vec<String>> = BTreeMap::new();
             let mut pending: VecDeque<PathBuf> = files_in(&stage_bin)
                 .into_iter()
                 .filter(|p| is_pe(p))
@@ -545,10 +629,13 @@ pub fn run(product: Option<Product>, keep_staging: bool, wix_arg: Option<PathBuf
                         bundled.entry("ROCm").or_default().push(n);
                     }
                 }
+                // All it adds is ROCm's: the attach family and what that imports.
+                let before: BTreeSet<String> =
+                    files_in(&stage_bin).iter().map(|p| name_of(p)).collect();
                 dlopened::with_dlopened(&stage_bin, &hip_bin, pe_imports)?;
-                for name in dlopened::ATTACH_FAMILY {
-                    if stage_bin.join(name).is_file() {
-                        bundled.entry("ROCm").or_default().push(name.to_string());
+                for name in files_in(&stage_bin).iter().map(|p| name_of(p)) {
+                    if !before.contains(&name) {
+                        bundled.entry("ROCm").or_default().push(name);
                     }
                 }
                 let targets: BTreeSet<String> = cfg
@@ -797,6 +884,11 @@ pub fn run(product: Option<Product>, keep_staging: bool, wix_arg: Option<PathBuf
             ("EstimatedSizeKb", payload.div_ceil(1024).to_string()),
             ("LicenseRtf", license_rtf.display().to_string()),
         ]);
+        if product == Product::Llama {
+            // Last, so everything above saw one tree: each GPU backend moves
+            // to a tree of its own, the one its feature installs.
+            defines.extend(split_backends(&stage, &files, &bundled)?);
+        }
         // The .wixpdb (debug symbols of the package) goes with the
         // intermediates, not beside the .msi in dist\.
         let mut c = cmd(&wix);
@@ -847,6 +939,9 @@ pub fn run(product: Option<Product>, keep_staging: bool, wix_arg: Option<PathBuf
         let _ = util::remove_all(&obj);
         if !keep_staging {
             util::remove_all(&stage)?;
+            for (sdk, ..) in msi::BACKENDS {
+                util::remove_all(&backend_stage(&stage, sdk))?;
+            }
         }
         let secs = t.elapsed().as_secs();
         ui::say("");

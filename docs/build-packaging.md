@@ -46,12 +46,13 @@ file `llama.cpp-v<release>-minimal-<arch>.msi` or `.pkg` and is never a release 
 - `<framework>` is the `[workspace.package]` version of the root `Cargo.toml`, one for the
   `pai-*` crates: every framework binary is versioned together.
 - `<release>` is `git describe --tags` of the clone, which prefers the annotated release tag over
-  the nightly on the same commit. Windows and macOS refuse a clone not on an exact `vX.Y.Z` release
-  (Windows also one beyond an MSI ProductVersion, 255.255.65535). Linux accepts a clone at an exact
-  `bNNNN` build number too: the base stays the newest release reachable from it, and the engine's
+  the nightly on the same commit. macOS refuses a clone not on an exact `vX.Y.Z` release, Windows
+  one beyond an MSI ProductVersion (255.255.65535). Linux and Windows accept a clone at an exact
+  `bNNNN` build number too: the base stays the newest release reachable from it. On Linux the engine's
   name and version carry the ref after the counter, `llama.cpp-v<release>+pai<N>+<ref>-amd64.deb`,
-  `1:<release>+pai<N>+<ref>` (e.g. `1:1.2.0+pai4+b13550`). A clone past a release with no exact tag
-  is refused on every OS.
+  `1:<release>+pai<N>+<ref>` (e.g. `1:1.2.0+pai4+b13550`); on Windows only the file name does,
+  `llama.cpp-v<release>+<ref>-x64.msi`, since an MSI version holds no ref: the Apps entry shows the
+  release. A clone past a release with no exact tag is refused on every OS.
 - `<N>` is our build revision of that release, `LLAMA_CPP_REVISION` in `components.rs`, raised
   for any change that is not llama.cpp's code on the same release (the patches, the build options,
   the package's scripts or files) and back to 1 at every new llama.cpp release (user, 2026-11-14).
@@ -139,7 +140,12 @@ release: the framework's MSI records that release as the oldest engine it instal
 
 **Staging** puts each product in its own tree, `build\windows\staging\llama\` and
 `staging\framework\`, which is exactly what its MSI installs, so an administrative image (`msiexec
-/a`) compares 1:1 with it. llama.cpp's uses `cmake --install`, then removes `test*.exe` and
+/a`) compares 1:1 with it. Last, each GPU backend of llama.cpp's moves to a tree of its own beside
+it (`staging\llama-rocm\`, `llama-cuda\`, `llama-vulkan\`: the backend's library, the runtime
+bundled for it, its version file, ROCm's kernel stores; `msi::backend_of`), the one its component
+installs: the image then compares with the four together. A file that imports a library of a backend
+it is not installed with is refused, since it could not load where the user leaves that backend out.
+llama.cpp's uses `cmake --install`, then removes `test*.exe` and
 `include\`, which never shipped, writes the defaults into `share\defaults\` and the versions into
 `share\versions\` (`versions_share::stage`: `llama.cpp` and one `llama.cpp-<sdk>` per runtime the
 staging took a library from, each holding its version on one line, empty for an SDK outside the dist
@@ -150,7 +156,19 @@ architectures the build knows (`common/architectures.rs`)). The framework's gets
 (`msi::CARGO_EXES`) and `share\benchmarks\` and `share\strings\`. Both get `llama.ico` in `bin\`, and
 a missing icon is regenerated here. Filtering happens in staging and not in the `.wxs`, which harvests
 each tree whole, but for `pai-manager.exe` and `pai-bff.exe`, each the key path of the component that
-installs its service.
+installs its service, `pai.exe`, a component three features share, and `share\benchmarks\`, which goes
+with the command line.
+
+**The components are chosen in the installer**, with a checkbox each, all ticked by default, where
+Linux and macOS have separate packages:
+
+| MSI | Always installed | A checkbox each |
+| --- | --- | --- |
+| llama.cpp's | llama.cpp and its CPU backend | AMD ROCm, NVIDIA CUDA, Vulkan |
+| The framework's | The manager service | Command line (`pai`), with the PATH entry; web UI, with the Start Menu shortcut and the desktop icon |
+
+A silent install takes everything, or what `ADDLOCAL` names (`ADDLOCAL=VulkanFeature`; the required part always comes with it). The
+features and the page: [installer/AGENTS.md](../installer/AGENTS.md).
 
 | Bundled into llama.cpp's `bin\` | How |
 | --- | --- |
@@ -175,7 +193,7 @@ the import closure, and its licence is the vendored Apache 2.0 of the loader's o
 `vulkan-loader.txt` Linux's `libvulkan.so.1` carries.
 
 **Each MSI shows a licence page** (WixUI `LicenseAgreementDlg`, with the accept checkbox) between the
-welcome page and `CustomizeDlg`. `xtask package` writes its text beside the product's staging tree
+welcome page and the components page. `xtask package` writes its text beside the product's staging tree
 (`build\windows\staging\<product>.license.rtf`, not installed): which text covers what, the product's
 own licence in full (the framework's MSI opens with the GNU AGPL v3 or later, llama.cpp's with llama.cpp's
 MIT), and, in llama.cpp's, NVIDIA's terms in full. A silent or basic-UI install does not show it.
@@ -200,7 +218,7 @@ as a set: the server file and the pool only when `instances.ini` is missing, so 
 without the pool the data model reads (IP8, c828957d: `installer/llama.cpp.wxs`'s
 `LLAMA_INSTANCE_RECORD_FOUND` AppSearch). As on Linux the manager reads the server file with pai's
 defaults for every other key and rewrites it in pai's template at its first write. The instance
-`default` therefore exists from the engine's install, until the manager's first start re-keys it (the migration's re-key, M8: installed on this Linux node 2026-12-03; on Windows only in CI).
+`default` therefore exists from the engine's install, until the manager's first start re-keys it (the migration's re-key, M8: installed on the Linux node 2026-12-03, on a real Windows machine 2026-12-24).
 
 **The framework's MSI installs the `private-ai-manager` service.** It is `pai-manager.exe serve` as
 LocalSystem, started at boot and restarted after a failure; it runs each instance as its own
@@ -463,7 +481,7 @@ still wins over RUNPATH. That no file is opened under the dists or the build tre
 RUNPATH; it has not been repeated with the absolute one.
 
 **The one config file shipped is `core`'s PAM service (below); `llama.cpp` ships its defaults.** The server profile files
-(`server@<profile>.ini`, named by the `ServerProfile` of an instance profile's section of the pool; the profile's id is generated, `server@<8 hex digits>.ini`, once the manager's re-key of the profile ids has run, M7, installed on this Linux node 2026-12-03; on Windows only in CI), the model profile pool
+(`server@<profile>.ini`, named by the `ServerProfile` of an instance profile's section of the pool; the profile's id is generated, `server@<8 hex digits>.ini`, once the manager's re-key of the profile ids has run, M7, installed on the Linux node 2026-12-03, on a real Windows machine 2026-12-24), the model profile pool
 (`models.ini`), the model profile tags (`model-tags.ini`, MT1, written by the manager only), the instance profile pool (`instance-profiles.ini`) and the instance record (`instances.ini`,
 which instance profile each instance runs and the address it listens on) are the
 engine's, in `/etc/llama.cpp/`
@@ -490,7 +508,7 @@ pool alone hands the manager's migration a written `[default]` with no entries, 
 keeps a profile already written while it strips the moved keys out of `models.ini`, so `default`'s
 placement keys would be lost (IP8, c828957d, `ARCHITECTURE.md`). Under `dpkg`'s chroot the files are
 copied under `$DPKG_ROOT`, the server file 0644 there, the host's groups not asked for. The
-instance `default` therefore exists from the first install, named by the record, until the manager's first start re-keys it (M8: installed on this Linux node 2026-12-03; on Windows only in CI, run 47027759709). No file is moved
+instance `default` therefore exists from the first install, named by the record, until the manager's first start re-keys it (M8: installed on the Linux node 2026-12-03, on a real Windows machine 2026-12-24). No file is moved
 from `/etc/private-ai/`: there is no migration between the pre-release layouts. `pai` keeps `settings.ini` per
 user in `${XDG_CONFIG_HOME:-~/.config}/private-ai/` (`paths::config_dir`) and moves release 2.4's
 `~/.config/llama.cpp/` and `~/.local/share/llama.cpp/` there at its first start
@@ -745,8 +763,8 @@ out the runtime of a GPU the machine does not have. `--dry-run` prints the comma
 
 - Basic UI, not `/qn`: the package is per-machine, and only a UI level that can show the UAC prompt
   elevates from an unelevated shell.
-- All features go to the `InstallDir` an earlier install recorded, or the default. For another
-  choice, run the `.msi` itself.
+- A first install takes every component, an upgrade the ones installed, in the `InstallDir` an
+  earlier install recorded, or the default. For another choice, run the `.msi` itself.
 - An upgrade and a same-version repackage are each MSI's own `MajorUpgrade`.
 - Each MSI refuses a downgrade, hence the removal of that product first. The ProductCode comes from
   its Apps entry's `UninstallString`, and basic UI keeps the user data and `%ProgramData%\llama.cpp\`.

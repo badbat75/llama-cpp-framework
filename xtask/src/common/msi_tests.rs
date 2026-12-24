@@ -98,12 +98,12 @@ fn key_path<'a, 'i>(component: Node<'a, 'i>) -> Node<'a, 'i> {
 }
 
 /// The one `Feature` that installs the component `id` (the component
-/// nested in it, or a `ComponentRef` naming it, at any depth).
+/// nested in it, or a `ComponentRef` naming it), not the features around it.
 fn feature_for_component<'a, 'i>(doc: &'a Document<'i>, id: &str) -> Node<'a, 'i> {
     let found: Vec<_> = elements(doc, "Feature")
         .into_iter()
         .filter(|f| {
-            f.descendants().any(|n| {
+            f.children().any(|n| {
                 n.is_element()
                     && matches!(n.tag_name().name(), "Component" | "ComponentRef")
                     && n.attribute("Id") == Some(id)
@@ -115,7 +115,8 @@ fn feature_for_component<'a, 'i>(doc: &'a Document<'i>, id: &str) -> Node<'a, 'i
 }
 
 /// Whether the component `id` is installed by the feature `Main`:
-/// nested in it, referenced by it, or in a group it references.
+/// nested in it, referenced by it, or in a group it references. Not by a
+/// feature inside it, which the user can leave out.
 fn in_main_feature(doc: &Document, id: &str) -> bool {
     let Some(main) = elements(doc, "Feature")
         .into_iter()
@@ -124,7 +125,7 @@ fn in_main_feature(doc: &Document, id: &str) -> bool {
         return false;
     };
     let groups: Vec<&str> = main
-        .descendants()
+        .children()
         .filter(|n| n.is_element() && n.tag_name().name() == "ComponentGroupRef")
         .filter_map(|n| n.attribute("Id"))
         .collect();
@@ -139,7 +140,7 @@ fn in_main_feature(doc: &Document, id: &str) -> bool {
             })
         });
     in_group
-        || main.descendants().any(|n| {
+        || main.children().any(|n| {
             n.is_element()
                 && matches!(n.tag_name().name(), "Component" | "ComponentRef")
                 && n.attribute("Id") == Some(id)
@@ -817,11 +818,11 @@ fn cargo_exes_stage_the_command_line_beside_the_configurator() {
     );
 }
 
-/// Already true, kept so: `pai.exe` is installed by the harvest of
-/// `bin\` (it installs no service, so it is not left out of it the way
-/// `pai-manager.exe` is), and nowhere else.
+/// `pai.exe` is a component of its own, left out of the harvest of `bin\`:
+/// the user chooses the command line, and the icons, which run it, bring it
+/// with them (`features.rs`).
 #[test]
-fn the_command_line_is_harvested_into_bin() {
+fn the_command_line_is_its_own_component() {
     let text = read(WXS);
     let doc = Document::parse(&text).expect("the .wxs is XML");
     let bin = elements(&doc, "Files")
@@ -829,17 +830,21 @@ fn the_command_line_is_harvested_into_bin() {
         .find(|f| f.attribute("Directory") == Some("BINFOLDER"))
         .expect("the harvest of bin\\");
     assert!(
-        !children(bin, "Exclude").into_iter().any(|e| e
+        children(bin, "Exclude").into_iter().any(|e| e
             .attribute("Files")
             .is_some_and(|f| f.ends_with(r"\bin\pai.exe"))),
-        "bin\\pai.exe is left out of the harvest"
+        "bin\\pai.exe is still harvested"
     );
-    assert!(
-        !elements(&doc, "File").into_iter().any(|f| f
-            .attribute("Source")
-            .is_some_and(|s| s.ends_with(r"\bin\pai.exe"))),
-        "bin\\pai.exe is declared beside the harvest"
-    );
+    let files: Vec<_> = elements(&doc, "File")
+        .into_iter()
+        .filter(|f| {
+            f.attribute("Source")
+                .is_some_and(|s| s.ends_with(r"\bin\pai.exe"))
+        })
+        .collect();
+    assert_eq!(files.len(), 1, "one File for bin\\pai.exe");
+    assert_eq!(files[0].attribute("KeyPath"), Some("yes"));
+    assert_eq!(component_of(files[0]).attribute("Id"), Some("PaiExe"));
 }
 
 /// Already true, kept so: `bin\` (where `pai` now is) is appended to
@@ -1295,7 +1300,6 @@ fn assert_group_created_empty_and_kept(name: &str) {
         ("RemoveOnUninstall", None),
         ("CreateGroup", Some("no")),
         ("FailIfExists", Some("yes")),
-        ("UpdateIfExists", Some("yes")),
         ("Vital", Some("no")),
     ] {
         match refused {
@@ -1303,6 +1307,9 @@ fn assert_group_created_empty_and_kept(name: &str) {
             Some(bad) => assert_ne!(g.attribute(attr), Some(bad), "{attr}"),
         }
     }
+    // Without it WiX 7.0.1 fails the install over a group that exists, so
+    // every upgrade: seen on Windows 11, 2026-12-24.
+    assert_eq!(g.attribute("UpdateIfExists"), Some("yes"));
     assert_eq!(g.attribute("Domain"), None, "a local group has no Domain");
     assert!(
         g.children().all(|c| !c.is_element()),
@@ -1400,13 +1407,17 @@ fn the_bff_service_starts_on_install_stops_on_both_and_goes_on_uninstall() {
     );
 }
 
+/// The web service is the web UI's feature, which the user can leave out.
 #[test]
-fn the_bff_service_is_part_of_the_main_feature() {
+fn the_bff_service_is_part_of_the_web_feature() {
     let text = read(WXS);
     let doc = Document::parse(&text).expect("the .wxs is XML");
     let component = component_of(bff_service_install(&doc));
     let id = component.attribute("Id").expect("the component has an Id");
-    assert!(in_main_feature(&doc, id), "component {id} is not in Main");
+    assert_eq!(
+        feature_for_component(&doc, id).attribute("Id"),
+        Some("WebFeature")
+    );
 }
 
 /// The SCM stops the bff (ServiceControl), never the process stopper.
@@ -1773,6 +1784,8 @@ fn nothing_removes_the_machine_data() {
 /// file that declares it, so each one names its own path.
 #[path = "msi_tests/engine_lifecycle.rs"]
 mod engine_lifecycle;
+#[path = "msi_tests/features.rs"]
+mod features;
 #[path = "msi_tests/minimal.rs"]
 mod minimal;
 #[path = "msi_tests/two_installers.rs"]

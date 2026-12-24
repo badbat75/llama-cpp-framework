@@ -466,6 +466,8 @@ fn s2_rccl_copies_only_the_libraries_the_stage_lacks() {
     assert_eq!(got, ["librccl.so.1", "libamd_smi.so.27"]);
 }
 
+// Unix paths, compared as text: this build runs on Linux only.
+#[cfg(unix)]
 #[test]
 fn s2_collect_libs_gets_the_binary_the_searches_and_an_out_outside_the_stage() {
     let i = inputs(Backend::Hip);
@@ -982,6 +984,7 @@ fn nc1_nemochonk_package_dir_is_the_shape_package_of_the_engine_version() {
     );
 }
 
+#[cfg(unix)] // Unix paths, compared as text
 #[test]
 fn nc1_hip_rocm_flags_name_the_dist_clang_and_its_rocm_root() {
     assert_eq!(
@@ -1081,6 +1084,7 @@ fn nc2_nemochonk_hip_configure_sets_the_origin_rpath_the_packager_requires() {
 
 /// Criterion 2: the build names the hip tree's `ncx` target (its OUTPUT_NAME is
 /// strata-nemochonk, the file the stage copies) and the configured jobs.
+#[cfg(unix)] // Unix paths, compared as text
 #[test]
 fn nc2_nemochonk_build_command_targets_ncx_with_the_jobs() {
     let i = inputs(Backend::Hip);
@@ -1103,6 +1107,7 @@ fn nc2_nemochonk_build_command_targets_ncx_with_the_jobs() {
 /// flag: a variant would name the package folder `<version>-linux-x86_64-hip-<variant>`, and
 /// nemochonk_package_dir has no variant part); --out is the folder package_engine.py writes
 /// nemochonk_package_dir into (it appends `<version>-<platform>-<backend>` itself).
+#[cfg(unix)] // Unix paths, compared as text
 #[test]
 fn nc2_nemochonk_package_command_is_the_nemochonk_shape_without_a_variant() {
     let i = inputs(Backend::Hip);

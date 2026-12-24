@@ -98,7 +98,7 @@ packages three: no `llama.cpp-vulkan`, and the engine is `llama.cpp-v<release>-m
 `dist/`, as `xtask build llama` and `build framework` build one. The engine needs `llama-server` in the
 build's `bin/`; the framework needs `pai` there (`xtask build framework` copies it)
 and refuses a built `pai` whose version differs from the root `Cargo.toml`'s. For either product
-it refuses, as on Windows, a llama.cpp clone not on a `vX.Y.Z` release tag (Linux also accepts an
+it refuses a llama.cpp clone not on a `vX.Y.Z` release tag (Linux and Windows also accept an
 exact `bNNNN` HEAD, at the newest release reachable from it).
 
 | Path | Package | Holds |

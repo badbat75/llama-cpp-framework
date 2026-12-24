@@ -315,6 +315,15 @@ pub fn is_release_tag(s: &str) -> bool {
         .unwrap_or(false)
 }
 
+/// The build ref of a tag, the one a package of a build number carries:
+/// `Some(tag)` only for an exact `bNNNN` tag, `None` for a release tag
+/// (`vX.Y.Z`) or anything else.
+pub fn llama_cpp_build_ref(tag: &str) -> Option<&str> {
+    tag.strip_prefix('b')
+        .is_some_and(|digits| !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()))
+        .then_some(tag)
+}
+
 /// Every `<prefix>X.Y.Z<suffix>` in `text`, strictly three numeric fields,
 /// returned as (version, whole match).
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]

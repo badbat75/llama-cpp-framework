@@ -134,7 +134,7 @@ Each `build_llama.rs` adds what depends on this machine, and owns the `-U` unset
 | File | Applies to | Today |
 | --- | --- | --- |
 | `xtask/cmake/common.toml` | Every OS: the generator (`Ninja`) and the defines | Checked in |
-| `xtask/cmake/<os>.toml` | One OS: its defines follow the common ones and replace an entry of the same name | `linux.toml`, `macos.toml` |
+| `xtask/cmake/<os>.toml` | One OS: its defines follow the common ones and replace an entry of the same name | `linux.toml`, `windows.toml`, `macos.toml` |
 | `xtask/cmake/minimal.toml` | The [minimal build](#the-minimal-build) only: applied last, replacing by name | The three SDK backends off |
 
 An entry is one `NAME[:TYPE]=VALUE` string. An invalid one or an unknown key fails before cmake
@@ -156,6 +156,14 @@ and each entry's full reason sits beside it in the file. `linux.toml` holds one 
 | `LLAMA_USE_PREBUILT_UI=ON` | If the npm build fails, fetches the prebuilt UI of this build number. `OFF` makes the guard fail the build |
 | `CMAKE_C_FLAGS=-w -Wno-error=incompatible-pointer-types` | See [LTO and `-march`](#lto-and--march) for the flag; `-w` because upstream's warnings bury the output that matters |
 | `CMAKE_CXX_FLAGS`, `CMAKE_CUDA_FLAGS`, `CMAKE_HIP_FLAGS` `=-w` | The same. `CMAKE_HIP_FLAGS` matters on Linux; on Windows the sources compile as CXX |
+| `CMAKE_CXX_FLAGS=-w --offload-compress` (Windows) | Compresses the GPU code inside `ggml-hip.dll`, see below |
+
+**On Windows the GPU code of `ggml-hip.dll` is compressed, because Windows does not load a library
+that large.** The loader refuses an image (`SizeOfImage`) somewhere between 0x76FF1000 and 0x77001000
+bytes, about 1.86 GiB, with error 193 (measured on Windows 11, 2026-12-24). llama.cpp `b13550` with the
+20 targets gave 2,032,607,232 bytes: the build, the MSI and its install all succeeded, and
+`llama-server` listed no ROCm device and said nothing. The HIP runtime decompresses the code when it
+loads it. `xtask package` refuses a library over the limit.
 
 **`GGML_CUDA_FA_QUANTS` keeps the q5 and f8_e4m3 caches off the slow path.** Upstream's default is
 `q4_0-q4_0;q8_0-q8_0;f16-f16;bf16-bf16;f8_e4m3-f8_e4m3`, with `f16-f16` added whatever the list says;

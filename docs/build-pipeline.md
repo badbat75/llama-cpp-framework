@@ -111,7 +111,7 @@ root.
 
 | | Windows | Linux | macOS |
 | --- | --- | --- | --- |
-| Status | The two MSIs build, install, repair and uninstall in CI, minimal build only; not run on a real machine | Working; the script's packages are Debian and Ubuntu | Apple Silicon only; the minimal Metal build runs in CI, nothing else has run |
+| Status | The two MSIs build, install, repair and uninstall in CI, minimal build only; the full build installed on one real machine, what ran there in `installer\TEST-PLAN.md` | Working; the script's packages are Debian and Ubuntu | Apple Silicon only; the minimal Metal build runs in CI, nothing else has run |
 | Backends | CUDA, Vulkan, HIP | The same, with RCCL and NCCL | Metal, Vulkan through MoltenVK |
 | Compiler | ROCm dist's clang | ROCm dist's clang, else system clang, else GCC | Apple's clang |
 | Linker | `lld-link` | `ld.lld` | Toolchain default |

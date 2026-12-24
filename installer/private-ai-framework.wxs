@@ -120,7 +120,9 @@
     <StandardDirectory Id="ProgramFiles64Folder">
       <Directory Id="INSTALLFOLDER" Name="private-ai">
         <Directory Id="BINFOLDER" Name="bin" />
-        <Directory Id="SHAREFOLDER" Name="share" />
+        <Directory Id="SHAREFOLDER" Name="share">
+          <Directory Id="BENCHMARKSFOLDER" Name="benchmarks" />
+        </Directory>
       </Directory>
     </StandardDirectory>
     <!--
@@ -158,17 +160,29 @@
       <!-- pai-manager.exe and pai-bff.exe are the key paths of
            ManagerService and BffService, which install their services:
            Windows Installer wants the service's executable there, so they
-           are not harvested too. -->
+           are not harvested too; pai.exe is PaiExe below. -->
       <Files Directory="BINFOLDER" Include="$(var.StagingDir)\bin\**">
         <Exclude Files="$(var.StagingDir)\bin\pai-manager.exe" />
         <Exclude Files="$(var.StagingDir)\bin\pai-bff.exe" />
+        <Exclude Files="$(var.StagingDir)\bin\pai.exe" />
       </Files>
-      <!-- Read-only: the benchmark method, share\benchmarks\specs (every
-           published standard-<X.Y>.ini) and share\benchmarks\prompts, and
-           the CLI's cli.toml, share\strings. Every program finds it from
-           its own path, bin\..\share. -->
-      <Files Directory="SHAREFOLDER" Include="$(var.StagingDir)\share\**" />
+      <!-- Read-only: cli.toml, share\strings, the texts of every program,
+           and the licences. Every program finds share\ from its own path,
+           bin\..\share. -->
+      <Files Directory="SHAREFOLDER" Include="$(var.StagingDir)\share\**">
+        <Exclude Files="$(var.StagingDir)\share\benchmarks\**" />
+      </Files>
     </ComponentGroup>
+    <!-- The benchmark method, read by pai alone: specs\ (every published
+         standard-<X.Y>.ini) and prompts\. -->
+    <ComponentGroup Id="Benchmarks">
+      <Files Directory="BENCHMARKSFOLDER" Include="$(var.StagingDir)\share\benchmarks\**" />
+    </ComponentGroup>
+    <!-- pai.exe: a component of its own, since the command line's feature
+         and the two icons', which run `pai.exe web`, all install it. -->
+    <Component Id="PaiExe" Directory="BINFOLDER">
+      <File Id="PaiExe" Source="$(var.StagingDir)\bin\pai.exe" KeyPath="yes" />
+    </Component>
 
     <!--
       HKLM\Software\private-ai (64-bit view, as the package is x64): InstallDir,
@@ -302,7 +316,11 @@
       preset files (its PAI_GROUP), as the Linux packages' sysusers.d entry
       creates it and polkit's configure rule asks for it. Created empty, and
       an existing pai (the administrator's own, or an earlier install's) is
-      taken as it is: no FailIfExists, no UpdateIfExists. Never removed:
+      kept with its members and its description: no FailIfExists.
+      UpdateIfExists is what lets the install go on over a group that exists,
+      so every upgrade: without it WiX 7.0.1's CreateGroup clears its error
+      but returns the code of NetLocalGroupAdd, ERROR_ALIAS_EXISTS, and the
+      install fails with 1603 (scaexec.cpp). Never removed:
       Util's default removes the group at every uninstall, members and
       members' entries included (its RemoveGroup), and a MajorUpgrade
       uninstalls the old package first, so every upgrade would empty the
@@ -315,7 +333,7 @@
     -->
     <Component Id="PaiGroup" Directory="BINFOLDER">
       <RegistryValue Root="HKLM" Key="Software\private-ai" Name="PaiGroup" Type="integer" Value="1" KeyPath="yes" />
-      <util:Group Name="pai" RemoveOnUninstall="no" />
+      <util:Group Name="pai" UpdateIfExists="yes" RemoveOnUninstall="no" />
     </Component>
     <!--
       The local group pai-automation (AU4, ARCHITECTURE.md "Unattended
@@ -330,7 +348,7 @@
     -->
     <Component Id="AutomationGroup" Directory="BINFOLDER">
       <RegistryValue Root="HKLM" Key="Software\private-ai" Name="AutomationGroup" Type="integer" Value="1" KeyPath="yes" />
-      <util:Group Name="pai-automation" RemoveOnUninstall="no" />
+      <util:Group Name="pai-automation" UpdateIfExists="yes" RemoveOnUninstall="no" />
     </Component>
     <!--
       Optional: bin\ appended to the MACHINE PATH, removed again on uninstall.
@@ -380,35 +398,56 @@
       <RegistryValue Root="HKCU" Key="Software\private-ai" Name="DesktopShortcut" Type="integer" Value="1" KeyPath="yes" />
     </Component>
 
-    <!-- ── Features: the CustomizeDlg tree ── -->
+    <!--
+      Features: the manager, required, then the choices of ComponentsDlg, all
+      installed by default. A feature inside another needs it: Windows
+      Installer installs the parents with it, so ADDLOCAL=WebFeature alone
+      brings the manager too. bff.ini stays
+      with the manager, which writes it too: a first install alone lays it
+      down, so it is there when the web service is added later. An upgrade
+      keeps the choice (MajorUpgrade migrates the feature states by Id: never
+      rename one).
+    -->
     <Feature Id="Main" Title="Private AI Framework (required)"
-             Description="The pai command line, the manager and the web service."
+             Description="The manager service, which runs the llama-server instances."
              Level="1" AllowAbsent="no" AllowAdvertise="no" ConfigurableDirectory="INSTALLFOLDER" Display="expand">
       <ComponentGroupRef Id="Payload" />
       <ComponentRef Id="MachineRegistration" />
       <ComponentRef Id="ManagerService" />
-      <ComponentRef Id="BffService" />
       <ComponentRef Id="MachineDataRoot" />
       <ComponentRef Id="MachineDataConfig" />
       <ComponentRef Id="MachineDataModels" />
       <ComponentRef Id="BffConfigFile" />
       <ComponentRef Id="PaiGroup" />
       <ComponentRef Id="AutomationGroup" />
-    </Feature>
-    <Feature Id="SystemPathFeature" Title="Add to system PATH"
-             Description="Add the Private AI Framework bin directory to the system PATH."
-             Level="1" AllowAdvertise="no">
-      <ComponentRef Id="SystemPath" />
-    </Feature>
-    <Feature Id="StartMenuFeature" Title="Start Menu shortcut"
-             Description="Create a Start Menu shortcut that opens the web UI."
-             Level="1" AllowAdvertise="no">
-      <ComponentRef Id="StartMenuShortcut" />
-    </Feature>
-    <Feature Id="DesktopFeature" Title="Desktop icon"
-             Description="Create a desktop icon that opens the web UI."
-             Level="1" AllowAdvertise="no">
-      <ComponentRef Id="DesktopShortcut" />
+      <Feature Id="CliFeature" Title="Command line"
+               Description="The pai command line and the benchmark method."
+               Level="1" AllowAdvertise="no">
+        <ComponentRef Id="PaiExe" />
+        <ComponentGroupRef Id="Benchmarks" />
+        <Feature Id="SystemPathFeature" Title="Add to system PATH"
+                 Description="Add the Private AI Framework bin directory to the system PATH."
+                 Level="1" AllowAdvertise="no">
+          <ComponentRef Id="SystemPath" />
+        </Feature>
+      </Feature>
+      <Feature Id="WebFeature" Title="Web UI"
+               Description="The web service, which serves the web UI on this machine."
+               Level="1" AllowAdvertise="no">
+        <ComponentRef Id="BffService" />
+        <Feature Id="StartMenuFeature" Title="Start Menu shortcut"
+                 Description="Create a Start Menu shortcut that opens the web UI."
+                 Level="1" AllowAdvertise="no">
+          <ComponentRef Id="PaiExe" />
+          <ComponentRef Id="StartMenuShortcut" />
+        </Feature>
+        <Feature Id="DesktopFeature" Title="Desktop icon"
+                 Description="Create a desktop icon that opens the web UI."
+                 Level="1" AllowAdvertise="no">
+          <ComponentRef Id="PaiExe" />
+          <ComponentRef Id="DesktopShortcut" />
+        </Feature>
+      </Feature>
     </Feature>
 
     <!-- ── Custom actions ── -->
@@ -423,10 +462,11 @@
 
     <!--
       Stop the framework's user programs (installer\msi-stop-processes.ps1)
-      on every run that replaces or removes files: a first install or an
+      on every run that replaces or removes pai.exe: a first install or an
       upgrade (NOT Installed: the install being replaced is the one
-      InstallDir names), a removal, a repair. Not on a feature change,
-      which touches no file of a running program. Before InstallValidate,
+      InstallDir names), a removal, a repair, and a change of components that
+      takes it ($PaiExe = 2, INSTALLSTATE_ABSENT); a change that leaves it
+      must not end a running pai. Before InstallValidate,
       where Windows Installer checks for files in use: a process stopped here
       never shows up in that check, so there is no separate "stop running
       processes?" question; the Install / Remove button is the consent, and
@@ -466,7 +506,7 @@
 
     <InstallExecuteSequence>
       <Custom Action="StopProcesses" Before="InstallValidate"
-              Condition="NOT Installed OR REMOVE~=&quot;ALL&quot; OR REINSTALL" />
+              Condition="NOT Installed OR REMOVE~=&quot;ALL&quot; OR REINSTALL OR $PaiExe = 2" />
       <Custom Action="UninstallInstanceServices" After="StopServices"
               Condition="REMOVE~=&quot;ALL&quot; OR REINSTALL" />
       <Custom Action="DeleteUserData" After="RemoveFiles"
@@ -495,33 +535,53 @@
       <!--
         First install: LlamaWelcomeDlg (the runtime-requirements notice) ->
         LicenseAgreementDlg (what is under which terms: xtask package writes
-        the page, WixUILicenseRtf below) -> CustomizeDlg (features, and Browse
-        for the install directory) -> VerifyReadyDlg. WixUI_FeatureTree with
-        our own welcome page: WixUI's WelcomeDlg has room for four lines.
+        the page, WixUILicenseRtf below) -> ComponentsDlg (the features, and
+        Browse for the install directory) -> VerifyReadyDlg. Our own welcome
+        page (WixUI's WelcomeDlg has room for four lines) and our own
+        components page (WixUI's feature tree has no checkboxes).
       -->
       <Publish Dialog="ExitDialog" Control="Finish" Event="EndDialog" Value="Return" Order="999" />
 
-      <Publish Dialog="LlamaWelcomeDlg" Control="Next" Event="NewDialog" Value="LicenseAgreementDlg" />
+      <!-- The boxes of ComponentsDlg open on the features' state: what is
+           chosen (an upgrade's migrated choice included), else what is
+           installed. Set by the button that starts each path to the page. -->
+      <Publish Dialog="LlamaWelcomeDlg" Control="Next" Property="InstallCli" Value="1" Order="1" Condition="&amp;CliFeature = 3 OR (&amp;CliFeature = -1 AND !CliFeature = 3)" />
+      <Publish Dialog="LlamaWelcomeDlg" Control="Next" Property="InstallCli" Order="2" Condition="NOT (&amp;CliFeature = 3 OR (&amp;CliFeature = -1 AND !CliFeature = 3))" />
+      <Publish Dialog="LlamaWelcomeDlg" Control="Next" Property="InstallPath" Value="1" Order="3" Condition="&amp;SystemPathFeature = 3 OR (&amp;SystemPathFeature = -1 AND !SystemPathFeature = 3)" />
+      <Publish Dialog="LlamaWelcomeDlg" Control="Next" Property="InstallPath" Order="4" Condition="NOT (&amp;SystemPathFeature = 3 OR (&amp;SystemPathFeature = -1 AND !SystemPathFeature = 3))" />
+      <Publish Dialog="LlamaWelcomeDlg" Control="Next" Property="InstallWeb" Value="1" Order="5" Condition="&amp;WebFeature = 3 OR (&amp;WebFeature = -1 AND !WebFeature = 3)" />
+      <Publish Dialog="LlamaWelcomeDlg" Control="Next" Property="InstallWeb" Order="6" Condition="NOT (&amp;WebFeature = 3 OR (&amp;WebFeature = -1 AND !WebFeature = 3))" />
+      <Publish Dialog="LlamaWelcomeDlg" Control="Next" Property="InstallStartMenu" Value="1" Order="7" Condition="&amp;StartMenuFeature = 3 OR (&amp;StartMenuFeature = -1 AND !StartMenuFeature = 3)" />
+      <Publish Dialog="LlamaWelcomeDlg" Control="Next" Property="InstallStartMenu" Order="8" Condition="NOT (&amp;StartMenuFeature = 3 OR (&amp;StartMenuFeature = -1 AND !StartMenuFeature = 3))" />
+      <Publish Dialog="LlamaWelcomeDlg" Control="Next" Property="InstallDesktop" Value="1" Order="9" Condition="&amp;DesktopFeature = 3 OR (&amp;DesktopFeature = -1 AND !DesktopFeature = 3)" />
+      <Publish Dialog="LlamaWelcomeDlg" Control="Next" Property="InstallDesktop" Order="10" Condition="NOT (&amp;DesktopFeature = 3 OR (&amp;DesktopFeature = -1 AND !DesktopFeature = 3))" />
+      <Publish Dialog="MaintenanceTypeDlg" Control="ChangeButton" Property="InstallCli" Value="1" Order="1" Condition="&amp;CliFeature = 3 OR (&amp;CliFeature = -1 AND !CliFeature = 3)" />
+      <Publish Dialog="MaintenanceTypeDlg" Control="ChangeButton" Property="InstallCli" Order="2" Condition="NOT (&amp;CliFeature = 3 OR (&amp;CliFeature = -1 AND !CliFeature = 3))" />
+      <Publish Dialog="MaintenanceTypeDlg" Control="ChangeButton" Property="InstallPath" Value="1" Order="3" Condition="&amp;SystemPathFeature = 3 OR (&amp;SystemPathFeature = -1 AND !SystemPathFeature = 3)" />
+      <Publish Dialog="MaintenanceTypeDlg" Control="ChangeButton" Property="InstallPath" Order="4" Condition="NOT (&amp;SystemPathFeature = 3 OR (&amp;SystemPathFeature = -1 AND !SystemPathFeature = 3))" />
+      <Publish Dialog="MaintenanceTypeDlg" Control="ChangeButton" Property="InstallWeb" Value="1" Order="5" Condition="&amp;WebFeature = 3 OR (&amp;WebFeature = -1 AND !WebFeature = 3)" />
+      <Publish Dialog="MaintenanceTypeDlg" Control="ChangeButton" Property="InstallWeb" Order="6" Condition="NOT (&amp;WebFeature = 3 OR (&amp;WebFeature = -1 AND !WebFeature = 3))" />
+      <Publish Dialog="MaintenanceTypeDlg" Control="ChangeButton" Property="InstallStartMenu" Value="1" Order="7" Condition="&amp;StartMenuFeature = 3 OR (&amp;StartMenuFeature = -1 AND !StartMenuFeature = 3)" />
+      <Publish Dialog="MaintenanceTypeDlg" Control="ChangeButton" Property="InstallStartMenu" Order="8" Condition="NOT (&amp;StartMenuFeature = 3 OR (&amp;StartMenuFeature = -1 AND !StartMenuFeature = 3))" />
+      <Publish Dialog="MaintenanceTypeDlg" Control="ChangeButton" Property="InstallDesktop" Value="1" Order="9" Condition="&amp;DesktopFeature = 3 OR (&amp;DesktopFeature = -1 AND !DesktopFeature = 3)" />
+      <Publish Dialog="MaintenanceTypeDlg" Control="ChangeButton" Property="InstallDesktop" Order="10" Condition="NOT (&amp;DesktopFeature = 3 OR (&amp;DesktopFeature = -1 AND !DesktopFeature = 3))" />
+      <Publish Dialog="LlamaWelcomeDlg" Control="Next" Event="NewDialog" Value="LicenseAgreementDlg" Order="20" />
 
       <Publish Dialog="LicenseAgreementDlg" Control="Back" Event="NewDialog" Value="LlamaWelcomeDlg" />
-      <Publish Dialog="LicenseAgreementDlg" Control="Next" Event="NewDialog" Value="CustomizeDlg" Condition="LicenseAccepted = &quot;1&quot;" />
-
-      <Publish Dialog="CustomizeDlg" Control="Back" Event="NewDialog" Value="MaintenanceTypeDlg" Order="1" Condition="Installed" />
-      <Publish Dialog="CustomizeDlg" Control="Back" Event="NewDialog" Value="LicenseAgreementDlg" Order="2" Condition="NOT Installed" />
-      <Publish Dialog="CustomizeDlg" Control="Next" Event="NewDialog" Value="VerifyReadyDlg" />
+      <Publish Dialog="LicenseAgreementDlg" Control="Next" Event="NewDialog" Value="ComponentsDlg" Condition="LicenseAccepted = &quot;1&quot;" />
 
       <Publish Dialog="BrowseDlg" Control="OK" Event="SetTargetPath" Value="[_BrowseProperty]" Order="3" />
       <Publish Dialog="BrowseDlg" Control="OK" Event="EndDialog" Value="Return" Order="4" />
 
-      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="CustomizeDlg" Order="1" Condition="NOT Installed OR WixUI_InstallMode = &quot;Change&quot;" />
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="ComponentsDlg" Order="1" Condition="NOT Installed OR WixUI_InstallMode = &quot;Change&quot;" />
       <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="MaintenanceTypeDlg" Order="2" Condition="Installed AND WixUI_InstallMode &lt;&gt; &quot;Change&quot;" />
 
       <!--
         Maintenance (Modify in Settings, or the .msi run again): Change ->
-        CustomizeDlg, Repair -> VerifyReadyDlg, Remove -> LlamaRemoveDlg.
+        ComponentsDlg, Repair -> VerifyReadyDlg, Remove -> LlamaRemoveDlg.
       -->
       <Publish Dialog="MaintenanceWelcomeDlg" Control="Next" Event="NewDialog" Value="MaintenanceTypeDlg" />
-      <Publish Dialog="MaintenanceTypeDlg" Control="ChangeButton" Event="NewDialog" Value="CustomizeDlg" />
+      <Publish Dialog="MaintenanceTypeDlg" Control="ChangeButton" Event="NewDialog" Value="ComponentsDlg" Order="20" />
       <Publish Dialog="MaintenanceTypeDlg" Control="RepairButton" Event="NewDialog" Value="VerifyReadyDlg" />
       <Publish Dialog="MaintenanceTypeDlg" Control="RemoveButton" Event="NewDialog" Value="LlamaRemoveDlg" />
       <Publish Dialog="MaintenanceTypeDlg" Control="Back" Event="NewDialog" Value="MaintenanceWelcomeDlg" />
@@ -543,7 +603,59 @@
         <Control Id="Title" Type="Text" X="135" Y="15" Width="225" Height="30" Transparent="yes" NoPrefix="yes"
                  Text="{\WixUI_Font_Bigger}Private AI Framework v$(var.Version)" />
         <Control Id="Description" Type="Text" X="135" Y="45" Width="225" Height="185" Transparent="yes" NoPrefix="yes"
-                 Text="This installs Private AI Framework with the pai command line, the manager service and the web service.&#13;&#10;&#13;&#10;Needed, not included:&#13;&#10;- llama.cpp v$(var.LlamaCppMin) or newer, from its own installer: install it first&#13;&#10;- Visual C++ Redistributable x64: always required&#13;&#10;- the GPU drivers llama.cpp's installer names" />
+                 Text="This installs Private AI Framework: the manager service and, as you choose, the pai command line and the web UI.&#13;&#10;&#13;&#10;Needed, not included:&#13;&#10;- llama.cpp v$(var.LlamaCppMin) or newer, from its own installer: install it first&#13;&#10;- Visual C++ Redistributable x64: always required&#13;&#10;- the GPU drivers llama.cpp's installer names" />
+      </Dialog>
+
+      <!--
+        The components: a checkbox for each feature, greyed out while the one
+        it needs is cleared, and the install folder, which only a first
+        install can choose. Next turns the boxes into the features' actions.
+      -->
+      <Dialog Id="ComponentsDlg" Width="370" Height="270" Title="!(loc.CustomizeDlg_Title)">
+        <Control Id="Cli" Type="CheckBox" X="25" Y="75" Width="320" Height="17" Property="InstallCli" CheckBoxValue="1"
+                 Text="&amp;Command line (pai)" />
+        <Control Id="Path" Type="CheckBox" X="40" Y="92" Width="305" Height="17" Property="InstallPath" CheckBoxValue="1"
+                 EnableCondition="InstallCli" DisableCondition="NOT InstallCli" Text="Add it to the system &amp;PATH" />
+        <Control Id="Web" Type="CheckBox" X="25" Y="112" Width="320" Height="17" Property="InstallWeb" CheckBoxValue="1"
+                 Text="&amp;Web UI" />
+        <Control Id="StartMenu" Type="CheckBox" X="40" Y="129" Width="305" Height="17" Property="InstallStartMenu" CheckBoxValue="1"
+                 EnableCondition="InstallWeb" DisableCondition="NOT InstallWeb" Text="&amp;Start Menu shortcut" />
+        <Control Id="Desktop" Type="CheckBox" X="40" Y="146" Width="305" Height="17" Property="InstallDesktop" CheckBoxValue="1"
+                 EnableCondition="InstallWeb" DisableCondition="NOT InstallWeb" Text="&amp;Desktop icon" />
+        <Control Id="Folder" Type="PathEdit" X="25" Y="190" Width="250" Height="18" Property="INSTALLFOLDER" DisableCondition="Installed" />
+        <Control Id="Browse" Type="PushButton" X="284" Y="190" Width="56" Height="17" Text="B&amp;rowse..." DisableCondition="Installed">
+          <Publish Property="_BrowseProperty" Value="INSTALLFOLDER" Order="1" />
+          <Publish Event="SpawnDialog" Value="BrowseDlg" Order="2" />
+        </Control>
+        <Control Id="Back" Type="PushButton" X="180" Y="243" Width="56" Height="17" Text="!(loc.WixUIBack)">
+          <Publish Event="NewDialog" Value="MaintenanceTypeDlg" Order="1" Condition="Installed" />
+          <Publish Event="NewDialog" Value="LicenseAgreementDlg" Order="2" Condition="NOT Installed" />
+        </Control>
+        <Control Id="Next" Type="PushButton" X="236" Y="243" Width="56" Height="17" Default="yes" Text="!(loc.WixUINext)">
+          <Publish Event="SetTargetPath" Value="INSTALLFOLDER" Order="1" Condition="NOT Installed" />
+          <Publish Event="AddLocal" Value="CliFeature" Order="2" Condition="InstallCli" />
+          <Publish Event="Remove" Value="CliFeature" Order="3" Condition="NOT InstallCli" />
+          <Publish Event="AddLocal" Value="SystemPathFeature" Order="4" Condition="InstallPath AND InstallCli" />
+          <Publish Event="Remove" Value="SystemPathFeature" Order="5" Condition="NOT InstallPath OR NOT InstallCli" />
+          <Publish Event="AddLocal" Value="WebFeature" Order="6" Condition="InstallWeb" />
+          <Publish Event="Remove" Value="WebFeature" Order="7" Condition="NOT InstallWeb" />
+          <Publish Event="AddLocal" Value="StartMenuFeature" Order="8" Condition="InstallStartMenu AND InstallWeb" />
+          <Publish Event="Remove" Value="StartMenuFeature" Order="9" Condition="NOT InstallStartMenu OR NOT InstallWeb" />
+          <Publish Event="AddLocal" Value="DesktopFeature" Order="10" Condition="InstallDesktop AND InstallWeb" />
+          <Publish Event="Remove" Value="DesktopFeature" Order="11" Condition="NOT InstallDesktop OR NOT InstallWeb" />
+          <Publish Event="NewDialog" Value="VerifyReadyDlg" Order="20" />
+        </Control>
+        <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17" Cancel="yes" Text="!(loc.WixUICancel)">
+          <Publish Event="SpawnDialog" Value="CancelDlg" />
+        </Control>
+        <Control Id="BannerBitmap" Type="Bitmap" X="0" Y="0" Width="370" Height="44" TabSkip="no" Text="!(loc.VerifyReadyDlgBannerBitmap)" />
+        <Control Id="BannerLine" Type="Line" X="0" Y="44" Width="373" Height="0" />
+        <Control Id="BottomLine" Type="Line" X="0" Y="234" Width="373" Height="0" />
+        <Control Id="Title" Type="Text" X="15" Y="15" Width="300" Height="15" Transparent="yes" NoPrefix="yes"
+                 Text="{\WixUI_Font_Title}Components" />
+        <Control Id="Text" Type="Text" X="25" Y="56" Width="320" Height="14" NoPrefix="yes"
+                 Text="The manager service is always installed. Tick what to install with it." />
+        <Control Id="FolderText" Type="Text" X="25" Y="175" Width="320" Height="12" NoPrefix="yes" Text="Install folder:" />
       </Dialog>
 
       <!--

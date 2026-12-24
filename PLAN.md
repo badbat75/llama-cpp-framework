@@ -121,11 +121,18 @@ Done when each category's keys are read and saved from its page, each save check
 
 ### 1. Run llama-server as a service under `private-ai-manager`
 
-Covers: R8. Built, installed and running on this Linux node; on Windows it has run only in CI with the minimal
-engine (the design: `ARCHITECTURE.md`; what was decided and done: `git log` of this file). Left:
+Covers: R8. Built, installed and running on the Linux node; on Windows its services run, no model yet (the design: `ARCHITECTURE.md`; what was decided and done: `git log` of this file). Left:
 
-- Windows, on a real machine: the services, the pipe and an instance started under the SCM on the GPU (LocalService
-  the fallback if GPU compute fails from session 0): with step 9.
+- Windows, on a real machine (started 2026-12-24 with the build of 2.99.9, b13550 and every backend; what passed and
+  failed: `installer/TEST-PLAN.md`, "Run on a real machine"): the two services, the re-key and the data trees are seen.
+  Left, each with the user at the machine (UAC, a new logon for the group `pai`):
+  - the framework's MSI with the group fix installed over that machine, whose failed upgrade left no manager;
+  - an instance serving a model under the SCM on the GPU (LocalService the fallback if GPU compute fails from
+    session 0), its GPU libraries read from the installed `bin\`;
+  - with it running: a change of components, both repairs, an upgrade, and the snapshot at a stop;
+  - the dialogs, the uninstalls, a downgrade, a standard user, and the web sign-in;
+  - the `pai-manager` tests that need an elevated shell (`gw2_*`, `gw2b_*`, `gw2d_*`, `m5b_*`, `m5j_*`, `s10c_*`,
+    `s10d_*`, `ns6w1*`).
 - The 240 s save budget and the stop timeouts set from a first measured save.
 - Watched: a start that took 9 minutes before the backends had loaded, on a busy disk with the memory in swap
   (2026-11-25, twice).
@@ -139,7 +146,8 @@ Covers: R9. Done in the code, the packages, the paths and the docs. Left, the us
 - The GitHub repository is renamed to `private-ai-framework` (2026-12-23, the user's yes), its addresses here follow. Never create a
   repository under the old name: it breaks GitHub's redirects. The local folder keeps its name: renaming it moves Claude Code's
   per-project memory, keyed by the path.
-- The in-place upgrade of an installed 2.4.0 on each OS, the user's config and data found after it.
+- The in-place upgrade of an installed 2.4.0 on each OS, the user's config and data found after it. On Windows the
+  data half was seen on 2026-12-24: `pai` moved a real 2.4 user tree, every file equal by hash.
 
 The specs `standard-1.0.ini` and `standard-1.1.ini` keep the old binary name in a comment: frozen by sha256.
 
@@ -388,9 +396,9 @@ step keeps only what is open and the rulings that still bind it.
 **Latest release: 2.99.9 on 2026-12-24** (tag `2.99.9`, Linux pre-release, twenty packages, Strata's four and the shared `private-ai-*` GPU
 libraries' six among them; the engine is llama.cpp `b13550`, the user's decision; built from a800fcfe with CUDA 13.5.1, NCCL 2.32.7 and Vulkan SDK
 1.4.370.0; Windows CI 51577519575 on a800fcfe; the macOS CI got no hosted runner, last green 51192866430 on 6d61e602). The earlier 2.99 releases are Linux-only pre-releases too
-(Windows and macOS installers have run only in CI with a minimal engine).
+(no Windows or macOS installer was released with them).
 
-**Left from the 2.99.6 list:** the runs on real Windows and macOS machines (below).
+**Left from the 2.99.6 list:** the rest of the run on a real Windows machine (step 1) and the one on a Mac (below).
 
 **Rulings that bind the rest of the step**
 

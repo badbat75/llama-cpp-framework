@@ -1,0 +1,13 @@
+# The llama.cpp CMake options of Windows, applied after common.toml: an entry
+# here REPLACES the common entry of the same NAME.
+
+defines = [
+    # common.toml's -w, plus the compression of the GPU code objects inside
+    # ggml-hip.dll: Windows refuses to load an image above a size it reaches
+    # uncompressed with every target (msi::windows_loads_image, which xtask
+    # package checks), and ggml then skips ROCm without a message. The HIP
+    # runtime in the package decompresses them when it loads a module. Here and
+    # not in CMAKE_HIP_FLAGS, because on Windows the HIP sources are compiled
+    # as C++; the plain C++ sources ignore it.
+    "CMAKE_CXX_FLAGS=-w --offload-compress",
+]

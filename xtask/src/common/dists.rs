@@ -224,6 +224,10 @@ mod tests {
             "old name ignored"
         );
         assert_eq!(from_env, PathBuf::from("/new/dists"));
-        assert_eq!(explicit, PathBuf::from("/explicit/dists"));
+        // Made absolute: on Windows the current drive goes in front.
+        assert_eq!(
+            explicit,
+            std::path::absolute("/explicit/dists").expect("absolute")
+        );
     }
 }

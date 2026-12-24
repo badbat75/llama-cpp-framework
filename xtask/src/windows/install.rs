@@ -13,8 +13,9 @@
 //!
 //! Running programs need no check here: the package's StopProcesses custom
 //! action stops the configurator and llama-server before files are replaced.
-//! All features go to the recorded InstallDir (or the default directory);
-//! for another choice run the .msi itself, with its full UI.
+//! A first install takes every feature, an upgrade the installed ones, into
+//! the recorded InstallDir (or the default directory); for another choice run
+//! the .msi itself, with its full UI.
 
 use crate::common::msi;
 use crate::common::ui;

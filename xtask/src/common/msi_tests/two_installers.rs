@@ -153,6 +153,41 @@ fn the_engine_product_version_is_its_release() {
     assert_eq!(product_version("v0.9.12").unwrap(), "0.9.12");
 }
 
+/// An engine built at a `bNNNN` build number carries the ref in its file
+/// name, after the release its ProductVersion comes from, and `xtask
+/// install` reads the release back; any other `+` part is no name of ours.
+#[test]
+fn an_engine_msi_at_a_build_number_is_read_back_at_its_release() {
+    for (minimal, want) in [
+        (false, "llama.cpp-v1.2.0+b13550-x64.msi"),
+        (true, "llama.cpp-v1.2.0+b13550-minimal-x64.msi"),
+    ] {
+        let n = file_name(Product::Llama, "2.99.9", "v1.2.0+b13550", "x64", minimal);
+        assert_eq!(n, want);
+        assert_eq!(
+            msi_product(&n),
+            Some((Product::Llama, "1.2.0".to_string())),
+            "{n}"
+        );
+    }
+    for other in [
+        "llama.cpp-v1.2.0+-x64.msi",
+        "llama.cpp-v1.2.0+b-x64.msi",
+        "llama.cpp-v1.2.0+pai7-x64.msi",
+        "llama.cpp-v1.2.0+b1+b2-x64.msi",
+        "private-ai-framework-v2.99.9+b13550-x64.msi",
+    ] {
+        assert_eq!(msi_product(other), None, "{other:?}");
+    }
+}
+
+/// The Windows package phase reads the clone as Linux does, a `bNNNN` HEAD
+/// at the newest release reachable from it.
+#[test]
+fn the_windows_package_phase_takes_a_build_number() {
+    assert!(read("xtask/src/windows/package.rs").contains("version::llama_build_and_ref("));
+}
+
 /// What is not a release cannot be an engine MSI: a `bNNNN` build, a
 /// hand-moved HEAD, or a version Windows Installer cannot hold
 /// (major and minor at most 255, build at most 65535: ProductVersion).
@@ -469,7 +504,7 @@ fn the_engine_installs_into_program_files_llama_cpp() {
         ("bin", r"$(var.StagingDir)\bin\**"),
         ("share", r"$(var.StagingDir)\share\**"),
         ("lib", r"$(var.StagingDir)\lib\**"),
-        (".kpack", r"$(var.StagingDir)\.kpack\**"),
+        (".kpack", r"$(var.RocmDir)\.kpack\**"),
     ] {
         let id = dir_id(&doc, "ProgramFiles64Folder", &["llama.cpp", sub]);
         assert!(
@@ -869,6 +904,17 @@ fn the_remove_instances_script_deletes_only_llama_cpp_services() {
     assert_eq!(code.last(), Some(&"exit 0"), "{body}");
 }
 
+/// The one checkbox of the engine's removal page (the components page has
+/// its own).
+fn removal_checkbox<'a, 'i>(doc: &'a Document<'i>) -> Node<'a, 'i> {
+    let checks: Vec<_> = children(by_id(doc, "Dialog", "LlamaCppRemoveDlg"), "Control")
+        .into_iter()
+        .filter(|c| c.attribute("Type") == Some("CheckBox"))
+        .collect();
+    assert_eq!(checks.len(), 1, "one CheckBox");
+    checks[0]
+}
+
 /// The removal page asks whether to remove the configuration too: a
 /// checkbox, cleared by default (its property has no value), reached from
 /// Remove in the maintenance wizard and shown first from the Apps entry.
@@ -876,12 +922,7 @@ fn the_remove_instances_script_deletes_only_llama_cpp_services() {
 fn the_engine_removal_asks_about_the_configuration_cleared_by_default() {
     let text = engine_text();
     let doc = Document::parse(&text).expect("llama.cpp.wxs is XML");
-    let checks: Vec<_> = elements(&doc, "Control")
-        .into_iter()
-        .filter(|c| c.attribute("Type") == Some("CheckBox"))
-        .collect();
-    assert_eq!(checks.len(), 1, "one CheckBox");
-    let check = checks[0];
+    let check = removal_checkbox(&doc);
     assert_eq!(check.attribute("CheckBoxValue"), Some("1"));
     let prop = check.attribute("Property").expect("CheckBox Property");
     let p = by_id(&doc, "Property", prop);
@@ -967,10 +1008,7 @@ fn the_engine_removal_page_names_every_folder_it_deletes() {
         .filter(|k| !k.is_empty())
         .collect();
     assert_eq!(folders, ["config", "logs", "models", "state"]);
-    let check = elements(&doc, "Control")
-        .into_iter()
-        .find(|c| c.attribute("Type") == Some("CheckBox"))
-        .expect("the removal page's CheckBox");
+    let check = removal_checkbox(&doc);
     let dialog = check
         .ancestors()
         .find(|n| n.is_element() && n.tag_name().name() == "Dialog")
@@ -1012,11 +1050,9 @@ fn the_engine_configuration_goes_only_when_ticked_in_a_full_ui_uninstall() {
     assert_eq!(ca.attribute("Return"), Some("ignore"));
     let c = custom(&doc, ca.attribute("Id").unwrap());
     assert_eq!(c.attribute("After"), Some("RemoveFiles"));
-    let check = elements(&doc, "Control")
-        .into_iter()
-        .find(|c| c.attribute("Type") == Some("CheckBox"))
-        .and_then(|c| c.attribute("Property"))
-        .expect("the checkbox");
+    let check = removal_checkbox(&doc)
+        .attribute("Property")
+        .expect("the checkbox's Property");
     let cond = c.attribute("Condition").unwrap_or_default();
     for part in [
         r#"REMOVE~="ALL""#.to_string(),
@@ -1071,7 +1107,11 @@ fn the_framework_msi_holds_no_llama_cpp_files() {
     sorted.sort();
     assert_eq!(
         sorted,
-        [r"$(var.StagingDir)\bin\**", r"$(var.StagingDir)\share\**"],
+        [
+            r"$(var.StagingDir)\bin\**",
+            r"$(var.StagingDir)\share\**",
+            r"$(var.StagingDir)\share\benchmarks\**"
+        ],
         "{includes:?}"
     );
 }

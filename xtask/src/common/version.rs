@@ -1,8 +1,6 @@
 //! What a package is named after, the same on every OS: the framework
 //! version and the bundled llama.cpp release.
 
-#[cfg(unix)]
-use crate::common::components;
 use crate::common::util::{self, cmd, output};
 use anyhow::{bail, Context, Result};
 use std::path::Path;
@@ -30,9 +28,9 @@ pub fn framework() -> Result<String> {
 /// The bundled llama.cpp: its release tag (the build detaches onto it, and
 /// `git describe` prefers the annotated vX.Y.Z over the lightweight bNNNN on
 /// the same commit). Anything else (a hand-moved HEAD) is refused: packages
-/// are built from release tags only. The macOS and Windows package phases
-/// read it; Linux reads `llama_build_and_ref`.
-#[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
+/// are built from release tags only. The macOS package phase reads it; Linux
+/// and Windows read `llama_build_and_ref`.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn llama_build(llama: &Path) -> Result<String> {
     if !llama.join(".git").exists() {
         bail!(
@@ -56,10 +54,9 @@ pub fn llama_build(llama: &Path) -> Result<String> {
 /// at an exact `bNNNN` tag takes the newest release tag reachable from it
 /// as its base and the tag itself as the ref; a HEAD at a release tag takes
 /// the tag with no ref. Anything else (an untagged HEAD) is refused:
-/// packages are built from release tags only. The Linux package phase
-/// reads it; `components` is unix-only, so this is too.
-#[cfg(unix)]
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+/// packages are built from release tags only. The Linux and Windows package
+/// phases read it.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 pub fn llama_build_and_ref(llama: &Path) -> Result<(String, Option<String>)> {
     if !llama.join(".git").exists() {
         bail!(
@@ -77,7 +74,7 @@ pub fn llama_build_and_ref(llama: &Path) -> Result<(String, Option<String>)> {
     if util::is_release_tag(&exact) {
         return Ok((exact, None));
     }
-    if components::llama_cpp_build_ref(&exact).is_some() {
+    if util::llama_cpp_build_ref(&exact).is_some() {
         let base = output(cmd("git").arg("-C").arg(llama).args([
             "describe",
             "--tags",
@@ -182,7 +179,6 @@ mod tests {
     /// the engine version is stamped from is the newest release tag
     /// reachable from HEAD, the ref the tag itself (`1:{base}+pai{N}+{ref}`,
     /// e.g. clone at b13550 over v1.2.0: `1:1.2.0+pai<N>+b13550`).
-    #[cfg(unix)]
     #[test]
     fn a_clone_at_a_build_tag_builds_from_the_newest_release_behind_it() {
         let clone = Clone::new("build-ref");
@@ -199,7 +195,6 @@ mod tests {
     /// A clone on a release tag keeps today's behaviour: the tag is the
     /// base and there is no ref. A day-one guard: the ref path must not
     /// touch it once it lands.
-    #[cfg(unix)]
     #[test]
     fn a_clone_on_a_release_tag_builds_without_a_ref() {
         let clone = Clone::new("release-ref");
@@ -209,9 +204,17 @@ mod tests {
         assert_eq!(build_ref, None);
     }
 
+    /// Only an exact `bNNNN` tag is a build ref.
+    #[test]
+    fn only_an_exact_bnnnn_tag_at_the_head_is_a_build_ref() {
+        assert_eq!(util::llama_cpp_build_ref("b13550"), Some("b13550"));
+        for other in ["v1.2.0", "", "ba1", "b"] {
+            assert_eq!(util::llama_cpp_build_ref(other), None, "{other:?}");
+        }
+    }
+
     /// A clone past a release without an exact tag keeps today's refusal:
     /// the package run() refuses it, it does not stamp a version.
-    #[cfg(unix)]
     #[test]
     fn a_clone_past_a_release_without_an_exact_tag_is_still_refused() {
         let clone = Clone::new("untagged-ref");

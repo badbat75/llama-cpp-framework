@@ -140,6 +140,27 @@ mod tests {
         }
     }
 
+    /// Windows refuses to load a library whose image is too large, and
+    /// ggml-hip.dll with every target uncompressed is one: its GPU code is
+    /// compressed there. Windows compiles the HIP sources as C++.
+    #[test]
+    fn windows_compresses_the_hip_code_objects() {
+        let flags = |os: &str| -> Vec<String> {
+            let (_, defines) = load(&dir(), os, false).unwrap();
+            defines
+                .into_iter()
+                .filter(|d| define_name(&d[2..]) == "CMAKE_CXX_FLAGS")
+                .collect()
+        };
+        assert_eq!(
+            flags("windows"),
+            ["-DCMAKE_CXX_FLAGS=-w --offload-compress"]
+        );
+        for os in ["linux", "macos"] {
+            assert_eq!(flags(os), ["-DCMAKE_CXX_FLAGS=-w"], "{os}");
+        }
+    }
+
     /// The GPU backends that need an SDK on the build machine.
     const SDK_BACKENDS: [&str; 3] = ["GGML_CUDA", "GGML_HIP", "GGML_VULKAN"];
 

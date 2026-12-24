@@ -13,6 +13,7 @@ pub const CARGO_EXES: &[&str] = &["pai-manager.exe", "pai.exe", "pai-bff.exe"];
 use crate::common::util;
 use crate::Product;
 use anyhow::bail;
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 /// The products `xtask package` builds an MSI of on Windows: `product`, or
@@ -28,6 +29,7 @@ pub fn products(product: Option<Product>) -> Vec<Product> {
 /// The MSI's file name: `llama.cpp-v<release>-<arch>.msi` for the engine
 /// (`llama.cpp-v<release>-minimal-<arch>.msi` for the minimal build, never a
 /// release), `private-ai-framework-v<version>-<arch>.msi` for the framework.
+/// `llama_build` of a build number is `v<release>+<ref>` (`v1.2.0+b13550`).
 #[cfg_attr(not(windows), allow(dead_code))]
 pub fn file_name(
     product: Product,
@@ -73,6 +75,53 @@ pub fn staging_dir(build_root: &Path, product: Product) -> PathBuf {
     })
 }
 
+/// The GPU backends the engine's MSI offers one by one: the SDK's name (its
+/// version file is `llama.cpp-<sdk>`), its label in the bundling, the
+/// backend's library and the `.wxs` variable naming its staging tree.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub const BACKENDS: [(&str, &str, &str, &str); 3] = [
+    ("rocm", "ROCm", "ggml-hip.dll", "RocmDir"),
+    ("cuda", "CUDA", "ggml-cuda.dll", "CudaDir"),
+    ("vulkan", "Vulkan", "ggml-vulkan.dll", "VulkanDir"),
+];
+
+/// The backend a staged file of the engine is installed with, by its path in
+/// the staging tree; None is the engine's own. `bundled` is what the bundling
+/// took from each dist into `bin\`, by label.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn backend_of(rel: &str, bundled: &BTreeMap<&str, Vec<String>>) -> Option<&'static str> {
+    let rel = rel.replace('\\', "/").to_ascii_lowercase();
+    if [".kpack/", "bin/rocblas/", "bin/hipblaslt/"]
+        .iter()
+        .any(|dir| rel.starts_with(dir))
+    {
+        return Some("rocm");
+    }
+    BACKENDS
+        .iter()
+        .find(|(sdk, label, library, _)| {
+            if let Some(package) = rel.strip_prefix("share/versions/") {
+                return package.strip_prefix("llama.cpp-") == Some(sdk);
+            }
+            rel.strip_prefix("bin/").is_some_and(|name| {
+                name == *library
+                    || bundled
+                        .get(label)
+                        .is_some_and(|names| names.iter().any(|n| n.eq_ignore_ascii_case(name)))
+            })
+        })
+        .map(|(sdk, ..)| *sdk)
+}
+
+/// Whether the Windows loader takes an image of this `SizeOfImage` (the PE
+/// optional header's): above the limit LoadLibrary fails with error 193, and
+/// ggml then skips the backend without a word. The limit is not documented:
+/// it was found between the two sizes the test names.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn windows_loads_image(size: u32) -> bool {
+    size < 0x7700_0000
+}
+
 /// The `.wxs` of a product, relative to the repo root.
 #[cfg_attr(not(windows), allow(dead_code))]
 pub fn wxs(product: Product) -> &'static str {
@@ -107,14 +156,21 @@ pub fn engine_defaults() -> Vec<(&'static str, String)> {
 }
 
 /// The product and version of an MSI file this package phase writes
-/// (`llama.cpp-v1.0.0-x64.msi` -> engine `1.0.0`,
+/// (`llama.cpp-v1.0.0-x64.msi` -> engine `1.0.0`, and so
+/// `llama.cpp-v1.0.0+b13550-x64.msi`, the version its Apps entry shows;
 /// `private-ai-framework-v2.99.1-x64.msi` -> framework `2.99.1`); None for
 /// any other name, the earlier two-version framework name included.
 #[cfg_attr(not(windows), allow(dead_code))]
 pub fn msi_product(name: &str) -> Option<(Product, String)> {
     let stem = name.strip_suffix("-x64.msi")?;
     let (product, version) = if let Some(v) = stem.strip_prefix("llama.cpp-v") {
-        (Product::Llama, v.strip_suffix("-minimal").unwrap_or(v))
+        let v = v.strip_suffix("-minimal").unwrap_or(v);
+        // The ref of a build number, `+b13550`, is no part of the version.
+        let release = match v.split_once('+') {
+            Some((release, r)) if util::llama_cpp_build_ref(r).is_some() => release,
+            _ => v,
+        };
+        (Product::Llama, release)
     } else {
         (
             Product::Framework,
