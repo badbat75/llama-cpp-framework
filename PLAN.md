@@ -451,8 +451,8 @@ Waiting for a start, a measurement or upstream:
   to `top_k`, the same answers and no re-plan on CPU; but its review found that
   on a GPU the mask's copy could be freed before its last reader (wrong answers, reproduced on two rpc-server devices). `variant-C2` corrects it
   and ran live on 2026-12-23 (23:06 to 23:34): same tokens and draft counts in 57 of 57 requests, 0 re-plans, prefill at 98.8k 47% faster,
-  but decode 1.5 to 4.5% slower, cause unknown, so by the user's rule (nothing worse) it is not installed. Left: the user says whether to
-  stop here or look for the cause (`patches/llama.cpp/README.md`, `next/0009`).
+  but decode 1.5 to 4.5% slower, cause unknown, so by the user's rule (nothing worse) it is not installed. Closed (user, 2026-12-24): the search
+  for the cause stops, the patch is kept in `patches/llama.cpp/next/0009`, not installed (`patches/llama.cpp/README.md`).
 - **At the next llama.cpp release, patch 0006 needs one context line refreshed** (`hparams.n_embd_out()` is `n_embd_nextn()` upstream, seen at
   b13550 on 2026-12-23): it was left out of this node's `+pai5+b13550` build for that (user), and is back, refreshed, in `+pai6+b13550`.
 - Settled (user, 2026-12-23): Strata's engine package stays one per backend, never split by model shape or number of cards.
@@ -616,8 +616,8 @@ restart of the node, in step 42's order.
     question on a cached 33k prompt thought up to its 400-token limit without an answer (never in 0.2.40's rounds): look again in real use.
     Results: `~/.cache/private-ai/strata-0.2.41-20261224`.
   - The user looks at the live charts and the history with real work, and at a real change of settings in the Changes table (SH10).
-  - The user says whether the 4701 past answers of Qwen4 (5742ca71) go in with a second run of the recovery (metrics.db.before-sh9 moved
-    first); then the program (`crates/manager/examples/recover-speeds*`) and the copy are removed.
+  - Qwen4's 4701 past answers are in (2026-12-24, the user's yes; the sums equal the dry run's, the other series unchanged). The copy
+    `/var/lib/private-ai-observer/metrics.db.before-sh9` goes when the user has seen the history.
 - Done when: after a restart of the gateway or of an engine, the web UI still shows the speeds of the last days for a chosen configuration,
   instance and engine, equal to what the answers' timings say, and no prompt or answer text is stored; and the live charts move every
   5 s while an engine reads or answers, and open that history at a click.
