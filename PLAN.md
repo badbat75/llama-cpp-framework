@@ -672,12 +672,6 @@ live traffic window is available. In this order, unless the user says otherwise:
    (run 51828001925, 2026-12-25). On the real machine a plain and a streamed request were answered through it by a model on the
    two cards (2026-12-25, 2b32c2ce). GW8h, the switch of engines, is green in CI with a fake Strata (run 51836232685, 2026-12-25). Left: the
    live traffic window and the gateway's log seen on the real machine in the web UI, by the user.
-4. **The RAM a loaded model leaves in use** (seen by the user, 2026-12-25): with a memory-mapped load, llama.cpp gives back the parts of
-   the file it copied to the cards on Linux only (`src/llama-mmap.cpp`, `unmap_fragment`, empty on Windows). On the real machine the engine
-   of a model wholly on the two cards but for an 11 GiB mapped CPU buffer held 33.3 GiB of RAM, 0.6 GiB of it private, and the node
-   page counts it as used, as Windows does. `patches/llama.cpp/0010-windows-mmap-release.patch` gives it back: 35.3 GiB down to 0.9 after the
-   load, same speeds and answers (2026-12-25; its README). Installed on the real machine the same day, the instance's model at 1.0 GiB; a run
-   partly on the CPU answered too. Left: the node page's figure looked at, by the user.
 
 - Done when: on the Windows machine the node page shows live figures and their history, the log screen shows the
   instances', the manager's, the web's and the gateway's logs through the observer, the engines' speeds are recorded, a client's request goes through the gateway to an instance, and the live traffic window shows it.
