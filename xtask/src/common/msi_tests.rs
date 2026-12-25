@@ -1803,6 +1803,8 @@ mod instance_scripts;
 mod minimal;
 #[path = "msi_tests/observer.rs"]
 mod observer;
+#[path = "msi_tests/strata.rs"]
+mod strata;
 #[path = "msi_tests/two_installers.rs"]
 mod two_installers;
 

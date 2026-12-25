@@ -7,9 +7,11 @@
 //! the Windows Installer condition syntax over the property sets each
 //! scenario sets. Nothing here builds or runs an MSI.
 
-use super::two_installers::{by_id, custom, engine_data_dirs, engine_text, quiet_exec};
+use super::two_installers::{
+    by_id, custom, engine_data_dirs, engine_text, quiet_exec, quiet_exec_on_rollback,
+};
 use super::*;
-use crate::common::msi::{files_plan, removal_args};
+use crate::common::msi::{files_plan, removal_args, STRATA_WXS};
 use crate::Product;
 use std::collections::HashMap;
 
@@ -221,7 +223,7 @@ fn compare(l: &Val, op: &str, r: &Val) -> bool {
 
 /// `cond` under the properties `props` (an empty condition is true, as in
 /// the sequence tables).
-fn holds(cond: &str, props: &[(&str, &str)]) -> bool {
+pub(super) fn holds(cond: &str, props: &[(&str, &str)]) -> bool {
     if cond.trim().is_empty() {
         return true;
     }
@@ -341,7 +343,7 @@ const ALL_SCENARIOS: [&str; 9] = [
 ];
 
 /// The scenarios in which the sequence entry of custom action `id` runs.
-fn runs_in(doc: &Document, id: &str) -> Vec<&'static str> {
+pub(super) fn runs_in(doc: &Document, id: &str) -> Vec<&'static str> {
     let cond = custom(doc, id)
         .attribute("Condition")
         .unwrap_or_default()
@@ -357,7 +359,7 @@ fn runs_in(doc: &Document, id: &str) -> Vec<&'static str> {
 /// The WixQuietExec custom action that runs the script embedded as
 /// `$(var.<var>)` with powershell.exe -EncodedCommand, deferred as
 /// LocalSystem and never failing the installation: its id.
-fn script_action(doc: &Document, var: &str) -> String {
+pub(super) fn script_action(doc: &Document, var: &str) -> String {
     let value = format!("$(var.{var})");
     let holder = elements(doc, "Property")
         .into_iter()
@@ -378,7 +380,7 @@ fn script_action(doc: &Document, var: &str) -> String {
 }
 
 /// Code lines of a PowerShell script: no blank line, no comment.
-fn ps_code(rel: &str) -> String {
+pub(super) fn ps_code(rel: &str) -> String {
     let s = read(rel);
     assert!(s.is_ascii(), "{rel} is not ASCII (Windows PowerShell 5.1)");
     s.lines()
@@ -505,6 +507,31 @@ fn recorded_instances_start_again_once_the_files_are_in_place() {
             "change: a component removed",
         ]
     );
+}
+
+/// A repair or change that fails or is cancelled never reaches StartInstances:
+/// its twin on rollback starts the recorded instances. Windows Installer runs
+/// only the rollback actions it had met, last first: this one, before
+/// StopInstances, runs once the old files are back.
+#[test]
+fn a_failed_or_cancelled_replacement_starts_the_recorded_instances_again() {
+    for (wxs, start) in [
+        (engine_text(), "[LlamaCppStartInstancesPs]"),
+        (read(STRATA_WXS), "[StrataStartInstancesPs]"),
+    ] {
+        let doc = Document::parse(&wxs).expect("the .wxs is XML");
+        let (_, action) = quiet_exec_on_rollback(&doc, &format!("-EncodedCommand {start}"));
+        assert_eq!(action.attribute("Impersonate"), Some("no"), "{start}");
+        assert_eq!(action.attribute("Return"), Some("ignore"), "{start}");
+        let entry = custom(&doc, action.attribute("Id").unwrap());
+        let stop = script_action(&doc, "StopInstancesCmd");
+        assert_eq!(entry.attribute("Before"), Some(stop.as_str()), "{start}");
+        assert_eq!(
+            entry.attribute("Condition"),
+            custom(&doc, &stop).attribute("Condition"),
+            "{start}"
+        );
+    }
 }
 
 /// The real uninstall alone deletes the instance services, full UI or

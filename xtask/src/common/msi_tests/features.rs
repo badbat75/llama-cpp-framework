@@ -6,7 +6,7 @@
 
 use super::two_installers::{by_id, engine_text};
 use super::*;
-use crate::common::msi::{backend_of, windows_loads_image};
+use crate::common::msi::{backend_of, windows_loads_image, STRATA_WXS};
 
 /// The sizes measured on Windows 11: the largest image that loaded, the
 /// smallest that was refused (error 193), and the ggml-hip.dll whose backend
@@ -35,6 +35,11 @@ const FRAMEWORK: [Choice; 6] = [
     ("StartMenuFeature", "InstallStartMenu", Some("InstallWeb")),
     ("DesktopFeature", "InstallDesktop", Some("InstallWeb")),
     ("GatewayFeature", "InstallGateway", None),
+];
+
+const STRATA: [Choice; 2] = [
+    ("HipFeature", "InstallHip", None),
+    ("CudaFeature", "InstallCuda", None),
 ];
 
 const PAGE: &str = "ComponentsDlg";
@@ -88,26 +93,28 @@ fn each_msi(check: impl Fn(&Document, &str, &[Choice])) {
 /// all installed unless the user says otherwise (a silent install included).
 #[test]
 fn every_optional_feature_is_on_by_default() {
-    each_msi(|doc, _, choices| {
-        let mut found: Vec<&str> = elements(doc, "Feature")
-            .into_iter()
-            .filter_map(|f| f.attribute("Id"))
-            .filter(|id| *id != "Main")
-            .collect();
-        let mut want: Vec<&str> = choices.iter().map(|c| c.0).collect();
-        found.sort();
-        want.sort();
-        assert_eq!(found, want);
-        for id in want {
-            let f = by_id(doc, "Feature", id);
-            assert_eq!(f.attribute("Level"), Some("1"), "{id}");
-            assert_ne!(f.attribute("AllowAbsent"), Some("no"), "{id}");
-        }
-        assert_eq!(
-            by_id(doc, "Feature", "Main").attribute("AllowAbsent"),
-            Some("no")
-        );
-    });
+    each_msi(on_by_default);
+}
+
+fn on_by_default(doc: &Document, _: &str, choices: &[Choice]) {
+    let mut found: Vec<&str> = elements(doc, "Feature")
+        .into_iter()
+        .filter_map(|f| f.attribute("Id"))
+        .filter(|id| *id != "Main")
+        .collect();
+    let mut want: Vec<&str> = choices.iter().map(|c| c.0).collect();
+    found.sort();
+    want.sort();
+    assert_eq!(found, want);
+    for id in want {
+        let f = by_id(doc, "Feature", id);
+        assert_eq!(f.attribute("Level"), Some("1"), "{id}");
+        assert_ne!(f.attribute("AllowAbsent"), Some("no"), "{id}");
+    }
+    assert_eq!(
+        by_id(doc, "Feature", "Main").attribute("AllowAbsent"),
+        Some("no")
+    );
 }
 
 /// Windows Installer installs a feature's parents with it, so inside `Main` a
@@ -115,75 +122,80 @@ fn every_optional_feature_is_on_by_default() {
 /// product: beside `Main` it did, on a real machine, and left no manager.
 #[test]
 fn every_optional_feature_brings_the_required_one() {
-    each_msi(|doc, _, choices| {
-        for (id, ..) in choices {
-            let inside = by_id(doc, "Feature", id)
-                .ancestors()
-                .skip(1)
-                .any(|a| a.attribute("Id") == Some("Main"));
-            assert!(inside, "{id} is not inside Main");
-        }
-    });
+    each_msi(inside_main);
+}
+
+fn inside_main(doc: &Document, _: &str, choices: &[Choice]) {
+    for (id, ..) in choices {
+        let inside = by_id(doc, "Feature", id)
+            .ancestors()
+            .skip(1)
+            .any(|a| a.attribute("Id") == Some("Main"));
+        assert!(inside, "{id} is not inside Main");
+    }
 }
 
 /// Each choice is a checkbox of the components page, greyed out while the
 /// choice it depends on is cleared.
 #[test]
 fn every_optional_feature_has_its_checkbox() {
-    each_msi(|doc, _, choices| {
-        let page = by_id(doc, "Dialog", PAGE);
-        let boxes: Vec<_> = children(page, "Control")
-            .into_iter()
-            .filter(|c| c.attribute("Type") == Some("CheckBox"))
-            .collect();
-        let found: Vec<&str> = boxes
-            .iter()
-            .filter_map(|c| c.attribute("Property"))
-            .collect();
-        let want: Vec<&str> = choices.iter().map(|c| c.1).collect();
-        assert_eq!(found, want);
-        for (b, (_, prop, parent)) in boxes.iter().zip(choices) {
-            assert_eq!(b.attribute("CheckBoxValue"), Some("1"), "{prop}");
-            let enable = parent.map(|p| p.to_string());
-            let disable = parent.map(|p| format!("NOT {p}"));
-            assert_eq!(b.attribute("EnableCondition"), enable.as_deref(), "{prop}");
-            assert_eq!(
-                b.attribute("DisableCondition"),
-                disable.as_deref(),
-                "{prop}"
-            );
-        }
-    });
+    each_msi(has_its_checkbox);
+}
+
+fn has_its_checkbox(doc: &Document, _: &str, choices: &[Choice]) {
+    let page = by_id(doc, "Dialog", PAGE);
+    let boxes: Vec<_> = children(page, "Control")
+        .into_iter()
+        .filter(|c| c.attribute("Type") == Some("CheckBox"))
+        .collect();
+    let found: Vec<&str> = boxes
+        .iter()
+        .filter_map(|c| c.attribute("Property"))
+        .collect();
+    let want: Vec<&str> = choices.iter().map(|c| c.1).collect();
+    assert_eq!(found, want);
+    for (b, (_, prop, parent)) in boxes.iter().zip(choices) {
+        assert_eq!(b.attribute("CheckBoxValue"), Some("1"), "{prop}");
+        let enable = parent.map(|p| p.to_string());
+        let disable = parent.map(|p| format!("NOT {p}"));
+        assert_eq!(b.attribute("EnableCondition"), enable.as_deref(), "{prop}");
+        assert_eq!(
+            b.attribute("DisableCondition"),
+            disable.as_deref(),
+            "{prop}"
+        );
+    }
 }
 
 /// Next turns each checkbox into its feature's action: added when it is
 /// ticked (with the one it depends on), removed otherwise.
 #[test]
 fn next_applies_every_checkbox() {
-    each_msi(|doc, _, choices| {
-        let next = publishes(doc, PAGE, "Next");
-        for (feature, prop, parent) in choices {
-            let (add, remove) = match parent {
-                Some(p) => (format!("{prop} AND {p}"), format!("NOT {prop} OR NOT {p}")),
-                None => (prop.to_string(), format!("NOT {prop}")),
-            };
-            for (event, want) in [("AddLocal", add), ("Remove", remove)] {
-                let found: Vec<_> = next
-                    .iter()
-                    .filter(|p| {
-                        p.attribute("Event") == Some(event)
-                            && p.attribute("Value") == Some(*feature)
-                    })
-                    .collect();
-                assert_eq!(found.len(), 1, "one {event} {feature}");
-                assert_eq!(
-                    found[0].attribute("Condition"),
-                    Some(want.as_str()),
-                    "{event} {feature}"
-                );
-            }
+    each_msi(applied_by_next);
+}
+
+fn applied_by_next(doc: &Document, _: &str, choices: &[Choice]) {
+    let next = publishes(doc, PAGE, "Next");
+    for (feature, prop, parent) in choices {
+        let (add, remove) = match parent {
+            Some(p) => (format!("{prop} AND {p}"), format!("NOT {prop} OR NOT {p}")),
+            None => (prop.to_string(), format!("NOT {prop}")),
+        };
+        for (event, want) in [("AddLocal", add), ("Remove", remove)] {
+            let found: Vec<_> = next
+                .iter()
+                .filter(|p| {
+                    p.attribute("Event") == Some(event) && p.attribute("Value") == Some(*feature)
+                })
+                .collect();
+            assert_eq!(found.len(), 1, "one {event} {feature}");
+            assert_eq!(
+                found[0].attribute("Condition"),
+                Some(want.as_str()),
+                "{event} {feature}"
+            );
         }
-    });
+    }
 }
 
 /// The page opens on what is there: the features an upgrade carries over and
@@ -191,48 +203,95 @@ fn next_applies_every_checkbox() {
 /// of the page before it, on a first run and in maintenance.
 #[test]
 fn the_page_opens_on_the_features_state() {
-    each_msi(|doc, welcome, choices| {
-        for (dialog, control) in [(welcome, "Next"), ("MaintenanceTypeDlg", "ChangeButton")] {
-            let sets = publishes(doc, dialog, control);
-            for (feature, prop, _) in choices {
-                let on = format!("&{feature} = 3 OR (&{feature} = -1 AND !{feature} = 3)");
-                let off = format!("NOT ({on})");
-                let found: Vec<_> = sets
-                    .iter()
-                    .filter(|p| p.attribute("Property") == Some(*prop))
-                    .map(|p| (p.attribute("Value"), p.attribute("Condition")))
-                    .collect();
-                assert_eq!(
-                    found,
-                    [(Some("1"), Some(on.as_str())), (None, Some(off.as_str()))],
-                    "{dialog} {control} {prop}"
-                );
-            }
+    each_msi(opened_on_the_state);
+}
+
+fn opened_on_the_state(doc: &Document, welcome: &str, choices: &[Choice]) {
+    for (dialog, control) in [(welcome, "Next"), ("MaintenanceTypeDlg", "ChangeButton")] {
+        let sets = publishes(doc, dialog, control);
+        for (feature, prop, _) in choices {
+            let on = format!("&{feature} = 3 OR (&{feature} = -1 AND !{feature} = 3)");
+            let off = format!("NOT ({on})");
+            let found: Vec<_> = sets
+                .iter()
+                .filter(|p| p.attribute("Property") == Some(*prop))
+                .map(|p| (p.attribute("Value"), p.attribute("Condition")))
+                .collect();
+            assert_eq!(
+                found,
+                [(Some("1"), Some(on.as_str())), (None, Some(off.as_str()))],
+                "{dialog} {control} {prop}"
+            );
         }
-    });
+    }
 }
 
 /// Our page takes the place of WixUI's feature tree on every path.
 #[test]
 fn the_components_page_replaces_the_feature_tree() {
-    each_msi(|doc, _, _| {
-        assert!(elements(doc, "Publish")
-            .into_iter()
-            .all(|p| p.attribute("Dialog") != Some("CustomizeDlg")
-                && p.attribute("Value") != Some("CustomizeDlg")));
-        for (dialog, control) in [
-            ("LicenseAgreementDlg", "Next"),
-            ("MaintenanceTypeDlg", "ChangeButton"),
-            ("VerifyReadyDlg", "Back"),
-        ] {
-            assert!(
-                publishes(doc, dialog, control)
-                    .iter()
-                    .any(|p| p.attribute("Value") == Some(PAGE)),
-                "{dialog} {control} does not lead to {PAGE}"
-            );
+    each_msi(on_every_path);
+}
+
+fn on_every_path(doc: &Document, _: &str, _: &[Choice]) {
+    assert!(elements(doc, "Publish")
+        .into_iter()
+        .all(|p| p.attribute("Dialog") != Some("CustomizeDlg")
+            && p.attribute("Value") != Some("CustomizeDlg")));
+    for (dialog, control) in [
+        ("LicenseAgreementDlg", "Next"),
+        ("MaintenanceTypeDlg", "ChangeButton"),
+        ("VerifyReadyDlg", "Back"),
+    ] {
+        assert!(
+            publishes(doc, dialog, control)
+                .iter()
+                .any(|p| p.attribute("Value") == Some(PAGE)),
+            "{dialog} {control} does not lead to {PAGE}"
+        );
+    }
+}
+
+/// Strata's MSI offers its two backends by the same rules.
+#[test]
+fn s10f7_strata_s_backends_are_a_checkbox_each() {
+    let text = read(STRATA_WXS);
+    let doc = Document::parse(&text).expect("strata.wxs is XML");
+    let rules: [fn(&Document, &str, &[Choice]); 6] = [
+        on_by_default,
+        inside_main,
+        has_its_checkbox,
+        applied_by_next,
+        opened_on_the_state,
+        on_every_path,
+    ];
+    for rule in rules {
+        rule(&doc, "StrataWelcomeDlg", &STRATA);
+    }
+}
+
+/// Each backend's tree, its version file included, goes in with its own
+/// feature, and a package of one backend has no feature for the other.
+#[test]
+fn s10f7_each_strata_backend_is_harvested_by_its_own_feature() {
+    let text = read(STRATA_WXS);
+    let doc = Document::parse(&text).expect("strata.wxs is XML");
+    for (var, group, feature) in [
+        ("HipDir", "HipPayload", "HipFeature"),
+        ("CudaDir", "CudaPayload", "CudaFeature"),
+    ] {
+        let files = children(by_id(&doc, "ComponentGroup", group), "Files");
+        assert!(!files.is_empty(), "{group} harvests nothing");
+        for f in files {
+            let include = f.attribute("Include").unwrap_or_default();
+            assert!(include.starts_with(&format!("$(var.{var})")), "{include}");
         }
-    });
+        let refs: Vec<_> = children(by_id(&doc, "Feature", feature), "ComponentGroupRef")
+            .into_iter()
+            .filter_map(|r| r.attribute("Id"))
+            .collect();
+        assert_eq!(refs, [group], "{feature}");
+        assert!(text.contains(&format!("<?ifdef {var} ?>")), "{var}");
+    }
 }
 
 /// Each backend's tree goes in with its own feature, and a build without the

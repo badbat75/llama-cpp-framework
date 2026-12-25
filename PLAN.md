@@ -679,12 +679,18 @@ live traffic window is available. In this order, unless the user says otherwise:
      `llama-server` would not start. The C++ runtime is not carried either. Designed (`ARCHITECTURE.md`, "The Windows packages
      carry every library they need (CL)"): LLVM's `libomp.dll` and the C++ runtime in the packages, and a check that stops a package
      on an import nobody provides. CL1 to CL3 together, before S10f4, S10f6 and S10f8; then CL4 (CI) and CL5 (the speed, old against new);
+   - before the next release: an upgrade whose package holds a library of an older version than the installed one may leave neither
+     (`ARCHITECTURE.md`, CL point 5; read, not reproduced). Recommended there: `REINSTALLMODE=amus` in every MSI, after CI has shown
+     the defect, the fix, and that an edited configuration survives it;
    - to be seen on the real machine: the manager, the observer or the web service started again after a failure it reports, which by
      Microsoft's page needs a restart of the machine after the install. The gateway does not do it yet (`ARCHITECTURE.md`, GW8 (1),
      "to change"): first a test that `off` wins over a restart already due;
    - small, in the observer: after a clock set back the live charts go on showing the old run's name and configuration until a start
      passes the old time; one log that cannot be read stops the cleaning of old runs for every instance; a panic in a thread
      apart (`every_minute`) stops the speeds in silence;
+   - small, in the manager: a switch held by an installer's record says so nowhere, and requests wait (`switch_round` drops the
+     reason): one log line for each hold;
+   - on the real machine: a repair cancelled half-way starts again the instances it stopped (`RestartInstancesOnRollback`);
    - the changed scripts have not run yet in CI: `installer/ci/gateway.ps1` (its cleanup puts the bind back on localhost), the
      check that the uninstall leaves no firewall rule, the tests of the instance scripts;
    - without a test: the web's and the gateway's programs in their rules, `unmap_fragment` of llama.cpp's patch 0010, the
@@ -713,11 +719,12 @@ line, with the HIP libraries of llama.cpp's install beside the engine: 4098 toke
 greedy run each, not a benchmark and not in bench.db; up to 22 GiB of the process in RAM. Its server, two cards and `strata` itself
 were not run. `strata-device` refuses the processor's
 integrated card (`gfx1036`), which Windows lists first, so an instance must be told its cards. The picture readers, `hy4`,
-`inkling2`, `q4_lite` and the Terminal compile too, for `gfx1201` alone.
+`inkling2`, `q4_lite` and the Terminal compile too, for `gfx1201` alone; with CUDA 13.5.1 the engine (17 min) and its picture reader,
+given `CUDAFLAGS=-Xcompiler=/Zc:preprocessor`. Of these only `--version`, `--geometry` and `--families` were run, no model.
 
 Designed 2026-12-25 (`ARCHITECTURE.md` (12), "S10f: our MSI"): one MSI, a checkbox per backend, every compilation Linux makes. The
 slices S10f1 to S10f12 and what each needs are in its table: 1, 2, 3, 6 and 7 at the same time, then 4, 5, 8, 9, then CI (11) and
-the real machine (12). S10f1 and S10f3 are built (2026-12-25); a real Strata build on Linux must still show that S10f1 changed nothing there. CUDA is built and installed but cannot be run here (no NVIDIA card).
+the real machine (12). S10f1, S10f3 and S10f7 (the installer's source; never installed) are built (2026-12-25); a real Strata build on Linux must still show that S10f1 changed nothing there. CUDA is built and installed but cannot be run here (no NVIDIA card).
 
 S11: done 2026-12-23, with the user's yes: the strata-framework repo is archived on GitHub, its open items carried to 13c, and this
 node's leftovers (`/etc/systemd/system/strata.service`, `/opt/strata-hip/`) removed.

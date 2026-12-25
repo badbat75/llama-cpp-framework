@@ -15,7 +15,7 @@ use crate::Product;
 const ENGINE_WXS: &str = "installer/llama.cpp.wxs";
 const REMOVE_INSTANCES_PS1: &str = "installer/msi-remove-instances.ps1";
 /// The framework's identity across versions, 2.4 included (installer/AGENTS.md).
-const FRAMEWORK_UPGRADE_CODE: &str = "F21D044C-04F5-478D-8F0A-A9B940DB23C3";
+pub(super) const FRAMEWORK_UPGRADE_CODE: &str = "F21D044C-04F5-478D-8F0A-A9B940DB23C3";
 const DEFAULTS: [&str; 4] = [
     "server@default.ini",
     "models.ini",
@@ -60,7 +60,7 @@ fn dir_id(doc: &Document, root: &str, names: &[&str]) -> String {
 }
 
 /// A GUID in the uppercase registry form WiX writes.
-fn is_guid(s: &str) -> bool {
+pub(super) fn is_guid(s: &str) -> bool {
     let parts: Vec<&str> = s.split('-').collect();
     parts.iter().map(|p| p.len()).collect::<Vec<_>>() == [8, 4, 4, 4, 12]
         && parts.iter().all(|p| {
@@ -70,7 +70,7 @@ fn is_guid(s: &str) -> bool {
 }
 
 /// The engine MSI's UpgradeCode.
-fn engine_upgrade_code() -> String {
+pub(super) fn engine_upgrade_code() -> String {
     let text = engine_text();
     let doc = Document::parse(&text).expect("llama.cpp.wxs is XML");
     package(&doc)
@@ -95,15 +95,37 @@ pub(super) fn custom<'a, 'i>(doc: &'a Document<'i>, id: &str) -> Node<'a, 'i> {
 
 /// The WixQuietExec custom action whose command line (its SetProperty, by
 /// the action's id) contains `needle`: (SetProperty value, CustomAction).
+/// One that runs only on a rollback is [`quiet_exec_on_rollback`]'s.
 pub(super) fn quiet_exec<'a, 'i>(doc: &'a Document<'i>, needle: &str) -> (String, Node<'a, 'i>) {
+    quiet_exec_of(doc, needle, false)
+}
+
+pub(super) fn quiet_exec_on_rollback<'a, 'i>(
+    doc: &'a Document<'i>,
+    needle: &str,
+) -> (String, Node<'a, 'i>) {
+    quiet_exec_of(doc, needle, true)
+}
+
+fn quiet_exec_of<'a, 'i>(
+    doc: &'a Document<'i>,
+    needle: &str,
+    rollback: bool,
+) -> (String, Node<'a, 'i>) {
+    let on_rollback = |id: Option<&str>| {
+        elements(doc, "CustomAction")
+            .into_iter()
+            .any(|a| a.attribute("Id") == id && a.attribute("Execute") == Some("rollback"))
+    };
     let set: Vec<_> = elements(doc, "SetProperty")
         .into_iter()
         .filter(|s| s.attribute("Value").is_some_and(|v| v.contains(needle)))
+        .filter(|s| on_rollback(s.attribute("Id")) == rollback)
         .collect();
     assert_eq!(
         set.len(),
         1,
-        "one SetProperty whose command contains {needle:?}"
+        "one SetProperty whose command contains {needle:?} (rollback: {rollback})"
     );
     let set = set[0];
     let id = set.attribute("Id").expect("SetProperty Id");

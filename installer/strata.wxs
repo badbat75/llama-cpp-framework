@@ -1,0 +1,414 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Strata's own MSI, the second engine (WiX Toolset; the version and the
+  extensions are pinned in installer\wix-toolset.psd1): our build of its
+  release, one checkbox for each GPU backend, beside llama.cpp's MSI
+  (llama.cpp.wxs) and the framework's (private-ai-framework.wxs), neither of
+  which it requires (ARCHITECTURE.md (12), "S10f: our MSI"). The package phase
+  passes:
+    Version            the ProductVersion, three numbers (0.2.4400 for v0.2.44:
+                       msi::strata_product_version)
+    PackageVersion     the version people see, 0.2.44+pai1
+    FrameworkMin       the first framework release that can start a shape's
+                       engine; an older one installed is refused
+    StagingDir         the tree of the required part: share\versions\strata and
+                       share\licenses\
+    HipDir, CudaDir    the staging tree of each backend, passed only for a
+                       backend the package holds (a package for tests may hold
+                       one): hip\ (or cuda\) with engine\, shapes\ and
+                       terminal\current\, and share\versions\strata-<backend>
+    EstimatedSizeKb    the payload size, for the Apps list
+    LicenseRtf         the licence page
+    RemoveInstancesCmd installer\msi-strata-remove-instances.ps1 as -EncodedCommand base64
+    StopInstancesCmd   installer\msi-strata-stop-instances.ps1, the same way
+    StartInstancesCmd  installer\msi-strata-start-instances.ps1, the same way
+  What is as in llama.cpp.wxs has its reason there.
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
+
+  <!-- UpgradeCode: the identity every version of Strata's MSI shares, never to
+       change. ProductCode is generated per build. -->
+  <Package Name="Strata v$(var.PackageVersion)"
+           Manufacturer="Private AI Framework"
+           Version="$(var.Version)"
+           UpgradeCode="4A0AFDED-6319-4077-875B-D97E9385AF3B"
+           Scope="perMachine"
+           Compressed="yes"
+           InstallerVersion="500">
+
+    <!--
+      The old release removed in full before anything of this one is written
+      (afterInstallValidate, the default). Same-version upgrades are allowed:
+      a repackage (+pai2) keeps its ProductVersion and must still replace the
+      installed package (ICE61 warns about it).
+    -->
+    <MajorUpgrade AllowSameVersionUpgrades="yes"
+                  DowngradeErrorMessage="A newer version of Strata is already installed. To install this older version, uninstall the installed one first (Settings, Apps)." />
+
+    <!--
+      Strata installs with no framework, but not beside one too old to start
+      its shapes, whose libraries it would not find: detected by the
+      framework's UpgradeCode, never removed.
+    -->
+    <Upgrade Id="F21D044C-04F5-478D-8F0A-A9B940DB23C3">
+      <UpgradeVersion Maximum="$(var.FrameworkMin)" IncludeMaximum="no" OnlyDetect="yes" Property="OLDFRAMEWORKFOUND" />
+    </Upgrade>
+    <Launch Condition="Installed OR NOT OLDFRAMEWORKFOUND"
+            Message="The installed Private AI Framework is too old for this version of Strata: install Private AI Framework v$(var.FrameworkMin) or newer first, then run this installer again." />
+
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" MaximumUncompressedMediaSize="128" />
+
+    <!-- Our own Apps entry (StrataRegistration): the MSI's own runs its
+         Uninstall as a basic UI, where the data question cannot show, and
+         shows the ProductVersion, which is not the release. -->
+    <Property Id="ARPSYSTEMCOMPONENT" Value="1" />
+
+    <!-- The folder an earlier install of this package recorded. -->
+    <Property Id="INSTALLFOLDER" Secure="yes">
+      <RegistrySearch Id="PreviousInstallDir" Root="HKLM" Key="Software\strata" Name="InstallDir" Type="directory" Bitness="always64" />
+    </Property>
+
+    <!-- A silent run never restarts the machine: a file in use is replaced at
+         the next restart and the run ends with 3010. msiexec /f drops
+         /norestart, so the caller cannot ask for this in a repair. -->
+    <SetProperty Id="REBOOT" Value="ReallySuppress" Sequence="execute" Before="CostInitialize" Condition="UILevel = 2" />
+
+    <!-- Set by the removal dialog's checkbox only (see DeleteStrataData). -->
+    <Property Id="STRATA_DELETEDATA" Secure="yes" />
+    <!-- Set by our Apps entry's UninstallString: open the UI on the removal
+         dialog instead of the maintenance wizard. -->
+    <Property Id="STRATA_UNINSTALL" Secure="yes" />
+    <!-- Set only by the removal before a downgrade: the instance services stay
+         (see RemoveInstanceServices), so the older release installed next
+         finds them again. -->
+    <Property Id="KEEPINSTANCES" Secure="yes" />
+
+    <!-- ── Layout: hip\, cuda\, share\ under the install root ── -->
+    <!-- No folder of %ProgramData%\private-ai\strata is made here: the manager
+         makes them, with the rights they need. -->
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="strata">
+        <Directory Id="HIPFOLDER" Name="hip" />
+        <Directory Id="CUDAFOLDER" Name="cuda" />
+        <Directory Id="SHAREFOLDER" Name="share" />
+      </Directory>
+    </StandardDirectory>
+
+    <!-- The payload, harvested at build time: the required part, then a group
+         for each backend, from a staging tree of its own. -->
+    <ComponentGroup Id="Payload">
+      <Files Directory="SHAREFOLDER" Include="$(var.StagingDir)\share\**" />
+    </ComponentGroup>
+<?ifdef HipDir ?>
+    <ComponentGroup Id="HipPayload">
+      <Files Directory="HIPFOLDER" Include="$(var.HipDir)\hip\**" />
+      <Files Directory="SHAREFOLDER" Include="$(var.HipDir)\share\**" />
+    </ComponentGroup>
+<?endif?>
+<?ifdef CudaDir ?>
+    <ComponentGroup Id="CudaPayload">
+      <Files Directory="CUDAFOLDER" Include="$(var.CudaDir)\cuda\**" />
+      <Files Directory="SHAREFOLDER" Include="$(var.CudaDir)\share\**" />
+    </ComponentGroup>
+<?endif?>
+
+    <!--
+      HKLM\Software\strata (64-bit view): InstallDir, where pai-manager finds
+      Strata (paths::strata_install_dir), and Version. And the Apps entry
+      Uninstall\strata.
+    -->
+    <Component Id="StrataRegistration" Directory="INSTALLFOLDER">
+      <RegistryKey Root="HKLM" Key="Software\strata" ForceDeleteOnUninstall="yes">
+        <RegistryValue Name="InstallDir" Type="string" Value="[INSTALLFOLDER]" KeyPath="yes" />
+        <RegistryValue Name="Version" Type="string" Value="$(var.PackageVersion)" />
+      </RegistryKey>
+      <RegistryKey Root="HKLM" Key="Software\Microsoft\Windows\CurrentVersion\Uninstall\strata" ForceDeleteOnUninstall="yes">
+        <RegistryValue Name="DisplayName" Type="string" Value="Strata v$(var.PackageVersion)" />
+        <RegistryValue Name="DisplayVersion" Type="string" Value="$(var.PackageVersion)" />
+        <RegistryValue Name="Publisher" Type="string" Value="Private AI Framework" />
+        <RegistryValue Name="InstallLocation" Type="string" Value="[INSTALLFOLDER]" />
+        <RegistryValue Name="EstimatedSize" Type="integer" Value="$(var.EstimatedSizeKb)" />
+        <!-- Uninstall: the full UI, opened on the removal dialog (StrataRemoveDlg). -->
+        <RegistryValue Name="UninstallString" Type="string" Value="MsiExec.exe /I[ProductCode] STRATA_UNINSTALL=1" />
+        <RegistryValue Name="QuietUninstallString" Type="string" Value="MsiExec.exe /X[ProductCode] /qn" />
+        <RegistryValue Name="ModifyPath" Type="string" Value="MsiExec.exe /I[ProductCode]" />
+        <RegistryValue Name="NoRepair" Type="integer" Value="1" />
+      </RegistryKey>
+    </Component>
+
+    <Feature Id="Main" Title="Strata (required)"
+             Description="Strata's registration and licences."
+             Level="1" AllowAbsent="no" AllowAdvertise="no" ConfigurableDirectory="INSTALLFOLDER" Display="expand">
+      <ComponentGroupRef Id="Payload" />
+      <ComponentRef Id="StrataRegistration" />
+      <!--
+        The backends, each a checkbox of ComponentsDlg and all installed by
+        default, a silent install included (ADDLOCAL=HipFeature picks one:
+        inside Main, so Windows Installer installs the required part with it).
+        An upgrade keeps the choice (MajorUpgrade migrates the feature states
+        by Id: never rename one).
+      -->
+<?ifdef HipDir ?>
+      <Feature Id="HipFeature" Title="AMD ROCm"
+               Description="Strata's engines for AMD GPUs, with their runtime libraries and kernels."
+               Level="1" AllowAdvertise="no">
+        <ComponentGroupRef Id="HipPayload" />
+      </Feature>
+<?endif?>
+<?ifdef CudaDir ?>
+      <Feature Id="CudaFeature" Title="NVIDIA CUDA"
+               Description="Strata's engine for NVIDIA GPUs, with its runtime libraries."
+               Level="1" AllowAdvertise="no">
+        <ComponentGroupRef Id="CudaPayload" />
+      </Feature>
+<?endif?>
+    </Feature>
+
+    <!-- ── Custom actions ── -->
+
+    <!-- The scripts, base64 for -EncodedCommand, in the Property table (a
+         script inlined in a SetProperty overflows its 255 characters:
+         ICE03). Hidden keeps them out of the log. -->
+    <Property Id="StrataRemoveInstancesPs" Value="$(var.RemoveInstancesCmd)" Hidden="yes" />
+    <Property Id="StrataStopInstancesPs" Value="$(var.StopInstancesCmd)" Hidden="yes" />
+    <Property Id="StrataStartInstancesPs" Value="$(var.StartInstancesCmd)" Hidden="yes" />
+
+    <!--
+      The instance services (strata_<id>) are created at run time by
+      pai-manager, so Windows Installer does not know them: on an uninstall
+      that is not the old half of an upgrade, nor the removal before a
+      downgrade (KEEPINSTANCES), they are stopped and deleted, before the files
+      go. Deferred and not impersonated (deleting a service takes LocalSystem);
+      Return="ignore": a service left behind never rolls the uninstall back.
+    -->
+    <SetProperty Id="RemoveInstanceServices" Sequence="execute" Before="RemoveInstanceServices"
+                 Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand [StrataRemoveInstancesPs]" />
+    <CustomAction Id="RemoveInstanceServices" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec" Execute="deferred" Impersonate="no" Return="ignore" />
+
+    <!--
+      Running instances kept across a repair, an upgrade, a change of
+      components and a downgrade: recorded and stopped in the package being
+      repaired or removed (the old release of a major upgrade), before its
+      files are replaced, then started again once the files are in place, by
+      the repair, by the new release of an upgrade or by the first install a
+      downgrade makes.
+    -->
+    <SetProperty Id="StopInstances" Sequence="execute" Before="StopInstances"
+                 Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand [StrataStopInstancesPs]" />
+    <CustomAction Id="StopInstances" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec" Execute="deferred" Impersonate="no" Return="ignore" />
+    <SetProperty Id="StartInstances" Sequence="execute" Before="StartInstances"
+                 Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand [StrataStartInstancesPs]" />
+    <CustomAction Id="StartInstances" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec" Execute="deferred" Impersonate="no" Return="ignore" />
+
+    <!-- The same start when a run that stopped them fails or is cancelled: its
+         reasons, and what a failed upgrade leaves, are in llama.cpp.wxs. -->
+    <SetProperty Id="RestartInstancesOnRollback" Sequence="execute" Before="RestartInstancesOnRollback"
+                 Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand [StrataStartInstancesPs]" />
+    <CustomAction Id="RestartInstancesOnRollback" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec" Execute="rollback" Impersonate="no" Return="ignore" />
+
+    <!--
+      The manager makes and secures Strata's folders only at its own start, and
+      only where Strata is recorded: a first install restarts it, when it runs
+      (a stopped one is left stopped; no framework, nothing to restart). Not
+      the new half of an upgrade, a repair or a change: the folders are there
+      by then. An instance the manager started goes on: it is a service of its
+      own. Return="ignore": a manager that does not come back never fails the
+      installation.
+    -->
+    <SetProperty Id="RestartManager" Sequence="execute" Before="RestartManager"
+                 Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command &quot;Get-Service private-ai-manager -ErrorAction Ignore | Where-Object Status -eq Running | Restart-Service&quot;" />
+    <CustomAction Id="RestartManager" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec" Execute="deferred" Impersonate="no" Return="ignore" />
+
+    <!--
+      %ProgramData%\private-ai\strata, deleted only when the removal dialog's
+      checkbox was ticked, in a full-UI removal (UILevel 5) that is not the old
+      half of an upgrade: a silent or basic-UI removal keeps it whatever
+      properties it was given. After RemoveFiles (the services are gone,
+      nothing holds a log). Not impersonated: users have no access to config\.
+    -->
+    <SetProperty Id="DeleteStrataData" Sequence="execute" Before="DeleteStrataData"
+                 Value="&quot;[System64Folder]cmd.exe&quot; /d /c rd /s /q &quot;[CommonAppDataFolder]private-ai\strata&quot;" />
+    <CustomAction Id="DeleteStrataData" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec" Execute="deferred" Impersonate="no" Return="ignore" />
+
+    <InstallExecuteSequence>
+      <Custom Action="RestartInstancesOnRollback" Before="StopInstances"
+              Condition="Installed AND (REINSTALL OR UPGRADINGPRODUCTCODE OR KEEPINSTANCES OR ADDLOCAL OR (REMOVE AND NOT (REMOVE~=&quot;ALL&quot;)))" />
+      <Custom Action="StopInstances" Before="DeleteServices"
+              Condition="Installed AND (REINSTALL OR UPGRADINGPRODUCTCODE OR KEEPINSTANCES OR ADDLOCAL OR (REMOVE AND NOT (REMOVE~=&quot;ALL&quot;)))" />
+      <Custom Action="RemoveInstanceServices" After="StopServices"
+              Condition="REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE AND NOT KEEPINSTANCES" />
+      <Custom Action="RestartManager" Before="StartInstances"
+              Condition="NOT Installed AND NOT WIX_UPGRADE_DETECTED" />
+      <Custom Action="StartInstances" After="StartServices"
+              Condition="NOT (REMOVE~=&quot;ALL&quot;)" />
+      <Custom Action="DeleteStrataData" After="RemoveFiles"
+              Condition="REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE AND STRATA_DELETEDATA=&quot;1&quot; AND UILevel &gt;= 5" />
+    </InstallExecuteSequence>
+
+    <!-- ── UI ── -->
+    <UI Id="StrataUI">
+      <TextStyle Id="WixUI_Font_Normal" FaceName="Tahoma" Size="8" />
+      <TextStyle Id="WixUI_Font_Bigger" FaceName="Tahoma" Size="12" />
+      <TextStyle Id="WixUI_Font_Title" FaceName="Tahoma" Size="9" Bold="yes" />
+      <Property Id="DefaultUIFont" Value="WixUI_Font_Normal" />
+
+      <DialogRef Id="BrowseDlg" />
+      <DialogRef Id="DiskCostDlg" />
+      <DialogRef Id="ErrorDlg" />
+      <DialogRef Id="FatalError" />
+      <DialogRef Id="FilesInUse" />
+      <DialogRef Id="LicenseAgreementDlg" />
+      <DialogRef Id="MsiRMFilesInUse" />
+      <DialogRef Id="PrepareDlg" />
+      <DialogRef Id="ProgressDlg" />
+      <DialogRef Id="ResumeDlg" />
+      <DialogRef Id="UserExit" />
+
+      <!--
+        First install: StrataWelcomeDlg (the requirements notice) ->
+        LicenseAgreementDlg -> ComponentsDlg (the backends, and Browse for the
+        install folder) -> VerifyReadyDlg, as llama.cpp's MSI.
+      -->
+      <Publish Dialog="ExitDialog" Control="Finish" Event="EndDialog" Value="Return" Order="999" />
+
+      <!-- The boxes of ComponentsDlg open on the features' state: what is
+           chosen (an upgrade's migrated choice included), else what is
+           installed. Set by the button that starts each path to the page. -->
+<?ifdef HipDir ?>
+      <Publish Dialog="StrataWelcomeDlg" Control="Next" Property="InstallHip" Value="1" Order="1" Condition="&amp;HipFeature = 3 OR (&amp;HipFeature = -1 AND !HipFeature = 3)" />
+      <Publish Dialog="StrataWelcomeDlg" Control="Next" Property="InstallHip" Order="2" Condition="NOT (&amp;HipFeature = 3 OR (&amp;HipFeature = -1 AND !HipFeature = 3))" />
+      <Publish Dialog="MaintenanceTypeDlg" Control="ChangeButton" Property="InstallHip" Value="1" Order="1" Condition="&amp;HipFeature = 3 OR (&amp;HipFeature = -1 AND !HipFeature = 3)" />
+      <Publish Dialog="MaintenanceTypeDlg" Control="ChangeButton" Property="InstallHip" Order="2" Condition="NOT (&amp;HipFeature = 3 OR (&amp;HipFeature = -1 AND !HipFeature = 3))" />
+<?endif?>
+<?ifdef CudaDir ?>
+      <Publish Dialog="StrataWelcomeDlg" Control="Next" Property="InstallCuda" Value="1" Order="3" Condition="&amp;CudaFeature = 3 OR (&amp;CudaFeature = -1 AND !CudaFeature = 3)" />
+      <Publish Dialog="StrataWelcomeDlg" Control="Next" Property="InstallCuda" Order="4" Condition="NOT (&amp;CudaFeature = 3 OR (&amp;CudaFeature = -1 AND !CudaFeature = 3))" />
+      <Publish Dialog="MaintenanceTypeDlg" Control="ChangeButton" Property="InstallCuda" Value="1" Order="3" Condition="&amp;CudaFeature = 3 OR (&amp;CudaFeature = -1 AND !CudaFeature = 3)" />
+      <Publish Dialog="MaintenanceTypeDlg" Control="ChangeButton" Property="InstallCuda" Order="4" Condition="NOT (&amp;CudaFeature = 3 OR (&amp;CudaFeature = -1 AND !CudaFeature = 3))" />
+<?endif?>
+      <Publish Dialog="StrataWelcomeDlg" Control="Next" Event="NewDialog" Value="LicenseAgreementDlg" Order="20" />
+
+      <Publish Dialog="LicenseAgreementDlg" Control="Back" Event="NewDialog" Value="StrataWelcomeDlg" />
+      <Publish Dialog="LicenseAgreementDlg" Control="Next" Event="NewDialog" Value="ComponentsDlg" Condition="LicenseAccepted = &quot;1&quot;" />
+
+      <Publish Dialog="BrowseDlg" Control="OK" Event="SetTargetPath" Value="[_BrowseProperty]" Order="3" />
+      <Publish Dialog="BrowseDlg" Control="OK" Event="EndDialog" Value="Return" Order="4" />
+
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="ComponentsDlg" Order="1" Condition="NOT Installed OR WixUI_InstallMode = &quot;Change&quot;" />
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="MaintenanceTypeDlg" Order="2" Condition="Installed AND WixUI_InstallMode &lt;&gt; &quot;Change&quot;" />
+
+      <Publish Dialog="MaintenanceWelcomeDlg" Control="Next" Event="NewDialog" Value="MaintenanceTypeDlg" />
+      <Publish Dialog="MaintenanceTypeDlg" Control="ChangeButton" Event="NewDialog" Value="ComponentsDlg" Order="20" />
+      <Publish Dialog="MaintenanceTypeDlg" Control="RepairButton" Event="NewDialog" Value="VerifyReadyDlg" />
+      <Publish Dialog="MaintenanceTypeDlg" Control="RemoveButton" Event="NewDialog" Value="StrataRemoveDlg" />
+      <Publish Dialog="MaintenanceTypeDlg" Control="Back" Event="NewDialog" Value="MaintenanceWelcomeDlg" />
+
+      <Dialog Id="StrataWelcomeDlg" Width="370" Height="270" Title="!(loc.WelcomeDlg_Title)">
+        <Control Id="Next" Type="PushButton" X="236" Y="243" Width="56" Height="17" Default="yes" Text="!(loc.WixUINext)" />
+        <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17" Cancel="yes" Text="!(loc.WixUICancel)">
+          <Publish Event="SpawnDialog" Value="CancelDlg" />
+        </Control>
+        <Control Id="Bitmap" Type="Bitmap" X="0" Y="0" Width="370" Height="234" TabSkip="no" Text="!(loc.WelcomeDlgBitmap)" />
+        <Control Id="Back" Type="PushButton" X="180" Y="243" Width="56" Height="17" Disabled="yes" Text="!(loc.WixUIBack)" />
+        <Control Id="BottomLine" Type="Line" X="0" Y="234" Width="373" Height="0" />
+        <Control Id="Title" Type="Text" X="135" Y="15" Width="225" Height="30" Transparent="yes" NoPrefix="yes"
+                 Text="{\WixUI_Font_Bigger}Strata v$(var.PackageVersion)" />
+        <Control Id="Description" Type="Text" X="135" Y="45" Width="225" Height="185" Transparent="yes" NoPrefix="yes"
+                 Text="This installs Strata v$(var.PackageVersion), an engine for Private AI Framework, with the runtime libraries it needs.&#13;&#10;&#13;&#10;Not included:&#13;&#10;- AMD GPU: the Adrenalin driver&#13;&#10;- NVIDIA GPU: the NVIDIA driver&#13;&#10;- Private AI Framework, from its own installer: it runs Strata's instances. An installed one must be v$(var.FrameworkMin) or newer." />
+      </Dialog>
+
+      <!--
+        The components: a checkbox for each backend, and the install folder,
+        which only a first install can choose. Next turns the boxes into the
+        features' actions.
+      -->
+      <Dialog Id="ComponentsDlg" Width="370" Height="270" Title="!(loc.CustomizeDlg_Title)">
+<?ifdef HipDir ?>
+        <Control Id="Hip" Type="CheckBox" X="25" Y="85" Width="320" Height="17" Property="InstallHip" CheckBoxValue="1"
+                 Text="AMD &amp;ROCm (AMD GPUs)" />
+<?endif?>
+<?ifdef CudaDir ?>
+        <Control Id="Cuda" Type="CheckBox" X="25" Y="105" Width="320" Height="17" Property="InstallCuda" CheckBoxValue="1"
+                 Text="NVIDIA &amp;CUDA (NVIDIA GPUs)" />
+<?endif?>
+        <Control Id="Folder" Type="PathEdit" X="25" Y="185" Width="250" Height="18" Property="INSTALLFOLDER" DisableCondition="Installed" />
+        <Control Id="Browse" Type="PushButton" X="284" Y="185" Width="56" Height="17" Text="Br&amp;owse..." DisableCondition="Installed">
+          <Publish Property="_BrowseProperty" Value="INSTALLFOLDER" Order="1" />
+          <Publish Event="SpawnDialog" Value="BrowseDlg" Order="2" />
+        </Control>
+        <Control Id="Back" Type="PushButton" X="180" Y="243" Width="56" Height="17" Text="!(loc.WixUIBack)">
+          <Publish Event="NewDialog" Value="MaintenanceTypeDlg" Order="1" Condition="Installed" />
+          <Publish Event="NewDialog" Value="LicenseAgreementDlg" Order="2" Condition="NOT Installed" />
+        </Control>
+        <Control Id="Next" Type="PushButton" X="236" Y="243" Width="56" Height="17" Default="yes" Text="!(loc.WixUINext)">
+          <Publish Event="SetTargetPath" Value="INSTALLFOLDER" Order="1" Condition="NOT Installed" />
+<?ifdef HipDir ?>
+          <Publish Event="AddLocal" Value="HipFeature" Order="2" Condition="InstallHip" />
+          <Publish Event="Remove" Value="HipFeature" Order="3" Condition="NOT InstallHip" />
+<?endif?>
+<?ifdef CudaDir ?>
+          <Publish Event="AddLocal" Value="CudaFeature" Order="4" Condition="InstallCuda" />
+          <Publish Event="Remove" Value="CudaFeature" Order="5" Condition="NOT InstallCuda" />
+<?endif?>
+          <Publish Event="NewDialog" Value="VerifyReadyDlg" Order="20" />
+        </Control>
+        <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17" Cancel="yes" Text="!(loc.WixUICancel)">
+          <Publish Event="SpawnDialog" Value="CancelDlg" />
+        </Control>
+        <Control Id="BannerBitmap" Type="Bitmap" X="0" Y="0" Width="370" Height="44" TabSkip="no" Text="!(loc.VerifyReadyDlgBannerBitmap)" />
+        <Control Id="BannerLine" Type="Line" X="0" Y="44" Width="373" Height="0" />
+        <Control Id="BottomLine" Type="Line" X="0" Y="234" Width="373" Height="0" />
+        <Control Id="Title" Type="Text" X="15" Y="15" Width="300" Height="15" Transparent="yes" NoPrefix="yes"
+                 Text="{\WixUI_Font_Title}Components" />
+        <Control Id="Text" Type="Text" X="25" Y="58" Width="320" Height="22" NoPrefix="yes"
+                 Text="Choose the engines for this computer's GPUs. Each one brings the runtime libraries it needs." />
+        <Control Id="FolderText" Type="Text" X="25" Y="170" Width="320" Height="12" NoPrefix="yes" Text="Install folder:" />
+      </Dialog>
+
+      <!--
+        Removal, with the data question. Reached from MaintenanceTypeDlg's
+        Remove, and FIRST when the UI was opened by our Apps entry's Uninstall
+        (STRATA_UNINSTALL=1). The checkbox starts cleared: keeping the data is
+        the default.
+      -->
+      <Dialog Id="StrataRemoveDlg" Width="370" Height="270" Title="!(loc.VerifyReadyDlg_Title)">
+        <Control Id="Remove" Type="PushButton" ElevationShield="yes" X="212" Y="243" Width="80" Height="17" Default="yes" Text="!(loc.VerifyReadyDlgRemove)">
+          <Publish Property="WixUI_InstallMode" Value="Remove" />
+          <Publish Event="Remove" Value="All" />
+          <Publish Event="EndDialog" Value="Return" />
+        </Control>
+        <Control Id="Back" Type="PushButton" X="156" Y="243" Width="56" Height="17" Text="!(loc.WixUIBack)"
+                 DisableCondition="STRATA_UNINSTALL OR Preselected" EnableCondition="NOT STRATA_UNINSTALL AND NOT Preselected">
+          <Publish Event="NewDialog" Value="MaintenanceTypeDlg" />
+        </Control>
+        <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17" Cancel="yes" Text="!(loc.WixUICancel)">
+          <Publish Event="SpawnDialog" Value="CancelDlg" />
+        </Control>
+        <Control Id="BannerBitmap" Type="Bitmap" X="0" Y="0" Width="370" Height="44" TabSkip="no" Text="!(loc.VerifyReadyDlgBannerBitmap)" />
+        <Control Id="BannerLine" Type="Line" X="0" Y="44" Width="373" Height="0" />
+        <Control Id="BottomLine" Type="Line" X="0" Y="234" Width="373" Height="0" />
+        <Control Id="Title" Type="Text" X="15" Y="15" Width="300" Height="15" Transparent="yes" NoPrefix="yes"
+                 Text="{\WixUI_Font_Title}Remove Strata" />
+        <Control Id="Text" Type="Text" X="25" Y="60" Width="320" Height="40" NoPrefix="yes"
+                 Text="Click Remove to remove Strata v$(var.PackageVersion) from this computer, with the services of its instances." />
+        <Control Id="DataText" Type="Text" X="25" Y="105" Width="320" Height="60" NoPrefix="yes"
+                 Text="The instances' configuration, logs and state are in&#13;&#10;[CommonAppDataFolder]private-ai\strata&#13;&#10;They are kept unless you tick the box below, so a later install finds them again. The models folder is not touched." />
+        <Control Id="DeleteData" Type="CheckBox" X="25" Y="170" Width="320" Height="17"
+                 Property="STRATA_DELETEDATA" CheckBoxValue="1"
+                 Text="&amp;Also delete the configuration, logs and state (this cannot be undone)" />
+      </Dialog>
+
+      <InstallUISequence>
+        <Show Dialog="StrataWelcomeDlg" Before="ProgressDlg" Condition="NOT Installed" />
+        <Show Dialog="StrataRemoveDlg" Before="ProgressDlg"
+              Condition="Installed AND NOT RESUME AND NOT PATCH AND (STRATA_UNINSTALL OR (Preselected AND REMOVE~=&quot;ALL&quot;))" />
+        <Show Dialog="override MaintenanceWelcomeDlg" Before="ProgressDlg"
+              Condition="Installed AND NOT RESUME AND NOT Preselected AND NOT PATCH AND NOT STRATA_UNINSTALL" />
+      </InstallUISequence>
+    </UI>
+    <UIRef Id="WixUI_Common" />
+    <ui:WixUI Id="WixUI_Common" />
+    <WixVariable Id="WixUILicenseRtf" Value="$(var.LicenseRtf)" />
+  </Package>
+</Wix>

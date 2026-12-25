@@ -22,8 +22,8 @@ pub const GATEWAY_INI: &str =
     "[Gateway]\r\nBind = localhost\r\nPort = 23600\r\nSource = manager\r\n";
 
 use crate::common::util;
-use crate::Product;
-use anyhow::bail;
+use crate::{Backend, Product};
+use anyhow::{bail, Context};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -75,6 +75,47 @@ pub fn product_version(llama_build: &str) -> anyhow::Result<String> {
         bail!("llama.cpp {llama_build} does not fit an MSI ProductVersion (255.255.65535 at most)");
     }
     Ok(version.to_string())
+}
+
+/// Strata's MSI source, relative to the repo root.
+#[allow(dead_code)]
+pub const STRATA_WXS: &str = "installer/strata.wxs";
+
+/// Strata's MSI ProductVersion, from its release tag: Windows Installer
+/// compares three fields, so a tag's fourth number goes into the third,
+/// `X.Y.(Z*100+W)` (`v0.2.36.1` -> `0.2.3601`). Refuses a tag that is not a
+/// release or does not fit.
+#[allow(dead_code)]
+pub fn strata_product_version(tag: &str) -> anyhow::Result<String> {
+    let version = tag
+        .strip_prefix('v')
+        .filter(|v| util::is_dotted_version(v) && (3..=4).contains(&v.split('.').count()));
+    let Some(version) = version else {
+        bail!("Strata {tag:?} is not a release (vX.Y.Z or vX.Y.Z.W): an MSI needs one");
+    };
+    let fields: Vec<u64> = version
+        .split('.')
+        .map(|f| f.parse::<u64>())
+        .collect::<Result<_, _>>()
+        .with_context(|| format!("Strata {tag}"))?;
+    let fourth = fields.get(3).copied().unwrap_or(0);
+    if fields[0] > 255 || fields[1] > 255 || fields[2] > 654 || fourth > 99 {
+        bail!("Strata {tag} does not fit an MSI ProductVersion (v255.255.654.99 at most)");
+    }
+    let third = fields[2] * 100 + fourth;
+    Ok(format!("{}.{}.{third}", fields[0], fields[1]))
+}
+
+/// The file name of Strata's MSI at the package version `version`
+/// (`0.2.44+pai1`); `backend` is the one a package for tests holds alone.
+#[allow(dead_code)]
+pub fn strata_file_name(version: &str, backend: Option<Backend>, arch: &str) -> String {
+    let product = match backend {
+        None => "strata",
+        Some(Backend::Hip) => "strata-hip",
+        Some(Backend::Cuda) => "strata-cuda",
+    };
+    format!("{product}-v{version}-{arch}.msi")
 }
 
 /// Where a product is staged before its MSI is built, under `build_root`.

@@ -358,6 +358,22 @@
     <CustomAction Id="StartInstances" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec" Execute="deferred" Impersonate="no" Return="ignore" />
 
     <!--
+      A run that stopped the instances and then fails or is cancelled never
+      reaches StartInstances: the same script runs on rollback. Rollback goes
+      backwards, so scheduled before StopInstances it runs once the old files
+      are back. A failure after StartInstances finds no record (that script
+      deletes it) and starts nothing: the instances run already.
+      An upgrade: the old release's removal is a transaction of its own, over
+      before the new one's begins. When the removal fails, this action (the old
+      package's) starts the instances again on the restored files. When the new
+      release fails after it, the old one is not restored: there is no engine
+      to start, and the record stays for the next install.
+    -->
+    <SetProperty Id="RestartInstancesOnRollback" Sequence="execute" Before="RestartInstancesOnRollback"
+                 Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand [LlamaCppStartInstancesPs]" />
+    <CustomAction Id="RestartInstancesOnRollback" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec" Execute="rollback" Impersonate="no" Return="ignore" />
+
+    <!--
       %ProgramData%\llama.cpp, deleted only when the removal dialog's checkbox
       was ticked, in a full-UI removal (UILevel 5) that is not the old half of
       an upgrade: a silent or basic-UI removal keeps it whatever properties it
@@ -369,6 +385,8 @@
     <CustomAction Id="DeleteEngineData" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec" Execute="deferred" Impersonate="no" Return="ignore" />
 
     <InstallExecuteSequence>
+      <Custom Action="RestartInstancesOnRollback" Before="StopInstances"
+              Condition="Installed AND (REINSTALL OR UPGRADINGPRODUCTCODE OR KEEPINSTANCES OR ADDLOCAL OR (REMOVE AND NOT (REMOVE~=&quot;ALL&quot;)))" />
       <Custom Action="StopInstances" Before="DeleteServices"
               Condition="Installed AND (REINSTALL OR UPGRADINGPRODUCTCODE OR KEEPINSTANCES OR ADDLOCAL OR (REMOVE AND NOT (REMOVE~=&quot;ALL&quot;)))" />
       <Custom Action="RemoveInstanceServices" After="StopServices"

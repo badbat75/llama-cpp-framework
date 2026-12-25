@@ -15,15 +15,27 @@ $ErrorActionPreference = 'SilentlyContinue'
 $ProgressPreference = 'SilentlyContinue'   # no CLIXML progress records in the MSI log
 try {
     $services = @(Get-Service -Name 'llama.cpp_*' -ErrorAction SilentlyContinue)
-    foreach ($s in $services) {
-        try { Stop-Service -Name $s.Name -Force -ErrorAction SilentlyContinue } catch { }
+    # The stop and the two waits of msi-stop-instances.ps1, for its reasons: a
+    # file in use here would be deleted only at the next restart. Not its
+    # second look: a deleted service is not started again.
+    $stopping = $false
+    $deadline = (Get-Date).AddSeconds(300)
+    while ((Get-Date) -lt $deadline) {
+        $busy = @(Get-Service -Name 'llama.cpp_*' -ErrorAction SilentlyContinue |
+            Where-Object { $_.Status -ne 'Stopped' })
+        if ($busy.Count -eq 0) { break }
+        $stopping = $true
+        foreach ($s in $busy) {
+            if ($s.Status -eq 'Running') {
+                try { Stop-Service -Name $s.Name -Force -NoWait -ErrorAction SilentlyContinue } catch { }
+            }
+        }
+        Start-Sleep -Milliseconds 500
     }
     foreach ($s in $services) {
         try { & sc.exe delete $s.Name | Out-Null } catch { }
     }
-    # The wait of msi-stop-instances.ps1, for its reason: a file in use here
-    # would be deleted only at the next restart.
-    if ($services.Count -gt 0) {
+    if ($stopping) {
         $bin = Join-Path (Get-ItemProperty -Path 'HKLM:\Software\llama.cpp').InstallDir 'bin'
         $deadline = (Get-Date).AddSeconds(30)
         foreach ($f in @(Get-ChildItem -Path "$bin\*" -Include '*.dll', '*.exe')) {

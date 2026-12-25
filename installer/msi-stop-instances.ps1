@@ -1,12 +1,13 @@
 # Custom action of llama.cpp's MSI (llama.cpp.wxs, StopInstances): before a
-# repair, the old half of an upgrade or the removal a downgrade makes
-# (KEEPINSTANCES=1) replaces or removes llama.cpp's files, record the instance
-# services llama.cpp_<id> that are running, then stop them, so that
-# msi-start-instances.ps1 starts the same ones once the files are in place.
-# The services themselves stay: only a real uninstall deletes them
-# (msi-remove-instances.ps1). xtask package embeds this file as a
-# -EncodedCommand, so it runs under the target machine's Windows PowerShell
-# 5.1: keep it 5.1-safe and ASCII-only. It takes no arguments.
+# repair, a change of components, the old half of an upgrade or the removal a
+# downgrade makes (KEEPINSTANCES=1) replaces or removes llama.cpp's files,
+# record the instance services llama.cpp_<id> that are running or starting,
+# then stop them, so that msi-start-instances.ps1 starts the same ones once
+# the files are in place, or back after a failure. The services themselves
+# stay: only a real uninstall deletes them (msi-remove-instances.ps1). xtask
+# package embeds this file as a -EncodedCommand, so it runs under the target
+# machine's Windows PowerShell 5.1: keep it 5.1-safe and ASCII-only. It takes
+# no arguments.
 #
 # Deferred, as LocalSystem (stopping a service takes it). Only the services
 # named llama.cpp_*; the framework's own services are its MSI's. The record
@@ -21,22 +22,49 @@ $ErrorActionPreference = 'SilentlyContinue'
 $ProgressPreference = 'SilentlyContinue'   # no CLIXML progress records in the MSI log
 try {
     $record = Join-Path $env:ProgramData 'llama.cpp\instances.running'
-    $running = @(Get-Service -Name 'llama.cpp_*' -ErrorAction SilentlyContinue |
-        Where-Object { $_.Status -eq 'Running' })
-    if ($running.Count -gt 0) {
-        Set-Content -Path $record -Value @($running | ForEach-Object { $_.Name }) -Encoding ASCII
-    } elseif (Test-Path -LiteralPath $record) {
+    if (Test-Path -LiteralPath $record) {
         (Get-Item -LiteralPath $record -Force).LastWriteTime = Get-Date
     } else {
         New-Item -Path $record -ItemType File | Out-Null
     }
-    foreach ($s in $running) {
-        try { Stop-Service -Name $s.Name -Force -ErrorAction SilentlyContinue } catch { }
+    # Look until two looks in a row find nothing active: an instance the
+    # manager is restarting is stopped for up to 250 ms before it starts again.
+    # One seen running or starting at any look is recorded, before its stop;
+    # one only seen stopping was stopped by somebody, and stays down. All are
+    # asked before any is waited for, a starting one once it runs: it takes no
+    # stop before. One that runs is asked at every look: a stop may fail, or
+    # the instance be started again. The bound is past the 270 s a stop that
+    # saves its slots may take.
+    $names = @()
+    $stopping = $false
+    $quiet = 0
+    $deadline = (Get-Date).AddSeconds(300)
+    while ((Get-Date) -lt $deadline) {
+        $busy = @(Get-Service -Name 'llama.cpp_*' -ErrorAction SilentlyContinue |
+            Where-Object { $_.Status -ne 'Stopped' })
+        if ($busy.Count -eq 0) {
+            $quiet += 1
+            if ($quiet -ge 2) { break }
+        } else {
+            $quiet = 0
+            $stopping = $true
+        }
+        $new = @($busy | Where-Object { 'Running', 'StartPending' -contains $_.Status -and $names -notcontains $_.Name })
+        if ($new.Count -gt 0) {
+            $names += @($new | ForEach-Object { $_.Name })
+            Set-Content -LiteralPath $record -Value $names -Encoding ASCII
+        }
+        foreach ($s in $busy) {
+            if ($s.Status -eq 'Running') {
+                try { Stop-Service -Name $s.Name -Force -NoWait -ErrorAction SilentlyContinue } catch { }
+            }
+        }
+        Start-Sleep -Milliseconds 500
     }
     # An engine with a model on the GPUs outlives its stopped service while
     # Windows frees them, its libraries still in use: wait until every file of
     # bin\ opens for writing. Only a file in use (IOException) is waited for.
-    if ($running.Count -gt 0) {
+    if ($stopping) {
         $bin = Join-Path (Get-ItemProperty -Path 'HKLM:\Software\llama.cpp').InstallDir 'bin'
         $deadline = (Get-Date).AddSeconds(30)
         foreach ($f in @(Get-ChildItem -Path "$bin\*" -Include '*.dll', '*.exe')) {
