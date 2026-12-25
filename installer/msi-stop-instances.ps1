@@ -26,5 +26,19 @@ try {
     foreach ($s in $running) {
         try { Stop-Service -Name $s.Name -Force -ErrorAction SilentlyContinue } catch { }
     }
+    # An engine with a model on the GPUs outlives its stopped service while
+    # Windows frees them, its libraries still in use: wait until every file of
+    # bin\ opens for writing. Only a file in use (IOException) is waited for.
+    if ($running.Count -gt 0) {
+        $bin = Join-Path (Get-ItemProperty -Path 'HKLM:\Software\llama.cpp').InstallDir 'bin'
+        $deadline = (Get-Date).AddSeconds(30)
+        foreach ($f in @(Get-ChildItem -Path "$bin\*" -Include '*.dll', '*.exe')) {
+            while ((Get-Date) -lt $deadline) {
+                try { [IO.File]::Open($f.FullName, 'Open', 'ReadWrite', 'None').Close(); break }
+                catch { if ($_.Exception.InnerException -isnot [IO.IOException]) { break } }
+                Start-Sleep -Milliseconds 100
+            }
+        }
+    }
 } catch { }
 exit 0

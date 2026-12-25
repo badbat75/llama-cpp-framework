@@ -126,13 +126,9 @@ Covers: R8. Built, installed and running on the Linux node; on Windows an instan
 
 - Windows, on a real machine (started 2026-12-24 with the build of 2.99.9, b13550 and every backend; what passed and
   failed: `installer/TEST-PLAN.md`, "Run on a real machine"). Left, each with the user at the machine (UAC):
-  - both packages with the fixes of 2026-12-25 installed: a repair keeps an instance's start at boot, and a silent repair
-    of the engine never restarts the machine (it did, a library being in use);
-  - with an instance running: a change of components and the engine's repair;
-  - what holds `amd_comgr.dll` a second after the instance has stopped, if a repair finds it in use again;
-  - the dialogs, the uninstalls, a downgrade and a standard user;
-  - the `pai-manager` tests that need an elevated shell (`gw2_*`, `gw2b_*`, `gw2d_*`, `m5b_*`, `m5j_*`, `s10c_*`,
-    `s10d_*`, `ns6w1*`).
+  - the engine's repair with an instance running ends with 0, no file in use (3010 before the scripts waited for the
+    engine's process);
+  - the dialogs, the uninstalls, a downgrade and a standard user.
 - `pai model-profile fit` numbers the GPUs as the user's session does, the service as its own: with the user's
   `HIP_VISIBLE_DEVICES=1,2` the advice named `ROCm0,ROCm1`, which for the service are the integrated GPU and one R9700
   (2026-12-25). Under the manager the advice must use the manager's device list (`Devices`).

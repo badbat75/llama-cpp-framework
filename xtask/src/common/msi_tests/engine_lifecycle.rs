@@ -840,6 +840,23 @@ fn nothing_names_the_registry_value_the_framework_dropped() {
     assert!(hits.is_empty(), "{name} in {hits:?}");
 }
 
+/// An engine with a model on the GPUs outlives its stopped service by seconds,
+/// its libraries still in use: both scripts wait, within a bound, until every
+/// file of `bin\` can be replaced.
+#[test]
+fn the_scripts_that_stop_the_instances_wait_for_the_engine_files() {
+    for ps1 in [STOP_INSTANCES_PS1, "installer/msi-remove-instances.ps1"] {
+        let code = ps_code(ps1);
+        let stop = code.find("Stop-Service").expect("Stop-Service");
+        let wait = code
+            .find("[IO.File]::Open(")
+            .unwrap_or_else(|| panic!("{ps1} waits for no file: {code}"));
+        assert!(stop < wait, "{ps1} waits before it stops: {code}");
+        assert!(code.contains(r"HKLM:\Software\llama.cpp"), "{ps1}: {code}");
+        assert!(code.contains("AddSeconds(30)"), "{ps1} has no bound");
+    }
+}
+
 /// `msiexec /f` drops `/norestart`, so a silent repair that finds a file in use
 /// restarted the machine (seen on a real one, 2026-12-25). With no UI there is
 /// nobody to ask: the installer ends with 3010 and restarts nothing.

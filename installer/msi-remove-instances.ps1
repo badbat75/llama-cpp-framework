@@ -21,5 +21,18 @@ try {
     foreach ($s in $services) {
         try { & sc.exe delete $s.Name | Out-Null } catch { }
     }
+    # The wait of msi-stop-instances.ps1, for its reason: a file in use here
+    # would be deleted only at the next restart.
+    if ($services.Count -gt 0) {
+        $bin = Join-Path (Get-ItemProperty -Path 'HKLM:\Software\llama.cpp').InstallDir 'bin'
+        $deadline = (Get-Date).AddSeconds(30)
+        foreach ($f in @(Get-ChildItem -Path "$bin\*" -Include '*.dll', '*.exe')) {
+            while ((Get-Date) -lt $deadline) {
+                try { [IO.File]::Open($f.FullName, 'Open', 'ReadWrite', 'None').Close(); break }
+                catch { if ($_.Exception.InnerException -isnot [IO.IOException]) { break } }
+                Start-Sleep -Milliseconds 100
+            }
+        }
+    }
 } catch { }
 exit 0
