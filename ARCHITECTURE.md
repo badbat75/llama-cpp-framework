@@ -3827,7 +3827,7 @@ One answer, the same from both sources: `{revision, keys: [{id, sha256}], keyles
   therefore reads hashes, addresses and names, asks for marked instances under the manager's own rules, and names no user.
 - **Content**, built by the manager per call: the key hashes, `keyless` ("No key, no header"); each instance, running or
   not, with its `state` (`running`, `starting`, `stopping`, `stopped`, `failed`), group and startable mark, its address
-  (first `Hostname` entry or the `Bind` choice's first address, wildcard or blank the loopback of its family; `Port`;
+  (first `Hostname` entry, `localhost` being the 127.0.0.1 its launch passes, or the `Bind` choice's first address, wildcard or blank the loopback of its family; `Port`;
   the launched address while pending restart: "The address of an instance pending restart") with the model names and
   profile ids of its render, from `models@<id>.ini` against the pool's names. `profile` is the model profile's generated
   id: two instances of a node serving one profile balance, whatever their entries (placement) are. A name the render

@@ -71,6 +71,19 @@ fn loopback(ip: IpAddr) -> IpAddr {
     }
 }
 
+/// The address the engine launched on `host` listens at: an IP literal as it is,
+/// `localhost` the IPv4 loopback its launch passes for the name (`pai_core::launch`),
+/// any other name through the resolver's first address.
+fn host_ip(host: &str, resolver: &impl Resolver) -> Option<IpAddr> {
+    if host.eq_ignore_ascii_case("localhost") {
+        return Some(IpAddr::V4(Ipv4Addr::LOCALHOST));
+    }
+    match host.parse::<IpAddr>() {
+        Ok(ip) => Some(ip),
+        Err(_) => resolver.resolve(host).ok()?.first().copied(),
+    }
+}
+
 impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     /// `GatewayConfig()`: the key hashes and every instance's row, running or not.
     /// Refused with nothing read unless the caller is the gateway's account.
@@ -374,10 +387,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         let first = pai_core::net_ifaces::parse_hosts(&cfg.hostname_or_default())
             .into_iter()
             .next()?;
-        match first.parse::<IpAddr>() {
-            Ok(ip) => Some(ip),
-            Err(_) => self.resolver.resolve(&first).ok()?.first().copied(),
-        }
+        host_ip(&first, &self.resolver)
     }
 
     /// The address the launch of instance `id` recorded in its `applied` file
@@ -393,10 +403,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         let _digest = lines.next()?;
         let host = lines.next()?;
         let port = lines.next()?.parse::<u16>().ok()?;
-        let ip = match host.parse::<IpAddr>() {
-            Ok(ip) => ip,
-            Err(_) => self.resolver.resolve(host).ok()?.first().copied()?,
-        };
+        let ip = host_ip(host, &self.resolver)?;
         let ip = if ip.is_unspecified() {
             loopback(ip)
         } else {
@@ -664,3 +671,7 @@ pub(super) fn gateway_models(
         })
         .collect()
 }
+
+#[cfg(test)]
+#[path = "gateway_tests.rs"]
+mod tests;

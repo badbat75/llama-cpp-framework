@@ -667,9 +667,11 @@ live traffic window is available. In this order, unless the user says otherwise:
    beside the bind choice in the web UI that says the port is opened (a refusal is only in the manager's log today).
    - Done when: on the Windows machine another computer opens the web UI by address and by the machine's full name, a change of port
      moves the rule, `localhost` removes it, and an uninstall leaves none.
-3. **The gateway** (`ARCHITECTURE.md`, "The gateway on Windows (GW8)"; GW8a to GW8f are built). GW8g, the MSI, is written
-   and text-checked, an optional component with its own checkbox (user, 2026-12-24). Left: `installer\ci\gateway.ps1` green in CI
-   and on the real machine, the live traffic window and the gateway's log seen there, then GW8h, a switch of engines in CI.
+3. **The gateway** (`ARCHITECTURE.md`, "The gateway on Windows (GW8)"; GW8a to GW8f are built). GW8g, the MSI, is an optional
+   component with its own checkbox (user, 2026-12-24); `installer\ci\gateway.ps1` passed on the real machine (2026-12-25). Left: the same
+   green in CI, a client's request answered through the gateway on the real machine (the first one found the backend of a
+   `localhost` instance named `::1`, where nothing listens; fixed, to be installed), the live traffic window and the gateway's log
+   seen there, then GW8h, a switch of engines in CI.
 4. **The RAM a loaded model leaves in use** (seen by the user, 2026-12-25): with a memory-mapped load, llama.cpp gives back the parts of
    the file it copied to the cards on Linux only (`src/llama-mmap.cpp`, `unmap_fragment`, empty on Windows). On the real machine the engine
    of a model wholly on the two cards but for an 11 GiB mapped CPU buffer held 33.3 GiB of RAM, 0.6 GiB of it private, and the node
