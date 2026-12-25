@@ -689,6 +689,11 @@ source as on Linux and not upstream's archives, with the libraries it needs insi
 release at that moment, not the one pinned today (user, the same day). First the architect's
 design, then a trial build with ROCm for the real machine's R9700 cards; the backends and card families follow Linux's. With it
 the rule of Windows Firewall for Strata's instances (step 54 item 2 made the web's and llama.cpp's).
+The trial build is done (2026-12-25, the real machine): Strata v0.2.44, `gfx1201` alone, with ROCm 10.2.0 of the dist layout and Visual
+Studio 18, by the flags of upstream's `terminal/tools/hip/build_windows.bat`: `strata`, `strata-device`, `strata-split-2` in 6.7 min,
+NemoChonk's `strata-nemochonk` (target `ncx`) in 1.7. They start; no model was run. `strata-device` refuses the processor's
+integrated card (`gfx1036`), which Windows lists first, so an instance must be told its cards. The picture readers, `hy4`,
+`inkling2` and `q4_lite` were not tried. Next: NemoChonk's `.strata` file, on that machine's disk, answering on a card; then the design.
 
 S11: done 2026-12-23, with the user's yes: the strata-framework repo is archived on GitHub, its open items carried to 13c, and this
 node's leftovers (`/etc/systemd/system/strata.service`, `/opt/strata-hip/`) removed.
