@@ -653,8 +653,8 @@ live traffic window is available. In this order, unless the user says otherwise:
    readings) and OW3 (the role, its pipe and the bff's client) are built. OW4, the MSI installs the service: installed and
    repaired on the real machine, removed and installed again too, the history kept (2026-12-25); left are the node page seen with live figures, a restart of the
    machine and the idle cards' power. OW6, the instances', the manager's and the web service's
-   logs through the observer, is built and installed on the real machine (2026-12-25), to be
-   seen in the log window. OW5, the engines' speeds from the log files, is installed there too and records a real
+   logs through the observer, is built and installed on the real machine, and seen in the log window (user, 2026-12-25); the web
+   service's was empty there, so it now has a line at each start and clean stop, to be installed. OW5, the engines' speeds from the log files, is installed there too and records a real
    model's answers; its charts are to be seen in the web UI. Windows gives no temperature of the CPU, the RAM or the VRAM.
 2. **The firewall's rules follow the bind** (user, 2026-12-25; before, no package opened a port). On Windows the web service, each
    instance of either engine and, once it is there, the gateway have an inbound rule of Windows Firewall while their bind is
@@ -670,8 +670,21 @@ live traffic window is available. In this order, unless the user says otherwise:
 3. **The gateway** (`ARCHITECTURE.md`, "The gateway on Windows (GW8)"; GW8a to GW8f are built). GW8g, the MSI, is an optional
    component with its own checkbox (user, 2026-12-24); `installer\ci\gateway.ps1` passed on the real machine and in CI
    (run 51828001925, 2026-12-25). On the real machine a plain and a streamed request were answered through it by a model on the
-   two cards (2026-12-25, 2b32c2ce). GW8h, the switch of engines, is green in CI with a fake Strata (run 51836232685, 2026-12-25). Left: the
-   live traffic window and the gateway's log seen on the real machine in the web UI, by the user.
+   two cards (2026-12-25, 2b32c2ce). GW8h, the switch of engines, is green in CI with a fake Strata (run 51836232685, 2026-12-25). The
+   live traffic window and the logs were seen on the real machine in the web UI (user, 2026-12-25).
+4. **The defects of the review after the fact** (2026-12-25; the Windows code of steps 1 and 54 had gone in with no independent review).
+   Each one test first, reviewed and rerun before its commit:
+   - the engine's MSI leaves no sign of an upgrade when every instance is stopped, so the gateway's switcher can start an engine
+     while its files are replaced (`installer/msi-stop-instances.ps1`);
+   - a service that reports a failure is not restarted: the SCM's flag for failures that are not crashes is not set for the
+     manager and the observer; an observer whose thread panics stays Running with no pipe (`windows/entry.rs`, `until_stopped`);
+   - a clock set back between two starts of an instance loses the new run's speeds (`observer/engine_files.rs`, `Run::open`);
+   - the record of the start at boot can go stale, or be lost whole when one service's query fails (`remember_boot`);
+   - the gateway takes no stop while it waits for its address, and `pai gateway off` then leaves it automatic;
+   - a `netsh` that fails is read as "no such rule", so an uninstall may leave one in silence (`manager/firewall.rs`);
+   - `installer/ci/gateway.ps1` leaves the gateway on every interface when its firewall check fails;
+   - without a test: the rules' removal at the uninstall, each rule's program, `unmap_fragment` of llama.cpp's patch 0010, the
+     gateway's failed start, the observer's read limits.
 
 - Done when: on the Windows machine the node page shows live figures and their history, the log screen shows the
   instances', the manager's, the web's and the gateway's logs through the observer, the engines' speeds are recorded, a client's request goes through the gateway to an instance, and the live traffic window shows it.

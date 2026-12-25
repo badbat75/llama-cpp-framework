@@ -428,10 +428,8 @@ pub mod windows {
                 serve_set(&bind, port, machine_net(), stop)
             }
         };
-        if let Err(e) = &exit {
-            let message = crate::bff::failure(e, &at);
-            eprintln!("{}", pai_core::strings::fill("error-line", &[&message]));
-        }
+        // Before `Stopped` is reported: after it Windows may end the process.
+        eprintln!("{}", crate::bff::last_line(&exit, &at));
         let exit = match exit {
             Ok(()) => ServiceExitCode::NO_ERROR,
             Err(

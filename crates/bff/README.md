@@ -52,9 +52,11 @@ Assets card and the file picks read-only ([below](#the-web-ui-fe)).
   2026-11-19, which answered a request with no session): the service active, `/api/version`
   answered, `/api/instances` `[]` with 200, and 503 `unavailable` with the manager stopped.
 - Windows: the framework's MSI installs the service `private-ai-bff` (`pai-bff.exe service`, automatic start,
-  `NT SERVICE\private-ai-bff`, restarted after a failure). What it prints on standard error, a bad `bff.ini` or a bind failure
-  included, goes to its log, `%ProgramData%\private-ai\web\private-ai-bff.log` (`paths::web_log`,
-  `pai_core::service_log`, OW6b; no user reads the folder), which the web UI shows as the web service's log.
+  `NT SERVICE\private-ai-bff`, restarted after a failure). Its log is
+  `%ProgramData%\private-ai\web\private-ai-bff.log` (`paths::web_log`, `pai_core::service_log`, OW6b),
+  with a line with the time at each start and each clean stop, and between them what it prints on
+  standard error, a bad `bff.ini` or a bind failure included. No user reads the folder; the web UI
+  shows the file as the web service's log.
   In CI (run 43651545466, a `windows-2025` runner) it ran as that service, its path and account as
   declared, `/api/version` answering the framework version and `/api/instances` 200 (since run
   43654217880 listing exactly `default`, engine `llama.cpp`, state `inactive`, those builds answering a

@@ -415,7 +415,8 @@ fn service_outside_the_service_manager_is_refused_without_serving() {
 }
 
 /// A service has no console: where the installer made the log's folder, its
-/// messages go to the file there (OW6b).
+/// messages go to the file there (OW6b), after the line of its start, so the
+/// log of a service with nothing to report is not empty.
 #[cfg(windows)]
 #[test]
 fn ow6b_the_service_s_messages_go_to_its_log() {
@@ -425,7 +426,13 @@ fn ow6b_the_service_s_messages_go_to_its_log() {
     let r = pai_bff(dir.path(), &["service"]);
     assert_eq!(r.code, Some(1), "stdout: {} stderr: {}", r.stdout, r.stderr);
     let log = std::fs::read_to_string(dir.path().join(r"web\private-ai-bff.log")).expect("the log");
-    assert!(log.starts_with("Error: "), "{log}");
+    let lines: Vec<&str> = log.lines().collect();
+    assert_eq!(lines.len(), 2, "{log}");
+    let (time, start) = lines[0].split_once(' ').expect("a time, then the words");
+    assert!(time.len() == 20 && time.ends_with('Z'), "{log}");
+    let version = env!("CARGO_PKG_VERSION");
+    assert_eq!(start, format!("pai-bff {version} starts"));
+    assert!(lines[1].starts_with("Error: "), "{log}");
     assert_eq!(r.stderr, "");
 }
 
