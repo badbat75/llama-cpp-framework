@@ -10313,7 +10313,7 @@ The Terminal step needs a Python 3 on the build machine; without one the build s
 
 **4. Shared code.** Moves to `common/`: the source checkout, the patch step, the pinned llama.cpp clone, the logged run and the text of `build-info.sh` (new `common/strata_build.rs`, out of `linux/build_strata.rs`); `common/strata_package.rs`
 keeps the version, the build record and the licence scan, and takes the OS for what differs: `BUILD_KPACK_DIR` (RCCL's) is required on Linux only, and the Terminal is a `.zip`. Windows twins: `windows/build_strata.rs` and
-`windows/package_strata.rs`. The PE reader, the import closure and the WiX run leave `windows/package.rs` for `windows/pe.rs` and `windows/wix.rs`, used by both packages. The cmake command lines are pure functions in a new `common/strata_windows.rs`, so their tests run on every OS.
+`windows/package_strata.rs`. The PE reader, the import closure and the WiX run leave `windows/package.rs` for `windows/pe.rs` and `windows/wix.rs`, used by both packages. The cmake command lines are pure functions in a new `common/strata_windows.rs`, so their tests run on every OS. S13 below then makes Linux use the same steps.
 
 **5. Configuration.** `config-build.psd1` is flat, so the keys take a prefix: `StrataGpuTargets`, `StrataCudaVariant`, `StrataCudaArchs`, `StrataBuildJobs`, `StrataOffloadJobs`, `StrataCmakeExtra`, read into the same `StrataSection`. A re-run of configure keeps hand edits of the
 keys Linux keeps. The ROCm dist is `HipPath`; the CUDA one is found at build time, as llama.cpp's is. No LTO key: Linux's two LTO files are written for its scripts, and nothing was measured on Windows.
@@ -10382,6 +10382,128 @@ manager restarted by the install; a repair and a same-version replacement with t
 
 **What the real machine must show**, with the user's go-ahead for each install and model load: the ten-family build's time and the MSI's size; every program starting with the build machine's dists out of `PATH`, and the loaded `amdhip64_7.dll` being the installed one; the service's account seeing
 the cards; a model on one R9700 and one on two (`strata` itself); a picture through each reader; each of the four shapes answering through its service; a clean stop; an upgrade with an instance running; the port from another computer; the uninstall. **CUDA is built and installed there, never run**: no NVIDIA card.
+
+#### S13: one build of Strata for both OSes, without upstream's build scripts (designed 2026-12-25; not built)
+
+Decided by the user (2026-12-25): what Windows builds without upstream's scripts, Linux builds without them too. Read for this design: the
+scripts of Strata v0.2.44 (`tools/packaging/`) and our two builds. Nothing here has been run on Linux yet.
+
+**1. The shared shape.** Three layers; only the first two know Strata's names.
+
+| Layer | Where | What it holds |
+| --- | --- | --- |
+| The steps, as data | `common/strata_steps.rs` (today's `common/strata_windows.rs`, renamed) | For each backend the trees, their source folder, defines, targets, products and where each is staged; `BUILD.json`; the checks on a product |
+| The runner | `common/strata_build.rs` | Configure, build, log, wipe a tree configured another way, check, copy to the stage: today's `build(step)` of `windows/build_strata.rs` |
+| The OS | `linux/build_strata.rs`, `windows/build_strata.rs` | Finds the dists, fills a `Toolchain`, and does what follows the compile |
+
+`Toolchain` is a plain value: the program suffix, the platform word, the arguments of the HIP trees, of the two readers and of the CUDA trees, the environment, and the programs only this OS makes. The steps read
+it and never ask which OS they run on, so the command lines of both are tested on either.
+
+| Difference | Linux | Windows |
+| --- | --- | --- |
+| Host compiler of the HIP engines | the dist's clang with ThinLTO (`lto`), else the system's | the dist's clang, no LTO |
+| Linker arguments | `-rpath,'$ORIGIN'`, `--enable-new-dtags`, `--build-id=sha1`; lld with ThinLTO | none |
+| Readers and CUDA host code | the system's compiler | `cl` |
+| Offload jobs (`hip-offload.cmake`) | both, same file | both, same file |
+| Prefix path | the dist, and `lib/rocm_sysdeps` when it is there | the dist |
+| Libraries | the closure of point 3, beside each program, RUNPATH `$ORIGIN` by `patchelf` | taken by the package from the dist (S10f8) |
+| `.kpack` | `blas_lib_<family>` in the stage's `kpack/`, `rccl_lib_<family>` in `.kpack` | the package's `rocm\.kpack` |
+| RCCL | yes, as today | none in the dist |
+| `strata-device` | not made, as today: nothing here reads it | made |
+
+The trees are the same six for hip and two for cuda. Linux compiles the two readers a second time for `q4_lite` today; once is enough, and both folders get the copy, as on Windows. In the first version every Linux
+argument is today's: an improvement goes in a commit of its own, after the proof.
+
+**2. Upstream's scripts, one by one.** The answer is the same on both OSes. "Goes" means xtask no longer runs it.
+
+| Script | What it does for us | Answer |
+| --- | --- | --- |
+| `build_hip_linux.sh`, `build_split_hip.sh`, `build_cuda_linux.sh`, with `shape_build.sh`, `engine_targets.sh`, `symbols_build.sh` | cmake lines, stage, `BUILD.json` | Goes: the steps. The toolchain file that carried our arguments into the split script goes too |
+| `nemochonk/build.py` | not run today: xtask already configures that tree itself | Nothing to replace |
+| `collect_libs.py` | the libraries a program loads, kernel data by family, notices | Goes: `common/elf.rs` (point 3); the notices are the package's (`licenses.rs`) |
+| `package_engine.py` | copies a stage and writes `engine-component.json` | Goes. The manifest serves upstream's own updater and its signatures; our packages are checked by `dpkg`, `rpm` and Windows Installer. The Terminal also reads `archs` in it, only when a run names no card; Linux's main hip engine has never had the file. On both OSes the folder has `BUILD.json` |
+| `nemochonk/verify_pkg.py` | checks that manifest | Goes with it; what is worth keeping is in point 3 |
+| `elf_check.py`, `binary_deps.py`, `lib_notices.py` | called by the ones above | Go: point 3 |
+| `kqp_fix.py` | one number read in one header | **Goes on Windows too**: a function of about 15 lines. Cost: if upstream moves the constant, ours finds nothing, the key is left out and a default stays off; the pin of point 4 says so first |
+| `stage_tuning.py` | copies `<family>-hipblaslt-<version>.txt` and writes the version | **Goes on Windows too**: a copy by exact name, refusing a table whose header names another family or version. About 40 lines |
+| `package_terminal.py` | the Terminal: a pinned CPython, the locked wheels, the payload list, the launchers | **Stays on both** (recommended; the user's to confirm). It compiles nothing: it is the application's own list of its files, and that application is Python. Replacing it means 730 lines of upstream's to mirror (a guess: 300 to 400 of ours), the pins and wheel locks included, and a payload list to follow at each release, where a file left out shows only at run time. The gain is a build machine without Python 3 |
+
+`xtask/strata/package_engine_wrap.py` and `verify_pkg_wrap.py` go: they only taught upstream's scripts a licence rule. `hip-lto.cmake` and `hip-offload.cmake` are ours and stay. `patches/strata/0001-speeds-line.patch` stays: it changes the
+Terminal, not the build. The llama.cpp checkout on Linux goes as well: no script or cmake file of v0.2.44 reads it without the test oracles, and the licence text it gave is in Strata's tree (`engine/third_party/strata-ggml/LICENSE`; compare the two before the switch).
+
+**3. The checks that would be lost, and who holds them.**
+
+| Upstream's check | Held by |
+| --- | --- |
+| Each split program has device code for each of its families | the steps' own check, today on Windows |
+| `--geometry` says `q4_lite` | the same |
+| A split program does not link `librccl`, and does not import `hipMemcpyPeer*` | new, Linux: the text of `readelf -dW` and `readelf --dyn-syms -W` |
+| Every library a file needs is in the package, the base system or the driver | new, Linux: a walk of `NEEDED` from each program, over the dist's folders in today's order, with two written lists (base system, driver). The libraries opened by name (`libamd_comgr`, `libhiprtc`, `libcublasLt`) are a third. A name in none of them **stops the build**; `collect_libs.py` only warned |
+| RUNPATH is `$ORIGIN` alone | new, Linux, on every staged ELF file |
+| `.dynstr` still mapped after a strip | not mirrored: nothing strips after `patchelf`; `ldd` on each staged file in a clean environment would show it |
+| The dist has rocBLAS kernels for every family | new, both: before the compile, not after an hour of it |
+| The readers have the engine's families | by construction, the same value in both trees; a test pins it |
+| The CUDA variant matches the toolkit; `cuda12` has the Pascal families | the first exists (`check_cuda_dist`), the second is one more line there |
+| Each bundled library has a licence text | exists: `licenses.rs` stops the package |
+| The notice of code compiled into the programs (Zstandard, stb) | **a gap to close on both.** On Linux it arrives today only inside the shapes' `licenses/`, written by `package_engine.py`; `licenses.rs` `stage_strata`, for the MSI, does not have it. The package copies `tools/packaging/notices/strata-static-components.txt` |
+| NemoChonk holds no model file and no ggml; one version everywhere | not mirrored: only named products are staged, and the version is one variable |
+| Symbol files | not kept today either |
+
+No script of upstream's checks for an executable stack. The reference records it, and the new build may not add one.
+
+**4. Noticing a release that changes its scripts.**
+
+| Option | Cost | Verdict |
+| --- | --- | --- |
+| (a) The git blob ids of the mirrored files in `xtask/strata/upstream-scripts.toml`, compared with the tag's (`git ls-tree`) before anything is compiled; a file that differs, or is gone, stops the build | A release that only edits a comment stops it too, until someone reads the diff and writes the new id. How often is not known: the clone read here has one commit | **Recommended**: "the newest release" is chosen by the machine, so a silent change would ship |
+| (b) A warning | None | Rejected: nobody reads it in an hour-long log |
+| (c) Compare only the cmake lines in the scripts | A parser of someone else's shell | Rejected |
+
+The message names the file and gives `git diff <pinned id> <new id>`, which works in the clone because it holds the history. Pinned: the scripts of point 2 that go, `nemochonk/build.py`, `strata_control/hipblaslt_tuning.py`, and those the Windows build was read from
+(`terminal/tools/hip/build_windows.bat`, `package_windows.py`, `build_cuda_windows.py`, `build_vision_windows.bat`). `package_terminal.py` is run, not mirrored, so it is not pinned. One file for both OSes: a Windows script that changes stops Linux too, on purpose, since a flag new in one often belongs in the other.
+A second net: cmake lists the variables it was given and did not use; one of ours starting with `STRATA_` or `NC_` stops the build, because upstream has renamed or dropped it.
+
+**5. The proof.** On the Windows machine, in a WSL container with Linux's ROCm, CUDA and NCCL dists (the user's permission, 2026-12-25): first today's method, **the reference**, then the new one, compared. The container has no `/dev/kfd`, so
+only a model run is left for the Linux node.
+
+Rules, or the comparison means nothing: the same container, tools, `[strata]` part, jobs and Strata commit; **the same absolute build folder**, since paths end up in programs (the reference is moved away, not built elsewhere); on the container's own file system, not a mounted Windows drive; a separate empty sccache for each
+of the two. `xtask build strata` takes the newest tag at each run: the container's clone gets a local mirror as `origin`, so that a release in between changes nothing.
+
+What the reference must record, for hip and cuda:
+
+| What | How |
+| --- | --- |
+| Inputs | our commit; Strata's tag and commit; `config-build.toml` `[strata]`; the versions of the dists, cmake, ninja, gcc, clang, binutils, patchelf, sccache; the environment |
+| **Every command** | `ninja -t commands` and `CMakeCache.txt` of each tree (`b`, `split`, `q4_lite/b`, `nemochonk/b`, `bv`, `bh`, and `q4_lite`'s own readers; cuda's `b` and `bv`): compile and link lines, read from the finished tree |
+| The staged tree | each file's path, size, mode, link target and SHA-256, for the stage, the shapes and `.kpack`, **before** the package step |
+| Each ELF file | `readelf -dW` (NEEDED, SONAME, RUNPATH), `readelf -lW` (segments, the stack's flags), `readelf -VW` (the newest glibc symbol asked for), `ldd` in a clean environment |
+| Device code | the families in each program (`amdgcn-amd-amdhsa--gfx*`; `cuobjdump --list-elf` and `--list-ptx`) |
+| Texts | every `BUILD.json`, `engine-component.json`, `SYSTEM-LIBS.txt`, `licenses/`, `tuning/`, `build-info.sh`, all logs |
+| Packages | `.deb` and `.rpm`: file lists with modes and sizes, control fields, dependencies, provides, scripts. The hip package needs `private-ai-rocm-<dist>` built first |
+| Without a card | the answer and exit code of `strata --geometry` for both geometries and `strata-nemochonk --version` |
+| Times | per tree, wall clock |
+
+Two things may stop the reference itself: `verify_pkg.py` runs NemoChonk, and whether it starts with no `/dev/kfd` is not known; and an SDK that does not install there. Either is reported, not worked around in silence: what was made up to that point is still the reference for its part.
+
+Accepted differences, and no others: the output paths of trees that are renamed, with the split's toolchain argument; `sccache` before nvcc; `BUILD.json` new in `hy4`, `inkling2` and `nemochonk`, `ptx: true` for cuda, and its `source` text; no `engine-component.json` nor `SYSTEM-LIBS.txt`; notices in the package's licence folder and not in each shape's, with none
+missing; `q4_lite`'s readers equal to the main ones. The commands must be the same line for line otherwise. Equal commands should give equal programs: a program whose SHA-256 differs is explained (paths, a build date) or it is a failure.
+
+Then, on the Linux node, with the user's go-ahead: the hip package installed, an instance serving a model on one card and one on two, a picture through each reader, a clean stop. CUDA was never run on a card here and stays so.
+
+**6. Slices**, each test first, after S10f4 and S10f5.
+
+| Slice | Files | Tests | Outcome | Needs |
+| --- | --- | --- | --- | --- |
+| **S13a the reference** | none in the repo; the records stay outside it | none | the table above, complete, or what stopped it | the container; nothing else, so it starts now |
+| **S13b the shared steps** | `common/strata_windows.rs` to `common/strata_steps.rs`, `common/strata_build.rs`, `windows/build_strata.rs`, `common/mod.rs` | Windows' command lines unchanged, word for word; the runner wipes a tree configured another way; an unused `STRATA_` variable stops | Windows builds as before | S10f5 |
+| **S13c the two small scripts** | `common/strata_steps.rs`, `windows/build_strata.rs` | the header with 65, with 9, without the constant; a table copied by exact name, one with a wrong header refused, `...-rocm102.txt` not taken | the same `BUILD.json` and `tuning/` as the scripts give on the real clone | b |
+| **S13d ELF** | `common/elf.rs` (new) | on written `readelf` texts, on either OS: closure, an unknown library stops, RUNPATH, `librccl`, `hipMemcpyPeer`, the stack | none alone | none: beside b and c |
+| **S13e the pin** | `xtask/strata/upstream-scripts.toml` (new), `common/strata_build.rs` | on a small git repository made by the test: equal, changed, gone; the message | a changed script stops the build before cmake | b |
+| **S13f Linux, cuda** | `linux/build_strata.rs`, `common/strata.rs`, `common/strata_steps.rs` | the command lines against those of the reference, written in the test; `ptx`; nvcc through sccache only when its version caches it | the comparison for cuda | a to e |
+| **S13g Linux, hip** | the same, `linux/package_strata.rs`, `common/licenses.rs` | the same for the six trees; RCCL, `.kpack` and the closure as plans; the static notice in both OSes' packages | the comparison for hip | f |
+| **S13h the end** | `xtask/strata/*_wrap.py` deleted, dead command builders in `common/strata.rs`, `docs/build-compiling.md`, `docs/build-packaging.md` | none names a script that went | the node's run | g |
+
+S13f and S13g each replace the old way in the commit that passes its comparison, not before: the records are the old way's memory, and two ways never live in the code together. The static notice does not wait for S13g on Windows: S10f8 must have it before an MSI is given to anyone.
 
 ### S11: strata-framework is archived (2026-12-23)
 

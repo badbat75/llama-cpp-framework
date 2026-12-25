@@ -724,6 +724,17 @@ given `CUDAFLAGS=-Xcompiler=/Zc:preprocessor`. Of these only `--version`, `--geo
 Designed 2026-12-25 (`ARCHITECTURE.md` (12), "S10f: our MSI"): one MSI, a checkbox per backend, every compilation Linux makes. The
 slices S10f1 to S10f12 and what each needs are in its table: 1, 2, 3, 6 and 7 at the same time, then 4, 5, 8, 9, then CI (11) and
 the real machine (12). S10f1, S10f3, S10f7 (the installer's source; never installed) and S10f10 are built (2026-12-25); a real Strata build on Linux must still show that S10f1 changed nothing there. CUDA is built and installed but cannot be run here (no NVIDIA card).
+Before the MSI is given to anybody (S10f8): the licence notices of Zstandard and stb, compiled into the programs, are missing from
+`stage_strata`.
+
+**S13, one build of Strata for both OSes** (user, 2026-12-25: what Windows builds without upstream's scripts, Linux builds without them
+too; designed in `ARCHITECTURE.md` (12), "S13", slices S13a to S13h). Windows gives cmake its own command lines; Linux still runs upstream's `build_hip_linux.sh`, `build_split_hip.sh` and
+`build_cuda_linux.sh` and packages through `package_engine.py`, `collect_libs.py` and `verify_pkg.py`. Wanted: the same steps from the same
+code in `xtask/src/common/`, the OS differences (compiler, linker, LTO, library closure, RUNPATH, RCCL) as data. It closes two gaps of
+Linux: `"ptx": true` missing from the cuda engine's `BUILD.json`, so that the Terminal warns wrongly on a card newer than its families,
+and no sccache around nvcc in the cuda build. After S10f4 and S10f5; done when a real build of both backends gives the same programs,
+families and package contents as today's method (both built in an Ubuntu container under WSL, which the user allows: user, 2026-12-25; no
+GPU is reachable there), and an instance on the Linux node serves a model.
 
 S11: done 2026-12-23, with the user's yes: the strata-framework repo is archived on GitHub, its open items carried to 13c, and this
 node's leftovers (`/etc/systemd/system/strata.service`, `/opt/strata-hip/`) removed.
