@@ -674,16 +674,15 @@ live traffic window is available. In this order, unless the user says otherwise:
    live traffic window and the logs were seen on the real machine in the web UI (user, 2026-12-25).
 4. **The defects of the review after the fact** (2026-12-25; the Windows code of steps 1 and 54 had gone in with no independent review).
    Each one test first, reviewed and rerun before its commit:
-   - the engine's MSI leaves no sign of an upgrade when every instance is stopped, so the gateway's switcher can start an engine
-     while its files are replaced (`installer/msi-stop-instances.ps1`);
    - a service that reports a failure is not restarted: the SCM's flag for failures that are not crashes is not set for the
      manager and the observer; an observer whose thread panics stays Running with no pipe (`windows/entry.rs`, `until_stopped`);
    - a clock set back between two starts of an instance loses the new run's speeds (`observer/engine_files.rs`, `Run::open`);
    - the record of the start at boot can go stale, or be lost whole when one service's query fails (`remember_boot`);
    - the gateway takes no stop while it waits for its address, and `pai gateway off` then leaves it automatic;
    - a `netsh` that fails is read as "no such rule", so an uninstall may leave one in silence (`manager/firewall.rs`);
-   - `installer/ci/gateway.ps1` leaves the gateway on every interface when its firewall check fails;
-   - without a test: the rules' removal at the uninstall, each rule's program, `unmap_fragment` of llama.cpp's patch 0010, the
+   - the changed scripts have not run yet in CI: `installer/ci/gateway.ps1` (its cleanup puts the bind back on localhost), the
+     check that the uninstall leaves no firewall rule, the tests of the instance scripts;
+   - without a test: the web's and the gateway's programs in their rules, `unmap_fragment` of llama.cpp's patch 0010, the
      gateway's failed start, the observer's read limits.
 
 - Done when: on the Windows machine the node page shows live figures and their history, the log screen shows the
@@ -701,7 +700,7 @@ S10f decided (user, 2026-12-25), after step 54: `xtask build strata` and `xtask 
 source as on Linux and not upstream's archives, with the libraries it needs inside the package, and from Strata's newest
 release at that moment, not the one pinned today (user, the same day). First the architect's
 design, then a trial build with ROCm for the real machine's R9700 cards; the backends and card families follow Linux's. With it
-the rule of Windows Firewall for Strata's instances (step 54 item 2 made the web's and llama.cpp's).
+the rule of Windows Firewall for Strata's instances (FW2, built 2026-12-25, one rule per backend; to be seen with a real instance).
 The trial build is done (2026-12-25, the real machine): Strata v0.2.44, `gfx1201` alone, with ROCm 10.2.0 of the dist layout and Visual
 Studio 18, by the flags of upstream's `terminal/tools/hip/build_windows.bat`: `strata`, `strata-device`, `strata-split-2` in 6.7 min,
 NemoChonk's `strata-nemochonk` (target `ncx`) in 1.7. NemoChonk's `Ultra` file then answered sensibly on one R9700 from the command

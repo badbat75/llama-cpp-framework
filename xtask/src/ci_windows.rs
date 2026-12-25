@@ -1792,6 +1792,82 @@ fn gw8g_the_gateway_script_checks_the_switch_across_repairs_and_an_upgrade() {
     }
 }
 
+/// FW1: a failed wait for the open port skips the reset of its own block, so the cleanup puts the
+/// bind back on localhost: before the key goes, or every interface has a gateway that asks for none,
+/// and while the gateway is still on.
+#[test]
+fn fw1_the_gateway_script_s_cleanup_puts_the_bind_back_on_localhost() {
+    let code = code_lines(&read(GATEWAY_SCRIPT)).join("\n");
+    let cleanup = &code[code.rfind("finally {").expect("a finally block")..];
+    let reset = cleanup
+        .find("'gateway-listen', '--bind', 'localhost', '--port', '23600'")
+        .expect("the cleanup leaves the gateway's bind as it is");
+    let key = cleanup.find("'key', 'delete'").expect("the key's deletion");
+    assert!(reset < key, "the bind is reset after the key is deleted");
+    let off = cleanup.find("'gateway', 'off'").expect("the switch-off");
+    assert!(reset < off, "the bind is reset after the switch-off");
+}
+
+/// The tests that run the MSI's stop and start scripts are Windows-only, so nothing but this
+/// workflow runs them on GitHub.
+#[test]
+fn the_workflow_runs_the_tests_of_the_instance_scripts() {
+    let text = workflow();
+    let mut lines = text.lines().map(str::trim);
+    lines
+        .find(|l| {
+            l.starts_with("cargo test -p xtask ")
+                && l.split_whitespace().any(|w| w == "_script_run_")
+        })
+        .unwrap_or_else(|| panic!("{WORKFLOW}: no `cargo test -p xtask` line runs _script_run_"));
+    let next = lines.next().unwrap_or_default();
+    assert!(
+        next.contains("$LASTEXITCODE") && next.contains("throw"),
+        "a red test does not fail the step: {next}"
+    );
+}
+
+/// The step that uninstalls both products, cut at the framework's `msiexec /x` and at the engine's.
+fn around_the_framework_uninstall(text: &str) -> (String, String) {
+    let step = steps(text)
+        .into_iter()
+        .find(|s| s[0].contains("Uninstall both"))
+        .expect("the uninstall step")
+        .join("\n");
+    let uninstalls = switches(&step, 0, "/x");
+    assert_eq!(uninstalls.len(), 2, "one msiexec /x for each product");
+    (
+        step[..uninstalls[0]].to_string(),
+        step[uninstalls[0]..uninstalls[1]].to_string(),
+    )
+}
+
+/// FW1: the framework's uninstall leaves none of its firewall rules.
+#[test]
+fn fw1_the_workflow_fails_on_a_firewall_rule_the_framework_uninstall_left() {
+    let (_, after_it) = around_the_framework_uninstall(&workflow());
+    let look = after_it
+        .find("Get-NetFirewallRule -DisplayName 'Private AI*'")
+        .expect("nothing looks for the rules after the framework's uninstall");
+    assert!(
+        after_it[look..]
+            .lines()
+            .any(|l| l.contains("throw") && l.contains("firewall")),
+        "a rule left does not fail the step"
+    );
+}
+
+/// FW1: every bind is back on localhost by then, so no rule is open: one is made under a name of
+/// the framework's, or the check after the uninstall would pass with nothing removed.
+#[test]
+fn fw1_the_workflow_has_a_firewall_rule_to_remove_at_the_framework_uninstall() {
+    let (before, _) = around_the_framework_uninstall(&workflow());
+    assert!(
+        before.contains("New-NetFirewallRule -DisplayName 'Private AI "),
+        "no rule of the framework stands before its uninstall"
+    );
+}
+
 const MODELS_SCRIPT: &str = "installer/ci/models_folder.ps1";
 
 /// NS6w-2: the installed products save the models folder, on the Python of the Terminal the

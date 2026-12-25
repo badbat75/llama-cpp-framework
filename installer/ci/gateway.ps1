@@ -124,6 +124,12 @@ try {
     Wait-For 'no key' '401' { Get-Answer }
   }
 } finally {
+  # Again: a failed wait for the open port skipped the reset above. First, so that the gateway is
+  # never open beyond this machine without a key. Expect catches a failure: the next step runs.
+  Expect 'its bind is back on localhost' {
+    $null = Invoke-Pai 'node', 'set', 'gateway-listen', '--bind', 'localhost', '--port', '23600'
+    Wait-For 'the closed port' '' { Get-RulePorts }
+  }
   if ($id) { Expect 'the key is deleted' { Invoke-Pai 'key', 'delete', $id } }
   Expect 'pai gateway off' {
     $null = Invoke-Pai 'gateway', 'off'

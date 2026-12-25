@@ -106,15 +106,22 @@ jobs:
           cargo test -p pai-manager --lib -- remove_by_handle cm3b_10 ns6w1 ns6w2 --skip ns6w1_a_real_service_token_holds_the_five_sids
           if ($LASTEXITCODE -ne 0) { throw "cargo test failed ($LASTEXITCODE)" }
 
-      - name: Strata's paths, render, backend marker, services, folders and launch (S10b, S10c, S10d)
+      - name: Strata's paths, render, backend marker, services, folders and launch (S10b, S10c, S10d), and the firewall's rules (FW1, FW2)
         timeout-minutes: 30
         run: |
           $ErrorActionPreference = 'Stop'
           cargo test -p pai-core --lib -- s10b s10c s10d gw8d
           if ($LASTEXITCODE -ne 0) { throw "cargo test failed ($LASTEXITCODE)" }
-          cargo test -p pai-manager --lib -- s10b s10c s10d
+          cargo test -p pai-manager --lib -- s10b s10c s10d fw1 fw2
           if ($LASTEXITCODE -ne 0) { throw "cargo test failed ($LASTEXITCODE)" }
           cargo test -p pai-bff --lib -- s10d
+          if ($LASTEXITCODE -ne 0) { throw "cargo test failed ($LASTEXITCODE)" }
+
+      - name: The scripts that stop and start the instances, on fake services
+        timeout-minutes: 30
+        run: |
+          $ErrorActionPreference = 'Stop'
+          cargo test -p xtask -- _script_run_
           if ($LASTEXITCODE -ne 0) { throw "cargo test failed ($LASTEXITCODE)" }
 
       - name: Free disk space after the build
@@ -726,8 +733,14 @@ jobs:
           # uninstalls with its content.
           $bffIni = "$env:ProgramData\private-ai\config\bff.ini"
           $bffBefore = Get-Content -LiteralPath $bffIni -Raw
+          # Every bind is on localhost by now, so the manager has no rule open:
+          # one under a name of its own (RULES, crates/manager/src/manager/firewall.rs)
+          # gives the framework's uninstall something to remove.
+          New-NetFirewallRule -DisplayName 'Private AI Strata instances (HIP)' -Direction Inbound -Action Allow -Protocol TCP -LocalPort 23699 | Out-Null
           $p = Start-Process msiexec.exe -Wait -PassThru -ArgumentList "/x `"$fw`" /qn /norestart /l*v `"$PWD\build\windows\ci-uninstall-framework.log`""
           if ($p.ExitCode -ne 0) { throw "the uninstall of the framework exited $($p.ExitCode)" }
+          $rules = @(Get-NetFirewallRule -DisplayName 'Private AI*' -ErrorAction Ignore)
+          if ($rules.Count) { throw "the framework uninstall left firewall rules: $($rules.DisplayName -join ', ')" }
           # The framework's uninstall removes what it installed, before the engine's runs.
           foreach ($svc in 'private-ai-manager', 'private-ai-bff', 'private-ai-observer') {
             if (Get-Service $svc -ErrorAction SilentlyContinue) { throw "the framework uninstall left the service $svc" }

@@ -10,9 +10,12 @@
 #
 # Deferred, as LocalSystem (stopping a service takes it). Only the services
 # named llama.cpp_*; the framework's own services are its MSI's. The record
-# is written only when an instance runs, so a record an earlier run left (an
-# install that failed after it) is not lost. Never fails the installation:
-# every error is swallowed, and the exit code is 0.
+# is left, and fresh, whether or not an instance runs: by its time the manager
+# knows that llama.cpp's files are being replaced and starts no engine
+# (engine_sync.rs, upgrading). With none running, the names an earlier run
+# left (an install that failed after it) are kept and only the file's time
+# changes; with no such file, an empty one is made. Never fails the
+# installation: every error is swallowed, and the exit code is 0.
 
 $ErrorActionPreference = 'SilentlyContinue'
 $ProgressPreference = 'SilentlyContinue'   # no CLIXML progress records in the MSI log
@@ -22,6 +25,10 @@ try {
         Where-Object { $_.Status -eq 'Running' })
     if ($running.Count -gt 0) {
         Set-Content -Path $record -Value @($running | ForEach-Object { $_.Name }) -Encoding ASCII
+    } elseif (Test-Path -LiteralPath $record) {
+        (Get-Item -LiteralPath $record -Force).LastWriteTime = Get-Date
+    } else {
+        New-Item -Path $record -ItemType File | Out-Null
     }
     foreach ($s in $running) {
         try { Stop-Service -Name $s.Name -Force -ErrorAction SilentlyContinue } catch { }

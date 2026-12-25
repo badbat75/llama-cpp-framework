@@ -1796,6 +1796,9 @@ mod engine_lifecycle;
 mod features;
 #[path = "msi_tests/gateway.rs"]
 mod gateway;
+#[cfg(windows)]
+#[path = "msi_tests/instance_scripts.rs"]
+mod instance_scripts;
 #[path = "msi_tests/minimal.rs"]
 mod minimal;
 #[path = "msi_tests/observer.rs"]
