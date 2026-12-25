@@ -76,6 +76,15 @@ fn ow3_an_observer_that_never_answers_is_unavailable_within_the_bound() {
     assert!(asked.elapsed() < LONG / 2, "{:?}", asked.elapsed());
 }
 
+/// GW8e: each service's pipe is taken from that service's account alone.
+#[test]
+fn gw8e_each_pipe_has_its_own_service_as_owner() {
+    use pai_core::client::timed_pipe::OBSERVER_SID;
+    use pai_core::gateway_cfg::SERVICE_SID;
+    assert_eq!(owner_of(crate::GATEWAY_SOCKET), SERVICE_SID);
+    assert_eq!(owner_of(crate::OBSERVER_SOCKET), OBSERVER_SID);
+}
+
 /// Any local user may make a pipe of a free name: it is not the observer's.
 #[test]
 fn ow3_a_pipe_of_another_account_is_asked_nothing() {

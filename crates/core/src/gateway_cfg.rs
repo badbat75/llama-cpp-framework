@@ -22,8 +22,16 @@ pub const DEFAULT_LISTEN: SocketAddr = SocketAddr::V4(std::net::SocketAddrV4::ne
 /// The gateway's service name: the one an address it holds is refused under.
 pub const SERVICE_NAME: &str = "private-ai-gateway";
 
+/// The service SID of `NT SERVICE\private-ai-gateway`, its account on Windows
+/// (`sc showsid private-ai-gateway`).
+pub const SERVICE_SID: &str = "S-1-5-80-2204959170-1039471563-1536988270-1261409399-75162194";
+
 /// The gateway's admin socket, the unit's `RuntimeDirectory` (the bff reads it).
+/// On Windows it is the gateway's named pipe.
+#[cfg(not(windows))]
 pub const ADMIN_SOCKET: &str = "/run/private-ai-gateway/admin.sock";
+#[cfg(windows)]
+pub const ADMIN_SOCKET: &str = r"\\.\pipe\private-ai-gateway";
 
 /// The name prefix of a Strata backend's row, `strata-<id>`: the manager names
 /// the row with it and the gateway's probe reads a Strata answer by it.

@@ -20,6 +20,10 @@ use std::path::Path;
 /// manager names it by when an address it holds is refused.
 pub const SERVICE_NAME: &str = "private-ai-bff";
 
+/// The service SID of `NT SERVICE\private-ai-bff`, its account on Windows
+/// (`sc showsid private-ai-bff`).
+pub const SERVICE_SID: &str = "S-1-5-80-4088784262-1422927641-1363593751-33154763-2531830098";
+
 /// The address the service listens at when the file says nothing: the loopback
 /// port it was given. It stays 8590, not the new range's 23601: an install made
 /// before the range has no `bff.ini` (or none with a `Listen`), so a change

@@ -233,11 +233,7 @@ impl Listener {
 
 /// A new instance of the pipe.
 fn instance(name: &[u16], descriptor: &Descriptor, first: u32) -> io::Result<File> {
-    let attributes = SECURITY_ATTRIBUTES {
-        nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
-        lpSecurityDescriptor: descriptor.0,
-        bInheritHandle: 0,
-    };
+    let attributes = descriptor.attributes();
     // SAFETY: a NUL-terminated name, attributes valid for the call. The mode's
     // other bits are 0: a byte stream.
     let h = unsafe {
@@ -260,13 +256,25 @@ fn instance(name: &[u16], descriptor: &Descriptor, first: u32) -> io::Result<Fil
 }
 
 /// A security descriptor from SDDL, freed when dropped.
-struct Descriptor(PSECURITY_DESCRIPTOR);
+pub struct Descriptor(PSECURITY_DESCRIPTOR);
 
 // SAFETY: an allocation only read after it is made; its drop frees it once.
 unsafe impl Send for Descriptor {}
+// SAFETY: as above, shared or not.
+unsafe impl Sync for Descriptor {}
 
 impl Descriptor {
-    fn from_sddl(sddl: &str) -> io::Result<Descriptor> {
+    /// The attributes of a call that makes an object under this descriptor,
+    /// its handle not inherited; for no longer than the descriptor lives.
+    pub fn attributes(&self) -> SECURITY_ATTRIBUTES {
+        SECURITY_ATTRIBUTES {
+            nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
+            lpSecurityDescriptor: self.0,
+            bInheritHandle: 0,
+        }
+    }
+
+    pub fn from_sddl(sddl: &str) -> io::Result<Descriptor> {
         let mut descriptor: PSECURITY_DESCRIPTOR = null_mut();
         // SAFETY: a NUL-terminated string; the size is not wanted.
         let made = unsafe {

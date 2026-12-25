@@ -105,7 +105,6 @@ const BAD_CURSOR: &str = "log-bad-cursor";
 /// path"): a stream past either is 429.
 const SESSION_STREAMS: usize = 4;
 const BFF_STREAMS: usize = 12;
-#[cfg(unix)]
 const BFF_TRAFFIC_STREAMS: usize = 8;
 
 /// The frames one stream's queue holds between the reader and the SSE writer:
@@ -173,7 +172,6 @@ struct ObserverLink {
 #[derive(Clone, Copy)]
 pub(crate) enum Kind {
     Log,
-    #[cfg(unix)]
     Traffic,
 }
 
@@ -203,7 +201,6 @@ impl StreamSlots {
     pub(crate) fn take(slots: &Arc<Self>, session: &str, kind: Kind) -> Option<StreamPermit> {
         let cap = match kind {
             Kind::Log => BFF_STREAMS,
-            #[cfg(unix)]
             Kind::Traffic => BFF_TRAFFIC_STREAMS,
         };
         let mut state = slots.state.lock().unwrap_or_else(|e| e.into_inner());

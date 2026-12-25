@@ -241,7 +241,8 @@ pub struct Net {
     pub ticks: tokio::sync::mpsc::UnboundedReceiver<()>,
     /// Where the admin socket is bound; `None` serves none (GS111g2 review).
     pub admin_path: Option<PathBuf>,
-    /// The bff's uid, asked at each connection to the admin socket.
+    /// The bff's uid, asked at each connection to the admin socket; on Windows the
+    /// pipe's descriptor says who may connect, and this is not asked.
     pub bff_uid: Arc<dyn Fn() -> Option<u32> + Send + Sync>,
 }
 
@@ -262,10 +263,7 @@ pub fn machine_net() -> Net {
     Net {
         interfaces: Box::new(pai_core::bind::machine_interfaces),
         ticks: rx,
-        #[cfg(unix)]
         admin_path: Some(PathBuf::from(crate::admin::SOCKET_PATH)),
-        #[cfg(not(unix))]
-        admin_path: None,
         #[cfg(unix)]
         bff_uid: Arc::new(crate::admin::bff_uid),
         #[cfg(not(unix))]
@@ -421,18 +419,19 @@ async fn serve_reading(
     // The admin socket of the web UI's synopsis: a socket that cannot be
     // opened is a line, and the listeners go on.
     #[cfg(unix)]
+    let admits = net.bff_uid.clone();
+    #[cfg(windows)]
+    let admits = &crate::admin::pipe_sddl();
     let _admin = match net.admin_path.clone() {
-        Some(path) => {
-            match crate::admin::serve(path, gateway.shared.clone(), net.bff_uid.clone()).await {
-                Ok(task) => Some(crate::admin::AbortOnDrop(task)),
-                Err(_) => {
-                    log.line(&log::config_error(&pai_core::strings::t(
-                        "gateway-admin-socket",
-                    )));
-                    None
-                }
+        Some(path) => match crate::admin::serve(path, gateway.shared.clone(), admits).await {
+            Ok(task) => Some(crate::admin::AbortOnDrop(task)),
+            Err(_) => {
+                log.line(&log::config_error(&pai_core::strings::t(
+                    "gateway-admin-socket",
+                )));
+                None
             }
-        }
+        },
         None => None,
     };
     // The refusal of an address the gateway could not open: the exit code and

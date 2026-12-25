@@ -69,7 +69,10 @@ fn ask_in(test: &str, logs: &Path, request: &Value, most: usize) -> Vec<Value> {
         frames.push(serde_json::from_slice(&body).expect("json"));
     }
     drop(client);
-    server.join().unwrap();
+    // A follow sees its client gone at its next heartbeat: not waited for.
+    if over(&frames) {
+        server.join().unwrap();
+    }
     frames
 }
 
@@ -186,8 +189,24 @@ fn ow6a_the_last_frame_of_a_read_carries_the_cursor() {
     assert_eq!(shown_frames(&shown)[0]["cursor"], "7_9");
 }
 
-/// The files are the observer's to name: a log it does not serve, or an id
-/// that is no id, names none.
+/// GW8f: the gateway's lines, each a JSON object with its moment, are shown
+/// whole, the file it moved aside before its current one.
+#[test]
+fn gw8f_the_gateway_s_lines_are_shown_whole() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("private-ai-gateway.log");
+    let line = |ms: u32| {
+        format!(r#"{{"time":"2026-12-25T10:00:00Z","event":"request","ms":{ms},"outcome":"done"}}"#)
+    };
+    std::fs::write(previous_log(&file), line(1) + "\n").unwrap();
+    std::fs::write(&file, line(2) + "\n").unwrap();
+    let logs = FileLogs(move |_: &Log| Ok(file.clone()), None);
+    let tail = logs.read_tail(&Log::Gateway, 10).unwrap();
+    let shown: Vec<_> = tail.lines.into_iter().map(|(text, _)| text).collect();
+    assert_eq!(shown, [line(1), line(2)]);
+}
+
+/// The files are the observer's to name: an id that is no id names none.
 #[test]
 fn ow6a_the_logs_paths() {
     let _no_config = pai_core::paths::no_machine_config();
@@ -195,7 +214,8 @@ fn ow6a_the_logs_paths() {
     assert!(manager.ends_with(r"logs\private-ai-manager.log"));
     let web = log_path(&Log::Web).unwrap();
     assert!(web.ends_with(r"web\private-ai-bff.log"));
-    assert_eq!(log_path(&Log::Gateway), Err(ObserverError::LogUnknown));
+    let gateway = log_path(&Log::Gateway).unwrap();
+    assert!(gateway.ends_with(r"gateway\private-ai-gateway.log"));
     let bad = log_path(&Log::Instance(r"..\x".into()));
     assert_eq!(bad, Err(ObserverError::BadRequest));
 }

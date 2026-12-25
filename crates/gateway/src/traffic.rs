@@ -183,13 +183,11 @@ impl Traffic {
         self.changed.send_replace(());
     }
 
-    #[cfg(unix)]
     pub fn subscribe(&self) -> tokio::sync::watch::Receiver<()> {
         self.changed.subscribe()
     }
 
     /// The whole snapshot.
-    #[cfg(unix)]
     pub fn frame(&self) -> serde_json::Value {
         use serde_json::json;
         self.built.fetch_add(1, std::sync::atomic::Ordering::SeqCst);

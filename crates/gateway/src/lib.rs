@@ -2,7 +2,6 @@
 //! the source's answer and the last good one, the key check, the probes of the
 //! backends and `GET /v1/models`.
 
-#[cfg(unix)]
 mod admin;
 #[cfg(all(unix, test))]
 #[path = "admin_tests.rs"]
@@ -38,7 +37,7 @@ mod speed;
 mod speed_tests; // LT1b
 mod state;
 mod sync;
-#[cfg(all(unix, test))]
+#[cfg(test)]
 #[path = "synopsis_tests.rs"]
 mod synopsis_tests; // GS111g1
 mod traffic;
@@ -581,7 +580,6 @@ impl Shared {
     /// routing synopsis for the web UI"), built under one table lock from the
     /// last pull and the last probes; `Err("not-ready")` before the source's
     /// first answer.
-    #[cfg(unix)]
     pub(crate) fn synopsis(&self) -> Result<serde_json::Value, &'static str> {
         use serde_json::json;
         let table = self.lock();

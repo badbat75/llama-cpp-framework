@@ -160,12 +160,12 @@ pub const BFF_INI_SDDL: &str =
     "D:PAI(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x1200a9;;;BU)(A;;0x1200a9;;;S-1-5-80-0)";
 
 /// The service SID of `NT SERVICE\private-ai-bff`, the one [`PIPE_SDDL`]'s
-/// last ACE names: the only caller `Authenticate` answers.
-const BFF_SID: &str = "S-1-5-80-4088784262-1422927641-1363593751-33154763-2531830098";
+/// service ACEs name first: the only caller `Authenticate` answers.
+const BFF_SID: &str = pai_core::bff_cfg::SERVICE_SID;
 
 /// The service SID of `NT SERVICE\private-ai-gateway` (GW2b2): the only caller
-/// `GatewayConfig` answers. `sc showsid private-ai-gateway` gives it.
-const GATEWAY_SID: &str = "S-1-5-80-2204959170-1039471563-1536988270-1261409399-75162194";
+/// `GatewayConfig` answers.
+const GATEWAY_SID: &str = pai_core::gateway_cfg::SERVICE_SID;
 
 /// `CreateNamedPipeW`'s pipe mode: a byte stream, blocking, remote clients
 /// rejected.

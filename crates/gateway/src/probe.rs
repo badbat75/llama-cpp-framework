@@ -55,7 +55,6 @@ pub enum Class {
 
 impl Class {
     /// The word the synopsis names the class by.
-    #[cfg(unix)]
     pub(crate) fn word(self) -> &'static str {
         match self {
             Class::Unknown => "unknown",

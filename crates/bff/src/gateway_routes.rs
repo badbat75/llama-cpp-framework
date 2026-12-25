@@ -7,8 +7,7 @@
 //! another shape; then the manager's `instances()` as the bff's own account,
 //! failing as `GET /api/instances` does. The answer is
 //! `{paths: [{path, endpoints, models: [{name, available, instances}]}]}`.
-//! Where no gateway ships (Windows) the route answers 422
-//! `gateway-not-installed` behind the session gate.
+//! On Windows the admin socket is the gateway's named pipe (GW8e).
 //!
 //! `GET /api/gateway/traffic` is the gateway's live traffic as SSE
 //! (`ARCHITECTURE.md`, "The live traffic of each path"): the admin socket is
@@ -17,7 +16,7 @@
 //! peeked session that ends the stream when it is gone, as the stop does; the
 //! manager is never asked. Before the stream: 429 `gateway-traffic-full`, 503
 //! `gateway-unreachable`, 422 `gateway-traffic-unsupported` (an older
-//! gateway), 502 `client-other`; on Windows 422 `gateway-not-installed`.
+//! gateway), 502 `client-other`.
 
 use crate::logs::StreamSlots;
 use crate::session::Sessions;
@@ -54,26 +53,6 @@ pub(crate) fn routes(
         .merge(speeds)
 }
 
-#[cfg(not(unix))]
-async fn read(
-    _connect: Connect,
-    _timeout: Duration,
-    sessions: Arc<Sessions>,
-    _gateway: PathBuf,
-    headers: axum::http::HeaderMap,
-) -> axum::response::Response {
-    use axum::http::StatusCode;
-    if sessions.peeked(&headers).is_none() {
-        return crate::session::error(StatusCode::UNAUTHORIZED, "session-required", &[]);
-    }
-    crate::session::error(
-        StatusCode::UNPROCESSABLE_ENTITY,
-        "gateway-not-installed",
-        &[],
-    )
-}
-
-#[cfg(unix)]
 async fn read(
     connect: Connect,
     timeout: Duration,
@@ -89,13 +68,13 @@ async fn read(
         return error(StatusCode::UNAUTHORIZED, "session-required", &[]);
     }
     let deadline = tokio::time::Instant::now() + timeout;
-    let asked = tokio::task::spawn_blocking(move || unix::ask_gateway(&gateway, timeout));
-    let synopsis = match tokio::time::timeout_at(deadline, asked).await {
-        Ok(Ok(Ok(synopsis))) => synopsis,
-        Ok(Ok(Err(unix::Failure::Unreachable))) | Err(_) => {
+    let asked = tokio::task::spawn_blocking(move || synopsis::ask_gateway(&gateway, timeout));
+    let answer = match tokio::time::timeout_at(deadline, asked).await {
+        Ok(Ok(Ok(answer))) => answer,
+        Ok(Ok(Err(synopsis::Failure::Unreachable))) | Err(_) => {
             return error(StatusCode::SERVICE_UNAVAILABLE, "gateway-unreachable", &[]);
         }
-        Ok(Ok(Err(unix::Failure::Other))) | Ok(Err(_)) => {
+        Ok(Ok(Err(synopsis::Failure::Other))) | Ok(Err(_)) => {
             return error(StatusCode::BAD_GATEWAY, "client-other", &[]);
         }
     };
@@ -112,11 +91,10 @@ async fn read(
             return error(StatusCode::BAD_GATEWAY, "client-other", &[]);
         }
     };
-    axum::Json(unix::join(&synopsis, &rows)).into_response()
+    axum::Json(synopsis::join(&answer, &rows)).into_response()
 }
 
-#[cfg(unix)]
-mod unix {
+mod synopsis {
     use crate::observer::{converse, ObserverError};
     use pai_core::client::InstanceInfo;
     use pai_core::engine::Engine;
@@ -322,33 +300,6 @@ mod unix {
     }
 }
 
-#[cfg(not(unix))]
-mod traffic {
-    use crate::logs::StreamSlots;
-    use crate::session::{error, Sessions};
-    use axum::http::{HeaderMap, StatusCode};
-    use std::path::PathBuf;
-    use std::sync::Arc;
-
-    pub(super) fn route(
-        sessions: Arc<Sessions>,
-        _gateway: PathBuf,
-        _slots: Arc<StreamSlots>,
-    ) -> axum::routing::MethodRouter {
-        axum::routing::get(move |headers: HeaderMap| async move {
-            if sessions.peeked(&headers).is_none() {
-                return error(StatusCode::UNAUTHORIZED, "session-required", &[]);
-            }
-            error(
-                StatusCode::UNPROCESSABLE_ENTITY,
-                "gateway-not-installed",
-                &[],
-            )
-        })
-    }
-}
-
-#[cfg(unix)]
 mod traffic {
     use crate::logs::{read_frames, Broken, Kind, StreamPermit, StreamSlots};
     use crate::serve::Stopping;

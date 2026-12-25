@@ -1,31 +1,31 @@
 //! The admin socket (ARCHITECTURE.md, "The routing synopsis for the web UI"): one
 //! request frame `{"read":"routes"}`, one answer frame, over the manager pipe's
-//! framing. Only the bff's uid is served (`SO_PEERCRED`, never root), at most
+//! framing. Only the bff's uid is served (`SO_PEERCRED`, never root; on Windows a
+//! named pipe's descriptor admits it, `admin_windows.rs`), at most
 //! four connections at once. `{"read":"traffic"}` is answered by a stream of
 //! frames instead ("The live traffic of each path"), which has places of its own.
 
-use std::os::unix::fs::PermissionsExt;
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::{json, Value};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::{UnixListener, UnixStream};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio::task::JoinSet;
 use tokio::time::Instant;
 
 use crate::Shared;
 
-/// Where the running service listens: the unit's `RuntimeDirectory`.
+#[cfg(unix)]
+pub(crate) use unix::*;
+#[cfg(windows)]
+#[path = "admin_windows.rs"]
+mod windows;
+#[cfg(windows)]
+pub(crate) use windows::{pipe_sddl, serve};
+
+/// Where the running service listens: the unit's `RuntimeDirectory`, or the pipe.
 pub(crate) const SOCKET_PATH: &str = pai_core::gateway_cfg::ADMIN_SOCKET;
-
-/// The lookup of the bff's uid, asked at each accepted connection.
-pub(crate) type BffUid = Arc<dyn Fn() -> Option<u32> + Send + Sync>;
-
-/// The account whose uid is served.
-const BFF_ACCOUNT: &str = "private-ai-bff";
 
 /// The longest request frame, and how long it may take to arrive.
 const MAX_REQUEST: usize = 1024;
@@ -55,67 +55,106 @@ const FRAME_GAP: Duration = Duration::from_millis(250);
 const HEARTBEAT: Duration = Duration::from_secs(15);
 const WRITE_BOUND: Duration = Duration::from_secs(10);
 
-/// The uid of the bff's account, `None` when there is none (nobody is served).
-pub(crate) fn bff_uid() -> Option<u32> {
-    nix::unistd::User::from_name(BFF_ACCOUNT)
-        .ok()
-        .flatten()
-        .map(|user| user.uid.as_raw())
-}
+#[cfg(unix)]
+mod unix {
+    use super::{Connections, ACCEPT_RETRY};
+    use crate::Shared;
+    use std::os::unix::fs::PermissionsExt;
+    use std::path::PathBuf;
+    use std::sync::Arc;
+    use tokio::net::UnixListener;
 
-/// Whether a peer with `peer_uid` is served: it is the bff's uid and not root;
-/// an unknown bff refuses everyone.
-pub(crate) fn admits(peer_uid: u32, bff_uid: Option<u32>) -> bool {
-    peer_uid != 0 && bff_uid == Some(peer_uid)
-}
+    /// The lookup of the bff's uid, asked at each accepted connection.
+    pub(crate) type BffUid = Arc<dyn Fn() -> Option<u32> + Send + Sync>;
 
-/// Binds `path` (replacing a stale file, mode 0666) and serves it on a task;
-/// the socket exists when this returns.
-pub(crate) async fn serve(
-    path: PathBuf,
-    shared: Arc<Shared>,
-    lookup: BffUid,
-) -> std::io::Result<tokio::task::JoinHandle<()>> {
-    match std::fs::remove_file(&path) {
-        Ok(()) => {}
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-        Err(e) => return Err(e),
+    /// The account whose uid is served.
+    const BFF_ACCOUNT: &str = "private-ai-bff";
+
+    /// The uid of the bff's account, `None` when there is none (nobody is served).
+    pub(crate) fn bff_uid() -> Option<u32> {
+        nix::unistd::User::from_name(BFF_ACCOUNT)
+            .ok()
+            .flatten()
+            .map(|user| user.uid.as_raw())
     }
-    let listener = UnixListener::bind(&path)?;
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o666))?;
-    let places = Arc::new(tokio::sync::Semaphore::new(MAX_CONNECTIONS));
-    let watchers = Arc::new(tokio::sync::Semaphore::new(MAX_WATCHERS));
-    Ok(tokio::spawn(async move {
-        // The connections belong to this task: they end with it.
-        let mut connections = JoinSet::new();
-        loop {
-            let Ok((stream, _)) = listener.accept().await else {
-                // An accept that fails (descriptors used up) must not spin.
-                tokio::time::sleep(ACCEPT_RETRY).await;
-                continue;
-            };
-            while connections.try_join_next().is_some() {}
-            // Root and a failed credential read are refused before any account lookup.
-            let admitted = stream
-                .peer_cred()
-                .is_ok_and(|cred| cred.uid() != 0 && admits(cred.uid(), lookup()));
-            let Ok(place) = places.clone().try_acquire_owned() else {
-                continue;
-            };
-            if !admitted {
-                continue;
-            }
-            let shared = shared.clone();
-            let watchers = watchers.clone();
-            connections.spawn(serve_one(stream, shared, place, watchers));
+
+    /// Whether a peer with `peer_uid` is served: it is the bff's uid and not root;
+    /// an unknown bff refuses everyone.
+    pub(crate) fn admits(peer_uid: u32, bff_uid: Option<u32>) -> bool {
+        peer_uid != 0 && bff_uid == Some(peer_uid)
+    }
+
+    /// Binds `path` (replacing a stale file, mode 0666) and serves it on a task;
+    /// the socket exists when this returns.
+    pub(crate) async fn serve(
+        path: PathBuf,
+        shared: Arc<Shared>,
+        lookup: BffUid,
+    ) -> std::io::Result<tokio::task::JoinHandle<()>> {
+        match std::fs::remove_file(&path) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e),
         }
-    }))
+        let listener = UnixListener::bind(&path)?;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o666))?;
+        Ok(tokio::spawn(async move {
+            let mut connections = Connections::new(shared);
+            loop {
+                let Ok((stream, _)) = listener.accept().await else {
+                    // An accept that fails (descriptors used up) must not spin.
+                    tokio::time::sleep(ACCEPT_RETRY).await;
+                    continue;
+                };
+                // Root and a failed credential read are refused before any account lookup.
+                let admitted = stream
+                    .peer_cred()
+                    .is_ok_and(|cred| cred.uid() != 0 && admits(cred.uid(), lookup()));
+                connections.take(stream, admitted);
+            }
+        }))
+    }
+}
+
+/// The connections being served: they belong to the accept task and end with it.
+struct Connections {
+    shared: Arc<Shared>,
+    places: Arc<Semaphore>,
+    watchers: Arc<Semaphore>,
+    tasks: JoinSet<()>,
+}
+
+impl Connections {
+    fn new(shared: Arc<Shared>) -> Connections {
+        Connections {
+            shared,
+            places: Arc::new(Semaphore::new(MAX_CONNECTIONS)),
+            watchers: Arc::new(Semaphore::new(MAX_WATCHERS)),
+            tasks: JoinSet::new(),
+        }
+    }
+
+    /// Serves `stream` when its peer is `admitted` and there is a place; else
+    /// drops it, which closes it.
+    fn take<S>(&mut self, stream: S, admitted: bool)
+    where
+        S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+    {
+        while self.tasks.try_join_next().is_some() {}
+        let Ok(place) = self.places.clone().try_acquire_owned() else {
+            return;
+        };
+        if admitted {
+            let (shared, watchers) = (self.shared.clone(), self.watchers.clone());
+            self.tasks.spawn(serve_one(stream, shared, place, watchers));
+        }
+    }
 }
 
 /// Reads the one request of a connection and answers it. A traffic stream gives
 /// its connection's place back and takes a watcher's.
-async fn serve_one(
-    mut stream: UnixStream,
+async fn serve_one<S: AsyncRead + AsyncWrite + Unpin>(
+    mut stream: S,
     shared: Arc<Shared>,
     place: OwnedSemaphorePermit,
     watchers: Arc<Semaphore>,
@@ -146,7 +185,7 @@ async fn serve_one(
 }
 
 /// The request's frame; `None` when it is longer than the bound.
-async fn read(stream: &mut UnixStream) -> std::io::Result<Option<Value>> {
+async fn read(stream: &mut (impl AsyncRead + Unpin)) -> std::io::Result<Option<Value>> {
     let mut len = [0u8; 4];
     stream.read_exact(&mut len).await?;
     let len = u32::from_le_bytes(len) as usize;
@@ -159,10 +198,17 @@ async fn read(stream: &mut UnixStream) -> std::io::Result<Option<Value>> {
 }
 
 /// Writes the one answer frame.
-async fn answer(mut stream: UnixStream, mut reply: Value) -> std::io::Result<()> {
+async fn answer(
+    mut stream: impl AsyncRead + AsyncWrite + Unpin,
+    mut reply: Value,
+) -> std::io::Result<()> {
     reply["done"] = json!(true);
     stream.write_all(&framed(&reply)?).await?;
-    stream.shutdown().await
+    stream.shutdown().await?;
+    // A pipe closed first would take with it what the peer has not read yet.
+    #[cfg(windows)]
+    let _ = stream.read(&mut [0u8]).await;
+    Ok(())
 }
 
 fn framed(value: &Value) -> std::io::Result<Vec<u8>> {
@@ -174,8 +220,8 @@ fn framed(value: &Value) -> std::io::Result<Vec<u8>> {
 /// The traffic stream: a whole snapshot at once, then one at each change, never
 /// sooner than the gap after the last, and a heartbeat when quiet. It ends when
 /// the peer closes or a write fails or takes too long.
-async fn watch(stream: UnixStream, shared: &Shared) {
-    let (mut from, mut to) = stream.into_split();
+async fn watch(stream: impl AsyncRead + AsyncWrite, shared: &Shared) {
+    let (mut from, mut to) = tokio::io::split(stream);
     let mut changes = shared.traffic.subscribe();
     let mut next = shared.traffic.frame();
     let mut byte = [0u8];

@@ -24,7 +24,6 @@ use crate::{auth, metrics, relay, Shared, Waiter};
 pub(crate) const MODELS_ROUTE: &str = "/v1/models";
 
 /// The path the gateway offers: the prefix of the routes below.
-#[cfg(unix)]
 pub(crate) const API_PATH: &str = "/v1";
 
 /// The metrics route (ARCHITECTURE.md, "Metrics"): `GET` only, behind the key

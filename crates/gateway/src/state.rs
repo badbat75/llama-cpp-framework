@@ -21,7 +21,6 @@ pub enum BackendState {
 
 impl BackendState {
     /// The word the source names the state by.
-    #[cfg(unix)]
     pub(crate) fn word(self) -> &'static str {
         match self {
             BackendState::Running => "running",
@@ -69,8 +68,6 @@ pub struct Model {
     pub config: Option<String>,
     pub tags: Vec<String>,
     /// What the model is used for, as the source says it.
-    // Read by the synopsis alone, which is not on Windows yet (GW8e).
-    #[cfg_attr(not(unix), allow(dead_code))]
     pub usage: Option<String>,
 }
 

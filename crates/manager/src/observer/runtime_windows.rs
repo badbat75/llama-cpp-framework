@@ -128,8 +128,7 @@ impl FollowSource for FileFollow {
     }
 }
 
-/// Where a log's file is: named here, never by the client. The gateway writes
-/// none yet (GW8).
+/// Where a log's file is: named here, never by the client.
 pub(super) fn log_path(log: &Log) -> Result<PathBuf, ObserverError> {
     match log {
         Log::Instance(id) => {
@@ -141,7 +140,7 @@ pub(super) fn log_path(log: &Log) -> Result<PathBuf, ObserverError> {
         }
         Log::Manager => Ok(manager_log_path()),
         Log::Web => Ok(pai_core::paths::web_log()),
-        Log::Gateway => Err(ObserverError::LogUnknown),
+        Log::Gateway => Ok(pai_core::paths::gateway_log()),
     }
 }
 

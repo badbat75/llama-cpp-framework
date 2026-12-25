@@ -83,11 +83,22 @@ pub(crate) fn open(path: &Path, _bound: Duration) -> io::Result<Stream> {
     Stream::connect(path)
 }
 
-/// A pipe another account made in the observer's name is asked nothing.
+/// A pipe another account made in the service's name is asked nothing.
 #[cfg(windows)]
 pub(crate) fn open(path: &Path, bound: Duration) -> io::Result<Stream> {
     let name = path.to_str().ok_or(ErrorKind::InvalidInput)?;
-    Stream::connect(name, pai_core::client::timed_pipe::OBSERVER_SID, bound)
+    Stream::connect(name, owner_of(name), bound)
+}
+
+/// The account that must own the pipe `name`: the gateway's for its admin
+/// pipe, else the observer's.
+#[cfg(windows)]
+fn owner_of(name: &str) -> &'static str {
+    if name == pai_core::gateway_cfg::ADMIN_SOCKET {
+        pai_core::gateway_cfg::SERVICE_SID
+    } else {
+        pai_core::client::timed_pipe::OBSERVER_SID
+    }
 }
 
 /// The bound of the next read.

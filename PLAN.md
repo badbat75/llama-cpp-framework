@@ -667,11 +667,17 @@ live traffic window is available. In this order, unless the user says otherwise:
    beside the bind choice in the web UI that says the port is opened (a refusal is only in the manager's log today).
    - Done when: on the Windows machine another computer opens the web UI by address and by the machine's full name, a change of port
      moves the rule, `localhost` removes it, and an uninstall leaves none.
-3. **The gateway**: slices GW8e to GW8h (`ARCHITECTURE.md`, "The gateway on Windows (GW8)"; GW8a to GW8d are
+3. **The gateway**: slices GW8g and GW8h (`ARCHITECTURE.md`, "The gateway on Windows (GW8)"; GW8a to GW8f are
    built): the service, its log, the switch, the synopsis pipe the live traffic window reads, the MSI. The
    design's "nothing of the framework has run on a real Windows machine" no longer holds: check its assumptions against
    step 1's results first. In the MSI the gateway is an optional component with its own checkbox, like the others
    (user, 2026-12-24).
+4. **The RAM a loaded model leaves in use** (seen by the user, 2026-12-25): with a memory-mapped load, llama.cpp gives back the parts of
+   the file it copied to the cards on Linux only (`src/llama-mmap.cpp`, `unmap_fragment`, empty on Windows). On the real machine the engine
+   of a model wholly on the two cards but for an 11 GiB mapped CPU buffer held 33.3 GiB of RAM, 0.6 GiB of it private, and the node
+   page counts it as used, as Windows does. Candidate, not tried: a patch that takes those pages out of the working set once the load is done
+   (`VirtualUnlock` on the unused range); the other way is a load without the map, whose crash with a partial `n-cpu-moe` on ROCm is
+   a known limit.
 
 - Done when: on the Windows machine the node page shows live figures and their history, the log screen shows the
   instances', the manager's, the web's and the gateway's logs through the observer, the engines' speeds are recorded, a client's request goes through the gateway to an instance, and the live traffic window shows it.
