@@ -663,7 +663,7 @@ live traffic window is available. In this order, unless the user says otherwise:
    removes them all. Private and domain networks and the local subnet only (user, 2026-12-25). Linux is out: its firewall is the
    distribution's. FW1 (`ARCHITECTURE.md`, "Windows Firewall follows the bind") is built for the web service and llama.cpp's instances and
    installed on the real machine (2026-12-25): the web's rule set at the start, moved with the port, gone with `localhost` and after a
-   real uninstall. Left: the web UI opened from another computer, an instance's rule and the gateway's (built with GW8g) seen there, and the text
+   real uninstall. The web UI opened from another computer by the machine's full name (user, 2026-12-25). Left: an instance's rule and the gateway's (built with GW8g) seen from there, and the text
    beside the bind choice in the web UI that says the port is opened (a refusal is only in the manager's log today).
    - Done when: on the Windows machine another computer opens the web UI by address and by the machine's full name, a change of port
      moves the rule, `localhost` removes it, and an uninstall leaves none.
