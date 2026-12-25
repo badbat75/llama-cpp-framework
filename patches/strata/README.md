@@ -10,8 +10,9 @@ and update its sha256 here.
 
 ## `0001-speeds-line`
 
-sha256 `0a5fd0f36267118fb0f409d5ab05193a8364c748a8234f5de7b48fcca8c38b27`, made on `v0.2.41`, on
-`terminal/serve/server.py` alone.
+sha256 `c6f7de5d445f4a722c009ff0b6879781299f0e8fb4bf1af08ecbb5bd9d239e66`, made on `v0.2.44` (2026-12-25), on
+`terminal/serve/server.py` alone. Refreshed from `v0.2.41`: one context line had changed upstream, our lines are
+the same. On `v0.2.44` it was applied and the file parsed, no request run yet.
 
 **Why.** Strata's own log lines cannot give a history of speeds: the `done:` line has no prompt time or
 prompt tokens and a rounded speed, and the progress lines do not name their request. The server holds the
