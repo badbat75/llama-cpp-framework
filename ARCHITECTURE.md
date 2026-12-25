@@ -5231,7 +5231,7 @@ one busy minute here is some hundred lines, a day missed is made up in three rea
 
 **(h) More than one node, and Windows**
 - Nothing here asks where the gateway is. The bff asks the observer of its own node, so the page on a node shows that node's instances. The page of a director's host needs the observer's reads carried from the nodes, the same question as for logs and memory: one answer for all of them, in step 14, not here.
-- **Windows** has instances and no observer: no history, as today, and `5m` answers 503 `metrics-unavailable` like the rest. GW8e carries the traffic and the synopsis alone. If an observer comes, llama.cpp's lines are in the instance's log file and the parser is the same; nobody reads a launch line there until then: the shared code of both launches may write it to a service's empty output, harmless, so no special case. **macOS**: nothing.
+- **Windows**: the observer reads llama.cpp's lines from the instances' log files, with the same parser ("The observer on Windows", (5)); Strata's are not read. GW8e carries the traffic and the synopsis alone. **macOS**: nothing.
 
 **(i) Trust**
 
@@ -7441,8 +7441,7 @@ reason: the history has no hole when the manager restarts, and a GPU driver that
 **(2) The channel**: the pipe `\\.\pipe\private-ai-observer`, the frames and bounds of the Unix socket, first instance only, no
 remote client. Its DACL lets in the bff's service SID alone (`0x12008b`), and the bff goes on only when the pipe's owner is the
 observer's SID, as GW8 (4) and (9) do. Every wait on the pipe has a bound (`pai_core::client::timed_pipe`), and the observer waits for the
-bff's close before its own, which would discard an unread answer. The bff uses `Live` and `History`; `Speeds` and `SpeedsList` once (5) is built. `Tail` and `Follow` are refused
-`log-bad-request` until (6) is built. The principal is checked at every request, as on Linux: a member of the local group `pai`.
+bff's close before its own, which would discard an unread answer. The requests are Linux's. The principal is checked at every request, as on Linux: a member of the local group `pai`.
 
 **(3) The readings.** "Seen" is a read on the user's machine (2 R9700 and an integrated GPU, AMD's driver, 2026-12-25), from a trial service in session 0 as its virtual account, with no group added (OW1).
 
@@ -7467,9 +7466,19 @@ Administrators full, the observer modify, nobody else), kept by upgrades and by 
 the volume's serial and the file's index. The line of a store that cannot be written goes to the observer's own log beside it,
 `private-ai-observer.log` (6).
 
-**(5) The engines' speeds**: read from the instances' log files, not a journal. An engine's line carries the time since its start,
-not the wall time, so the reader needs the start of each run; and a file is renamed to `.previous.log` at the next start, so its place in the file
-is kept with the file's identity. The launch line (SH11) that names the configuration must be written there too. This part gets its own design after OW6: nothing before it depends on it.
+**(5) The engines' speeds** (designed 2026-12-25): the parser, the sums, the store and the live 5 minutes are Linux's; only the reader differs
+(`observer/engine_files.rs`), since the lines are in the instances' log files, which carry no wall time.
+
+- *The launch line* (SH11 (a)) is the first line of each log file, written by `run-instance` with one more field, `"at"`: the wall time in microseconds.
+  The journal's line does not have it. A file that does not begin with such a line (one written before this) is not read.
+- *A file is a run*, named by its instance and `at`, not by its path: the rename to `.previous.log` changes nothing. The place reached in it is kept with the run in
+  `speed_runs`, in the same commit as the sums, so a restart of the observer loses and doubles nothing. Each minute the previous file is read
+  first, then the current one, 64 MiB in all; what is left waits for the next minute. A run older than the newest known of its instance, and no longer known, was read whole.
+- *The time of a line*: an engine's line begins with the time since its process started (`minutes.seconds.ms.us`). A line of the router is at `at` plus its stamp; a child's
+  (`[port] ...`) at the time of the router's line that started it plus its own, never later than now. Measured on the real machine: an
+  answer's end 23 ms from the wall clock, a child's start 77 ms. A line with no stamp is skipped.
+- *The live 5 minutes* read the last 8 MiB of each file when asked. The instances' record that cannot be read is a failure (503), not an idle engine.
+- *Not covered*: Strata, whose lines carry no time; and what two starts within one minute leave behind, since only the last two runs have a file.
 
 **(6) The logs** (user, 2026-12-25): the observer answers `Tail` and `Follow` as on Linux, in place of the bff's own file reader (LV6), whose
 code moves into it; the bff then reads no log file on any system. All four logs: an instance's two files, the manager's
@@ -7503,7 +7512,8 @@ code moves into it; the bff then reads no log file on any system. All four logs:
 - **OW6, the logs**, before OW5: OW6a and OW6b are built (tests over a real pipe and with the real `pai-bff`) and installed on
   the real machine (2026-12-25: the services run, `web\` has its rights, both new log files are there). Left: the three logs seen in the
   log window, the manager's among them, which shows whether the observer's account reads `logs\`.
-- **OW5, the speeds**: designed, then built.
+- **OW5, the speeds**: built (2026-12-25), tested over files and a pipe of the tests' own. Done when an answer of a real model is in the
+  charts and in the history, and a restart of the instance and of the observer neither loses nor doubles one.
 
 **Trust**: the observer reads counters and its own folder and writes only there; a compromised one can give false figures. The
 manager's pipe does not know it. Unlike Linux's unit, nothing here takes the network from it, and it can read what `config\` lets every service read (no secret).

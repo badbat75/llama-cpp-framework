@@ -3,8 +3,7 @@
 //! charts", (7) and (11)(e)). The query is judged before anybody is asked.
 //! Every range and `GET /api/gateway/speeds/configurations` are the
 //! observer's (`Speeds` and `SpeedsList`, one frame each), rebuilt field by
-//! field, with the failures of the node's history; on Windows 503
-//! `metrics-unavailable`.
+//! field, with the failures of the node's history.
 
 use crate::session::{error, Identity, Sessions};
 use axum::extract::RawQuery;
@@ -15,14 +14,16 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
+#[cfg(all(test, windows))]
+#[path = "gateway_speeds_windows_tests.rs"]
+mod tests;
+
 const RANGES: [&str; 7] = ["5m", "1h", "4h", "24h", "7d", "30d", "1y"];
 
 /// Who holds the figures, and how long an answer is waited for.
 #[derive(Clone)]
 pub(crate) struct Holders {
-    #[cfg_attr(not(unix), allow(dead_code))]
     pub observer: PathBuf,
-    #[cfg_attr(not(unix), allow(dead_code))]
     pub timeout: Duration,
 }
 
@@ -93,36 +94,8 @@ async fn read(
     .await
 }
 
-/// On Windows the observer records no speeds yet (`ARCHITECTURE.md`, "The
-/// observer on Windows", (5)).
-#[cfg(not(unix))]
-mod history {
-    use super::{error, Holders, Identity, Response, Sessions, StatusCode};
-
-    fn unavailable() -> Response {
-        error(StatusCode::SERVICE_UNAVAILABLE, "metrics-unavailable", &[])
-    }
-
-    pub(super) async fn speeds(
-        _: &Sessions,
-        _: &str,
-        _: &Identity,
-        _: &Holders,
-        _: &str,
-        _: Option<&str>,
-        _: Option<&str>,
-    ) -> Response {
-        unavailable()
-    }
-
-    pub(super) async fn list(_: &Sessions, _: &str, _: &Identity, _: &Holders) -> Response {
-        unavailable()
-    }
-}
-
 /// The observer's answers, rebuilt: only the fields of the wire cross, a frame
 /// of another shape is 502.
-#[cfg(unix)]
 mod history {
     use super::{error, Holders, Identity, Response, Sessions, StatusCode};
     use crate::metrics::observer_routes::ask_observer;

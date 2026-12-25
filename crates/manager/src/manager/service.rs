@@ -13535,16 +13535,31 @@ pub fn write_applied(id: &str) -> std::io::Result<()> {
 
 /// [`write_applied`], and the launch line of `ARCHITECTURE.md` (11)(a) to `out`.
 pub fn announce_applied(id: &str, out: &mut dyn std::io::Write) -> std::io::Result<()> {
+    say_line(out, &llama_launch(id));
+    write_applied_in(&crate::paths::engine_config_dir(), id)
+}
+
+/// The launch line of the llama.cpp instance `id` for its log file, with the
+/// time of the launch in microseconds: a file's lines carry none (`ARCHITECTURE.md`,
+/// "The observer on Windows", (5)).
+#[cfg_attr(not(any(windows, test)), allow(dead_code))]
+pub fn say_launch_at(id: &str, at_us: u64, out: &mut dyn std::io::Write) {
+    let mut line = llama_launch(id);
+    line["at"] = at_us.into();
+    say_line(out, &line);
+}
+
+/// What the launch line of the llama.cpp instance `id` says.
+fn llama_launch(id: &str) -> serde_json::Value {
     let dir = crate::paths::engine_config_dir();
     let models =
         pair_digest_in(&dir, id).map_or_else(String::new, |digest| served_lines(&dir, id, &digest));
     let render = crate::paths::instance_models_in(&dir, id)
         .and_then(|path| std::fs::read_to_string(path).ok())
         .unwrap_or_default();
-    say_launch(out, Engine::LlamaCpp, &models, |name| {
+    launch_said(Engine::LlamaCpp, &models, |name| {
         pai_core::gateway_cfg::model_use(&render, name)
-    });
-    write_applied_in(&dir, id)
+    })
 }
 
 /// [`write_strata_applied`], and the launch line of `ARCHITECTURE.md` (11)(a) to `out`.
@@ -13556,19 +13571,17 @@ pub fn announce_strata_applied(
     model_line: &str,
     out: &mut dyn std::io::Write,
 ) -> std::io::Result<()> {
-    say_launch(out, Engine::Strata, model_line, |_| "text");
+    say_line(out, &launch_said(Engine::Strata, model_line, |_| "text"));
     write_strata_applied(id, digest, host, port, model_line)
 }
 
 /// The launch line: what the speeds' history needs to name the lines of this
-/// run of the engine. A line that cannot be written is no reason to refuse a
-/// launch.
-fn say_launch(
-    out: &mut dyn std::io::Write,
+/// run of the engine.
+fn launch_said(
     engine: Engine,
     models: &str,
     usage: impl Fn(&str) -> &'static str,
-) {
+) -> serde_json::Value {
     let models: Vec<serde_json::Value> = named_models(models)
         .into_iter()
         .map(|m| {
@@ -13580,6 +13593,11 @@ fn say_launch(
     if let Some(version) = engine_version(engine) {
         line["version"] = version.into();
     }
+    line
+}
+
+/// A line that cannot be written is no reason to refuse a launch.
+fn say_line(out: &mut dyn std::io::Write, line: &serde_json::Value) {
     let _ = writeln!(out, "{line}").and_then(|()| out.flush());
 }
 

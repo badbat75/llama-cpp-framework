@@ -44,11 +44,13 @@ fn ask_in(test: &str, logs: &Path, request: &Value, most: usize) -> Vec<Value> {
         sampler.step(SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000));
         let store = tempfile::tempdir().unwrap();
         let pipe = listener.accept(BOUND).expect("accept");
-        let files = FileLogs(|log: &Log| match log {
+        let path = |log: &Log| match log {
             Log::Instance(_) => Ok(logs.join("i.log")),
             Log::Manager => Ok(logs.join("m.log")),
             _ => Ok(logs.join("none.log")),
-        });
+        };
+        let live = Live::of_files(Box::new(|| Some(Vec::new())));
+        let files = FileLogs(path, Some(Box::leak(Box::new(live))));
         serve_pipe(pipe, &files, &sampler, &Only("alice"), store.path());
     });
     let mut client = std::fs::OpenOptions::new()
@@ -77,6 +79,18 @@ fn ow3_the_live_sample_crosses_the_pipe() {
     assert_eq!(frames.len(), 1);
     assert_eq!(frames[0]["sample"]["time"], 1_700_000_000);
     assert_eq!(frames[0]["sample"]["cpu"]["busy_permille"], 250);
+}
+
+/// The speeds of the last 5 minutes are answered here too: silence, not an
+/// error, when no engine wrote.
+#[test]
+fn ow5_the_live_speeds_cross_the_pipe() {
+    let frames = ask(
+        "speeds",
+        &json!({ "Speeds": { "principal": "alice", "range": "5m" } }),
+    );
+    assert_eq!(frames.len(), 1);
+    assert_eq!(frames[0]["configurations"], json!([]), "{frames:?}");
 }
 
 #[test]

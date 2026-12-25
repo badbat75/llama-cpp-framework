@@ -13,6 +13,14 @@ use pai_core::speeds::{
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
+/// How far a run's file was read.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(super) struct Place {
+    pub offset: u64,
+    /// When the process on each child port started, in microseconds.
+    pub starts: Vec<(u16, u64)>,
+}
+
 /// The most runs held, in a batch and in the store.
 const RUNS_MAX: usize = 128;
 /// The most child ports and open requests a run holds.
@@ -90,6 +98,8 @@ pub(super) struct Run {
     /// The served name on each child port, the oldest first.
     ports: Vec<(u16, String)>,
     open: Vec<Open>,
+    /// How far its file was read, where the logs are files (OW5).
+    place: Option<Place>,
 }
 
 /// What an engine's line says of a request.
@@ -165,9 +175,12 @@ impl Run {
             .iter()
             .map(|o| json!([o.port, o.task, o.read, o.written]))
             .collect();
-        json!({"since": self.since_us, "launch": launch, "ports": self.ports, "open": open,
-            "started": self.started, "unread": self.unread})
-        .to_string()
+        let mut state = json!({"since": self.since_us, "launch": launch, "ports": self.ports,
+            "open": open, "started": self.started, "unread": self.unread});
+        if let Some(place) = &self.place {
+            state["file"] = json!([place.offset, place.starts]);
+        }
+        state.to_string()
     }
 
     /// The run of a stored row; a state that does not read is an empty one.
@@ -203,6 +216,10 @@ impl Run {
                     })
                 })
                 .collect(),
+            place: state["file"][0].as_u64().map(|offset| Place {
+                offset,
+                starts: serde_json::from_value(state["file"][1].clone()).unwrap_or_default(),
+            }),
         })
     }
 }
@@ -332,6 +349,7 @@ impl Runs {
                 unread: 0,
                 ports: Vec::new(),
                 open: Vec::new(),
+                place: None,
             };
             self.0.insert(id.to_string(), run);
         }
@@ -363,6 +381,25 @@ impl Runs {
             run.unread = 0;
         }
         said
+    }
+
+    /// How far the file of the run `id` was read; None for a run not known.
+    #[cfg_attr(not(any(windows, test)), allow(dead_code))]
+    pub(super) fn place(&self, id: &str) -> Option<Place> {
+        self.0.get(id).map(|r| r.place.clone().unwrap_or_default())
+    }
+
+    #[cfg_attr(not(any(windows, test)), allow(dead_code))]
+    pub(super) fn set_place(&mut self, id: &str, place: Place) {
+        if let Some(run) = self.0.get_mut(id) {
+            run.place = Some(place);
+        }
+    }
+
+    /// When the newest run of the llama.cpp instance started.
+    #[cfg_attr(not(any(windows, test)), allow(dead_code))]
+    pub(super) fn newest_since(&self, instance: &str) -> Option<u64> {
+        self.newest().get(&("llama.cpp", instance)).copied()
     }
 
     /// Makes room for one run: a superseded one goes before the newest of an

@@ -3,7 +3,7 @@
 //! `applied`. Each phase runs through `isolated`.
 
 use crate::manager::service::{
-    announce_applied, announce_strata_applied, applied_file_of, pair_digest,
+    announce_applied, announce_strata_applied, applied_file_of, pair_digest, say_launch_at,
 };
 use pai_core::engine::Engine;
 use serde_json::{json, Value};
@@ -142,6 +142,18 @@ pub(crate) fn sh11a_an_unwritable_applied_still_gives_the_line_phase() {
             "use": "text"}])
         )
     );
+}
+
+/// The first line of an instance's log file says when it was launched (OW5),
+/// beside what the journal's line holds.
+pub(crate) fn ow5_the_line_of_a_file_says_when_phase() {
+    let _root = fresh_root();
+    seed_pair(None);
+    let mut out = Vec::new();
+    say_launch_at(ID, 1_800_000_000_000_001, &mut out);
+    let mut expected = launch_line(two_models());
+    expected["at"] = json!(1_800_000_000_000_001_u64);
+    assert_eq!(line(&out), expected);
 }
 
 /// A standard output that cannot be written.

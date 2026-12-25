@@ -106,8 +106,9 @@ Port = 23601
 **The name a request is addressed at is checked on every request**, the reads and the sign-in
 included (`origin.rs` `guard`), and a `Host` line that is absent is answered (HTTP/1.0 sends none).
 It names this bff when it is one of the machine's names (1aac8e1, c919ccd): its host name
-(`gethostname(2)`; on Windows `GetComputerNameExW`, type-checked only), `<name>.local`, and
-`<name>.<domain>` for each `search`/`domain` line of `/etc/resolv.conf`; `[Bff] Hosts`,
+(`gethostname(2)`; on Windows `GetComputerNameExW`), `<name>.local`, and
+`<name>.<domain>` for each `search`/`domain` line of `/etc/resolv.conf` (on Windows the machine's DNS domain and the
+DNS suffix of each connection that is up, which is where DHCP puts it); `[Bff] Hosts`,
 comma-separated, replaces those when it names at least one name. The names are read at the bff's
 start and, when `[Bff] Hosts` sets none, again on demand (42e5c23): a `Host` that is in none of the
 names and is not `localhost` and not an address makes the guard read the host name and the
@@ -593,8 +594,8 @@ The answer is `{"paths": [{"path", "endpoints", "models": [{"name", "available",
 The traffic is read from the gateway's admin socket
 ([crates/README.md](../README.md#the-gateway-pai-gateway-linux)), the speeds and the list from the
 observer ([crates/README.md](../README.md#the-observer-pai-manager-observer-linux)). None asks the
-manager. On Windows the traffic route answers 422 `gateway-not-installed`, the speeds 503
-`metrics-unavailable`.
+manager. On Windows the traffic route answers 422 `gateway-not-installed`; the speeds are the
+observer's there too (OW5).
 
 - **`GET /api/gateway/traffic`** is a stream of `event: traffic`, `data: {"traffic": [...],
   "engines": [...]}`, rebuilt field by field, the newest only for a slow reader. A `traffic` row is

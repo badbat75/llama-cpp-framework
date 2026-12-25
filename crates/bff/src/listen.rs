@@ -6,6 +6,17 @@ use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 
 #[cfg(windows)]
+use windows_sys::Win32::Foundation::{ERROR_BUFFER_OVERFLOW, ERROR_SUCCESS};
+#[cfg(windows)]
+use windows_sys::Win32::NetworkManagement::IpHelper::{
+    GetAdaptersAddresses, GAA_FLAG_SKIP_ANYCAST, GAA_FLAG_SKIP_DNS_SERVER, GAA_FLAG_SKIP_MULTICAST,
+    GAA_FLAG_SKIP_UNICAST, IP_ADAPTER_ADDRESSES_LH,
+};
+#[cfg(windows)]
+use windows_sys::Win32::NetworkManagement::Ndis::IfOperStatusUp;
+#[cfg(windows)]
+use windows_sys::Win32::Networking::WinSock::AF_UNSPEC;
+#[cfg(windows)]
 use windows_sys::Win32::System::SystemInformation::{
     ComputerNameDnsDomain, ComputerNameDnsHostname, GetComputerNameExW, COMPUTER_NAME_FORMAT,
 };
@@ -159,12 +170,61 @@ pub fn hostname() -> String {
     }
 }
 
+/// The DNS suffix of each network connection that is up, as DHCP or the
+/// administrator set it. Empty when the call fails.
+#[cfg(windows)]
+fn connection_domains() -> Vec<String> {
+    let flags = GAA_FLAG_SKIP_UNICAST
+        | GAA_FLAG_SKIP_ANYCAST
+        | GAA_FLAG_SKIP_MULTICAST
+        | GAA_FLAG_SKIP_DNS_SERVER;
+    // The size the documentation advises, then what the call asks for: the
+    // connections may change between two calls.
+    let mut size = 15 * 1024;
+    for _ in 0..3 {
+        // u64: the list's alignment.
+        let mut list = vec![0u64; (size as usize).div_ceil(8)];
+        size = (list.len() * 8) as u32;
+        let first: *mut IP_ADAPTER_ADDRESSES_LH = list.as_mut_ptr().cast();
+        // SAFETY: a buffer of the size given, aligned for the list.
+        let answer = unsafe {
+            GetAdaptersAddresses(AF_UNSPEC.into(), flags, std::ptr::null(), first, &mut size)
+        };
+        match answer {
+            ERROR_SUCCESS => {
+                let mut out = Vec::new();
+                let mut next = first;
+                // SAFETY: the call filled the list: each entry, its text and
+                // the next one are inside `list`, the last one's next null.
+                while let Some(adapter) = unsafe { next.as_ref() } {
+                    if adapter.OperStatus == IfOperStatusUp && !adapter.DnsSuffix.is_null() {
+                        // SAFETY: as above, the text ends with a NUL and
+                        // nothing past it is read.
+                        let text: Vec<u16> = (0..)
+                            .map(|i| unsafe { *adapter.DnsSuffix.add(i) })
+                            .take_while(|c| *c != 0)
+                            .collect();
+                        out.push(String::from_utf16_lossy(&text));
+                    }
+                    next = adapter.Next;
+                }
+                out.retain(|domain| !domain.is_empty());
+                return out;
+            }
+            ERROR_BUFFER_OVERFLOW => {}
+            _ => break,
+        }
+    }
+    Vec::new()
+}
+
 /// The system's resolver configuration, as the `resolv.conf` text `host_names`
 /// reads: `/etc/resolv.conf` on Unix, the DNS domain of a machine having no
 /// system call there (`getdomainname(2)` is the NIS domain, not a DNS one). On
-/// Windows the machine's DNS domain, so the text handed to `host_names` is
-/// `search <domain>` when `GetComputerNameExW(ComputerNameDnsDomain)` answers a
-/// domain, and empty when it answers none or fails. Empty text gives no domain.
+/// Windows a `search` line of the machine's DNS domain
+/// (`GetComputerNameExW(ComputerNameDnsDomain)`) and of its connections'
+/// ([`connection_domains`]: outside a Windows domain the machine's is empty),
+/// and empty when there is none. Empty text gives no domain.
 pub fn resolv_conf() -> String {
     #[cfg(unix)]
     {
@@ -172,9 +232,33 @@ pub fn resolv_conf() -> String {
     }
     #[cfg(windows)]
     {
-        match computer_name_ex(ComputerNameDnsDomain) {
-            Some(domain) if !domain.is_empty() => format!("search {domain}\n"),
-            _ => String::new(),
+        let mut domains = connection_domains();
+        domains.extend(computer_name_ex(ComputerNameDnsDomain).filter(|d| !d.is_empty()));
+        if domains.is_empty() {
+            return String::new();
+        }
+        format!("search {}\n", domains.join(" "))
+    }
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    /// The suffixes Windows itself reports, read another way. A machine whose
+    /// connections have none proves only that both agree.
+    #[test]
+    fn the_connections_suffixes_are_search_domains() {
+        let command =
+            "Get-NetAdapter | ? Status -eq Up | Get-DnsClient | % ConnectionSpecificSuffix";
+        let out = std::process::Command::new("powershell")
+            .args(["-NoProfile", "-Command", command])
+            .output()
+            .expect("powershell");
+        let text = super::resolv_conf();
+        for suffix in String::from_utf8_lossy(&out.stdout).split_whitespace() {
+            assert!(
+                text.split_whitespace().any(|d| d == suffix),
+                "{suffix}: {text}"
+            );
         }
     }
 }

@@ -363,6 +363,11 @@ fn instance_main(_arguments: Vec<OsString>) {
     let Ok(mut log) = opened else {
         return failed(&status);
     };
+    // The file's first line: it names the run and its time to the observer (OW5).
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default();
+    crate::manager::service::say_launch_at(&id, now.as_micros() as u64, &mut log);
     // The record of the pair this launch applies, written before the
     // engine starts, as `run` writes it on the eager path: the drift read
     // compares what runs with the pair on disk (IP3c). A failure is one

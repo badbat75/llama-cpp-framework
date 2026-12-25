@@ -2,9 +2,11 @@
 //! on Windows"): the pipe, whose rights let the bff alone in, the membership
 //! and the store's folder. The service around it: `manager/windows/entry.rs`.
 
+use super::engine_files::{self, EngineLog};
 use super::log_files::{self, LogFileError};
 use super::role::{handle_accept, start_sampling, Uptime, CONNECTIONS, PEER_TIMEOUT};
 use super::sampler::Sampler;
+use super::speeds::{self, Feed, Live};
 use super::{
     is_engine, serve_request, valid_cursor, ConnLimit, Deps, FollowSource, Journal, Log, Members,
     ObserverError, Polled, Shown, TailAnswer, TAIL_BYTES, TAIL_LINES,
@@ -13,9 +15,11 @@ use crate::manager::action_log::manager_log_path;
 use crate::manager::service::PAI_GROUP;
 use crate::manager::windows::{logon, previous_log, OBSERVER_PIPE_SDDL};
 use pai_core::client::timed_pipe::{Listener, TimedPipe, OBSERVER_PIPE};
+use pai_core::engine::Engine;
 use pai_core::paths::valid_instance_id;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 #[cfg(test)]
@@ -27,10 +31,14 @@ mod tests;
 const MISSING_MAX: Duration = Duration::from_secs(5 * 60);
 
 /// The logs as files (OW6), each where the function says: the current run's;
-/// the previous one is beside it.
-struct FileLogs<F>(F);
+/// the previous one is beside it. With them the maker of the live speeds.
+struct FileLogs<F>(F, Option<&'static Live>);
 
 impl<F: Fn(&Log) -> Result<PathBuf, ObserverError>> Journal for FileLogs<F> {
+    fn live(&self) -> Option<&Live> {
+        self.1
+    }
+
     fn read_tail(&self, log: &Log, lines: usize) -> Result<TailAnswer, ObserverError> {
         if !(1..=TAIL_LINES).contains(&lines) {
             return Err(ObserverError::BadRequest);
@@ -137,6 +145,17 @@ pub(super) fn log_path(log: &Log) -> Result<PathBuf, ObserverError> {
     }
 }
 
+/// The logs the speeds are read from: llama.cpp's instances of the record.
+/// Strata's lines carry no time.
+fn engine_logs() -> io::Result<Vec<EngineLog>> {
+    let ids = pai_core::paths::try_instance_ids_of(Engine::LlamaCpp)?;
+    let log = |instance: String| {
+        let file = pai_core::paths::instance_log(&instance)?;
+        Some(EngineLog { instance, file })
+    };
+    Ok(ids.into_iter().filter_map(log).collect())
+}
+
 /// The membership of the local group `pai`, asked of the system at each request.
 struct LocalGroup;
 
@@ -177,14 +196,23 @@ pub fn run() -> io::Result<()> {
     let limit: &'static ConnLimit = Box::leak(Box::new(ConnLimit::new(CONNECTIONS)));
     let store = pai_core::paths::observer_dir();
     // The readings come from the system, not from files under a root.
-    let sampler = start_sampling("".into(), &store, None);
+    let feed = Arc::new(Feed::new(&store));
+    let sampler = start_sampling("".into(), &store, Some(Arc::clone(&feed)));
+    speeds::every_minute(move |now_s| {
+        let read = engine_logs().and_then(|logs| engine_files::read(&logs, &feed, now_s));
+        feed.note(read.map_err(|e| e.to_string()));
+    });
+    let live: &'static Live = Box::leak(Box::new(Live::of_files(Box::new(|| engine_logs().ok()))));
     loop {
         let pipe = listener.accept(PEER_TIMEOUT)?;
         let store = store.clone();
         handle_accept(
             pipe,
             limit,
-            move |pipe| serve_pipe(pipe, &FileLogs(log_path), sampler, &LocalGroup, &store),
+            move |pipe| {
+                let logs = FileLogs(log_path, Some(live));
+                serve_pipe(pipe, &logs, sampler, &LocalGroup, &store);
+            },
             |job| std::thread::Builder::new().spawn(job).map(|_| ()),
         );
     }

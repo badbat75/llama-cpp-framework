@@ -31,10 +31,12 @@ mod bounded_lines; // the journal children's lines, read within a bound
 #[cfg(any(target_os = "linux", windows))]
 mod live; // SH11e: the last 5 minutes, made from the journals when asked
 
-// SH3: the engines' and the gateway's journal lines, folded into the store. On
-// Windows nothing reads them yet (ARCHITECTURE.md, "The observer on Windows", OW5).
+// SH3: the engines' and the gateway's journal lines, folded into the store.
 #[cfg(any(target_os = "linux", windows))]
 pub mod speeds;
+
+#[cfg(any(windows, all(test, target_os = "linux")))]
+mod engine_files; // OW5: the engines' lines where the logs are files (Windows)
 
 #[cfg(any(target_os = "linux", windows))]
 pub mod role; // OW3: what the role does the same on both

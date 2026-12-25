@@ -3,6 +3,8 @@
 //! Nothing is written. One read, or its failure, serves everybody for 4 s.
 
 use super::bounded_lines::BoundedLines;
+#[cfg(any(windows, all(test, target_os = "linux")))]
+use super::engine_files::EngineLog;
 use super::engine_lines::{self, Ended, Progress, Runs, Said};
 use super::history::Phase;
 use super::speeds::{self, JournalReader, GATEWAY_UNIT};
@@ -53,16 +55,36 @@ pub(super) struct Window {
 /// When the last read was made, on the monotonic clock, and what it gave.
 type Last = Option<(u64, Option<Arc<Window>>)>;
 
+/// The engines' log files at this moment; None when they cannot be named.
+#[cfg(any(windows, all(test, target_os = "linux")))]
+pub(super) type Logs = Box<dyn Fn() -> Option<Vec<EngineLog>> + Send + Sync>;
+
+/// Where the engines' lines are.
+enum Source {
+    Journal(JournalReader),
+    /// OW5: Windows.
+    #[cfg(any(windows, all(test, target_os = "linux")))]
+    Files(Logs),
+}
+
 /// The maker of the live answers.
 pub struct Live {
-    reader: JournalReader,
+    source: Source,
     last: Mutex<Last>,
 }
 
 impl Live {
     pub fn new(reader: JournalReader) -> Live {
         Live {
-            reader,
+            source: Source::Journal(reader),
+            last: Mutex::new(None),
+        }
+    }
+
+    #[cfg(any(windows, all(test, target_os = "linux")))]
+    pub(super) fn of_files(logs: Logs) -> Live {
+        Live {
+            source: Source::Files(logs),
             last: Mutex::new(None),
         }
     }
@@ -88,7 +110,8 @@ impl Live {
     fn read(&self, dir: &Path, now_s: u64) -> Option<Window> {
         let runs = store::speed_read(dir)?.runs;
         let unread = runs.unread().into_iter().map(str::to_string).collect();
-        let fold = Fold {
+        #[cfg_attr(not(any(windows, test)), allow(unused_mut))]
+        let mut fold = Fold {
             window: Window {
                 start: store::oldest_start(&WINDOW, now_s),
                 series: BTreeMap::new(),
@@ -97,11 +120,30 @@ impl Live {
             },
             requests: HashMap::new(),
         };
-        let line_max = self.reader.line_max;
-        let since = format!("--since=@{}", now_s.saturating_sub(READ_S));
+        let since_s = now_s.saturating_sub(READ_S);
+        // Linux has the journal alone.
+        #[allow(clippy::infallible_destructuring_match)]
+        let reader = match &self.source {
+            Source::Journal(reader) => reader,
+            #[cfg(any(windows, all(test, target_os = "linux")))]
+            Source::Files(logs) => {
+                let mut runs = std::mem::take(&mut fold.window.runs);
+                super::engine_files::replay(&logs()?, &mut runs, now_s, |id, at_us, said| {
+                    // An older line only says what the runs are.
+                    if at_us / 1_000_000 >= since_s {
+                        fold.said(id, at_us, said);
+                    }
+                })
+                .ok()?;
+                fold.window.runs = runs;
+                return Some(fold.window);
+            }
+        };
+        let line_max = reader.line_max;
+        let since = format!("--since=@{since_s}");
         // Past the bound journalctl gives the newest lines.
-        let newest = format!("--lines={}", self.reader.max_entries);
-        let child = speeds::child(&self.reader, &[&since, &newest], move |stdout| {
+        let newest = format!("--lines={}", reader.max_entries);
+        let child = speeds::child(reader, &[&since, &newest], move |stdout| {
             (fold.lines(stdout, line_max), false)
         })
         .ok()?;
@@ -205,11 +247,17 @@ impl Fold {
             self.gateway(message, at_us);
         } else if let Some(instance) = engine_lines::instance_of(unit) {
             let id = entry["_SYSTEMD_INVOCATION_ID"].as_str().unwrap_or("");
-            match self.window.runs.line(instance, id, at_us, message) {
-                Some(Said::Progress(p)) => self.progress(id, at_us, &p),
-                Some(Said::Ended(e)) => self.ended(id, &e),
-                None => {}
+            if let Some(said) = self.window.runs.line(instance, id, at_us, message) {
+                self.said(id, at_us, said);
             }
+        }
+    }
+
+    /// What a line of the run `id` says of a request.
+    fn said(&mut self, id: &str, at_us: u64, said: Said) {
+        match said {
+            Said::Progress(p) => self.progress(id, at_us, &p),
+            Said::Ended(e) => self.ended(id, &e),
         }
     }
 

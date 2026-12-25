@@ -7,7 +7,7 @@
 //! request's text is kept.
 
 use super::bounded_lines::BoundedLines;
-use super::engine_lines::{self, Runs, Said};
+use super::engine_lines::{self, Ended, Runs, Said};
 pub use super::live::Live;
 use super::store::{self, Outcome};
 use pai_core::speeds::{spread, Answer, Sums, TIERS};
@@ -149,15 +149,50 @@ impl Feed {
     pub(super) fn set_saved(&self, saved: Saved) {
         self.state().saved = saved;
     }
+
+    /// What the store holds, as last seen.
+    #[cfg_attr(not(any(windows, test)), allow(dead_code))]
+    pub(super) fn saved(&self) -> Saved {
+        self.state().saved.clone()
+    }
+
+    /// The batch of a read, for the next commit; none leaves the one waiting.
+    pub(super) fn put(&self, batch: Option<Batch>) {
+        if batch.is_some() {
+            self.state().batch = batch;
+        }
+    }
+
+    /// How a read went: one line for a streak of failures, with the reason
+    /// and nothing a log holds.
+    pub(super) fn note(&self, read: Result<(), String>) {
+        let mut state = self.state();
+        match read {
+            Ok(()) => {
+                state.streak.note(&Outcome::Committed, "");
+            }
+            Err(reason) => {
+                if state.streak.note(&Outcome::Failed, &reason).is_some() {
+                    let line = crate::strings::fill("observer-journal-failed", &[&reason]);
+                    eprintln!("{line}");
+                }
+            }
+        }
+    }
 }
 
 /// The reading thread: at once, then once a minute, until the process ends.
 pub fn start(reader: JournalReader, feed: Arc<Feed>) {
+    every_minute(move |now_s| read(&reader, &feed, now_s));
+}
+
+/// `read`, given the wall time, on a thread of its own.
+pub(super) fn every_minute(mut read: impl FnMut(u64) + Send + 'static) {
     std::thread::spawn(move || loop {
         let now_s = SystemTime::now()
             .duration_since(SystemTime::UNIX_EPOCH)
             .map_or(0, |d| d.as_secs());
-        read(&reader, &feed, now_s);
+        read(now_s);
         std::thread::sleep(READ_EVERY);
     });
 }
@@ -195,24 +230,12 @@ pub fn read(reader: &JournalReader, feed: &Feed, now_s: u64) {
     if let (Err(_), Some(p)) = (&read, &from) {
         read = run(reader, &since(p), from.clone(), runs, now_s);
     }
-    let mut state = feed.state();
     match read {
         Ok(batch) => {
-            state.streak.note(&Outcome::Committed, "");
-            if batch.is_some() {
-                state.batch = batch;
-            }
+            feed.put(batch);
+            feed.note(Ok(()));
         }
-        // The streak says whether this is its first; the line is the read's
-        // own, with the reason and nothing the journal holds.
-        Err(reason) => {
-            if state.streak.note(&Outcome::Failed, &reason).is_some() {
-                eprintln!(
-                    "{}",
-                    crate::strings::fill("observer-journal-failed", &[&reason])
-                );
-            }
-        }
+        Err(reason) => feed.note(Err(reason)),
     }
 }
 
@@ -369,16 +392,7 @@ fn fold(
         } else if let Some(instance) = engine_lines::instance_of(unit) {
             let id = entry["_SYSTEMD_INVOCATION_ID"].as_str().unwrap_or("");
             if let Some(Said::Ended(e)) = runs.line(instance, id, at_us, message) {
-                let key = (e.config, e.instance);
-                count(
-                    &mut series,
-                    key,
-                    e.engine,
-                    &e.name,
-                    e.values,
-                    &e.answer,
-                    now_s,
-                );
+                ended(&mut series, e, now_s);
             }
         }
     }
@@ -485,6 +499,12 @@ fn add(
     }
     let key = (g.config, g.instance);
     count(all, key, g.engine, &g.name, g.values, &g.answer, now_s);
+}
+
+/// An answer its engine's own lines gave, into the batch.
+pub(super) fn ended(all: &mut HashMap<(String, String), Series>, e: Ended, now_s: u64) {
+    let key = (e.config, e.instance);
+    count(all, key, e.engine, &e.name, e.values, &e.answer, now_s);
 }
 
 /// One good answer into its series of the batch.
