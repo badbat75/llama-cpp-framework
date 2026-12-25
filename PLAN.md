@@ -670,8 +670,9 @@ live traffic window is available. In this order, unless the user says otherwise:
 3. **The gateway** (`ARCHITECTURE.md`, "The gateway on Windows (GW8)"; GW8a to GW8f are built). GW8g, the MSI, is an optional
    component with its own checkbox (user, 2026-12-24); `installer\ci\gateway.ps1` passed on the real machine and in CI
    (run 51828001925, 2026-12-25). On the real machine a plain and a streamed request were answered through it by a model on the
-   two cards (2026-12-25, 2b32c2ce). Left: the live traffic window and the gateway's log seen there in the web UI, and a CI run for GW8h, the switch
-   of engines, written in `installer\ci\strata_instance.ps1` and never run (each CI run needs the user's go-ahead).
+   two cards (2026-12-25, 2b32c2ce). Left: the live traffic window and the gateway's log seen there in the web UI, and a green CI run with GW8h, the switch
+   of engines: its expectations passed in run 51832708146, which a mistake of the script (`installer\ci\strata_instance.ps1`, fixed) then
+   ended red, the steps after it not run (each CI run needs the user's go-ahead).
 4. **The RAM a loaded model leaves in use** (seen by the user, 2026-12-25): with a memory-mapped load, llama.cpp gives back the parts of
    the file it copied to the cards on Linux only (`src/llama-mmap.cpp`, `unmap_fragment`, empty on Windows). On the real machine the engine
    of a model wholly on the two cards but for an 11 GiB mapped CPU buffer held 33.3 GiB of RAM, 0.6 GiB of it private, and the node

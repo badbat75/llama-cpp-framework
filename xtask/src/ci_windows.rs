@@ -1671,6 +1671,8 @@ fn gw8h_the_strata_script_switches_engines_through_the_gateway() {
     ] {
         assert!(code[at..].contains(needle), "the script lacks `{needle}`");
     }
+    // Run 51832708146: the switch reused the name, which the end of the script matches with.
+    assert_eq!(code.matches("$row = ").count(), 1, "$row is set twice");
     let undo = &code[at + code[at..].find("finally {").expect("the switch's undo")..];
     for needle in [
         "'gateway', 'off'",

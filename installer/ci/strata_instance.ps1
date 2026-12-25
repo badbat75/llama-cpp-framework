@@ -294,8 +294,8 @@ try {
 
   # GW8h: one group, both marked: a request through the gateway stops one engine and starts the
   # other, and back. llama.cpp's model is no model: its engine answers the request with its error.
-  $row = @((Get-Accepted 'the instances are listed' @{ method = 'ListInstances' }) | Where-Object { $_.engine -eq 'llama.cpp' })[0]
-  $llamaId = $row.id
+  $llamaRow = @((Get-Accepted 'the instances are listed' @{ method = 'ListInstances' }) | Where-Object { $_.engine -eq 'llama.cpp' })[0]
+  $llamaId = $llamaRow.id
   $llamaRan = (Get-Service "llama.cpp_$llamaId").Status -eq 'Running'
   $ini = "$env:ProgramData\private-ai\config\gateway.ini"
   $iniBytes = [IO.File]::ReadAllBytes($ini)
@@ -316,7 +316,7 @@ try {
     New-Item -ItemType Directory -Force (Split-Path $gguf) | Out-Null
     Set-Content -LiteralPath $gguf 'not a model' -NoNewline
     $original = Get-Accepted 'llama.cpp''s model profile created' @{ method = 'CreateModelProfileInEngine'; engine = 'llama.cpp'; name = 'ci-switch'; from = ''; values = @{ model = $gguf } }
-    $null = Get-Accepted 'llama.cpp''s instance profile takes it' @{ method = 'AddInstanceProfileShadow'; profile = $row.instance_profile; original = $original; name = 'ci-switch'; from_profile = ''; from_entry = '' }
+    $null = Get-Accepted 'llama.cpp''s instance profile takes it' @{ method = 'AddInstanceProfileShadow'; profile = $llamaRow.instance_profile; original = $original; name = 'ci-switch'; from_profile = ''; from_entry = '' }
     foreach ($member in $llamaId, $id) {
       $null = Invoke-Pai "$member joins the group" 'instance', 'group', $member, 'ci-turns'
       $null = Invoke-Pai "a request may start $member" 'instance', 'gateway-start', $member, 'on'
@@ -367,7 +367,7 @@ try {
       , @('instance', 'group', $id)
     )
     if ($original) {
-      $undo += , @('instance-profile', 'remove', $row.instance_profile, 'ci-switch')
+      $undo += , @('instance-profile', 'remove', $llamaRow.instance_profile, 'ci-switch')
       $undo += , @('model-profile', 'delete', $original)
     }
     $undo += , @('control', $(if ($llamaRan) { 'restart' } else { 'stop' }), '--instance', $llamaId)
