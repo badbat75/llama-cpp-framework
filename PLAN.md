@@ -675,9 +675,9 @@ live traffic window is available. In this order, unless the user says otherwise:
 4. **The RAM a loaded model leaves in use** (seen by the user, 2026-12-25): with a memory-mapped load, llama.cpp gives back the parts of
    the file it copied to the cards on Linux only (`src/llama-mmap.cpp`, `unmap_fragment`, empty on Windows). On the real machine the engine
    of a model wholly on the two cards but for an 11 GiB mapped CPU buffer held 33.3 GiB of RAM, 0.6 GiB of it private, and the node
-   page counts it as used, as Windows does. Candidate, not tried: a patch that takes those pages out of the working set once the load is done
-   (`VirtualUnlock` on the unused range); the other way is a load without the map, whose crash with a partial `n-cpu-moe` on ROCm is
-   a known limit.
+   page counts it as used, as Windows does. `patches/llama.cpp/0010-windows-mmap-release.patch` gives it back: 35.3 GiB down to 0.9 after the
+   load, same speeds and answers (2026-12-25, measured outside the service; its README). Left: llama.cpp's MSI built with it and installed
+   on the real machine (the user's go-ahead), the node page's figure looked at, and a run with layers on the CPU.
 
 - Done when: on the Windows machine the node page shows live figures and their history, the log screen shows the
   instances', the manager's, the web's and the gateway's logs through the observer, the engines' speeds are recorded, a client's request goes through the gateway to an instance, and the live traffic window shows it.

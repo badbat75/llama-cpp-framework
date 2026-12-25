@@ -17,6 +17,7 @@ it. Refresh with `git apply --3way` on a clean checkout of the tag, and update i
 | `next/0006-qwen4exp-mtp-graph-realloc` | Replaces `0006` for a ref that is not a release tag: the same fix with the context `b13550` has | Our port, not published |
 | `0007-hf-oauth-token` | Accepts Hugging Face OAuth access tokens (`hf_oauth_`) in `is_valid_hf_token` | No equivalent |
 | `0008-hip-staged-upload-multirow-pr35322` | Groups the HIP staged upload's small rows into ~1 MiB chunks, so a split-mode tensor load does not hang | Upstream PR #35322, merged 2026-12-22 |
+| `0010-windows-mmap-release` | On Windows, a memory-mapped load gives back the RAM of what it copied to the cards | Our patch, not published |
 | `next/0009-nemochonk-graph-realloc` | Stops graph reallocations on `nemochonk`, target and MTP draft; applied only to a ref that is not a release tag, until the bundled release has `nemochonk` | Our patch, not published |
 
 `0002`, `0003` and `0004` were dropped to reduce upkeep, and performance has dropped since. Whether to bring
@@ -172,6 +173,38 @@ Without any fix the load never finished (the issue).
 under `load_all_data`.
 
 **Drop it** at the first bundled release that contains #35322 (merged upstream 2026-12-22, after v1.2.0).
+
+## `0010-windows-mmap-release`
+
+sha256 `862520b77b799c90878a352e22d432de3c3d34c127714493090e79f3470072aa`. Our patch, made on `b13550`; `v1.2.0`
+has the same file.
+
+**What it does.** At the end of a memory-mapped load llama.cpp calls `unmap_fragment` on the parts of the file no CPU
+buffer needs. On Linux that unmaps them; on Windows it was empty, because a part of a view cannot be unmapped, so the
+whole file stayed in the process's working set and counted as RAM in use. The patch calls `VirtualUnlock` on those
+pages, which takes pages that are not locked out of the working set; the call then answers `ERROR_NOT_LOCKED`, which
+is expected. The view stays valid: a page read again comes back from the file. Nothing changes on Linux and macOS, so
+`LLAMA_CPP_REVISION` was not raised for it: the Linux package's programs are the same, and the MSI's version does not
+carry the counter.
+
+**Measured** (Windows 11, 2x R9700, 2026-12-25): Qwen4-35B-A3B-Q8 (3 split GGUFs), `--device ROCm1,ROCm2
+--tensor-split 20,21 --ctx-size 32768`, the installed engine against a copy of it with `llama.dll` alone replaced,
+one load each, two requests of 11,629 prompt tokens and 300 written per load, temperature 0. Not in bench.db.
+
+| | Installed | Patched |
+| --- | --- | --- |
+| Working set after the load (GiB) | 35.3 | 0.9 |
+| RAM available after the load (GiB) | 12.9 | 47.6 |
+| Working set after two requests (GiB) | 35.8 | 1.4 |
+| Load (s) | 17.9 | 20.5 |
+| Prefill, first and second request (t/s) | 4414, 6236 | 4404, 6191 |
+| Decode, first and second request (t/s) | 67.6, 67.5 | 67.7, 67.9 |
+
+The four answers were the same text.
+
+**Not known.** Whether the longer load is the patch's (one load each), and a model with layers on the CPU: not run.
+
+**Drop it** when upstream's `unmap_fragment` releases the pages on Windows.
 
 ## `next/0009-nemochonk-graph-realloc`
 

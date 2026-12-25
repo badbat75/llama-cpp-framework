@@ -1,0 +1,34 @@
+diff --git a/src/llama-mmap.cpp b/src/llama-mmap.cpp
+index 5f158b6..28681ff 100644
+--- a/src/llama-mmap.cpp
++++ b/src/llama-mmap.cpp
+@@ -863,9 +863,27 @@ struct llama_mmap::impl {
+         }
+     }
+ 
++    // part of a view cannot be unmapped here: VirtualUnlock on pages that are not locked takes them out of
++    // the working set, so what was copied to the devices no longer counts as memory in use
+     void unmap_fragment(size_t first, size_t last) {
+-        GGML_UNUSED(first);
+-        GGML_UNUSED(last);
++        SYSTEM_INFO info;
++        GetSystemInfo(&info);
++        const size_t page_size = info.dwPageSize;
++
++        // whole pages of the fragment only
++        first = (first + page_size - 1) & ~(page_size - 1);
++        last  = last & ~(page_size - 1);
++        if (last <= first) {
++            return;
++        }
++
++        if (!VirtualUnlock((char *) addr + first, last - first)) {
++            const DWORD error = GetLastError();
++            // the pages were not locked: the expected answer, and they are released
++            if (error != ERROR_NOT_LOCKED) {
++                LLAMA_LOG_WARN("warning: VirtualUnlock failed: %s\n", llama_format_win_err(error).c_str());
++            }
++        }
+     }
+ 
+     ~impl() {
