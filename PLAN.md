@@ -126,11 +126,10 @@ Covers: R8. Built, installed and running on the Linux node; on Windows an instan
 
 - Windows, on a real machine (started 2026-12-24 with the build of 2.99.9, b13550 and every backend; what passed and
   failed: `installer/TEST-PLAN.md`, "Run on a real machine"). Left, each with the user at the machine (UAC):
-  - the framework built with the `localhost` and the GPU join fixes installed: an instance at its shipped address read
-    running (without the fix it never reads ready, saves no snapshot, and by the code is ended after 10 minutes), and
-    each card once on the node page;
-  - the service's GPU libraries read from the installed `bin\` (its modules can be listed only from an elevated shell);
-  - with an instance running: a change of components, both repairs and an upgrade;
+  - both packages with the fixes of 2026-12-25 installed: a repair keeps an instance's start at boot, and a silent repair
+    of the engine never restarts the machine (it did, a library being in use);
+  - with an instance running: a change of components and the engine's repair;
+  - what holds `amd_comgr.dll` a second after the instance has stopped, if a repair finds it in use again;
   - the dialogs, the uninstalls, a downgrade and a standard user;
   - the `pai-manager` tests that need an elevated shell (`gw2_*`, `gw2b_*`, `gw2d_*`, `m5b_*`, `m5j_*`, `s10c_*`,
     `s10d_*`, `ns6w1*`).

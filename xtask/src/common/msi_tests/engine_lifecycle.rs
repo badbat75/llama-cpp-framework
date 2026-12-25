@@ -840,6 +840,25 @@ fn nothing_names_the_registry_value_the_framework_dropped() {
     assert!(hits.is_empty(), "{name} in {hits:?}");
 }
 
+/// `msiexec /f` drops `/norestart`, so a silent repair that finds a file in use
+/// restarted the machine (seen on a real one, 2026-12-25). With no UI there is
+/// nobody to ask: the installer ends with 3010 and restarts nothing.
+#[test]
+fn a_silent_run_never_restarts_the_machine() {
+    for wxs in [
+        "installer/llama.cpp.wxs",
+        "installer/private-ai-framework.wxs",
+    ] {
+        let text = read(wxs);
+        let doc = Document::parse(&text).expect("the wxs parses");
+        let set = by_id(&doc, "SetProperty", "REBOOT");
+        assert_eq!(set.attribute("Value"), Some("ReallySuppress"), "{wxs}");
+        assert_eq!(set.attribute("Condition"), Some("UILevel = 2"), "{wxs}");
+        assert_eq!(set.attribute("Sequence"), Some("execute"), "{wxs}");
+        assert_eq!(set.attribute("Before"), Some("CostInitialize"), "{wxs}");
+    }
+}
+
 /// The HIP runtime is in llama.cpp's own `bin\`, which no installer puts on
 /// PATH, and the framework's `bin\` holds none: no installed folder is set
 /// aside, so every PATH dir with `amdhip64*.dll` counts as a dist.

@@ -59,6 +59,47 @@ fn the_scm_backend_reads_and_changes_the_start_type_and_sync_keeps_it() {
     assert!(!body.contains("spec.start_type"), "{body}");
 }
 
+/// An update of the framework deletes the instance services and its new
+/// manager creates them again: the start at boot comes back, once.
+#[test]
+fn the_start_at_boot_is_remembered_until_its_service_is_back() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let record = dir.path().join("instances.boot");
+    let names = ids(&["llama.cpp_a", "strata_b"]);
+    remember_boot(&record, &names).expect("remember");
+    // A second removal finds no service.
+    remember_boot(&record, &[]).expect("nothing to add");
+    assert!(boot_remembered(&record, "llama.cpp_a"));
+    assert!(boot_remembered(&record, "strata_b"));
+    assert!(!boot_remembered(&record, "llama.cpp_other"));
+
+    forget_boot(&record, "llama.cpp_a").expect("forget");
+    assert!(!boot_remembered(&record, "llama.cpp_a"));
+    assert!(boot_remembered(&record, "strata_b"), "the others stay");
+    forget_boot(&record, "strata_b").expect("forget");
+    assert!(!record.exists(), "an empty record goes");
+    forget_boot(&record, "strata_b").expect("no record, nothing to forget");
+}
+
+/// The SCM's half, which only an elevated run on Windows drives: the removal
+/// records before it deletes, and the one place that creates a service asks.
+#[test]
+fn the_removal_records_the_start_at_boot_and_the_creation_asks_for_it() {
+    let role = include_str!("../manager.rs");
+    let arm = &role[role
+        .find("ManagerCommand::UninstallServices => {")
+        .expect("the arm")..];
+    let remember = arm.find("remember_boot()").expect("the removal records");
+    let delete = arm.find(".sync(engine, &[])").expect("the removal deletes");
+    assert!(remember < delete, "recorded after the deletion");
+
+    let scm = include_str!("windows/scm.rs");
+    let create = &scm[scm.find("\nfn create(").expect("scm.rs keeps `create`")..];
+    let create = &create[..create.find("\n}\n").expect("the end of create")];
+    assert!(create.contains("boot_remembered("), "{create}");
+    assert!(create.contains("forget_boot("), "{create}");
+}
+
 // ── The pipe's security descriptor ──────────────────────────────────
 
 /// One ACE of an SDDL DACL: (type, flags, rights, trustee).

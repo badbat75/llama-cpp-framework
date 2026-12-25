@@ -4,11 +4,11 @@
 //! only the Win32 calls.
 
 use super::{
-    boot_enabled_of, boot_start_type, engine_scm_error, image_path, instance_state,
-    ready_strata_instance, restart_failure_line, restart_stop_wait, scm_error, scm_wide_error,
-    service_name, service_plan, service_spec, start_failure, status_failure,
-    stop_already_under_way, stop_failure, unit_state, RestartGate, ServiceSpec, StrataSteps,
-    SyncFailure,
+    boot_enabled_of, boot_record, boot_remembered, boot_start_type, engine_scm_error, forget_boot,
+    image_path, instance_state, ready_strata_instance, restart_failure_line, restart_stop_wait,
+    scm_error, scm_wide_error, service_name, service_plan, service_spec, start_failure,
+    status_failure, stop_already_under_way, stop_failure, unit_state, RestartGate, ServiceSpec,
+    StrataSteps, SyncFailure,
 };
 use crate::manager::service::{ActionLog, NoActionLog, ServiceControl, ServiceError, UnitState};
 use pai_core::engine::Engine;
@@ -141,6 +141,23 @@ impl ScmService {
             }
         }
         failures
+    }
+
+    /// Record the instance services that start with the system, for the
+    /// manager that creates them again ([`boot_record`]).
+    pub fn remember_boot(&self) -> Result<(), ServiceError> {
+        let services = open_scm(SC_MANAGER_CONNECT | SC_MANAGER_ENUMERATE_SERVICE)
+            .and_then(|scm| service_names(&scm))
+            .map_err(scm_wide_error)?;
+        let mut names = Vec::new();
+        for engine in [Engine::LlamaCpp, Engine::Strata] {
+            for id in service_plan(engine, &[], &services).delete {
+                if self.boot_enabled(engine, &id)? {
+                    names.extend(service_name(engine, &id));
+                }
+            }
+        }
+        super::remember_boot(&boot_record(), &names).map_err(|e| ServiceError(e.to_string()))
     }
 
     /// Ask the SCM to stop the instance's service.
@@ -657,6 +674,13 @@ fn open_service(scm: &Handle, name: &str, access: u32) -> Result<Handle, u32> {
 fn create(scm: &Handle, spec: &ServiceSpec, access: u32) -> Result<Handle, u32> {
     let (name, display) = (wide(&spec.name), wide(&spec.display_name));
     let (path, account) = (wide(image_path(spec)), wide(&spec.account));
+    // A service an update of the framework deleted comes back as it was.
+    let record = boot_record();
+    let start_type = if boot_remembered(&record, &spec.name) {
+        boot_start_type(true)
+    } else {
+        spec.start_type
+    };
     // SAFETY: a valid SCM handle; every string NUL-terminated and alive
     // for the call; the optional ones null.
     let service = handle(unsafe {
@@ -666,7 +690,7 @@ fn create(scm: &Handle, spec: &ServiceSpec, access: u32) -> Result<Handle, u32> 
             display.as_ptr(),
             access | SERVICE_CHANGE_CONFIG,
             spec.service_type,
-            spec.start_type,
+            start_type,
             SERVICE_ERROR_NORMAL,
             path.as_ptr(),
             null(),
@@ -676,6 +700,8 @@ fn create(scm: &Handle, spec: &ServiceSpec, access: u32) -> Result<Handle, u32> 
             null(),
         )
     })?;
+    // The service is back whatever becomes of the record.
+    let _ = forget_boot(&record, &spec.name);
     set_preshutdown_timeout(&service, spec.preshutdown_timeout_ms)?;
     Ok(service)
 }

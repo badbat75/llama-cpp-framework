@@ -61,6 +61,11 @@
     -->
     <Property Id="ARPSYSTEMCOMPONENT" Value="1" />
 
+    <!-- A silent run never restarts the machine: a file in use is replaced at
+         the next restart and the run ends with 3010. msiexec /f drops
+         /norestart, so the caller cannot ask for this in a repair. -->
+    <SetProperty Id="REBOOT" Value="ReallySuppress" Sequence="execute" Before="CostInitialize" Condition="UILevel = 2" />
+
     <!-- The directory an earlier install recorded, as the default for this
          one. HKLM\Software\llama.cpp, where 2.4 recorded its directory, is
          the engine's now, and llama.cpp's MSI removes a 2.4 install before

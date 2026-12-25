@@ -1093,6 +1093,55 @@ pub fn boot_start_type(enabled: bool) -> u32 {
     }
 }
 
+/// The record of the instance services that started with the system when
+/// `uninstall-services` deleted them (a repair or an upgrade of the framework,
+/// whose new manager creates them again): the start type is nowhere else, so
+/// without it every update would switch the start at boot off. In the engine's
+/// `config\`, which users cannot write.
+pub fn boot_record() -> PathBuf {
+    pai_core::paths::engine_config_dir().join("instances.boot")
+}
+
+fn boot_recorded(record: &Path) -> Vec<String> {
+    let text = std::fs::read_to_string(record).unwrap_or_default();
+    text.lines().map(str::to_string).collect()
+}
+
+/// Add the services `names` to the record. None to add leaves it as it is: a
+/// second removal, with the services gone, forgets nothing.
+pub fn remember_boot(record: &Path, names: &[String]) -> std::io::Result<()> {
+    if names.is_empty() {
+        return Ok(());
+    }
+    let mut kept = boot_recorded(record);
+    for name in names {
+        if !kept.contains(name) {
+            kept.push(name.clone());
+        }
+    }
+    std::fs::write(record, kept.join("\n"))
+}
+
+/// Whether the service `name` is recorded: it is created automatic.
+pub fn boot_remembered(record: &Path, name: &str) -> bool {
+    boot_recorded(record).iter().any(|kept| kept == name)
+}
+
+/// Take `name` off the record, once its service is back: a later change of its
+/// start at boot is not undone by an old record.
+pub fn forget_boot(record: &Path, name: &str) -> std::io::Result<()> {
+    let mut kept = boot_recorded(record);
+    let before = kept.len();
+    kept.retain(|other| other != name);
+    if kept.len() == before {
+        return Ok(());
+    }
+    if kept.is_empty() {
+        return std::fs::remove_file(record);
+    }
+    std::fs::write(record, kept.join("\n"))
+}
+
 /// Whether a service of start type `start_type` starts when the system
 /// starts.
 pub fn boot_enabled_of(start_type: u32) -> bool {

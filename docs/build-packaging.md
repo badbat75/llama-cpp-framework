@@ -236,7 +236,7 @@ runs under, and runs in `state\`. The node's models folder is `manager.ini`'s `[
 when the user has not set it, and a Hugging Face download or a model profile save writes no `ModelsDir`
 (`server_cfg::seeds_models_dir`; the same on Linux). A removal, a repair or the old half of an upgrade of the framework runs `pai-manager
 uninstall-services` to delete the instances' services, which the manager creates at run time and
-Windows Installer does not know; the new manager recreates them.
+Windows Installer does not know; the new manager recreates them, their start at boot as it was (`installer/AGENTS.md`).
 
 **The framework's MSI installs the web service `private-ai-bff`:** `pai-bff.exe service`, started at
 boot, as the virtual account `NT SERVICE\private-ai-bff`, restarted 5 s after a failure. The SCM stops

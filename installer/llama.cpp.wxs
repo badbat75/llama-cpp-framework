@@ -69,6 +69,11 @@
       <RegistrySearch Id="PreviousInstallDir" Root="HKLM" Key="Software\llama.cpp" Name="InstallDir" Type="directory" Bitness="always64" />
     </Property>
 
+    <!-- A silent run never restarts the machine: a file in use is replaced at
+         the next restart and the run ends with 3010. msiexec /f drops
+         /norestart, so the caller cannot ask for this in a repair. -->
+    <SetProperty Id="REBOOT" Value="ReallySuppress" Sequence="execute" Before="CostInitialize" Condition="UILevel = 2" />
+
     <!-- Set by the removal dialog's checkbox only (see DeleteEngineData). -->
     <Property Id="LLAMA_CPP_DELETECONFIG" Secure="yes" />
     <!-- Set by our Apps entry's UninstallString: open the UI on the removal
