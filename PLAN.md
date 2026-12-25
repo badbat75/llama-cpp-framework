@@ -691,9 +691,12 @@ design, then a trial build with ROCm for the real machine's R9700 cards; the bac
 the rule of Windows Firewall for Strata's instances (step 54 item 2 made the web's and llama.cpp's).
 The trial build is done (2026-12-25, the real machine): Strata v0.2.44, `gfx1201` alone, with ROCm 10.2.0 of the dist layout and Visual
 Studio 18, by the flags of upstream's `terminal/tools/hip/build_windows.bat`: `strata`, `strata-device`, `strata-split-2` in 6.7 min,
-NemoChonk's `strata-nemochonk` (target `ncx`) in 1.7. They start; no model was run. `strata-device` refuses the processor's
+NemoChonk's `strata-nemochonk` (target `ncx`) in 1.7. NemoChonk's `Ultra` file then answered sensibly on one R9700 from the command
+line, with the HIP libraries of llama.cpp's install beside the engine: 4098 tokens read at 1418 tokens/s, 128 written at 61.6, one
+greedy run each, not a benchmark and not in bench.db; up to 22 GiB of the process in RAM. Its server, two cards and `strata` itself
+were not run. `strata-device` refuses the processor's
 integrated card (`gfx1036`), which Windows lists first, so an instance must be told its cards. The picture readers, `hy4`,
-`inkling2` and `q4_lite` were not tried. Next: NemoChonk's `.strata` file, on that machine's disk, answering on a card; then the design.
+`inkling2` and `q4_lite` were not tried. Next: the design.
 
 S11: done 2026-12-23, with the user's yes: the strata-framework repo is archived on GitHub, its open items carried to 13c, and this
 node's leftovers (`/etc/systemd/system/strata.service`, `/opt/strata-hip/`) removed.
