@@ -37,3 +37,26 @@ fn od1_a_failure_is_the_exit_code_and_a_stop_is_clean() {
     };
     assert_eq!(exit_of(working, true), Some(ServiceExitCode::NO_ERROR));
 }
+
+/// The SCM starts again only a service that ends with an error code.
+#[test]
+fn dg3_a_refused_root_ends_the_service_as_failed_and_is_said_only_in_a_good_log() {
+    for may_log in [true, false] {
+        let (say, said) = mpsc::channel();
+        let refused = super::super::RootsRefused {
+            reason: "the reason".into(),
+            may_log,
+        };
+        let start = move || {
+            end_on_refusal(Err(refused), |reason| say.send(reason.to_string()).unwrap())?;
+            // The rest of the start, which must not run: it would serve until stopped.
+            std::thread::park_timeout(Duration::from_secs(10));
+            Ok(())
+        };
+        let exit = exit_of(start, false).expect("the manager starts on a refused root");
+        assert_ne!(exit, ServiceExitCode::NO_ERROR);
+        let wanted: &[&str] = if may_log { &["the reason"] } else { &[] };
+        assert_eq!(said.iter().collect::<Vec<_>>(), wanted);
+    }
+    end_on_refusal(Ok(()), |reason| panic!("{reason}")).expect("good roots");
+}

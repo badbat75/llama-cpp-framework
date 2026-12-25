@@ -77,6 +77,56 @@ pub fn product_version(llama_build: &str) -> anyhow::Result<String> {
     Ok(version.to_string())
 }
 
+/// The text of `installer/msi-check-data-roots.ps1` with the roots it judges
+/// filled in, names under `%ProgramData%` (`private-ai`, `llama.cpp`).
+pub fn data_roots_script(script: &str, roots: &[&str]) -> String {
+    fill_data_roots(script, roots, "")
+}
+
+/// `delete` is the folder under `%ProgramData%` the script deletes when its
+/// roots are good; empty, it only checks them.
+fn fill_data_roots(script: &str, roots: &[&str], delete: &str) -> String {
+    script
+        .replace("'{ROOTS}'", &format!("'{}'", roots.join("', '")))
+        .replace("'{DELETE}'", &format!("'{delete}'"))
+}
+
+/// What the MSI built from `wxs` runs of `installer/msi-check-data-roots.ps1`,
+/// given as `script`: each WiX variable that embeds it, with its text filled in.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn data_roots_vars(wxs: &str, script: &str) -> Vec<(&'static str, String)> {
+    // The framework's manager writes in both roots, and its uninstall deletes
+    // nothing in them.
+    let (roots, delete): (&[&str], _) = if wxs == self::wxs(Product::Framework) {
+        (&["private-ai", "llama.cpp"], None)
+    } else if wxs == STRATA_WXS {
+        (&["private-ai"], Some(r"private-ai\strata"))
+    } else {
+        (&["llama.cpp"], Some("llama.cpp"))
+    };
+    let mut vars = vec![("CheckDataRootsCmd", data_roots_script(script, roots))];
+    if let Some(delete) = delete {
+        vars.push(("DeleteDataCmd", fill_data_roots(script, roots, delete)));
+    }
+    vars
+}
+
+/// The text of the response file that gives `wix build` its defines, one a line.
+/// A value WiX would not take as it is written is refused: a final backslash or
+/// a quote swallows the next define, and `%NAME%` is replaced (so two `%` are
+/// refused, whatever is between them).
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn wix_defines(defines: &[(&str, String)]) -> anyhow::Result<String> {
+    let mut text = String::new();
+    for (name, value) in defines {
+        if value.ends_with('\\') || value.contains('"') || value.matches('%').count() > 1 {
+            bail!("the WiX define {name} may not end in a backslash, hold a quote or hold two %: {value}");
+        }
+        text += &format!("-d \"{name}={value}\"\r\n");
+    }
+    Ok(text)
+}
+
 /// Strata's MSI source, relative to the repo root.
 #[allow(dead_code)]
 pub const STRATA_WXS: &str = "installer/strata.wxs";

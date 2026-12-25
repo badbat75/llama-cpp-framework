@@ -16,6 +16,9 @@
     RemoveInstancesCmd installer\msi-remove-instances.ps1 as -EncodedCommand base64
     StopInstancesCmd   installer\msi-stop-instances.ps1, the same way
     StartInstancesCmd  installer\msi-start-instances.ps1, the same way
+    CheckDataRootsCmd  installer\msi-check-data-roots.ps1, the same way, and
+    DeleteDataCmd      the same script with the folder it deletes
+                       (msi::data_roots_vars)
   installer\AGENTS.md says why each piece is the way it is.
 -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
@@ -320,6 +323,27 @@
     <Property Id="LlamaCppRemoveInstancesPs" Value="$(var.RemoveInstancesCmd)" Hidden="yes" />
     <Property Id="LlamaCppStopInstancesPs" Value="$(var.StopInstancesCmd)" Hidden="yes" />
     <Property Id="LlamaCppStartInstancesPs" Value="$(var.StartInstancesCmd)" Hidden="yes" />
+    <Property Id="LlamaCppCheckDataRootsPs" Value="$(var.CheckDataRootsCmd)" Hidden="yes" />
+    <Property Id="LlamaCppDeleteDataPs" Value="$(var.DeleteDataCmd)" Hidden="yes" />
+
+    <!--
+      %ProgramData%\llama.cpp may have been made by any user before us
+      (ARCHITECTURE.md, "Machine folders made before ours (DG)"). Refused when
+      SYSTEM or the Administrators do not own it or others may change it
+      (installer\msi-check-data-roots.ps1), and Return="check" ends the run: once
+      early, as the installing user, before an upgrade removes the old release
+      (right after InstallValidate); then as SYSTEM, before any other action of
+      ours, which makes the folder too when it is missing. An immediate
+      WixQuietExec reads its command line in WixQuietExecCmdLine. Never in an
+      uninstall, which is never refused; the removal before a downgrade
+      (KEEPINSTANCES) is the start of an install.
+    -->
+    <SetProperty Id="WixQuietExecCmdLine" Sequence="execute" Before="CheckDataRoots"
+                 Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand [LlamaCppCheckDataRootsPs]" />
+    <CustomAction Id="CheckDataRoots" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec" Execute="immediate" Return="check" />
+    <SetProperty Id="CheckDataRootsAsSystem" Sequence="execute" Before="CheckDataRootsAsSystem"
+                 Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand [LlamaCppCheckDataRootsPs]" />
+    <CustomAction Id="CheckDataRootsAsSystem" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec" Execute="deferred" Impersonate="no" Return="check" />
 
     <!--
       The instance services (llama.cpp_<id>) are created at run time by
@@ -378,13 +402,19 @@
       was ticked, in a full-UI removal (UILevel 5) that is not the old half of
       an upgrade: a silent or basic-UI removal keeps it whatever properties it
       was given. After RemoveFiles (the services are gone, nothing holds a
-      log). Not impersonated: users have no access to config\.
+      log). Not impersonated: users have no access to config\. So the script
+      judges the folder first, as the check above, and keeps one that another
+      account owns or can change.
     -->
     <SetProperty Id="DeleteEngineData" Sequence="execute" Before="DeleteEngineData"
-                 Value="&quot;[System64Folder]cmd.exe&quot; /d /c rd /s /q &quot;[ENGINEDATAFOLDER]&quot;" />
+                 Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand [LlamaCppDeleteDataPs]" />
     <CustomAction Id="DeleteEngineData" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec" Execute="deferred" Impersonate="no" Return="ignore" />
 
     <InstallExecuteSequence>
+      <Custom Action="CheckDataRoots" Before="InstallValidate"
+              Condition="NOT (REMOVE~=&quot;ALL&quot;) OR KEEPINSTANCES" />
+      <Custom Action="CheckDataRootsAsSystem" After="InstallInitialize"
+              Condition="NOT (REMOVE~=&quot;ALL&quot;) OR KEEPINSTANCES" />
       <Custom Action="RestartInstancesOnRollback" Before="StopInstances"
               Condition="Installed AND (REINSTALL OR UPGRADINGPRODUCTCODE OR KEEPINSTANCES OR ADDLOCAL OR (REMOVE AND NOT (REMOVE~=&quot;ALL&quot;)))" />
       <Custom Action="StopInstances" Before="DeleteServices"
@@ -562,6 +592,8 @@
         <Control Id="DeleteConfig" Type="CheckBox" X="25" Y="170" Width="320" Height="17"
                  Property="LLAMA_CPP_DELETECONFIG" CheckBoxValue="1"
                  Text="&amp;Also delete the configuration, logs, models and state (this cannot be undone)" />
+        <Control Id="KeptText" Type="Text" X="25" Y="192" Width="320" Height="40" NoPrefix="yes"
+                 Text="A folder that another account owns or can change is kept, even when the box is ticked: look at what it holds afterwards." />
       </Dialog>
 
       <InstallUISequence>

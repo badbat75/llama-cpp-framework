@@ -582,6 +582,157 @@ pub fn record_sync(engine: Engine, record: std::io::Result<Vec<String>>) -> Reco
     }
 }
 
+/// What a machine root is made with, in one call (`ARCHITECTURE.md`, "Machine folders made
+/// before ours"): owner SYSTEM and the installers' protected DACL.
+pub const MACHINE_ROOT_SDDL: &str = "O:SYD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)";
+
+/// The two accepted owners of a machine folder: SYSTEM and the Administrators.
+const MACHINE_OWNERS: [&str; 2] = ["S-1-5-18", "S-1-5-32-544"];
+
+/// The most a root's entry may give anybody else: read and execute.
+const MACHINE_ROOT_READ: u32 = 0x1200a9;
+
+/// A machine folder as the check reads it, from one handle that follows no link.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MachineFolder {
+    /// The owner's SID, as text.
+    pub owner: String,
+    /// A folder, and itself no link.
+    pub real_folder: bool,
+    /// The SID and the access mask of each entry that allows, the inherit-only ones included;
+    /// None when what it allows cannot be told: it has no DACL, which allows everybody
+    /// everything, or an entry that is neither a plain allow nor a plain deny.
+    pub entries: Option<Vec<(String, u32)>>,
+}
+
+/// How a machine folder is judged.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MachineFolderKind {
+    /// By its link, its owner and its entries.
+    Root,
+    /// By its link and its owner alone: its entries differ by design.
+    Fixed,
+}
+
+/// Whether SYSTEM may use `folder`; the text of the refusal names it.
+pub fn judge_machine_folder(
+    folder: &Path,
+    kind: MachineFolderKind,
+    read: std::io::Result<MachineFolder>,
+) -> Result<(), String> {
+    use crate::strings::fill;
+    let shown = folder.display();
+    let read = read.map_err(|e| fill("manager-folder-unread", &[&shown, &e]))?;
+    if !read.real_folder {
+        // An administrator may have linked `models` on purpose: the text names the supported way.
+        let key = if kind == MachineFolderKind::Fixed && folder.ends_with("models") {
+            "manager-folder-models-link"
+        } else {
+            "manager-folder-link"
+        };
+        return Err(fill(key, &[&shown]));
+    }
+    if !MACHINE_OWNERS.contains(&read.owner.as_str()) {
+        return Err(fill("manager-folder-owner", &[&shown, &read.owner]));
+    }
+    if kind == MachineFolderKind::Fixed {
+        return Ok(());
+    }
+    let Some(entries) = read.entries else {
+        return Err(fill("manager-folder-rights-unknown", &[&shown]));
+    };
+    let open = entries.iter().find(|(sid, mask)| {
+        !MACHINE_OWNERS.contains(&sid.as_str()) && mask & !MACHINE_ROOT_READ != 0
+    });
+    match open {
+        Some((sid, _)) => Err(fill("manager-folder-open", &[&shown, sid])),
+        None => Ok(()),
+    }
+}
+
+/// One of the two machine roots, and the fixed folders in it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MachineRoot {
+    pub root: PathBuf,
+    pub fixed: Vec<PathBuf>,
+}
+
+/// The framework's root, which holds the manager's log, then the engine's.
+pub fn machine_roots(program_data: &Path) -> Vec<MachineRoot> {
+    let root = |name: &str, fixed: &[&str]| {
+        let root = program_data.join(name);
+        MachineRoot {
+            fixed: fixed.iter().map(|folder| root.join(folder)).collect(),
+            root,
+        }
+    };
+    let framework = [
+        "config", "logs", "models", "observer", "web", "gateway", "strata",
+    ];
+    vec![
+        root("private-ai", &framework),
+        root("llama.cpp", &["config", "logs", "models", "state"]),
+    ]
+}
+
+/// Why the manager does not start.
+#[derive(Debug, PartialEq, Eq)]
+pub struct RootsRefused {
+    pub reason: String,
+    /// The framework's root is good, so the manager's log may be written.
+    pub may_log: bool,
+}
+
+fn folder_missing(found: &std::io::Result<MachineFolder>) -> bool {
+    let error = found.as_ref().err();
+    error.is_some_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+}
+
+/// Judges the root `of`, read as `found`, then its fixed folders; a missing one of those is
+/// nothing.
+fn judge_machine_root(
+    of: &MachineRoot,
+    found: std::io::Result<MachineFolder>,
+    read: &mut dyn FnMut(&Path) -> std::io::Result<MachineFolder>,
+) -> Result<(), String> {
+    judge_machine_folder(&of.root, MachineFolderKind::Root, found)?;
+    for folder in &of.fixed {
+        let found = read(folder);
+        if !folder_missing(&found) {
+            judge_machine_folder(folder, MachineFolderKind::Fixed, found)?;
+        }
+    }
+    Ok(())
+}
+
+/// Judges `roots`, as [`machine_roots`] gives them. A missing root is made, then read and judged
+/// like any other; a missing fixed folder is nothing.
+pub fn check_machine_roots(
+    roots: &[MachineRoot],
+    read: &mut dyn FnMut(&Path) -> std::io::Result<MachineFolder>,
+    make: &mut dyn FnMut(&Path) -> std::io::Result<()>,
+) -> Result<(), RootsRefused> {
+    let mut check = |of: &MachineRoot| {
+        let mut found = read(&of.root);
+        if folder_missing(&found) {
+            make(&of.root).map_err(|e| {
+                crate::strings::fill("manager-folder-not-made", &[&of.root.display(), &e])
+            })?;
+            // Missing still, somebody took it away: the judge refuses it as unreadable.
+            found = read(&of.root);
+        }
+        judge_machine_root(of, found, read)
+    };
+    for (index, root) in roots.iter().enumerate() {
+        // The first is the framework's: past it, the log may be written.
+        check(root).map_err(|reason| RootsRefused {
+            reason,
+            may_log: index > 0,
+        })?;
+    }
+    Ok(())
+}
+
 /// The protected DACLs of Strata's machine folders, inherited by what they hold: SYSTEM and
 /// Administrators full; the services (`S-1-5-80-0`) read `config\` and `state\` and modify
 /// `logs\`, which users read.
@@ -1163,6 +1314,27 @@ pub fn remember_boot(
     } else {
         Err(failures)
     }
+}
+
+/// [`remember_boot`] of `uninstall-services`, which runs as SYSTEM: only on an engine's `root`
+/// the manager's start would accept, None where the machine's roots are not looked at. On a
+/// refused one the record is left alone and the reason is the answer; a missing one holds no
+/// record and is not made.
+pub fn remember_boot_on(
+    root: Option<&MachineRoot>,
+    read: &mut dyn FnMut(&Path) -> std::io::Result<MachineFolder>,
+    record: &Path,
+    instances: &[(Engine, String)],
+    enabled: impl FnMut(Engine, &str) -> Result<bool, ServiceError>,
+) -> Result<(), Vec<ServiceError>> {
+    if let Some(root) = root {
+        let found = read(&root.root);
+        if folder_missing(&found) {
+            return Ok(());
+        }
+        judge_machine_root(root, found, read).map_err(|reason| vec![ServiceError(reason)])?;
+    }
+    remember_boot(record, instances, enabled)
 }
 
 /// Whether the service `name` is recorded: it is created automatic.

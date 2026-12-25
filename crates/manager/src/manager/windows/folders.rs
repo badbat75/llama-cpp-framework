@@ -7,7 +7,7 @@
 //! is left alone, and so is a file with a second hard link. The DACL is set by
 //! `SetKernelObjectSecurity`, which propagates nothing by itself.
 
-use super::pipe_server::Descriptor;
+use super::pipe_server::{sid_string, Descriptor};
 use super::remove_by_handle::final_path;
 use super::same_child;
 use std::fs::{File, OpenOptions};
@@ -16,9 +16,12 @@ use std::os::windows::ffi::OsStrExt;
 use std::os::windows::fs::OpenOptionsExt;
 use std::os::windows::io::AsRawHandle;
 use std::path::Path;
+use std::ptr::null_mut;
 use windows_sys::Win32::Foundation::ERROR_ALREADY_EXISTS;
+use windows_sys::Win32::Security::Authorization::{GetSecurityInfo, SE_FILE_OBJECT};
 use windows_sys::Win32::Security::{
-    SetKernelObjectSecurity, DACL_SECURITY_INFORMATION, PROTECTED_DACL_SECURITY_INFORMATION,
+    GetAce, SetKernelObjectSecurity, ACCESS_ALLOWED_ACE, ACE_HEADER, ACL,
+    DACL_SECURITY_INFORMATION, OWNER_SECURITY_INFORMATION, PROTECTED_DACL_SECURITY_INFORMATION,
     SECURITY_ATTRIBUTES,
 };
 use windows_sys::Win32::Storage::FileSystem::{
@@ -27,10 +30,83 @@ use windows_sys::Win32::Storage::FileSystem::{
     FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES, FILE_SHARE_DELETE, FILE_SHARE_READ,
     FILE_SHARE_WRITE, READ_CONTROL, WRITE_DAC,
 };
+use windows_sys::Win32::System::SystemServices::{ACCESS_ALLOWED_ACE_TYPE, ACCESS_DENIED_ACE_TYPE};
 
 /// How deep below the folder the pass goes; Strata's own trees are a few folders deep, and an
 /// instance's account can make them as deep as it likes.
 const MAX_DEPTH: u32 = 32;
+
+/// What the check of the machine folders reads of `path` itself, never of a link's target.
+pub fn read_machine_folder(path: &Path) -> io::Result<super::MachineFolder> {
+    let (file, info) = open(path, READ_CONTROL | FILE_READ_ATTRIBUTES)?;
+    let (mut owner, mut dacl) = (null_mut(), null_mut());
+    let mut descriptor = null_mut();
+    // SAFETY: the handle is open with `READ_CONTROL` for the life of `file`; the group and the
+    // SACL are not asked.
+    let code = unsafe {
+        GetSecurityInfo(
+            file.as_raw_handle(),
+            SE_FILE_OBJECT,
+            OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION,
+            &mut owner,
+            null_mut(),
+            &mut dacl,
+            null_mut(),
+            &mut descriptor,
+        )
+    };
+    if code != 0 {
+        return Err(io::Error::from_raw_os_error(code as i32));
+    }
+    // `owner` and `dacl` point into it.
+    let _descriptor = Descriptor(descriptor);
+    if owner.is_null() {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    let entries = if dacl.is_null() {
+        None
+    } else {
+        // SAFETY: the DACL of the descriptor, which lives to the end of the function.
+        unsafe { allowing_entries(dacl) }?
+    };
+    Ok(super::MachineFolder {
+        owner: sid_string(owner).ok_or_else(io::Error::last_os_error)?,
+        real_folder: is_real_folder(&info),
+        entries,
+    })
+}
+
+/// The SID and the mask of each entry of `dacl` that allows; None when it holds an entry that is
+/// neither a plain allow nor a plain deny, since what that one allows is not read here.
+///
+/// # Safety
+/// `dacl` is a valid ACL, live across the call.
+unsafe fn allowing_entries(dacl: *const ACL) -> io::Result<Option<Vec<(String, u32)>>> {
+    let mut entries = Vec::new();
+    for index in 0..u32::from((*dacl).AceCount) {
+        let mut ace = null_mut();
+        if GetAce(dacl, index, &mut ace) == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        match u32::from((*ace.cast::<ACE_HEADER>()).AceType) {
+            ACCESS_ALLOWED_ACE_TYPE => {
+                let ace = ace.cast::<ACCESS_ALLOWED_ACE>();
+                let sid = std::ptr::addr_of_mut!((*ace).SidStart).cast();
+                let sid = sid_string(sid).ok_or_else(io::Error::last_os_error)?;
+                entries.push((sid, (*ace).Mask));
+            }
+            ACCESS_DENIED_ACE_TYPE => {}
+            _ => return Ok(None),
+        }
+    }
+    Ok(Some(entries))
+}
+
+/// Makes the missing root `path` with the owner and the DACL of `sddl` in one call; one already
+/// there is left as it is, for the check to judge.
+pub fn make_machine_root(path: &Path, sddl: &str) -> io::Result<()> {
+    make(path, &Descriptor::from_sddl(sddl)?)
+}
 
 /// Make the folder `path` when it is missing, under `sddl`, and give it and what it holds that
 /// DACL. An entry that fails does not stop the pass; the first failure is the answer.
@@ -53,10 +129,8 @@ fn secure_alone(path: &Path, descriptor: &Descriptor) -> io::Result<String> {
         std::fs::create_dir_all(parent)?;
     }
     make(path, descriptor)?;
-    let (folder, info) = open(path)?;
-    let attributes = info.dwFileAttributes;
-    if attributes & FILE_ATTRIBUTE_REPARSE_POINT != 0 || attributes & FILE_ATTRIBUTE_DIRECTORY == 0
-    {
+    let (folder, info) = open(path, SET_ACCESS)?;
+    if !is_real_folder(&info) {
         return Err(io::ErrorKind::NotADirectory.into());
     }
     set(&folder, descriptor)?;
@@ -97,7 +171,7 @@ fn contents(
 /// The DACL on the entry `child`, `name` in the folder found at `at`; its final path when it is
 /// a folder to go into.
 fn held(child: &Path, at: &str, name: &str, descriptor: &Descriptor) -> io::Result<Option<String>> {
-    let (file, info) = match open(child) {
+    let (file, info) = match open(child, SET_ACCESS) {
         // Gone since the listing: a running instance's file.
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
         opened => opened?,
@@ -142,11 +216,20 @@ fn make(path: &Path, descriptor: &Descriptor) -> io::Result<()> {
     Err(error)
 }
 
-/// The object at `path` itself, never a final link's target, opened to set its DACL, and what
+/// A folder, and itself no link.
+fn is_real_folder(info: &BY_HANDLE_FILE_INFORMATION) -> bool {
+    info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)
+        == FILE_ATTRIBUTE_DIRECTORY
+}
+
+/// The access that sets a DACL.
+const SET_ACCESS: u32 = READ_CONTROL | WRITE_DAC | FILE_READ_ATTRIBUTES;
+
+/// The object at `path` itself, never a final link's target, opened for `access`, and what
 /// it is. No data access is asked, so a file a server holds open is opened too.
-fn open(path: &Path) -> io::Result<(File, BY_HANDLE_FILE_INFORMATION)> {
+fn open(path: &Path, access: u32) -> io::Result<(File, BY_HANDLE_FILE_INFORMATION)> {
     let file = OpenOptions::new()
-        .access_mode(READ_CONTROL | WRITE_DAC | FILE_READ_ATTRIBUTES)
+        .access_mode(access)
         .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE)
         .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS)
         .open(path)?;

@@ -302,8 +302,9 @@ never a password or file contents. A sink never fails a call: a record it cannot
 one append per record to `%ProgramData%\private-ai\logs\private-ai-manager.log` (`FileActionLog`), the manager
 creating `logs\` at its first record, which inherits the protected DACL the framework's MSI puts on
 `%ProgramData%\private-ai` (SYSTEM and Administrators full, Users read: `MachineDataRoot` in
-`installer/private-ai-framework.wxs`), so any local user reads the records, only SYSTEM and Administrators write them,
-and a user cannot pre-create `logs\` to redirect the manager's writes. The file outlives an uninstall; it rotates at
+`installer/private-ai-framework.wxs`), so any local user reads the records and only SYSTEM and Administrators write them.
+That holds when the root was made by our installer: one a user made first is not covered today ("Machine folders made before
+ours", designed, not built). The file outlives an uninstall; it rotates at
 10 MiB (SI4 above). A literal format, not a strings-file text, since administrators and scripts read it.
 
 **The client and the bff.** `ManagerClient` is unchanged; `DbusClient` and `PipeClient` have `acting_for(user)`, a
@@ -10997,6 +10998,104 @@ Its proof, in CI: a package whose DLL has a lower version, installed over one wi
 | **CL5 the speed** | none; bench.db on the user's yes | none | the CPU prefill of `flash-next-cpu-prefill-windows-20261021` repeated with old and new runtime, the rest equal. Slower beyond the runs' own spread: back to the coordinator before a release |
 
 CL1 to CL3 come **before S10f6 and S10f8**, which use the same pin, C++ runtime and guard. CL4 needs a CI run, CL5 the GPUs: each with the user's go-ahead.
+
+## Machine folders made before ours (DG): designed 2026-12-25; built, not yet run in CI
+
+**The boundary.** Our two roots, `%ProgramData%\llama.cpp` and `%ProgramData%\private-ai`, lie in a folder where every user may add folders. The installers set a root's DACL and not its owner, and accept a root that is already there. The manager and the
+installers' scripts then write in it as SYSTEM, by path. **The rule: SYSTEM uses a root only when SYSTEM or the Administrators own it and nobody else may change it.**
+
+| Fact | Kind | Source |
+| --- | --- | --- |
+| An owner "implicitly has WRITE_DAC access", whatever the DACL says | documented | [Microsoft](https://learn.microsoft.com/en-us/windows/win32/secauthz/owner-of-a-new-object) |
+| `CreateDirectory` gives a new folder a whole security descriptor in the one call, and answers `ERROR_ALREADY_EXISTS` for one that is there | documented | [Microsoft](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-createdirectoryw) |
+| The right to write data or attributes on a folder, either one, is enough to make it a link while it is empty | documented | [Microsoft, MS-FSA](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-fsa/4aeefef8-92c3-4abc-af7a-a610caf8a165) |
+| Users may add to `%ProgramData%` and write attributes there, a folder in it inherits that for them unless its DACL is protected, and they cannot remove another's folder | read | its DACL on a real machine |
+| On an installed machine both roots, and the folders in them that could be read, belong to SYSTEM; `private-ai\logs`, which the manager makes, to Administrators. On the roots nobody else has more than reading. Four folders of `private-ai` and `llama.cpp\config` cannot be read without elevation | read | the same machine, 2026-12-25 |
+| Windows Installer keeps the owner of a folder that is there | assumed | CI is to show it (DG4) |
+| A handle opened before a DACL changes keeps its rights | assumed | general knowledge of Windows, not looked up |
+| A failed upgrade does not bring the old release back, since it is removed before the new one's transaction | assumed | the order is [documented](https://learn.microsoft.com/en-us/windows/win32/msi/removeexistingproducts-action), its effect here not tried |
+
+**1. Refuse, never repair**
+
+| Option | Cost | Verdict |
+| --- | --- | --- |
+| (a) Refuse the install, naming the folder, its owner and what to do | Any user can hold up a first install until an administrator looks | **Chosen**: nothing is lost, and the person who can judge what the folder holds decides |
+| (b) Take the owner and the DACL over (`O:SY` in the SDDL, or a script) | The files already in it stay, and `NeverOverwrite` keeps them as our configuration; a handle already open may keep its rights | Rejected: it makes untrusted content trusted |
+| (c) Move the folder aside and make a new one | An administrator's real data vanishes from its place without a word | Rejected |
+| (d) Accept an owner who is a member of Administrators | Membership changes and may come from a domain; that account's programs that are not elevated could still rewrite the folder | Rejected: handing it over is one act |
+
+**2. The check**, the same in the installers and in the manager:
+
+- *The root*: missing, it is made with owner SYSTEM and its protected DACL in one call, so there is no moment with `%ProgramData%`'s rights. Made by somebody else meanwhile, it is judged like any other. There, it must be a real folder (no link), owned by SYSTEM or Administrators, and no entry may give another account more than read and execute (`0x1200a9`). No exception: neither the installers nor the manager gives one. One that cannot be read is refused.
+- *No gap between looks* (from the review of DG1): link, owner and entries are read from one handle that does not follow links, never by path twice; and a root still missing after we made it is refused, since its owner could take it away for that moment. An entry of a type the check does not know refuses the root.
+- *The fixed folders in it* that exist: no link, the same two owners; not their entries, which differ by design. `llama.cpp`: `config`, `logs`, `models`, `state`. `private-ai`: `config`, `logs`, `models`, `observer`, `web`, `gateway`, `strata`. Needed for a root that was open once and closed later.
+- *A linked `models\`* is refused too. An administrator may have linked it to another disk; but the services and the members of `pai` may write in it, so while it is empty a link there could also be theirs, with the same owner, and an installer sets its rights as SYSTEM. The message names the supported way, the node's `ModelsDir`.
+- *Not looked at*: what lies deeper, and **every folder a person chooses** (`ModelsDir`, `StateDir`): it is theirs and may be anywhere.
+
+Once a root has passed, only SYSTEM or an administrator can undo it. So neither the instance scripts, nor `file_log.rs`, nor `folders.rs` needs a check of its own against an ordinary user. An uninstall does (point 3): it is let through whatever the root is, which may have been deleted and made again since the install. What stays open: a service's own account can still link its own folder while that is empty (`llama.cpp\logs` and `state`; `observer`, `web`, `gateway`). That takes a service already taken over, and
+the next check refuses it.
+
+**3. The installers.** One script, `installer/msi-check-data-roots.ps1`, the roots filled in by `xtask`; it runs twice, and a failure ends the install (`Return="check"`, unlike the other scripts):
+
+| When | As | What |
+| --- | --- | --- |
+| Early: before `InstallValidate`, so before an upgrade removes the old release (in the framework's, before `StopProcesses`) | the installing user | The check alone. A fixed folder it may not read is left to the second run; a missing root is nothing |
+| First deferred action, right after `InstallInitialize`: before `StopInstances` and `CreateFolders` | SYSTEM | The whole check, and makes a missing root |
+
+| Installer | Roots |
+| --- | --- |
+| llama.cpp's | `llama.cpp` |
+| The framework's | `private-ai` and `llama.cpp`: the manager writes in both, and the engine may be of a release without the check |
+| Strata's | `private-ai`, made too, though Strata makes nothing in it: installed alone, it would leave the name free |
+
+The message (folder, owner, remedy) is in the installer's log; on the screen Windows Installer shows only its general error for a script that failed. Alternative: a custom-action DLL of ours in Rust, which could show the text and share the manager's code; not taken: a new binary in three installers for a case few will meet.
+
+| Run | What happens |
+| --- | --- |
+| Upgrade of a good install | Passes: the owners are the two accepted ones |
+| Upgrade over a root with another owner (an administrator made it by hand, or it was there first) | Refused by the early run. The old release stays installed and running, no file is touched |
+| The same for a fixed folder alone, by an installing user who may not read it | Refused by the second run, when the old release may be gone: the data stays, and the install is run again after the remedy. Rare, accepted |
+| Repair, change of components | The same check; refused, the product stays as it was |
+| Rollback | A root the script made stays, empty and protected: the state wanted |
+| The removal before a downgrade (`KEEPINSTANCES`) | Checked like an install, being half of one: refused, nothing is removed and no record is written |
+| Uninstall | **Never refused; what it writes or deletes under a root as SYSTEM is judged first** (below). A root that goes because it is empty is judged again at the next install |
+
+**An uninstall over a refused root** removes the programs and the services, and leaves the root as it is:
+
+- The framework's `UninstallServices` skips the record `instances.boot` and deletes the services all the same (being built with DG3).
+- `DeleteEngineData` and `DeleteStrataData` (the removal page's checkbox) become the same script with a folder to delete: it makes no root, judges the root and its fixed folders, and deletes only when nothing is refused; for Strata it judges `private-ai` and deletes `private-ai\strata`. Data kept can still be deleted by hand; a deletion as SYSTEM
+  through somebody else's folder cannot be undone. The framework's `DeleteUserData` runs as the user, on the user's own folder: no check.
+- *How the person learns it*: the removal page says beside the checkbox that a folder another account owns or can change is kept even when the box is ticked, and to look at it afterwards; the reason goes to the installer's log, when one is written. No message at the end: a deferred action can hand no result to the last page, and failing the uninstall to be heard is
+  what this design refuses.
+
+**The remedy**, in `installer/AGENTS.md` and `README.md`: an administrator looks at what the folder holds, then either renames it, and the install makes a new one, or hands it over, contents included, to SYSTEM with inheritance off, and installs again.
+
+**4. The manager** (built 2026-12-25; not yet run in CI) makes the check at its start for both roots, before its first write, the log included. The installers make it rarely needed; it covers a root deleted by hand (before, the manager made it again with `%ProgramData%`'s open DACL) and an older engine
+installer run later. A root that fails ends the service with an error code, and the SCM tries again every 5 s: it starts by itself once the folder is handed over. The reason goes to the manager's log only when `private-ai` itself is good. A root an administrator deletes while the manager runs is not covered until its next start.
+
+Accepted, both from the review of DG2: an uninstall by feature (`REMOVE=Main`) over a refused root is refused like a change, since Windows
+Installer turns it into `ALL` only after the early check, while the ordinary uninstall passes; and the deletion works by path once the
+tree is judged, so the services' own accounts, which write in `llama.cpp`'s `models`, `logs` and `state`, are trusted during it.
+
+**5. The proof, in CI**, with a standard account made for the job:
+
+- each root made beforehand by that account: the install is refused, the log names the folder, nothing is installed, what the folder held is unchanged; the same for a root that is a link;
+- after a normal install both roots and the fixed folders have an accepted owner, and the standard account can add nothing to the roots;
+- the root given to another owner: an upgrade and a repair are refused and the installed release still answers; the manager restarted does not run; handed back, it starts by itself and the upgrade passes;
+- whose environment the deferred scripts get, not known today: a marker variable set for the installing user alone, looked for in the run as SYSTEM. If it is there, every script of the three installers starts from an environment that user chose, before its own first line: to be designed then;
+- an uninstall with another owner goes through and leaves the folder's content; the deletion's script, run as SYSTEM, does the same, and deletes a good root. (The checkbox itself needs the full UI: by hand.)
+
+**Slices**, each test first
+
+| Slice | Files | Tests | Outcome |
+| --- | --- | --- | --- |
+| **DG1 the script** | `installer/msi-check-data-roots.ps1`, `xtask/src/common/msi.rs`, `msi_tests/` | on Windows, over a scratch `%ProgramData%`: a missing root passes and, not as SYSTEM, is not made; a folder of the test's own account is refused by name; a link is refused; the DACL in the script is the `.wxs` one | the script judges a tree |
+| **DG2 the three installers** | the three `.wxs`, the script's deletion, `common/msi.rs`, `msi_tests/` | both runs are there and end the install; their places in the sequence; with `REMOVE="ALL"` only under `KEEPINSTANCES`; the roots of each. The deletion: a refused root or fixed folder keeps everything and exits 0, a good one goes, a missing one is not made; no `rd` as SYSTEM is left in a `.wxs`; the removal page's sentence | a bad root is refused, and never deleted through |
+| **DG3 the manager** | `windows/folders.rs`, `windows/entry.rs`, `windows_tests.rs` | the pure verdict from owner, link and entries; the check comes before the log is opened; `UninstallServices` over a refused root writes no record and deletes the services | built but for the CI: the manager starts only on good roots |
+| **DG4 CI** | `installers-windows.yml`, a script in `installer/ci/`, `ci_windows.rs` | the workflow's text | point 5 is green |
+| **DG5 the docs** | `installer/AGENTS.md`, `README.md` | none | the remedy is written |
+
+DG1 and DG3 touch different files and can go together; DG2 follows DG1 and waits until no other slice is changing the `.wxs` files; DG4 and DG5 come last. A root made with owner SYSTEM needs an elevated account, so that part is seen in CI alone.
 
 ## One copy of the GPU runtimes for every engine (`PLAN.md` step 43, user 2026-12-22: smaller packages): designed 2026-12-23, GS1 to GS5 built (Linux, ROCm); the `llama.cpp-<sdk>` packages retired by step 50, built and installed the same day (last section)
 

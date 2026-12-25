@@ -378,6 +378,13 @@ pub fn recorded_strata_dirs() -> Option<WindowsStrataDirs> {
     strata_install_dir().map(|_| windows_strata_dirs(&program_data()))
 }
 
+/// The folder that holds the machine's two roots; None under the test's data root, whose folders
+/// are not the machine's.
+#[cfg(windows)]
+pub fn machine_data_dir() -> Option<PathBuf> {
+    data_root_override().is_none().then(program_data)
+}
+
 /// `%ProgramData%`, the root of `windows_machine_dirs`.
 #[cfg(windows)]
 fn program_data() -> PathBuf {

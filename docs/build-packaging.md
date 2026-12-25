@@ -271,6 +271,11 @@ framework, so the framework's manager may be absent. The removal page offers to 
 `%ProgramData%\llama.cpp\` with a checkbox, cleared by default; a silent or basic-UI uninstall, and
 every upgrade, keeps it.
 
+**An MSI refuses a machine data folder that is a link, or that another account owns or can change**,
+and the deletion above keeps it. What to do then:
+[README.md](../README.md#when-an-install-is-refused-over-a-data-folder); how the check works:
+[installer/AGENTS.md](../installer/AGENTS.md).
+
 **Release 2.4 is removed by llama.cpp's MSI:** 2.4 (`llama-cpp-framework`, the framework's
 UpgradeCode) installed into `Program Files\llama.cpp\` and registered `HKLM\Software\llama.cpp`, both
 the engine's now, so llama.cpp's MSI removes a framework install below 2.99.0 first. The framework's

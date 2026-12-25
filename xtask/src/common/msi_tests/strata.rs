@@ -4,6 +4,7 @@
 //! Its two backends' features are in `features.rs`, its scripts run in
 //! `instance_scripts.rs`.
 
+use super::data_roots::DELETE;
 use super::engine_lifecycle::{holds, ps_code, runs_in, script_action};
 use super::two_installers::{
     by_id, custom, engine_upgrade_code, is_guid, package, quiet_exec, FRAMEWORK_UPGRADE_CODE,
@@ -257,15 +258,9 @@ fn s10f7_the_data_goes_only_when_its_box_is_ticked() {
     assert_eq!(property.attribute("Value"), None, "starts cleared");
     assert_eq!(property.attribute("Secure"), Some("yes"));
 
-    let (command, action) = quiet_exec(&doc, "rd /s /q");
-    // Never the framework's own tree around it.
-    assert!(
-        command.ends_with(r#""[CommonAppDataFolder]private-ai\strata""#),
-        "{command}"
-    );
-    let id = action.attribute("Id").unwrap();
-    assert!(runs_in(&doc, id).is_empty(), "the box not ticked");
-    let entry = custom(&doc, id);
+    let id = script_action(&doc, DELETE);
+    assert!(runs_in(&doc, &id).is_empty(), "the box not ticked");
+    let entry = custom(&doc, &id);
     assert_eq!(entry.attribute("After"), Some("RemoveFiles"));
     let condition = entry.attribute("Condition").unwrap_or_default();
     let uninstall = |more: &[(&str, &str)]| {

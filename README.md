@@ -248,7 +248,7 @@ llama.cpp's MSI:
 - Removes release 2.4's `llama.cpp-framework` first, whose folder and registry key it takes over.
 - Stops the running instances before a repair or upgrade replaces its files and starts them again afterwards.
 - On a machine with a previous llama.cpp installation that is not an MSI, stops before changing anything and asks to uninstall that one first.
-- Uninstalling it deletes the instances' services and keeps `%ProgramData%\llama.cpp\` unless the user ticks the box that offers to delete it; a silent uninstall and every upgrade keep it.
+- Uninstalling it deletes the instances' services and keeps `%ProgramData%\llama.cpp\` unless the user ticks the box that offers to delete it; a silent uninstall and every upgrade keep it. A folder that another account owns or can change is kept even with the box ticked.
 
 The framework's MSI:
 
@@ -263,6 +263,50 @@ The framework's MSI:
 - Is listed in Settings > Apps (and Programs and Features). Uninstalling from there removes the manager's, the web service's and the instances' services and preserves `%LOCALAPPDATA%\private-ai\` (settings, benchmark results, an earlier install's configs and logs) unless the user ticks the box that offers to delete it; a silent uninstall always preserves it.
 
 A release comes out for every OS at once, built against one llama.cpp release, and carries the packages of each.
+
+### When an install is refused over a data folder
+
+On Windows the packages keep their machine data in `%ProgramData%\llama.cpp` and `%ProgramData%\private-ai`. An install, upgrade or repair stops when one of them, or one of the folders the packages keep directly inside (`config`, `models` and so on), is a link or belongs to an account other than SYSTEM or the Administrators, or when another account can change one of the two. An uninstall is never stopped. CI has not shown a refused install yet, so this section is written from the code.
+
+**What you see.** Windows Installer reports only that the installation failed. The reason is in its log, on a line that begins with `Refused:` and names the folder. In a PowerShell opened as administrator, in the package's folder:
+
+```powershell
+msiexec /i <package>.msi /l*v install.log
+Select-String -Path install.log -Pattern 'Refused:'    # once the installer has closed
+```
+
+After the install the `private-ai-manager` service makes the same check at each start, and does not start on a refused folder. The reason is in `%ProgramData%\private-ai\logs\private-ai-manager.log`, unless the refused folder is `private-ai` itself or one inside it: then no log has it, and Windows' service manager shows only exit code 1 (`sc.exe query private-ai-manager`).
+
+**1. Look at the folder first**: who owns it, who can change it, what it holds, and whether it is or holds a link.
+
+```powershell
+$d = "$env:ProgramData\private-ai"    # or llama.cpp: the folder the log names
+Get-Item -LiteralPath $d -Force | Format-List FullName, LinkType, Target
+Get-Acl -LiteralPath $d | Format-List Owner, AccessToString
+Get-ChildItem -LiteralPath $d -Force
+Get-ChildItem -LiteralPath $d -Recurse -Force -Attributes ReparsePoint    # the links in it
+```
+
+**2. Rename it** (the safe choice, and the one to take when you do not know who made it or it holds a link). The installation makes a new folder; copy back afterwards only the files you recognise. If the framework or an instance is running, stop its services first, or the rename fails on the files in use.
+
+```powershell
+Rename-Item -LiteralPath $d -NewName "$(Split-Path $d -Leaf).old"
+```
+
+**Or hand it to the Administrators**, only when you trust all it holds and the last command of step 1 printed nothing:
+
+```powershell
+takeown /f $d /a
+icacls $d /reset
+icacls $d /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F"
+takeown /f $d /a /r /skipsl /d Y
+```
+
+This makes the Administrators the owner of the folder and its contents, and leaves SYSTEM (`S-1-5-18`) and the Administrators (`S-1-5-32-544`) the only accounts with rights on the folder. A file or folder inside that has rights of its own keeps them: check it with `Get-Acl`. `/d` takes the letter of "yes" in Windows' own language. These commands follow Microsoft's pages for [takeown](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/takeown) and [icacls](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/icacls) (`/skipsl` is in `takeown /?` only); the change of owner has not been tried on a refused install.
+
+**3. Install again.**
+
+**Models on another disk.** A `models` folder that is a link is refused. Rename or remove the link, install, then name the folder instead, as a member of the group `pai`: `pai node set models-dir D:\models`.
 
 ## Licence
 

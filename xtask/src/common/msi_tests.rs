@@ -1790,6 +1790,10 @@ fn nothing_removes_the_machine_data() {
 /// llama.cpp's own MSI and the framework's MSI without llama.cpp. The files
 /// sit in `msi_tests/`: a child of a `#[path]` module is looked up beside the
 /// file that declares it, so each one names its own path.
+#[path = "msi_tests/data_roots.rs"]
+mod data_roots;
+#[path = "msi_tests/data_roots_wxs.rs"]
+mod data_roots_wxs;
 #[path = "msi_tests/engine_lifecycle.rs"]
 mod engine_lifecycle;
 #[path = "msi_tests/features.rs"]

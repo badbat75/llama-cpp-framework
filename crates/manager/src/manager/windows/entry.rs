@@ -3,7 +3,7 @@
 //! `ERROR_FAILED_SERVICE_CONTROLLER_CONNECT`), each runs in the foreground
 //! instead.
 
-use super::folders::{secure_folder, secure_folder_alone};
+use super::folders::{make_machine_root, read_machine_folder, secure_folder, secure_folder_alone};
 use super::job::{self, Job};
 use super::pipe_server::{self, WinManager};
 use super::remove_by_handle::NtfsHandles;
@@ -171,6 +171,19 @@ fn foreground(cmd: Result<Command, String>, launch_failed: &LaunchFailed) -> Res
 /// created and none is deleted, and the manager serves the pipe all the same.
 fn run_manager(report: Report) -> std::io::Result<()> {
     let exe = std::env::current_exe()?;
+    // Before the first write, the log's included: SYSTEM uses the machine folders only when
+    // nobody else may change them (`ARCHITECTURE.md`, "Machine folders made before ours").
+    let roots = pai_core::paths::machine_data_dir().map(|data| super::machine_roots(&data));
+    let checked = super::check_machine_roots(
+        &roots.unwrap_or_default(),
+        &mut read_machine_folder,
+        &mut |root| make_machine_root(root, super::MACHINE_ROOT_SDDL),
+    );
+    end_on_refusal(checked, |reason| {
+        FileActionLog::new(manager_log_path()).record(&format!(
+            "action=\"start\" target=- caller=- principal=- account=- outcome={reason:?}"
+        ));
+    })?;
     // The service has no console, so its records go to the file under the
     // framework's machine-wide directory. The service glue gets the same
     // sink: a restart's delayed start, which runs after its call was
@@ -256,6 +269,20 @@ fn run_manager(report: Report) -> std::io::Result<()> {
         });
     }
     pipe_server::serve(manager)
+}
+
+/// The manager's start goes on only when `checked` passed: a refusal is an error, so the SCM
+/// starts the service again, and its reason goes to `say` when the log may be written.
+fn end_on_refusal(
+    checked: Result<(), super::RootsRefused>,
+    say: impl FnOnce(&str),
+) -> std::io::Result<()> {
+    checked.map_err(|refused| {
+        if refused.may_log {
+            say(&refused.reason);
+        }
+        std::io::Error::other(refused.reason)
+    })
 }
 
 /// What ends a service's main.

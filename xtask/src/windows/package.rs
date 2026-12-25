@@ -326,12 +326,19 @@ fn encoded_command(text: &str) -> String {
     out
 }
 
+fn read_script(path: &Path) -> Result<String> {
+    std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))
+}
+
 /// The custom actions' script as an -EncodedCommand value: no script file to
-/// extract at install time, no quoting of a script body. Comment-only and
-/// blank lines are dropped to keep the command line short.
+/// extract at install time, no quoting of a script body.
 fn script_command(path: &Path) -> Result<String> {
-    let text =
-        std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
+    Ok(text_command(&read_script(path)?))
+}
+
+/// The same for a script's text. Comment-only and blank lines are dropped to
+/// keep the command line short.
+fn text_command(text: &str) -> String {
     let body: Vec<&str> = text
         .trim_start_matches('\u{feff}')
         .lines()
@@ -340,7 +347,7 @@ fn script_command(path: &Path) -> Result<String> {
             !(t.is_empty() || t.starts_with('#'))
         })
         .collect();
-    Ok(encoded_command(&body.join("\n")))
+    encoded_command(&body.join("\n"))
 }
 
 pub fn run(product: Option<Product>, keep_staging: bool, wix_arg: Option<PathBuf>) -> Result<()> {
@@ -910,6 +917,10 @@ pub fn run(product: Option<Product>, keep_staging: bool, wix_arg: Option<PathBuf
             ("EstimatedSizeKb", payload.div_ceil(1024).to_string()),
             ("LicenseRtf", license_rtf.display().to_string()),
         ]);
+        let check = read_script(&repo.join(r"installer\msi-check-data-roots.ps1"))?;
+        for (name, text) in msi::data_roots_vars(msi::wxs(product), &check) {
+            defines.push((name, text_command(&text)));
+        }
         if product == Product::Llama {
             // Last, so everything above saw one tree: each GPU backend moves
             // to a tree of its own, the one its feature installs.
@@ -927,10 +938,12 @@ pub fn run(product: Option<Product>, keep_staging: bool, wix_arg: Option<PathBuf
         for ext in &pin.extensions {
             c.arg("-ext").arg(format!("{ext}/{wix_version}"));
         }
-        for (k, v) in &defines {
-            c.arg("-d").arg(format!("{k}={v}"));
-        }
-        c.arg(&wxs);
+        // In a response file: the scripts together are longer than a command
+        // line may be.
+        std::fs::create_dir_all(&obj)?;
+        let response = obj.join("defines.rsp");
+        std::fs::write(&response, msi::wix_defines(&defines)?)?;
+        c.arg(format!("@{}", response.display())).arg(&wxs);
 
         ui::head(format!(
             "Building {installer} ({:.2} GB of payload, {} files)...",
@@ -982,6 +995,10 @@ pub fn run(product: Option<Product>, keep_staging: bool, wix_arg: Option<PathBuf
     }
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "built_msi_tests.rs"]
+mod built_msi_tests;
 
 #[cfg(test)]
 #[path = "pe_imports_tests.rs"]

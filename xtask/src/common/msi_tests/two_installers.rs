@@ -5,6 +5,8 @@
 //! it was built against. Read as XML and text, like the tests above: nothing
 //! here builds an MSI.
 
+use super::data_roots::DELETE;
+use super::engine_lifecycle::script_action;
 use super::*;
 use crate::common::msi::{
     engine_defaults, file_name, install_plan, msi_product, product_version, products, staging_dir,
@@ -12,7 +14,7 @@ use crate::common::msi::{
 };
 use crate::Product;
 
-const ENGINE_WXS: &str = "installer/llama.cpp.wxs";
+pub(super) const ENGINE_WXS: &str = "installer/llama.cpp.wxs";
 const REMOVE_INSTANCES_PS1: &str = "installer/msi-remove-instances.ps1";
 /// The framework's identity across versions, 2.4 included (installer/AGENTS.md).
 pub(super) const FRAMEWORK_UPGRADE_CODE: &str = "F21D044C-04F5-478D-8F0A-A9B940DB23C3";
@@ -1065,13 +1067,8 @@ fn the_engine_removal_page_names_every_folder_it_deletes() {
 fn the_engine_configuration_goes_only_when_ticked_in_a_full_ui_uninstall() {
     let text = engine_text();
     let doc = Document::parse(&text).expect("llama.cpp.wxs is XML");
-    let root = engine_data_dirs(&doc)[""].clone();
-    let (cmd, ca) = quiet_exec(&doc, &format!("[{root}]"));
-    assert!(cmd.contains("rd /s /q"), "{cmd}");
-    assert_eq!(ca.attribute("Execute"), Some("deferred"));
-    assert_eq!(ca.attribute("Impersonate"), Some("no"));
-    assert_eq!(ca.attribute("Return"), Some("ignore"));
-    let c = custom(&doc, ca.attribute("Id").unwrap());
+    let id = script_action(&doc, DELETE);
+    let c = custom(&doc, &id);
     assert_eq!(c.attribute("After"), Some("RemoveFiles"));
     let check = removal_checkbox(&doc)
         .attribute("Property")

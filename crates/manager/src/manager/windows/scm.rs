@@ -154,9 +154,16 @@ impl ScmService {
             let ours = service_plan(engine, &[], &services).delete;
             instances.extend(ours.into_iter().map(|id| (engine, id)));
         }
-        super::remember_boot(&boot_record(), &instances, |engine, id| {
-            self.boot_enabled(engine, id)
-        })
+        // The record is in the engine's root, the second.
+        let root =
+            pai_core::paths::machine_data_dir().map(|data| super::machine_roots(&data).remove(1));
+        super::remember_boot_on(
+            root.as_ref(),
+            &mut super::folders::read_machine_folder,
+            &boot_record(),
+            &instances,
+            |engine, id| self.boot_enabled(engine, id),
+        )
     }
 
     /// Ask the SCM to stop the instance's service.

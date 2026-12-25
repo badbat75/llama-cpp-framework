@@ -678,6 +678,8 @@ live traffic window is available. In this order, unless the user says otherwise:
      the installed one still lacks LLVM's `libomp.dll` and the C++ runtime). Left: a full `xtask build llama.cpp` and `xtask package`
      with them; CL4, in CI, the engine started on a machine without Visual Studio's files, and whether anything opens the three
      libraries named there; CL5, on the GPUs with the user's yes, the speed with the old OpenMP runtime against the new;
+   - the check on the machine folders (`ARCHITECTURE.md`, "Machine folders made before ours") is built and tested without an administrator;
+     left: its proof in CI (point 5 there), and README's note that CI has not shown it goes with a green run;
    - before the next release: an upgrade whose package holds a library of an older version than the installed one may leave neither
      (`ARCHITECTURE.md`, CL point 5; read, not reproduced). Recommended there: `REINSTALLMODE=amus` in every MSI, after CI has shown
      the defect, the fix, and that an edited configuration survives it;

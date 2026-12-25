@@ -22,6 +22,9 @@
     RemoveInstancesCmd installer\msi-strata-remove-instances.ps1 as -EncodedCommand base64
     StopInstancesCmd   installer\msi-strata-stop-instances.ps1, the same way
     StartInstancesCmd  installer\msi-strata-start-instances.ps1, the same way
+    CheckDataRootsCmd  installer\msi-check-data-roots.ps1, the same way, and
+    DeleteDataCmd      the same script with the folder it deletes
+                       (msi::data_roots_vars)
   What is as in llama.cpp.wxs has its reason there.
 -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
@@ -173,6 +176,18 @@
     <Property Id="StrataRemoveInstancesPs" Value="$(var.RemoveInstancesCmd)" Hidden="yes" />
     <Property Id="StrataStopInstancesPs" Value="$(var.StopInstancesCmd)" Hidden="yes" />
     <Property Id="StrataStartInstancesPs" Value="$(var.StartInstancesCmd)" Hidden="yes" />
+    <Property Id="StrataCheckDataRootsPs" Value="$(var.CheckDataRootsCmd)" Hidden="yes" />
+    <Property Id="StrataDeleteDataPs" Value="$(var.DeleteDataCmd)" Hidden="yes" />
+
+    <!-- The two checks of llama.cpp.wxs, for its reasons, on
+         %ProgramData%\private-ai: made here too when it is missing, or this
+         package installed alone would leave the name free. -->
+    <SetProperty Id="WixQuietExecCmdLine" Sequence="execute" Before="CheckDataRoots"
+                 Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand [StrataCheckDataRootsPs]" />
+    <CustomAction Id="CheckDataRoots" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec" Execute="immediate" Return="check" />
+    <SetProperty Id="CheckDataRootsAsSystem" Sequence="execute" Before="CheckDataRootsAsSystem"
+                 Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand [StrataCheckDataRootsPs]" />
+    <CustomAction Id="CheckDataRootsAsSystem" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec" Execute="deferred" Impersonate="no" Return="check" />
 
     <!--
       The instance services (strata_<id>) are created at run time by
@@ -226,12 +241,18 @@
       half of an upgrade: a silent or basic-UI removal keeps it whatever
       properties it was given. After RemoveFiles (the services are gone,
       nothing holds a log). Not impersonated: users have no access to config\.
+      The script judges private-ai first, as the check above, and keeps the data
+      when another account owns or can change it.
     -->
     <SetProperty Id="DeleteStrataData" Sequence="execute" Before="DeleteStrataData"
-                 Value="&quot;[System64Folder]cmd.exe&quot; /d /c rd /s /q &quot;[CommonAppDataFolder]private-ai\strata&quot;" />
+                 Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand [StrataDeleteDataPs]" />
     <CustomAction Id="DeleteStrataData" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec" Execute="deferred" Impersonate="no" Return="ignore" />
 
     <InstallExecuteSequence>
+      <Custom Action="CheckDataRoots" Before="InstallValidate"
+              Condition="NOT (REMOVE~=&quot;ALL&quot;) OR KEEPINSTANCES" />
+      <Custom Action="CheckDataRootsAsSystem" After="InstallInitialize"
+              Condition="NOT (REMOVE~=&quot;ALL&quot;) OR KEEPINSTANCES" />
       <Custom Action="RestartInstancesOnRollback" Before="StopInstances"
               Condition="Installed AND (REINSTALL OR UPGRADINGPRODUCTCODE OR KEEPINSTANCES OR ADDLOCAL OR (REMOVE AND NOT (REMOVE~=&quot;ALL&quot;)))" />
       <Custom Action="StopInstances" Before="DeleteServices"
@@ -397,6 +418,8 @@
         <Control Id="DeleteData" Type="CheckBox" X="25" Y="170" Width="320" Height="17"
                  Property="STRATA_DELETEDATA" CheckBoxValue="1"
                  Text="&amp;Also delete the configuration, logs and state (this cannot be undone)" />
+        <Control Id="KeptText" Type="Text" X="25" Y="192" Width="320" Height="40" NoPrefix="yes"
+                 Text="A folder that another account owns or can change is kept, even when the box is ticked: look at what it holds afterwards." />
       </Dialog>
 
       <InstallUISequence>

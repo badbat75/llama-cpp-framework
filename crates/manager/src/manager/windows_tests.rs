@@ -5020,3 +5020,514 @@ fn gw8d_run_manager_starts_the_engine_switcher() {
     assert!(body.find("start_up()").expect("start_up") < switcher);
     assert!(switcher < body.find("pipe_server::serve").expect("the serve"));
 }
+
+// ── DG3: the machine folders the manager's start accepts ────────────
+// ARCHITECTURE.md, "Machine folders made before ours (DG)", points 2 and 4.
+
+const DG3_SYSTEM: &str = "S-1-5-18";
+const DG3_ADMINS: &str = "S-1-5-32-544";
+const DG3_USERS: &str = "S-1-5-32-545";
+const DG3_STRANGER: &str = "S-1-5-21-1-2-3-1001";
+
+/// A root as the installers leave it.
+fn dg3_good() -> MachineFolder {
+    let entries = [
+        (DG3_SYSTEM, 0x1f01ff),
+        (DG3_ADMINS, 0x1f01ff),
+        (DG3_USERS, 0x1200a9),
+    ];
+    MachineFolder {
+        owner: DG3_SYSTEM.into(),
+        real_folder: true,
+        entries: Some(entries.map(|(sid, mask)| (sid.to_string(), mask)).into()),
+    }
+}
+
+fn dg3_owned_by(owner: &str) -> MachineFolder {
+    MachineFolder {
+        owner: owner.into(),
+        ..dg3_good()
+    }
+}
+
+fn dg3_link() -> MachineFolder {
+    MachineFolder {
+        real_folder: false,
+        ..dg3_good()
+    }
+}
+
+/// [`dg3_good`] with one more entry.
+fn dg3_allowing(sid: &str, mask: u32) -> MachineFolder {
+    let mut folder = dg3_good();
+    folder.entries.as_mut().unwrap().push((sid.into(), mask));
+    folder
+}
+
+/// The verdict on `folder` as a root and as a fixed folder: accepted or not. A refusal names it.
+fn dg3_verdicts(read: impl Fn() -> std::io::Result<MachineFolder>) -> [bool; 2] {
+    [MachineFolderKind::Root, MachineFolderKind::Fixed].map(|kind| {
+        let folder = Path::new(r"D:\Data\private-ai");
+        match judge_machine_folder(folder, kind, read()) {
+            Ok(()) => true,
+            Err(said) => {
+                assert!(said.contains(r"D:\Data\private-ai"), "{said}");
+                false
+            }
+        }
+    })
+}
+
+#[test]
+fn dg3_a_folder_of_system_or_the_administrators_is_accepted() {
+    for owner in [DG3_SYSTEM, DG3_ADMINS] {
+        assert_eq!(dg3_verdicts(|| Ok(dg3_owned_by(owner))), [true, true]);
+    }
+}
+
+#[test]
+fn dg3_another_owner_a_link_and_an_unreadable_folder_are_refused() {
+    let denied = || Err(std::io::ErrorKind::PermissionDenied.into());
+    assert_eq!(dg3_verdicts(denied), [false, false], "unreadable");
+    assert_eq!(dg3_verdicts(|| Ok(dg3_link())), [false, false], "a link");
+    // A SID that only starts like an accepted one is another.
+    for owner in [DG3_STRANGER, DG3_USERS, "S-1-5-32-5440"] {
+        let verdicts = dg3_verdicts(|| Ok(dg3_owned_by(owner)));
+        assert_eq!(verdicts, [false, false], "{owner}");
+    }
+    let said = judge_machine_folder(
+        Path::new("any"),
+        MachineFolderKind::Root,
+        Ok(dg3_owned_by(DG3_STRANGER)),
+    );
+    let said = said.unwrap_err();
+    assert!(said.contains(DG3_STRANGER), "the owner is named: {said}");
+}
+
+/// A root's entries give nobody else more than read and execute; a fixed folder's are not judged.
+#[test]
+fn dg3_an_entry_above_reading_is_refused_on_a_root_alone() {
+    for (sid, mask) in [
+        // Add a file, write attributes, take the owner, change the DACL, everything.
+        (DG3_USERS, 0x2),
+        (DG3_USERS, 0x100),
+        (DG3_STRANGER, 0x8_0000),
+        ("S-1-5-80-0", 0x4_0000),
+        ("S-1-1-0", 0x1000_0000),
+        // CREATOR OWNER, whose entry is inherit-only.
+        ("S-1-3-0", 0x1f01ff),
+    ] {
+        let verdicts = dg3_verdicts(|| Ok(dg3_allowing(sid, mask)));
+        assert_eq!(verdicts, [false, true], "{sid} {mask:#x}");
+    }
+    let no_dacl = || {
+        Ok(MachineFolder {
+            entries: None,
+            ..dg3_good()
+        })
+    };
+    assert_eq!(dg3_verdicts(no_dacl), [false, true], "no DACL");
+}
+
+#[test]
+fn dg3_the_roots_and_their_fixed_folders() {
+    let data = Path::new("data");
+    let root = |name: &str, fixed: &[&str]| MachineRoot {
+        root: data.join(name),
+        fixed: fixed.iter().map(|f| data.join(name).join(f)).collect(),
+    };
+    let framework = [
+        "config", "logs", "models", "observer", "web", "gateway", "strata",
+    ];
+    assert_eq!(
+        machine_roots(data),
+        [
+            root("private-ai", &framework),
+            root("llama.cpp", &["config", "logs", "models", "state"]),
+        ]
+    );
+}
+
+/// Runs the check over a disk where every folder is good but `odd`: None there is a missing one,
+/// which reads as `made` once it is made. The answer, and the folders made.
+fn dg3_check(
+    odd: &[(&str, Option<MachineFolder>)],
+    made: std::io::Result<MachineFolder>,
+) -> (Result<(), RootsRefused>, Vec<PathBuf>) {
+    let at = |name: &str| name.split('/').fold(PathBuf::new(), |p, part| p.join(part));
+    let roots = [
+        MachineRoot {
+            root: at("fw"),
+            fixed: vec![at("fw/logs")],
+        },
+        MachineRoot {
+            root: at("engine"),
+            fixed: vec![at("engine/models")],
+        },
+    ];
+    let done = std::cell::RefCell::new(Vec::new());
+    let answer = check_machine_roots(
+        &roots,
+        &mut |path| match odd.iter().find(|(name, _)| at(name) == path) {
+            Some((_, Some(folder))) => Ok(folder.clone()),
+            Some((_, None)) if done.borrow().iter().any(|p: &PathBuf| p == path) => {
+                Ok(made.as_ref().expect("only read when made").clone())
+            }
+            Some((_, None)) => Err(std::io::ErrorKind::NotFound.into()),
+            None => Ok(dg3_good()),
+        },
+        &mut |path| {
+            if let Err(e) = &made {
+                return Err(e.kind().into());
+            }
+            done.borrow_mut().push(path.to_path_buf());
+            Ok(())
+        },
+    );
+    (answer, done.into_inner())
+}
+
+/// The manager's log is in the framework's root, `logs` included: a refusal there is not logged.
+#[test]
+fn dg3_every_root_and_fixed_folder_is_judged_and_the_framework_s_decide_on_the_log() {
+    assert_eq!(dg3_check(&[], Ok(dg3_good())), (Ok(()), Vec::new()));
+    for (name, may_log) in [
+        ("fw", false),
+        ("fw/logs", false),
+        ("engine", true),
+        ("engine/models", true),
+    ] {
+        let (answer, _) = dg3_check(&[(name, Some(dg3_link()))], Ok(dg3_good()));
+        let refused = answer.expect_err(name);
+        assert_eq!(refused.may_log, may_log, "{name}");
+        let last = name.rsplit('/').next().unwrap();
+        assert!(refused.reason.contains(last), "{refused:?}");
+    }
+    // Only a root's entries are judged.
+    let open = Some(dg3_allowing(DG3_USERS, 0x1301bf));
+    let good = || Ok(dg3_good());
+    assert!(dg3_check(&[("engine/models", open.clone())], good())
+        .0
+        .is_ok());
+    assert!(dg3_check(&[("engine", open)], good()).0.is_err());
+}
+
+#[test]
+fn dg3_a_missing_root_is_made_then_judged_and_a_missing_fixed_folder_is_nothing() {
+    let missing = [("engine", None), ("engine/models", None), ("fw/logs", None)];
+    let made = vec![PathBuf::from("engine")];
+    assert_eq!(dg3_check(&missing, Ok(dg3_good())), (Ok(()), made));
+    // Somebody else made it first.
+    let (answer, _) = dg3_check(&missing, Ok(dg3_owned_by(DG3_STRANGER)));
+    assert!(answer.is_err(), "taken for ours");
+    let (answer, _) = dg3_check(&missing, Err(std::io::ErrorKind::PermissionDenied.into()));
+    let refused = answer.expect_err("a root that cannot be made");
+    assert!(refused.reason.contains("engine"), "{refused:?}");
+}
+
+/// Its owner may have taken it away for that moment, to put it back later. A folder that is there
+/// is read once, so what is judged is what was read.
+#[test]
+fn dg3_a_root_still_missing_once_made_is_refused_and_no_folder_is_read_twice() {
+    let roots = machine_roots(Path::new("data"));
+    let gone = |_: &Path| Err(std::io::ErrorKind::NotFound.into());
+    let answer = check_machine_roots(&roots, &mut { gone }, &mut |_| Ok(()));
+    let refused = answer.expect_err("a root that is not there passes");
+    assert!(refused.reason.contains("private-ai"), "{refused:?}");
+
+    let mut read = Vec::new();
+    let mut good = |path: &Path| {
+        read.push(path.to_path_buf());
+        Ok(dg3_good())
+    };
+    let answer = check_machine_roots(&roots, &mut good, &mut |path| panic!("{path:?} made"));
+    assert_eq!(answer, Ok(()));
+    let mut wanted: Vec<PathBuf> = Vec::new();
+    for root in roots {
+        wanted.push(root.root);
+        wanted.extend(root.fixed);
+    }
+    read.sort();
+    wanted.sort();
+    assert_eq!(read, wanted);
+}
+
+/// `uninstall-services` runs as SYSTEM: on a refused root, or fixed folder, the record is neither
+/// written nor deleted, and the reason is told.
+#[test]
+fn dg3_the_removal_leaves_the_boot_record_of_a_refused_root_alone() {
+    let data = tempfile::tempdir().expect("tempdir");
+    let root = machine_roots(data.path()).remove(1);
+    let config = root.root.join("config");
+    std::fs::create_dir_all(&config).expect("config");
+    let record = config.join("instances.boot");
+    let remember = |odd: &Path, folder: MachineFolder, on: bool| {
+        std::fs::write(&record, "llama.cpp_a").expect("the record");
+        let mut read = |path: &Path| {
+            assert!(path.starts_with(&root.root), "{path:?} is not the engine's");
+            Ok(if path == odd {
+                folder.clone()
+            } else {
+                dg3_good()
+            })
+        };
+        // On, `strata_b` is to be added; off, the last name goes and the file with it.
+        let done = remember_boot_on(Some(&root), &mut read, &record, &a_and_b(), |_, _| Ok(on));
+        (done, std::fs::read_to_string(&record).ok())
+    };
+    let left = Some("llama.cpp_a".to_string());
+    for (odd, folder) in [
+        (&root.root, dg3_allowing(DG3_USERS, 0x2)),
+        (&root.root, dg3_owned_by(DG3_STRANGER)),
+        (&config, dg3_link()),
+    ] {
+        for on in [true, false] {
+            let (done, text) = remember(odd, folder.clone(), on);
+            assert_eq!(text, left, "{odd:?}, on: {on}");
+            let said = format!("{:?}", done.expect_err("the refusal is not told"));
+            assert!(said.contains("llama.cpp"), "{said}");
+        }
+    }
+    // The control: a good root's record is written, and deleted.
+    let (done, text) = remember(Path::new("none"), dg3_good(), true);
+    assert_eq!((done, text), (Ok(()), Some("llama.cpp_a\nstrata_b".into())));
+    let (done, text) = remember(Path::new("none"), dg3_good(), false);
+    assert_eq!((done, text), (Ok(()), None));
+}
+
+/// What the record says before the last folder is judged is not used.
+#[test]
+fn dg3_the_removal_reads_the_boot_record_once_the_root_is_judged() {
+    let data = tempfile::tempdir().expect("tempdir");
+    let root = machine_roots(data.path()).remove(1);
+    let record = root.root.join("config").join("instances.boot");
+    std::fs::create_dir_all(record.parent().unwrap()).expect("config");
+    std::fs::write(&record, "llama.cpp_old").expect("the record");
+    let mut read = |path: &Path| {
+        if Some(path) == root.fixed.last().map(PathBuf::as_path) {
+            std::fs::write(&record, "llama.cpp_a").expect("the record");
+        }
+        Ok(dg3_good())
+    };
+    let done = remember_boot_on(Some(&root), &mut read, &record, &a_and_b(), |_, _| Ok(true));
+    assert_eq!(done, Ok(()));
+    let text = std::fs::read_to_string(&record).expect("the record");
+    assert_eq!(text, "llama.cpp_a\nstrata_b");
+}
+
+#[test]
+fn dg3_the_removal_makes_no_missing_root() {
+    let data = tempfile::tempdir().expect("tempdir");
+    let root = machine_roots(data.path()).remove(1);
+    let record = root.root.join("config").join("instances.boot");
+    let mut gone = |_: &Path| Err(std::io::ErrorKind::NotFound.into());
+    let done = remember_boot_on(Some(&root), &mut gone, &record, &a_and_b(), |_, _| Ok(true));
+    assert_eq!(done, Ok(()), "there is nothing to write");
+    assert!(!root.root.exists());
+}
+
+/// The glue: the removal asks through the judge, makes no root, and goes on to delete the
+/// services whatever it answered.
+#[test]
+fn dg3_the_removal_judges_the_root_and_deletes_the_services_all_the_same() {
+    let scm = s10c_source(include_str!("windows/scm.rs"));
+    let body = s10c_fn(&scm, "\n    pub fn remember_boot(", "\n    }\n");
+    for needle in ["remember_boot_on(", "machine_roots(", "read_machine_folder"] {
+        assert!(body.contains(needle), "no `{needle}` in:\n{body}");
+    }
+    assert!(!body.contains("make_machine_root"), "{body}");
+
+    let role = s10c_source(include_str!("../manager.rs"));
+    let arm = s10c_fn(&role, "ManagerCommand::UninstallServices => {", "Ok(0)");
+    let from = arm.find("remember_boot()").expect("the record");
+    let until = arm.find(".sync(engine, &[])").expect("the deletion");
+    let between = &arm[from..until];
+    assert!(!between.contains("return") && !between.contains('?'));
+}
+
+/// Before the log, which is the first thing the start may write, and a refusal ends the start.
+#[test]
+fn dg3_the_manager_s_start_checks_the_roots_before_its_first_write() {
+    let body = entry_fn("run_manager");
+    let check = body.find("check_machine_roots(").expect("no check");
+    let end = body
+        .find("end_on_refusal(")
+        .expect("a refusal ends nothing");
+    let log = body.find("let log").expect("the log");
+    assert!(check < log && end < log, "{body}");
+    let arguments = call_arguments(&body, "end_on_refusal");
+    let after = &body[end + "end_on_refusal(".len() + arguments.len()..];
+    assert!(after.starts_with(")?;"), "the refusal is passed over");
+}
+
+/// The installers' DACL, and SYSTEM the owner.
+#[test]
+fn dg3_a_root_is_made_with_the_installers_dacl_and_system_its_owner() {
+    for (wxs, component) in [
+        (
+            include_str!("../../../../installer/private-ai-framework.wxs"),
+            "Id=\"MachineDataRoot\"",
+        ),
+        (
+            include_str!("../../../../installer/llama.cpp.wxs"),
+            "Id=\"EngineDataRoot\"",
+        ),
+    ] {
+        let tail = &wxs[wxs.find(component).expect(component)..];
+        let sddl = &tail[tail.find("Sddl=\"").unwrap() + "Sddl=\"".len()..];
+        let sddl = &sddl[..sddl.find('"').unwrap()];
+        // AI only says that inheritance was worked out: on a new folder it says nothing.
+        let wanted = format!("O:SY{}", sddl.replacen("D:PAI", "D:P", 1));
+        assert_eq!(MACHINE_ROOT_SDDL, wanted, "{component}");
+    }
+}
+
+/// The SID of the account the test runs as.
+#[cfg(windows)]
+fn dg3_me() -> String {
+    let system = std::env::var_os("SystemRoot").expect("SystemRoot");
+    let out = std::process::Command::new(Path::new(&system).join(r"System32\whoami.exe"))
+        .args(["/user", "/fo", "csv", "/nh"])
+        .output()
+        .expect("whoami");
+    let text = String::from_utf8_lossy(&out.stdout);
+    let sid = text.trim().trim_end_matches('"').rsplit('"').next();
+    let sid = sid.unwrap_or_default().to_string();
+    assert!(sid.starts_with("S-1-"), "{text}");
+    sid
+}
+
+#[cfg(windows)]
+fn dg3_icacls(folder: &Path, args: &[&str]) {
+    let done = std::process::Command::new("icacls")
+        .arg(folder)
+        .args(args)
+        .output()
+        .expect("icacls");
+    assert!(done.status.success(), "{done:?}");
+}
+
+/// A real folder of the test's own account, and a junction to it: what is read, and the refusal.
+#[cfg(windows)]
+#[test]
+fn dg3_a_real_folder_of_another_account_and_a_junction_to_it_are_refused() {
+    use super::folders::read_machine_folder;
+    let me = dg3_me();
+    let root = tempfile::tempdir().unwrap();
+    let folder = root.path().join("private-ai");
+    std::fs::create_dir(&folder).unwrap();
+    // An elevated runner's folders are the Administrators': the owner is set by hand.
+    dg3_icacls(&folder, &["/setowner", &format!("*{me}")]);
+    let mine = format!("*{me}:(OI)(CI)F");
+    let inherit_only = "*S-1-1-0:(OI)(CI)(IO)RX";
+    dg3_icacls(
+        &folder,
+        &["/inheritance:r", "/grant:r", &mine, inherit_only],
+    );
+
+    let read = read_machine_folder(&folder).unwrap();
+    assert_eq!(read.owner, me);
+    assert!(read.real_folder);
+    let mut entries = read.entries.clone().expect("a DACL");
+    entries.sort();
+    let mut wanted = vec![(me, 0x1f01ff), ("S-1-1-0".to_string(), 0x1200a9)];
+    wanted.sort();
+    assert_eq!(entries, wanted, "the inherit-only entry included");
+    let refused = judge_machine_folder(&folder, MachineFolderKind::Root, Ok(read));
+    assert!(refused.is_err());
+
+    let link = root.path().join("link");
+    let _junction = s10c_junction(&link, &folder);
+    let read = read_machine_folder(&link).unwrap();
+    assert!(!read.real_folder, "the link is followed");
+    assert!(judge_machine_folder(&link, MachineFolderKind::Fixed, Ok(read)).is_err());
+    // A file in a folder's place is no folder, and a missing one reads as missing.
+    let file = root.path().join("file");
+    std::fs::write(&file, "x").unwrap();
+    assert!(!read_machine_folder(&file).unwrap().real_folder);
+    let missing = read_machine_folder(&root.path().join("none")).unwrap_err();
+    assert_eq!(missing.kind(), std::io::ErrorKind::NotFound);
+}
+
+/// A junction to a folder of another owner, Windows' own: what is read is the junction's. The
+/// path is opened once, so nothing can be put in its place between two readings.
+#[cfg(windows)]
+#[test]
+fn dg3_a_junction_is_read_itself_from_one_handle() {
+    use super::folders::read_machine_folder;
+    let root = tempfile::tempdir().unwrap();
+    let windows = PathBuf::from(std::env::var_os("SystemRoot").expect("SystemRoot"));
+    let link = root.path().join("link");
+    let _junction = s10c_junction(&link, &windows);
+    let beside = root.path().join("beside");
+    std::fs::create_dir(&beside).unwrap();
+
+    let read = read_machine_folder(&link).unwrap();
+    let target = read_machine_folder(&windows).unwrap();
+    let beside = read_machine_folder(&beside).unwrap();
+    assert_ne!(target.owner, beside.owner, "the control: another owner");
+    assert_ne!(target.entries, beside.entries, "the control: other entries");
+    assert!(target.real_folder && !read.real_folder);
+    assert_eq!((read.owner, read.entries), (beside.owner, beside.entries));
+
+    let folders = s10c_source(include_str!("windows/folders.rs"));
+    let body = s10c_fn(&folders, "\npub fn read_machine_folder(", "\n}\n");
+    let body = &body[body.find('{').expect("its body")..];
+    let words = body.split(|c: char| !c.is_alphanumeric() && c != '_');
+    assert_eq!(words.filter(|w| *w == "path").count(), 1, "{body}");
+}
+
+/// A root's entry of a type the check does not know is refused, however little it allows; one
+/// that denies takes rights away and passes. A fixed folder's entries are still not judged.
+#[cfg(windows)]
+#[test]
+fn dg3_an_entry_of_an_unknown_type_is_refused_and_one_that_denies_passes() {
+    let me = dg3_me();
+    let root = tempfile::tempdir().unwrap();
+    let verdicts = |name: &str, entry: &str| {
+        let folder = root.path().join(name);
+        let sddl = format!("D:P{entry}(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x1200a9;;;{me})");
+        super::folders::secure_folder_alone(&folder, &sddl).unwrap();
+        [MachineFolderKind::Root, MachineFolderKind::Fixed].map(|kind| {
+            let read = super::folders::read_machine_folder(&folder);
+            // The owner is the test's own account: only the entries are asked about here.
+            let read = read.map(|read| MachineFolder {
+                owner: DG3_SYSTEM.into(),
+                ..read
+            });
+            judge_machine_folder(&folder, kind, read)
+        })
+    };
+    // Guests, denied everything.
+    assert_eq!(verdicts("denies", "(D;;FA;;;BG)"), [Ok(()), Ok(())]);
+    // Everybody may read, on a condition.
+    let [as_root, as_fixed] = verdicts("callback", "(XA;;FR;;;WD;(Member_of {SID(BA)}))");
+    let said = as_root.expect_err("an entry of an unknown type is passed over");
+    assert!(said.contains("callback"), "the folder is named: {said}");
+    assert_eq!(as_fixed, Ok(()));
+}
+
+/// The owner and the DACL come with the folder: when the owner is refused, as SYSTEM is to an
+/// account that is not it, no folder is left. SYSTEM making it is seen in CI alone.
+#[cfg(windows)]
+#[test]
+fn dg3_a_root_is_made_with_its_owner_and_dacl_or_not_at_all() {
+    use super::folders::{make_machine_root, read_machine_folder};
+    let me = dg3_me();
+    let root = tempfile::tempdir().unwrap();
+    let mine = root.path().join("mine");
+    let sddl = format!("O:{me}D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;{me})");
+    make_machine_root(&mine, &sddl).unwrap();
+    let dacl = sddl_of(&mine);
+    assert!(dacl.starts_with("D:P"), "it inherits: {dacl}");
+    assert_eq!(read_machine_folder(&mine).unwrap().owner, me);
+    // One that is there is left as it is.
+    make_machine_root(&mine, "D:P(A;;FA;;;WD)").expect("one already there");
+    assert_eq!(sddl_of(&mine), dacl);
+
+    let system = root.path().join("system");
+    match make_machine_root(&system, MACHINE_ROOT_SDDL) {
+        Ok(()) => assert_eq!(read_machine_folder(&system).unwrap().owner, DG3_SYSTEM),
+        Err(_) => assert!(!system.exists(), "made before its owner was set"),
+    }
+}

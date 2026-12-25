@@ -9,6 +9,9 @@
     EstimatedSizeKb  the payload size, for the Apps list
     LicenseRtf       the licence page xtask package writes
     StopProcessesCmd installer\msi-stop-processes.ps1 as -EncodedCommand base64
+    CheckDataRootsCmd
+                     installer\msi-check-data-roots.ps1, the same way
+                     (msi::data_roots_vars)
   It holds no llama.cpp file: llama.cpp's own MSI (llama.cpp.wxs) installs
   the engine, and this one refuses to install without it.
   installer\AGENTS.md says why each piece is the way it is.
@@ -558,6 +561,22 @@
       column's 255 characters (ICE03). Hidden keeps it out of the log.
     -->
     <Property Id="LlamaStopProcessesPs" Value="$(var.StopProcessesCmd)" Hidden="yes" />
+    <Property Id="LlamaCheckDataRootsPs" Value="$(var.CheckDataRootsCmd)" Hidden="yes" />
+
+    <!--
+      The two checks of llama.cpp.wxs, for its reasons, on
+      %ProgramData%\private-ai and %ProgramData%\llama.cpp: the manager writes in
+      both, and the engine may be of a release without the check. The early one
+      comes before StopProcesses, so a refused run stops nothing, and before
+      SetWixQuietExecCmdLine: StopProcesses reads the same property, and with
+      its value already set the check would run that script and pass.
+    -->
+    <SetProperty Id="WixQuietExecCmdLine" Action="SetCheckDataRoots" Sequence="execute" Before="CheckDataRoots"
+                 Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand [LlamaCheckDataRootsPs]" />
+    <CustomAction Id="CheckDataRoots" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec" Execute="immediate" Return="check" />
+    <SetProperty Id="CheckDataRootsAsSystem" Sequence="execute" Before="CheckDataRootsAsSystem"
+                 Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand [LlamaCheckDataRootsPs]" />
+    <CustomAction Id="CheckDataRootsAsSystem" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec" Execute="deferred" Impersonate="no" Return="check" />
 
     <!--
       Stop the framework's user programs (installer\msi-stop-processes.ps1)
@@ -619,6 +638,10 @@
     <CustomAction Id="StartGateway" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec" Execute="deferred" Impersonate="no" Return="ignore" />
 
     <InstallExecuteSequence>
+      <Custom Action="CheckDataRoots" Before="SetWixQuietExecCmdLine"
+              Condition="NOT (REMOVE~=&quot;ALL&quot;)" />
+      <Custom Action="CheckDataRootsAsSystem" After="InstallInitialize"
+              Condition="NOT (REMOVE~=&quot;ALL&quot;)" />
       <Custom Action="KeepGatewayOn" After="InstallServices"
               Condition="GATEWAYSTART = &quot;#2&quot; AND $GatewayService = 3" />
       <Custom Action="StartGateway" After="StartServices"

@@ -310,9 +310,9 @@ fn token_info(token: HANDLE, class: TOKEN_INFORMATION_CLASS) -> Option<Vec<u64>>
 }
 
 /// A SID as its string (`S-1-5-...`).
-fn sid_string(sid: PSID) -> Option<String> {
+pub(super) fn sid_string(sid: PSID) -> Option<String> {
     let mut text: *mut u16 = null_mut();
-    // SAFETY: a SID from the token buffer, alive for the call.
+    // SAFETY: a SID in the caller's buffer, alive for the call.
     if unsafe { ConvertSidToStringSidW(sid, &mut text) } == 0 {
         return None;
     }
