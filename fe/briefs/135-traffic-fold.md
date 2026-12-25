@@ -9,7 +9,7 @@ Criteria are **LT135.n**; test names cite them so. One slice, page only (no bff,
 | Point | Decision, and why |
 | --- | --- |
 | **A branch** | A path with at least one row under it, Paths not known included. It is the only level with something beneath: a row is one model on one instance, a leaf, and the tree has no engine level. Adding one to fold it would change the tree the user chose |
-| **What does not fold** | Clients and Gateway (the way every line starts), a path the gateway answers itself, and one that says "No model answers here": one line each, nothing to hide |
+| **What does not fold** | Clients and Gateway (the way every line starts), a path the gateway answers itself, and one no model answers: one line each, nothing to hide |
 | **The whole tree** | Every branch folded: Clients, Gateway and one line per path stay, so the traffic is still seen |
 | **A branch's control** | The disclosure the cards have (`fe/DESIGN.md` 5.2, Collapsed card): the path's name is the button, with `chevron-down` right after it. Only the look and the rules are reused: `Card` is a section with an `h3` |
 | **The whole tree's control** | One button in the bar, "Collapse all" while any branch is open, "Expand all" once all are folded. In the bar because the tree scrolls and the bar does not. One, not the cards' two: with two the bar does not fit one row at the window's 960 px (estimate: about 1,000 px against 936). The price: with some folded, opening all takes two clicks |

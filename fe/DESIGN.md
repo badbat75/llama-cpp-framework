@@ -1472,8 +1472,8 @@ since the edits are kept) names the clashing fields; the first one takes the foc
     pulse, a short taller stretch that crosses the line in 1.1 s. A working row has a breathing ring and no direction. Motion: section 5.1.
   - **A number exists only while the stream is held**: 3 s after it is lost, and at once with Live updates Off, the
     numbers, chips and speeds go. Never a 0, a dash or a frozen figure in place of an unknown one.
-  - "No model answers here." is plain muted text, no box and no line, said only when the gateway says which paths its models answer; when it does not, the
-    models stand under "Paths not known" and the other paths say nothing.
+  - A path no model answers is its box alone, with the distances of a folded one and no sentence (user, 2026-12-25). When the gateway
+    does not say which paths its models answer, the models stand under "Paths not known".
   - **Links** to an instance or a profile open in a new tab (the `external-link` icon and "(opens in a new tab)" in the name): in a
     window of its own they would put the whole app in the tree's place.
   - **The session ends under a tree**: the tree and its scroll place stay, the numbers go at once, and the strip asks to sign in again.

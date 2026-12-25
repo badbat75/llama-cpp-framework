@@ -186,9 +186,7 @@ test('132 LT132.1, LT132.3: a path with no answeredByGateway has no gateway row'
     paths: [pathOf([model(SWIFT, [inst()])], { answeredByGateway: undefined })],
   })
   expect(section().textContent).not.toContain(en('gateway-traffic-self'))
-  expect(text(block('/models').querySelector('li'))).toBe(
-    en('gateway-traffic-none'),
-  )
+  expect(block('/models').querySelector('ul, li')).toBeNull()
 })
 
 // ── LT132.2: the frame ──────────────────────────────────────────────────
@@ -269,12 +267,11 @@ test('132 LT132.3: a path the gateway answers holds one item, with no link and n
   expect(items[0]!.querySelector('a, .shape')).toBeNull()
 })
 
-test('132 LT132.3: a path no instance has holds one muted item', async () => {
+test('132 LT132.3: a path no instance has shows its node only, as a folded one (user, 2026-12-25)', async () => {
   await drawn(routes(model(SWIFT, [inst()])))
-  const items = block('/embeddings').querySelectorAll('li')
-  expect(items).toHaveLength(1)
-  expect(items[0]!.classList.contains('muted')).toBe(true)
-  expect(text(items[0])).toBe(en('gateway-traffic-none'))
+  const empty = block('/embeddings')
+  expect([...empty.children].map((e) => e.className)).toEqual(['gateway-node'])
+  expect(text(empty)).toBe('/embeddings')
 })
 
 // ── LT132.4: which rows ─────────────────────────────────────────────────
@@ -854,7 +851,6 @@ test('132 strings: the LT4a keys with the brief words, the four old ones and the
     'gateway-routes-title': 'Gateway live traffic',
     'gateway-traffic-clients': 'Clients',
     'gateway-traffic-self': 'The gateway itself',
-    'gateway-traffic-none': 'No model answers here.',
     'gateway-traffic-unknown-paths': 'Paths not known',
     'gateway-traffic-unknown-paths-hint':
       'The gateway does not say which paths these models answer.',
@@ -997,7 +993,6 @@ test('132 LT132.5 (design review M3): while there is a Paths not known block, a 
   const empty = block('/embeddings')
   expect(empty.querySelector('.gateway-node h2')).not.toBeNull()
   expect(empty.querySelector('ul, li')).toBeNull()
-  expect(section().textContent).not.toContain(en('gateway-traffic-none'))
   // The paths that hold something keep their list.
   expect(leavesIn(block('/chat/completions'))).toHaveLength(1)
   expect(text(block('/models').querySelector('li'))).toBe(
@@ -1057,18 +1052,8 @@ test('132 LT132.10 (design review M5): in forced colours a waiting line takes th
   )
 })
 
-test('132 LT132.3 (design review A3): "No model answers here." is plain muted text with no box', async () => {
+test("132 LT132.3 (design review A3): the gateway's own item has its box", async () => {
   await drawn(routes(model(SWIFT, [inst()])))
-  const none = block('/embeddings').querySelector('li')!
-  expect(none.classList.contains('muted')).toBe(true)
-  expect(
-    winner(none, ['border', 'border-width', 'border-style']),
-    'no border',
-  ).toMatch(/^(0|none)$/)
-  expect(winner(none, ['background', 'background-color']) ?? 'none').toMatch(
-    /^(none|transparent)$/,
-  )
-  // The gateway's own item keeps its box.
   const self = block('/models').querySelector('li')!
   expect(winner(self, ['border'])).toContain('solid')
 })

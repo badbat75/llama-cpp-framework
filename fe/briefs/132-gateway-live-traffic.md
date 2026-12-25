@@ -55,7 +55,7 @@ the answer's `path` in a `code`; then one `div.gateway-path` per endpoint, in th
 **LT132.3 A path.** `div.gateway-path` holds a node with an `h3` whose text is the endpoint without its path's prefix, in a `code` (`/chat/completions`; shown whole when it does not start with it), and a
 `ul` with `role="list"` named by the `h3` (`aria-labelledby`), its rows inside. Headings give a screen reader the way from path to path ([1.3.1](https://www.w3.org/TR/WCAG22/#info-and-relationships)).
 - An endpoint in `answeredByGateway`: one `li`, `gateway-traffic-self`, no link, no state.
-- An endpoint no instance has: one `li.muted`, `gateway-traffic-none`.
+- An endpoint no instance has: its node alone, no `ul` and no words, with the distances of a folded path (user, 2026-12-25).
 
 **LT132.4 Which rows, in what order.** Under an endpoint, one `li.gateway-leaf` per (model, instance) whose `endpoints` holds it; models by name as today, then the instances in the answer's order. Keyed by
 model, engine and id: an answer that changes nothing keeps every element (GS111.16). Two engines serving one name can stand under different paths.
@@ -189,7 +189,6 @@ Its label, and Live updates', wrap (`.gateway-routes-live > .check { flex-wrap: 
 | `gateway-routes-intro` (changed) | `Who answers each path, and what each one is serving now.` | a |
 | `gateway-traffic-clients` | `Clients` | a |
 | `gateway-traffic-self` | `The gateway itself` | a |
-| `gateway-traffic-none` | `No model answers here.` | a |
 | `gateway-traffic-unknown-paths` | `Paths not known` | a |
 | `gateway-traffic-unknown-paths-hint` | `The gateway does not say which paths these models answer.` | a |
 | `gateway-traffic-serving` | `{0} serving` | b |

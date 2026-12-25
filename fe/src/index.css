@@ -6664,12 +6664,6 @@ main:has(> .metric-bar) {
   font-weight: 400;
 }
 
-/* A path nothing answers says so in plain text. */
-.gateway-tree li.muted {
-  border: 0;
-  background: none;
-}
-
 .gateway-leaf-name {
   font-size: var(--fs-md);
 }

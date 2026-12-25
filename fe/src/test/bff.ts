@@ -1980,7 +1980,6 @@ export const EN: Record<string, string> = {
   'gateway-traffic-animation': 'Animation',
   'gateway-traffic-clients': 'Clients',
   'gateway-traffic-self': 'The gateway itself',
-  'gateway-traffic-none': 'No model answers here.',
   'gateway-traffic-unknown-paths': 'Paths not known',
   'gateway-traffic-unknown-paths-hint':
     'The gateway does not say which paths these models answer.',

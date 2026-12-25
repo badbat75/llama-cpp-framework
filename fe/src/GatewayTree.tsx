@@ -491,9 +491,6 @@ export default function GatewayTree({
   const tree = useRef<HTMLDivElement>(null)
   const svg = useRef<SVGSVGElement>(null)
 
-  // Where Paths not known holds rows, an empty path says nothing of itself.
-  const unknown = blocks.some((block) => block.path === null)
-
   // New content is drawn before it is painted; a change of size once a frame.
   const shown = live && foldLive(live, blocks, folded)
   const content = JSON.stringify([blocks, shown, folded])
@@ -635,33 +632,31 @@ export default function GatewayTree({
                     />
                   )}
                 </div>
-                {!closed &&
-                  (block.self || block.rows.length > 0 || !unknown) && (
-                    <ul
-                      id={`${id}-${n}-rows`}
-                      role="list"
-                      aria-labelledby={`${id}-${n}`}
-                    >
-                      {block.self ? (
-                        <li data-self="" data-line={at(block, null)}>
-                          {t('gateway-traffic-self')}
-                          {own && <Chips counts={own} />}
-                        </li>
-                      ) : block.rows.length === 0 ? (
-                        <li className="muted">{t('gateway-traffic-none')}</li>
-                      ) : (
-                        block.rows.map((row) => (
-                          <Leaf
-                            key={row.key}
-                            line={at(block, row)}
-                            row={row}
-                            counts={live?.rows[at(block, row)]}
-                            rates={live?.speeds[row.key]}
-                          />
-                        ))
-                      )}
-                    </ul>
-                  )}
+                {/* A path no model answers is its node alone, as a folded one. */}
+                {!closed && (block.self || block.rows.length > 0) && (
+                  <ul
+                    id={`${id}-${n}-rows`}
+                    role="list"
+                    aria-labelledby={`${id}-${n}`}
+                  >
+                    {block.self ? (
+                      <li data-self="" data-line={at(block, null)}>
+                        {t('gateway-traffic-self')}
+                        {own && <Chips counts={own} />}
+                      </li>
+                    ) : (
+                      block.rows.map((row) => (
+                        <Leaf
+                          key={row.key}
+                          line={at(block, row)}
+                          row={row}
+                          counts={live?.rows[at(block, row)]}
+                          rates={live?.speeds[row.key]}
+                        />
+                      ))
+                    )}
+                  </ul>
+                )}
               </div>
             )
           })}

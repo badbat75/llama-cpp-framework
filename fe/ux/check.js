@@ -6739,7 +6739,7 @@ const STATES = [
       { selector: '#gateway-routes .gateway-leaf-who .mono', text: 'strata@0f902a3d', count: 3 },
       { selector: '#gateway-routes a[href="#/instances/39740683"]', count: 1 },
       { selector: '#gateway-routes .gateway-tree li', text: S['gateway-traffic-self'], count: 1 },
-      { selector: '#gateway-routes .gateway-tree li', text: S['gateway-traffic-none'], count: 1 },
+      { selector: '#gateway-routes .gateway-path > ul > li.muted', absent: true },
       { selector: '#gateway-speeds', absent: true },
       { selector: 'main a[href="#/speeds"]', absent: true },
       { selector: '#gateway-routes .gateway-routes-reason', absent: true },
