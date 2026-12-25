@@ -270,6 +270,7 @@ fn installers_windows_checks_the_installed_products() {
         "--version",
         "private-ai-manager",
         "private-ai-bff",
+        r"NT SERVICE\private-ai-observer",
         "Running",
         "ProgramData",
         "Get-DefaultServerFile",
@@ -550,6 +551,7 @@ fn installers_windows_checks_the_framework_is_gone_before_the_engine_uninstall()
     for needle in [
         "private-ai-manager",
         "private-ai-bff",
+        "private-ai-observer",
         r"Software\private-ai",
         r"ProgramFiles\private-ai",
     ] {
@@ -581,6 +583,7 @@ fn installers_windows_uninstalls_both_and_checks_what_is_left() {
     for needle in [
         "private-ai-manager",
         "private-ai-bff",
+        "private-ai-observer",
         "llama.cpp_",
         "ProgramData",
     ] {

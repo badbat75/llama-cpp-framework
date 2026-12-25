@@ -19,17 +19,25 @@ use std::time::Duration;
 pub mod sampler;
 pub mod sensors; // GM2: the sensors' seams
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 mod history; // SH4: the reads of the store's speeds
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 mod engine_lines; // SH11b: what the engines' own journal lines say
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
+mod bounded_lines; // the journal children's lines, read within a bound
+
+#[cfg(any(target_os = "linux", windows))]
 mod live; // SH11e: the last 5 minutes, made from the journals when asked
 
-#[cfg(target_os = "linux")]
-pub mod speeds; // SH3: the engines' and the gateway's journal lines, folded into the store
+// SH3: the engines' and the gateway's journal lines, folded into the store. On
+// Windows nothing reads them yet (ARCHITECTURE.md, "The observer on Windows", OW5).
+#[cfg(any(target_os = "linux", windows))]
+pub mod speeds;
+
+#[cfg(any(target_os = "linux", windows))]
+pub mod role; // OW3: what the role does the same on both
 
 #[cfg(all(test, target_os = "linux"))]
 #[path = "sh10_tests.rs"]
@@ -56,8 +64,8 @@ mod sh4_tests;
 #[path = "sh7_tests.rs"]
 mod sh7_tests;
 
-#[cfg(target_os = "linux")]
-pub mod store; // M4: the observer's SQLite store (rusqlite is a Linux-only dependency)
+#[cfg(any(target_os = "linux", windows))]
+pub mod store; // M4: the observer's SQLite store
 
 #[cfg(test)]
 mod tests;
@@ -68,6 +76,9 @@ mod gm2_tests;
 
 #[cfg(target_os = "linux")]
 pub mod runtime; // LV2c: the runtime around the pure core (socket, peer uid, journal children)
+
+#[cfg(windows)]
+pub mod runtime_windows; // OW3: the same on Windows (the pipe, the membership)
 
 /// The logs the observer reads; nothing else comes from a client.
 #[derive(Debug, Clone, PartialEq)]
@@ -115,9 +126,14 @@ impl PartialEq for ObserverError {
 /// The child process seam: `argv` is journalctl's arguments, never the program.
 pub trait Journal {
     /// The maker of the `5m` speeds; None for a journal that has none.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     fn live(&self) -> Option<&speeds::Live> {
         None
+    }
+    /// Whether there are logs to read: without them `Tail` and `Follow` are
+    /// refused (Windows, where the bff reads the files itself, LV6).
+    fn has_logs(&self) -> bool {
+        true
     }
     /// Run a tail to its end (the real one kills the child at 5 s) and give its stdout.
     fn tail(&self, argv: &[String]) -> io::Result<Vec<u8>>;
@@ -310,7 +326,7 @@ enum Request {
 }
 
 /// The error frame of a `5m` read whose journal, or store, was not read.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 const JOURNAL_UNAVAILABLE_KEY: &str = "journal-unavailable";
 
 /// The ranges of `Speeds` past `5m`, in the order of `speeds::TIERS`.
@@ -548,6 +564,12 @@ pub fn serve_connection<S: Read + Write>(
     if peer_uid != bff_uid {
         return Ok(());
     }
+    serve_request(stream, deps)
+}
+
+/// The rest of [`serve_connection`], once the peer is known to be the bff: on
+/// Windows the pipe lets nobody else in.
+pub fn serve_request<S: Read + Write>(stream: &mut S, deps: &Deps) -> Result<(), ObserverError> {
     let body = match read_frame(stream) {
         Ok(Some(body)) => body,
         // The stream ended before the request: nothing to answer.
@@ -566,6 +588,9 @@ pub fn serve_connection<S: Read + Write>(
         return refuse(stream, ObserverError::NotAuthorized);
     }
     match request {
+        Request::Tail { .. } | Request::Follow { .. } if !deps.journal.has_logs() => {
+            refuse(stream, ObserverError::BadRequest)
+        }
         Request::Tail { log, lines } => serve_tail(stream, &log, lines, deps),
         Request::Follow { log, after } => {
             serve_follow(stream, &log, after.as_deref(), &principal, deps)
@@ -850,7 +875,7 @@ fn serve_live<S: Write>(stream: &mut S, deps: &Deps) -> Result<(), ObserverError
 }
 
 /// The `Speeds` answer, one frame.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 fn serve_speeds<S: Write>(
     stream: &mut S,
     range: &str,
@@ -866,7 +891,7 @@ fn serve_speeds<S: Write>(
 
 /// The `5m` answer, one frame: the error frame `journal-unavailable` when the
 /// journal was not read, never an answer with what was.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 fn serve_speeds_live<S: Write>(
     stream: &mut S,
     config: Option<&str>,
@@ -885,7 +910,7 @@ fn serve_speeds_live<S: Write>(
     write_frame(stream, body.to_string().as_bytes()).map_err(ObserverError::Io)
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", windows)))]
 fn serve_speeds_live<S: Write>(
     stream: &mut S,
     _config: Option<&str>,
@@ -896,14 +921,14 @@ fn serve_speeds_live<S: Write>(
 }
 
 /// The `SpeedsList` answer, one frame.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 fn serve_speeds_list<S: Write>(stream: &mut S, deps: &Deps) -> Result<(), ObserverError> {
     let body = history::list(deps.store);
     write_frame(stream, body.to_string().as_bytes()).map_err(ObserverError::Io)
 }
 
-/// Only Linux keeps the store: elsewhere the request is none of the observer's.
-#[cfg(not(target_os = "linux"))]
+/// macOS keeps no store: there the request is none of the observer's.
+#[cfg(not(any(target_os = "linux", windows)))]
 fn serve_speeds<S: Write>(
     stream: &mut S,
     _range: &str,
@@ -915,7 +940,7 @@ fn serve_speeds<S: Write>(
     refuse(stream, ObserverError::BadRequest)
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", windows)))]
 fn serve_speeds_list<S: Write>(stream: &mut S, _deps: &Deps) -> Result<(), ObserverError> {
     refuse(stream, ObserverError::BadRequest)
 }

@@ -162,12 +162,13 @@ jobs:
           $paiVersion
           & (Join-Path $llDir 'bin\llama-server.exe') --version
           if ($LASTEXITCODE -ne 0) { throw "llama-server.exe --version exited $LASTEXITCODE" }
-          foreach ($svc in 'private-ai-manager', 'private-ai-bff') {
+          foreach ($svc in 'private-ai-manager', 'private-ai-bff', 'private-ai-observer') {
             (Get-Service $svc).WaitForStatus('Running', '00:00:30')
           }
           # As installer/private-ai-framework.wxs ServiceInstall declares them.
           $expected = @{
             'private-ai-manager' = @{ Exe = 'pai-manager.exe'; Arguments = 'serve'; Account = 'LocalSystem' }
+            'private-ai-observer' = @{ Exe = 'pai-manager.exe'; Arguments = 'observer'; Account = 'NT SERVICE\private-ai-observer' }
             'private-ai-bff'     = @{ Exe = 'pai-bff.exe'; Arguments = 'service'; Account = 'NT SERVICE\private-ai-bff' }
           }
           foreach ($svc in $expected.Keys) {
@@ -407,7 +408,7 @@ jobs:
           if ($p.ExitCode -ne 0) { throw "the repair of llama.cpp exited $($p.ExitCode)" }
           $p = Start-Process msiexec.exe -Wait -PassThru -ArgumentList "/fecmus `"$fw`" /qn /norestart /l*v `"$PWD\build\windows\ci-repair-framework.log`""
           if ($p.ExitCode -ne 0) { throw "the repair of the framework exited $($p.ExitCode)" }
-          foreach ($svc in 'private-ai-manager', 'private-ai-bff') {
+          foreach ($svc in 'private-ai-manager', 'private-ai-bff', 'private-ai-observer') {
             (Get-Service $svc).WaitForStatus('Running', '00:00:30')
           }
           if (-not (Test-Path "$config\models.ini")) { throw 'the repair did not restore the deleted models.ini' }
@@ -705,7 +706,7 @@ jobs:
           $p = Start-Process msiexec.exe -Wait -PassThru -ArgumentList "/x `"$fw`" /qn /norestart /l*v `"$PWD\build\windows\ci-uninstall-framework.log`""
           if ($p.ExitCode -ne 0) { throw "the uninstall of the framework exited $($p.ExitCode)" }
           # The framework's uninstall removes what it installed, before the engine's runs.
-          foreach ($svc in 'private-ai-manager', 'private-ai-bff') {
+          foreach ($svc in 'private-ai-manager', 'private-ai-bff', 'private-ai-observer') {
             if (Get-Service $svc -ErrorAction SilentlyContinue) { throw "the framework uninstall left the service $svc" }
           }
           if (Test-Path 'HKLM:\Software\private-ai') { throw 'the framework uninstall left HKLM\Software\private-ai' }
@@ -723,7 +724,7 @@ jobs:
           Get-LocalGroup -Name pai-automation
           $p = Start-Process msiexec.exe -Wait -PassThru -ArgumentList "/x `"$ll`" /qn /norestart /l*v `"$PWD\build\windows\ci-uninstall-llama.cpp.log`""
           if ($p.ExitCode -ne 0) { throw "the uninstall of llama.cpp exited $($p.ExitCode)" }
-          foreach ($svc in 'private-ai-manager', 'private-ai-bff') {
+          foreach ($svc in 'private-ai-manager', 'private-ai-bff', 'private-ai-observer') {
             if (Get-Service $svc -ErrorAction SilentlyContinue) { throw "the service $svc is still there" }
           }
           $instances = @(Get-Service 'llama.cpp_*' -ErrorAction SilentlyContinue)

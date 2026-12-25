@@ -247,6 +247,7 @@ fn real_paths_child() {
                 instance_logs: paths::system_log_dir(),
                 instance_models: paths::instance_models_dir(),
                 instance_state: paths::instance_state_dir(),
+                observer: paths::observer_dir(),
             }
         );
         // The old tree to migrate: the one 2.4 kept in %LOCALAPPDATA%.

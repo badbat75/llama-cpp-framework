@@ -188,6 +188,7 @@ fn m4_save_to_a_path_that_is_a_file_fails_without_panic() {
     assert!(save(&p, &filled(60)).is_err());
 }
 
+#[cfg(unix)]
 #[test]
 fn m4_save_to_a_read_only_dir_fails_without_panic() {
     use std::os::unix::fs::PermissionsExt;
@@ -546,7 +547,9 @@ fn m4d_the_commit_after_a_panicked_one_writes_everything() {
 }
 
 /// X1 end to end: the store's directory goes away for a failed commit and
-/// comes back; the next load equals the history.
+/// comes back; the next load equals the history. Not on Windows: it lets
+/// nobody move the folder of a file SQLite holds open.
+#[cfg(unix)]
 #[test]
 fn m4d_a_store_that_was_unreachable_for_a_commit_catches_up() {
     let tmp = tempfile::tempdir().unwrap();
@@ -809,7 +812,9 @@ fn newest_start(path: &std::path::Path) -> Option<i64> {
 }
 
 /// M4e2 (a): a store removed with its WAL files is created again by the
-/// next commit, which holds the new rows.
+/// next commit, which holds the new rows. Not on Windows, nor the next two:
+/// it lets nobody remove or replace a file SQLite holds open.
+#[cfg(unix)]
 #[test]
 fn m4e2_a_removed_store_and_its_wal_files_come_back() {
     let tmp = tempfile::tempdir().unwrap();
@@ -828,6 +833,7 @@ fn m4e2_a_removed_store_and_its_wal_files_come_back() {
 
 /// M4e2 (b): another store renamed over the path under the held connection:
 /// the next commit lands in the file at the path, not in the unlinked inode.
+#[cfg(unix)]
 #[test]
 fn m4e2_a_store_replaced_under_the_connection_gets_the_next_commit() {
     let tmp = tempfile::tempdir().unwrap();
@@ -856,6 +862,7 @@ fn m4e2_a_store_replaced_under_the_connection_gets_the_next_commit() {
 
 /// M4e2 (b): the same when the file is deleted and created again by a
 /// store of another origin.
+#[cfg(unix)]
 #[test]
 fn m4e2_a_store_deleted_and_recreated_gets_the_next_commit() {
     let tmp = tempfile::tempdir().unwrap();

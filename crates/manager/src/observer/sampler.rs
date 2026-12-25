@@ -2,7 +2,7 @@
 //! "Always running, and the node's metrics").
 
 use super::sensors::{Clock, SensorReader, Sensors, Standing};
-use pai_core::node_sample::{sample, series_values, CpuTimes, History, Sample};
+use pai_core::node_sample::{series_values, CpuTimes, History, Sample};
 use serde_json::{json, Value};
 use std::path::Path;
 use std::path::PathBuf;
@@ -53,9 +53,13 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl Sampler {
-    /// A sampler over the root, reading with M1's `sample`.
+    /// A sampler over the root, reading with M1's `sample`; on Windows the
+    /// system is read instead, whatever the root.
     pub fn new(root: PathBuf) -> Self {
-        let reader: Reader = Box::new(sample);
+        #[cfg(not(windows))]
+        let reader: Reader = Box::new(pai_core::node_sample::sample);
+        #[cfg(windows)]
+        let reader: Reader = Box::new(|_, prev| pai_core::node_windows::sample(prev));
         Self::with_reader(root, reader)
     }
 

@@ -115,6 +115,9 @@ fn drive_path(path: &str) -> bool {
 /// The manager's own service, registered by the MSI.
 pub const MANAGER_SERVICE: &str = "private-ai-manager";
 
+/// The observer's service, `pai-manager observer`.
+pub const OBSERVER_SERVICE: &str = "private-ai-observer";
+
 /// The named pipe's security descriptor (SDDL): LocalSystem its owner, the
 /// only one the client takes (`pai_core::client::pipe::check_pipe_owner`),
 /// so only an account that may name it as owner creates the pipe; network
@@ -126,6 +129,15 @@ pub const MANAGER_SERVICE: &str = "private-ai-manager";
 /// neither interactive nor an administrator's, so it may only ask the
 /// read-only calls.
 pub const PIPE_SDDL: &str = "O:SYD:P(D;;GA;;;NU)(A;;GA;;;SY)(A;;GA;;;BA)(A;;0x12008b;;;IU)\
+    (A;;0x12008b;;;S-1-5-80-4088784262-1422927641-1363593751-33154763-2531830098)";
+
+/// The security descriptor of the observer's pipe (`ARCHITECTURE.md`, "The
+/// observer on Windows", (2)): `NT SERVICE\private-ai-observer` its owner, the
+/// only one the bff takes, and the only account with full access; the bff's
+/// account given the client's rights; nobody else.
+pub const OBSERVER_PIPE_SDDL: &str =
+    "O:S-1-5-80-4143781525-3092790460-4138549847-653503625-1579326891D:P(D;;GA;;;NU)\
+    (A;;GA;;;S-1-5-80-4143781525-3092790460-4138549847-653503625-1579326891)\
     (A;;0x12008b;;;S-1-5-80-4088784262-1422927641-1363593751-33154763-2531830098)";
 
 /// The protected DACL of the secret records (`hf.ini`, `ARCHITECTURE.md` "(9) M5";

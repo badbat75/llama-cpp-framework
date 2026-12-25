@@ -7261,10 +7261,8 @@ and `cpuThreads` the node's static inventory.
 
 #### Windows
 
-No observer on Windows. As LM decided (user, 2026-12-09), no live value there: `/api/node/metrics` and its history answer
-503 `metrics-unavailable` under `cfg(windows)` without connecting, and the page shows the engine rows labelled with
-`probedAt` and no RAM or CPU figure. The Windows observer that changes this is designed, not built: "The observer on
-Windows" below.
+"The observer on Windows" below. Until the MSI installs its service (OW4), `/api/node/metrics` and its history answer 503
+`metrics-unavailable`, and the page shows the engine rows labelled with `probedAt` and no RAM or CPU figure.
 
 #### Trust boundaries (additions to the table above)
 
@@ -7398,8 +7396,7 @@ starts at the upgrade. Going back to an older observer keeps every row up to its
 142 KB a series (711 680 bytes for 5 on this node, 2026-12-23) to about 2 MB for this node's 14, about 19 MB at 132; memory
 the same.
 
-**Windows**: unchanged. Both routes answer 503 `metrics-unavailable` ("Windows" above), so the page has neither charts nor
-temperatures there.
+**Windows**: "The observer on Windows" below, (3).
 
 **Trust boundaries**: unchanged. The new files are world-readable sysfs, read by an account with no device; no new peer,
 right or path from a caller (`series` is judged by a fixed grammar, one function of `pai-core` that the bff and the observer both ask, and only looked up). A `pai` member polling cannot
@@ -7435,9 +7432,9 @@ raise the sampling rate, since a request never causes a read of the card.
 
 The page and the metric window (the designer's brief) come after GM3.
 
-### The observer on Windows (`PLAN.md` step 54, user 2026-12-25): designed, not built
+### The observer on Windows (`PLAN.md` step 54, user 2026-12-25): the role built (OW1 to OW3), not installed yet
 
-What the node page, its metric windows and the engines' speeds have on Linux, on Windows. The shared code stays as it is:
+The observer has on Windows the role it has on Linux (user, 2026-12-25): the logs, the node's metrics and the engines' speeds. The shared code stays as it is:
 `History` and its tiers, the sampler's loop, the sensor threads, the store, the frames and requests, the page. New are the
 readings, the channel and the service.
 
@@ -7447,8 +7444,9 @@ reason: the history has no hole when the manager restarts, and a GPU driver that
 
 **(2) The channel**: the pipe `\\.\pipe\private-ai-observer`, the frames and bounds of the Unix socket, first instance only, no
 remote client. Its DACL lets in the bff's service SID alone (`0x12008b`), and the bff goes on only when the pipe's owner is the
-observer's SID, as GW8 (4) and (9) do. Served: `Live`, `History`, `Speeds`, `SpeedsList`. `Tail` and `Follow` are refused
-`log-bad-request`: the bff reads the logs' files itself there (LV6). The principal is checked at every request, as on Linux.
+observer's SID, as GW8 (4) and (9) do. Every wait on the pipe has a bound (`pai_core::client::timed_pipe`), and the observer waits for the
+bff's close before its own, which would discard an unread answer. The bff uses `Live` and `History`; `Speeds` and `SpeedsList` once (5) is built. `Tail` and `Follow` are refused
+`log-bad-request` until (6) is built. The principal is checked at every request, as on Linux: a member of the local group `pai`.
 
 **(3) The readings.** "Seen" is a read on the user's machine (2 R9700 and an integrated GPU, AMD's driver, 2026-12-25), from a trial service in session 0 as its virtual account, with no group added (OW1).
 
@@ -7466,25 +7464,32 @@ observer's SID, as GW8 (4) and (9) do. Served: `Live`, `History`, `Speeds`, `Spe
 No performance counter: Windows refused both GPU counters to the service's account (OW1), and a collection took 1.5 s where the
 statistics take about 10 to 25 ms. The readings are `pai-core`'s `node_windows` (OW2), and `pai`'s `hwmon` takes the memory from it. The 1 s loop
 takes memory, RAM and CPU; busy and the temperature go to the sensor threads each 5 s. Windows has no `runtime_status` to ask
-before a read, so whether the 5 s read keeps an idle card awake has to be measured (OW3).
+before a read, so whether the 5 s read keeps an idle card awake has to be measured (OW4).
 
 **(4) The store**: `%ProgramData%\private-ai\observer\metrics.db`, in a folder the MSI makes with a protected DACL (SYSTEM and
 Administrators full, the observer modify, nobody else), kept by upgrades and by an uninstall like `config\`. The store's file identity (`dev`, `ino`) becomes
-the volume's serial and the file's index.
+the volume's serial and the file's index. A service has no console, so the line of a store that cannot be written is seen nowhere until the
+observer has a log file.
 
 **(5) The engines' speeds**: read from the instances' log files, not a journal. An engine's line carries the time since its start,
 not the wall time, so the reader needs the start of each run; and a file is renamed to `.previous.log` at the next start, so its place in the file
-is kept with the file's identity. The launch line (SH11) that names the configuration must be written there too. This part gets its own design after OW4: nothing before it depends on it.
+is kept with the file's identity. The launch line (SH11) that names the configuration must be written there too. This part gets its own design after OW6: nothing before it depends on it.
+
+**(6) The logs** (user, 2026-12-25): the observer answers `Tail` and `Follow` as on Linux, in place of the bff's own file reader (LV6), whose
+code moves into it; the bff then reads no log file on any system. All four logs: an instance's two files, the manager's
+(`%ProgramData%\private-ai\logs\private-ai-manager.log`), and the web's and the gateway's once they write one (the gateway's is GW8's). To design:
+the cursor and `restarted` over the frames, and the read of each file by the observer's account.
 
 **Slices**, each test first; each is run on the real machine, not only in CI:
 
 - **OW1, a trial, done** (2026-12-25): the readings of (3) taken as a virtual service account in session 0, every 1.5 s during a
   generation, at no cost to it (70 tokens/s before, during and after). The counters were refused, which changed (3).
 - **OW2, the readings** in `pai-core`, `hwmon` using them: built (2026-12-25).
-- **OW3, the role on Windows**: the service, the pipe with its owner, the store's identity, and the bff's client over it in place of the 503;
-  the sampler's sensors ask `is_amdgpu` and `card_pace`, which are Linux's, before a read. The idle cards' power with and without the 5 s read.
-- **OW4, the MSI**: the service and the store's folder; install, upgrade, repair, removal. Done when the node page shows live figures and
-  a history that outlives a restart of the machine.
+- **OW3, the role on Windows**: the service, the pipe with its owner, the store's identity, and the bff's client over it in place of the 503:
+  built (2026-12-25), tested over pipes of the tests' own; the service itself runs first in OW4.
+- **OW4, the MSI**: the service and the store's folder (written 2026-12-25, not installed yet); install, upgrade, repair, removal. Done when the node page shows live figures and
+  a history that outlives a restart of the machine; the idle cards' power with and without the 5 s read is measured there.
+- **OW6, the logs**, before OW5: designed, then built.
 - **OW5, the speeds**: designed, then built.
 
 **Trust**: the observer reads counters and its own folder and writes only there; a compromised one can give false figures. The

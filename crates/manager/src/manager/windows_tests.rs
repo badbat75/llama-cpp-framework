@@ -226,6 +226,18 @@ fn the_service_sid_rule_gives_the_documented_sids() {
     assert_eq!(service_sid("alg"), service_sid("ALG"));
 }
 
+/// OW3: the observer's pipe is the observer's, and the bff's to read: no
+/// administrator's, no interactive user's.
+#[test]
+fn ow3_the_observer_s_pipe_lets_the_bff_alone_in() {
+    let observer = service_sid("private-ai-observer");
+    let bff = service_sid(BFF_SERVICE);
+    assert_eq!(
+        OBSERVER_PIPE_SDDL,
+        format!("O:{observer}D:P(D;;GA;;;NU)(A;;GA;;;{observer})(A;;{CLIENT_ACCESS:#x};;;{bff})")
+    );
+}
+
 /// The bff runs as the virtual account `NT SERVICE\private-ai-bff`,
 /// which is not interactive: the pipe gives its SID (the service SID,
 /// fixed by the service's name, so a constant in the descriptor) the
@@ -2084,21 +2096,25 @@ fn each_service_main_registers_its_own_rule() {
         "instance_main registers the manager's rule, so a reboot skips the \
              snapshots: {args}"
     );
-    let args = call_arguments(&entry_fn("serve_main"), "register");
+    // The manager's main and the observer's are one.
+    for main in ["serve_main", "observer_main"] {
+        assert!(entry_fn(main).contains("until_stopped("), "{main}");
+    }
+    let args = call_arguments(&entry_fn("until_stopped"), "register");
     assert!(
         args.contains("ends_manager"),
-        "serve_main does not register ends_manager: {args}"
+        "until_stopped does not register ends_manager: {args}"
     );
     assert!(
         !args.contains("ends_instance"),
-        "serve_main registers the instance's rule, so the manager stops \
+        "until_stopped registers the instance's rule, so the manager stops \
              while the instances save: {args}"
     );
 }
 
 /// The accept mask a running service reports is its caller's: `set`
 /// takes it (the mask, or the function that computes it) and never
-/// chooses one, `serve_main` hands over the manager's and `instance_main`
+/// chooses one, `until_stopped` hands over the manager's and `instance_main`
 /// the instance's. The mask parameter of `set` must not be named
 /// `controls_accepted`: this test reads that name as the instance's rule.
 #[test]
@@ -2119,15 +2135,15 @@ fn the_accept_mask_is_the_caller_s() {
         set.contains("controls_accepted:"),
         "set no longer reports a mask to the SCM:\n{set}"
     );
-    let manager = entry_fn("serve_main");
+    let manager = entry_fn("until_stopped");
     assert!(
         manager.contains("manager_controls_accepted"),
-        "serve_main never names the manager's accept mask"
+        "until_stopped never names the manager's accept mask"
     );
     assert_eq!(
         instance_mask_asks(&manager),
         0,
-        "serve_main reports the instance's accept mask"
+        "until_stopped reports the instance's accept mask"
     );
     let instance = entry_fn("instance_main");
     assert!(

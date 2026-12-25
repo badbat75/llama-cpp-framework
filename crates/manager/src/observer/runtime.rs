@@ -2,12 +2,14 @@
 //! socket systemd passes, the peer's uid, the real journal child, the real
 //! membership and the read and write timeouts. Linux only.
 
+use super::role::{Uptime, PEER_TIMEOUT};
 use super::speeds::{JournalReader, Live};
-use super::{
-    parse_entry, serve_connection, Clock, Deps, Journal, Members, ObserverError, TailAnswer,
-};
+use super::{parse_entry, serve_connection, Deps, Journal, Members, ObserverError, TailAnswer};
 // The follow's source, schedule and loop live in the core (the production
-// dispatch runs them); re-exported as the runtime's API and for its tests.
+// dispatch runs them), the accept's step in the role shared with Windows;
+// re-exported as the runtime's API and for its tests.
+pub use super::bounded_lines::BoundedLines;
+pub use super::role::handle_accept;
 pub use super::{follow_loop, FollowSchedule, FollowSource, Polled, Tick};
 use pai_core::log_view::display_lines;
 use std::collections::VecDeque;
@@ -23,13 +25,6 @@ use std::time::{Duration, Instant};
 #[cfg(test)]
 #[path = "runtime_tests.rs"]
 mod runtime_tests;
-
-/// A served connection's write timeout: a peer that stops reading ends its
-/// connection past it, the wait the production read timeout carries
-/// (`observer_role` in `crates/manager/src/manager.rs`); the bff's bound for
-/// the socket is `OBSERVER_TIMEOUT` (`crates/bff/src/lib.rs`): a socket that
-/// does not answer within it is 503.
-const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// The grace a tail's reader gets after the child is gone before the read
 /// answers nothing (as BLs3's journal read).
@@ -85,88 +80,6 @@ pub fn uid_of_account(name: &str) -> Option<u32> {
         .ok()
         .flatten()
         .map(|user| user.uid.as_raw())
-}
-
-/// A `BufRead` over `R` whose `read_line` never holds more than `max` bytes of
-/// a line: a longer line is read to its end in pieces and dropped, and
-/// `read_line` answers an empty line (`"\n"`) for it, so the caller's parse
-/// skips it and the stream goes on.
-pub struct BoundedLines<R> {
-    inner: R,
-    max: usize,
-    /// The last `read_line` dropped a line over the bound whole: the tail's
-    /// read marks its answer `truncated` for it (ARCHITECTURE.md "Amended
-    /// after the built observer met LV4's tests").
-    dropped: bool,
-}
-
-impl<R: BufRead> BoundedLines<R> {
-    pub fn new(inner: R, max: usize) -> Self {
-        BoundedLines {
-            inner,
-            max,
-            dropped: false,
-        }
-    }
-
-    /// Whether the last `read_line` dropped a line over the bound whole (it
-    /// answers an empty line for it).
-    pub fn dropped_last(&self) -> bool {
-        self.dropped
-    }
-}
-
-impl<R: BufRead> Read for BoundedLines<R> {
-    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        self.inner.read(buf)
-    }
-}
-impl<R: BufRead> BufRead for BoundedLines<R> {
-    fn fill_buf(&mut self) -> io::Result<&[u8]> {
-        self.inner.fill_buf()
-    }
-    fn consume(&mut self, n: usize) {
-        self.inner.consume(n)
-    }
-    fn read_line(&mut self, buf: &mut String) -> io::Result<usize> {
-        let start = buf.len();
-        // The line's bytes, held only while the line stays within the bound.
-        let mut held: Vec<u8> = Vec::new();
-        let mut over = false;
-        let mut ended = false;
-        while !ended {
-            let avail = self.inner.fill_buf()?;
-            if avail.is_empty() {
-                break;
-            }
-            let cut = avail.iter().position(|&b| b == b'\n');
-            let take = match cut {
-                Some(pos) => pos + 1,
-                None => avail.len(),
-            };
-            let content = take - usize::from(cut.is_some());
-            if !over && held.len() + content > self.max {
-                over = true;
-            }
-            if !over {
-                held.extend_from_slice(&avail[..take]);
-            }
-            self.inner.consume(take);
-            ended = cut.is_some();
-        }
-        if over {
-            // The dropped line: an empty line, which the caller's parse skips.
-            self.dropped = true;
-            buf.push('\n');
-            return Ok(1);
-        }
-        self.dropped = false;
-        if held.is_empty() {
-            return Ok(0);
-        }
-        buf.push_str(&String::from_utf8_lossy(&held));
-        Ok(buf.len() - start)
-    }
 }
 
 /// The real journal: a child process. The program is `journalctl` in the
@@ -600,21 +513,6 @@ impl Members for SystemMembers {
     }
 }
 
-/// The clock of a served connection: seconds since the observer started, on
-/// the monotonic clock (the membership re-check needs a bound, not an epoch).
-struct Uptime;
-
-fn uptime_base() -> &'static Instant {
-    static BASE: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
-    BASE.get_or_init(Instant::now)
-}
-
-impl Clock for Uptime {
-    fn now_secs(&self) -> u64 {
-        uptime_base().elapsed().as_secs()
-    }
-}
-
 /// The folder of the observer's store: the unit's `StateDirectory=`.
 pub fn state_dir() -> PathBuf {
     std::env::var_os("STATE_DIRECTORY")
@@ -625,7 +523,7 @@ pub fn state_dir() -> PathBuf {
 /// The one entry point for one connection on a unix socket: the peer's uid
 /// by `SO_PEERCRED` against `bff_uid` (a foreign peer closed unread), a read
 /// timeout of `read_timeout` so a silent peer frees its slot (`Err(Io)` of
-/// kind TimedOut or WouldBlock), a write timeout of [`WRITE_TIMEOUT`] so a
+/// kind TimedOut or WouldBlock), a write timeout of [`PEER_TIMEOUT`] so a
 /// peer that stops reading ends its connection, then the core's request, tail
 /// or follow. The sampler is what the `Live` request answers from, which the
 /// role steps once a second over the node's root (ARCHITECTURE.md, "Always
@@ -645,7 +543,7 @@ pub fn serve_unix_with_sampler(
     // A peer that stops reading ends its connection: the writes carry their
     // own timeout, so a stalled follow does not hold its slot forever.
     stream
-        .set_write_timeout(Some(WRITE_TIMEOUT))
+        .set_write_timeout(Some(PEER_TIMEOUT))
         .map_err(ObserverError::Io)?;
     let peer = peer_uid(stream).map_err(ObserverError::Io)?;
     let deps = Deps {
@@ -657,32 +555,6 @@ pub fn serve_unix_with_sampler(
     };
     // A peer of another uid is closed unread inside the core.
     serve_connection(stream, peer, bff_uid, &deps)
-}
-
-/// The per-accept step of the role's loop: the slot is taken first, so a
-/// connection refused for lack of one is closed unread (ARCHITECTURE.md, LV
-/// "Bounds"). The connection is served on its own thread, the slot closing on
-/// every exit of that thread, a panic included. A failed spawn drops the job
-/// with it: the connection closes unread and the slot frees, and no panic
-/// leaves.
-pub fn handle_accept<T: Send + 'static>(
-    stream: T,
-    limit: &'static super::ConnLimit,
-    serve: impl FnOnce(T) + Send + 'static,
-    spawn: impl FnOnce(Box<dyn FnOnce() + Send>) -> io::Result<()>,
-) {
-    let Some(permit) = limit.try_acquire() else {
-        // No free slot: the connection is closed unread.
-        return;
-    };
-    let job = Box::new(move || {
-        // The slot closes on every exit of the thread, a panic included.
-        let _permit = permit;
-        serve(stream);
-    });
-    // A failed spawn drops the job with it: the connection closes unread and
-    // the slot frees (the permit goes with the job).
-    let _ = spawn(job);
 }
 
 /// Whether an accept error ends the role: a would-block (nothing to take), an

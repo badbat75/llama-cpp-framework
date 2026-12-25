@@ -46,6 +46,14 @@ fn windows_framework_config_stays_in_private_ai() {
     assert_ne!(d.framework_config, d.engine_config, "not the engine's");
 }
 
+/// OW3: the observer is the framework's, and so is its store.
+#[test]
+fn ow3_the_observer_s_store_is_in_private_ai() {
+    let pd = Path::new(r"C:\ProgramData");
+    let d = windows_machine_dirs(pd);
+    assert_eq!(d.observer, pd.join("private-ai").join("observer"));
+}
+
 /// The root is whatever `%ProgramData%` says, never a fixed `C:`.
 #[test]
 fn windows_machine_dirs_follow_the_program_data_root() {
@@ -57,6 +65,7 @@ fn windows_machine_dirs_follow_the_program_data_root() {
         &d.instance_logs,
         &d.instance_models,
         &d.instance_state,
+        &d.observer,
     ] {
         assert!(p.starts_with(pd), "{}", p.display());
     }
@@ -137,6 +146,7 @@ fn the_windows_branches_use_windows_machine_dirs() {
         "system_log_dir",
         "instance_models_dir",
         "instance_state_dir",
+        "observer_dir",
     ] {
         let body = body_of(name);
         assert!(

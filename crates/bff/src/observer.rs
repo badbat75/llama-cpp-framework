@@ -1,16 +1,19 @@
 //! The observer client the bff's log and metrics routes share (LV8a): one
-//! request over one connection to the observer's Unix socket, the manager
-//! pipe's framing, the frames read until the `done` frame and the gather's
+//! request over one connection to the observer's Unix socket, on Windows its
+//! named pipe (OW3), the manager pipe's framing, the frames read until the `done` frame and the gather's
 //! caps (ARCHITECTURE.md, LV "The bff: routes, follow, download", M5 "The
 //! bff"). The routes keep their own answers and failure mappings; [`converse`]
 //! answers [`ObserverError`] and each route turns it into its statuses.
 
 use pai_core::client::pipe::{read_frame, write_frame, FrameError};
 use serde_json::Value;
-use std::io::ErrorKind;
-use std::os::unix::net::UnixStream;
+use std::io::{self, ErrorKind};
 use std::path::Path;
 use std::time::{Duration, Instant};
+
+#[cfg(all(test, windows))]
+#[path = "observer_windows_tests.rs"]
+mod tests;
 
 /// The most frames a gathered answer holds: 16, the 16th carrying its `done`
 /// whole; a frame past them is the 502 of a frame the answer should not hold.
@@ -55,10 +58,50 @@ pub(crate) fn converse(
     bound: Duration,
     max_frames: usize,
     request: &Value,
+    keep: impl FnMut(Value) -> Result<(), ObserverError>,
+) -> Result<(), ObserverError> {
+    let deadline = Instant::now() + bound;
+    let stream = open(path, bound).map_err(|_| ObserverError::Unavailable)?;
+    gather(stream, deadline, max_frames, request, keep)
+}
+
+#[cfg(unix)]
+type Stream = std::os::unix::net::UnixStream;
+/// The pipe, where a read has its bound too.
+#[cfg(windows)]
+type Stream = pai_core::client::timed_pipe::TimedPipe;
+
+#[cfg(unix)]
+fn open(path: &Path, _bound: Duration) -> io::Result<Stream> {
+    Stream::connect(path)
+}
+
+/// A pipe another account made in the observer's name is asked nothing.
+#[cfg(windows)]
+fn open(path: &Path, bound: Duration) -> io::Result<Stream> {
+    let name = path.to_str().ok_or(ErrorKind::InvalidInput)?;
+    Stream::connect(name, pai_core::client::timed_pipe::OBSERVER_SID, bound)
+}
+
+#[cfg(unix)]
+fn set_left(stream: &mut Stream, left: Duration) -> io::Result<()> {
+    stream.set_read_timeout(Some(left))
+}
+
+#[cfg(windows)]
+fn set_left(stream: &mut Stream, left: Duration) -> io::Result<()> {
+    stream.set_bound(left);
+    Ok(())
+}
+
+/// [`converse`] over the open stream.
+fn gather(
+    mut stream: Stream,
+    deadline: Instant,
+    max_frames: usize,
+    request: &Value,
     mut keep: impl FnMut(Value) -> Result<(), ObserverError>,
 ) -> Result<(), ObserverError> {
-    let mut stream = UnixStream::connect(path).map_err(|_| ObserverError::Unavailable)?;
-    let deadline = Instant::now() + bound;
     write_frame(&mut stream, request.to_string().as_bytes())
         .map_err(|_| ObserverError::Unavailable)?;
     let mut gathered = 0usize;
@@ -68,9 +111,7 @@ pub(crate) fn converse(
         if left.is_zero() {
             return Err(ObserverError::Unavailable);
         }
-        stream
-            .set_read_timeout(Some(left))
-            .map_err(|_| ObserverError::Unavailable)?;
+        set_left(&mut stream, left).map_err(|_| ObserverError::Unavailable)?;
         match read_frame(&mut stream) {
             Ok(Some(body)) => {
                 let frame: Value =

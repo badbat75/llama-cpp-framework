@@ -71,6 +71,7 @@ static STRATA: Mutex<Option<String>> = Mutex::new(None);
 define_windows_service!(ffi_serve_main, serve_main);
 define_windows_service!(ffi_strata_main, strata_main);
 define_windows_service!(ffi_instance_main, instance_main);
+define_windows_service!(ffi_observer_main, observer_main);
 
 /// `pai-manager serve`: the manager's service, `report` told of every
 /// service it could not set up (the SCM itself, or an instance's). Returns when the service
@@ -81,6 +82,17 @@ pub fn serve(report: Report) -> std::io::Result<()> {
     match service_dispatcher::start(super::MANAGER_SERVICE, ffi_serve_main) {
         Ok(()) => Ok(()),
         Err(e) if is_console(&e) => run_manager(report),
+        Err(e) => Err(io_error(e)),
+    }
+}
+
+/// `pai-manager observer`: the observer's service. Returns when it stops; from
+/// a console it serves until the pipe fails, which it does at once: no user's
+/// account may make a pipe the observer's account owns.
+pub fn observe() -> std::io::Result<()> {
+    match service_dispatcher::start(super::OBSERVER_SERVICE, ffi_observer_main) {
+        Ok(()) => Ok(()),
+        Err(e) if is_console(&e) => crate::observer::runtime_windows::run(),
         Err(e) => Err(io_error(e)),
     }
 }
@@ -253,8 +265,21 @@ enum End {
 
 fn serve_main(_arguments: Vec<OsString>) {
     let report = lock(&SERVE_REPORT).take().unwrap_or(|_| {});
+    until_stopped(super::MANAGER_SERVICE, move || run_manager(report));
+}
+
+fn observer_main(_arguments: Vec<OsString>) {
+    until_stopped(
+        super::OBSERVER_SERVICE,
+        crate::observer::runtime_windows::run,
+    );
+}
+
+/// The main of the service `name`, whose work `run` ends only by failing: the
+/// failure is the service's exit code, so the SCM's recovery sees it.
+fn until_stopped(name: &str, run: impl FnOnce() -> std::io::Result<()> + Send + 'static) {
     let (tx, rx) = mpsc::channel();
-    let Ok(status) = register(super::MANAGER_SERVICE, tx.clone(), ends_manager) else {
+    let Ok(status) = register(name, tx.clone(), ends_manager) else {
         return;
     };
     set(
@@ -265,7 +290,7 @@ fn serve_main(_arguments: Vec<OsString>) {
         manager_controls_accepted,
     );
     std::thread::spawn(move || {
-        let failed = run_manager(report).err();
+        let failed = run().err();
         let code = failed.and_then(|e| e.raw_os_error()).unwrap_or(1) as u32;
         let _ = tx.send(End::Failed(code));
     });

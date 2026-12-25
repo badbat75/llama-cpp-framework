@@ -277,6 +277,8 @@ pub struct WindowsMachineDirs {
     pub instance_models: PathBuf,
     /// The instances' default StateDir (slot snapshots).
     pub instance_state: PathBuf,
+    /// The observer's store.
+    pub observer: PathBuf,
 }
 
 pub fn windows_machine_dirs(program_data: &Path) -> WindowsMachineDirs {
@@ -287,7 +289,19 @@ pub fn windows_machine_dirs(program_data: &Path) -> WindowsMachineDirs {
         instance_logs: engine.join("logs"),
         instance_models: engine.join("models"),
         instance_state: engine.join("state"),
+        observer: program_data.join(APP_DIR).join("observer"),
     }
+}
+
+/// The folder of the observer's store on Windows, made by the framework's MSI
+/// with rights of its own; on Linux systemd names it (`STATE_DIRECTORY`).
+/// Under the test override it is `<override>/observer`.
+#[cfg(windows)]
+pub fn observer_dir() -> PathBuf {
+    if let Some(p) = env_path(DATA_ROOT_VAR) {
+        return p.join("observer");
+    }
+    windows_machine_dirs(&program_data()).observer
 }
 
 /// Strata's machine folders on Windows under the `%ProgramData%` root

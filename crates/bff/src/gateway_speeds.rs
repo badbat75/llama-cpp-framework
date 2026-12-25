@@ -93,7 +93,8 @@ async fn read(
     .await
 }
 
-/// Windows has no observer, so no history.
+/// On Windows the observer records no speeds yet (`ARCHITECTURE.md`, "The
+/// observer on Windows", (5)).
 #[cfg(not(unix))]
 mod history {
     use super::{error, Holders, Identity, Response, Sessions, StatusCode};

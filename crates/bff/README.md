@@ -162,8 +162,8 @@ runtime (axum).
 | `GET /api/logs/{log}` | `{"lines": [{"time": "<UTC text>"\|null, "text"}], "cursor", "truncated"}`: the newest 500 lines of a log, `{log}` one of `instance/<id>`, `gateway`, `manager`, `web`, for a signed-in user, read through the observer on Linux and from the instance's log files on Windows ([below](#the-logs-and-the-nodes-metrics)) |
 | `GET /api/logs/{log}/download` | The same log's newest 10 000 lines, at most 5 MiB of text, as a `text/plain` attachment that is never cached ([below](#the-logs-and-the-nodes-metrics)) |
 | `GET /api/logs/{log}/stream` | The log followed as server-sent events: `lines` batched over 250 ms, `gap`, `restarted` (Windows) and a heartbeat comment; 4 streams a session and 12 a bff ([below](#the-logs-and-the-nodes-metrics)) |
-| `GET /api/node/metrics` | `{"readAt", "gpus", "ram", "ramReason", "cpu", "cpuReason", "cpuTempC", "cpuTempReason", "ramTempC", "ramTempReason"}`: the observer's newest sample, polled, bound 2 s; 503 `metrics-unavailable` on Windows ([below](#the-logs-and-the-nodes-metrics)) |
-| `GET /api/node/metrics/history?range=<r>` | `{"range", "step", "series": [{"name", "points"}]}`, `range` one of `5m`, `1h`, `4h`, `24h`, `7d`, `30d`, bound 10 s; 503 `metrics-unavailable` on Windows ([below](#the-logs-and-the-nodes-metrics)) |
+| `GET /api/node/metrics` | `{"readAt", "gpus", "ram", "ramReason", "cpu", "cpuReason", "cpuTempC", "cpuTempReason", "ramTempC", "ramTempReason"}`: the observer's newest sample, polled, bound 2 s; 503 `metrics-unavailable` when it does not answer, as on Windows until its service is installed ([below](#the-logs-and-the-nodes-metrics)) |
+| `GET /api/node/metrics/history?range=<r>` | `{"range", "step", "series": [{"name", "points"}]}`, `range` one of `5m`, `1h`, `4h`, `24h`, `7d`, `30d`, bound 10 s; 503 `metrics-unavailable` as above ([below](#the-logs-and-the-nodes-metrics)) |
 | `POST /api/downloads` | `{"repo", "file", "sidecars", "name"}` in: 202 `{"job"}` once the manager started a Hugging Face download, for a signed-in user, under the write's 15 s ([below](#downloads)) |
 | `GET /api/strata/scan?profile=<id>` | The manager's scan of a llama.cpp model profile's GGUF files as `{"builds", "problems", "catalog"}` (`catalog`: the titles of the builds Strata can prepare, in its order, `[]` when its scan names none; core's `ScanAnswer`, its multi-word fields in camelCase: `canStart`, `optionalMissing`), for a signed-in user, as that user; 401 `session-required` with no session (before the query is read); 400 `model-profiles-malformed` for a missing or malformed `profile`; 422 `no-model-profile-named` and the keyed refusals with their key (S8d5, [below](#strata-prepare)) |
 | `POST /api/strata/prepare` | `{"profile", "build", "mtp", "vision", "instanceProfile"?}` in: 202 `{"job"}` once the manager started the Strata prepare as a download job, for a signed-in user, under the write's 15 s; 400 `downloads-malformed` for a body of another shape ([below](#strata-prepare)) |
@@ -723,7 +723,7 @@ past the gather's caps on the tail and the download (at most 16 frames and 8 MiB
 stream, 400 `log-bad-cursor` (also the observer's refusal of a cursor) and 429 `log-streams-full`.
 The observer's detail is never in the body.
 
-**On Windows there is no observer** (LV6, LV6b 57c9d10f, LV6c 0cc1a449; type-checked only, not run
+**On Windows the observer serves no log yet** (OW6 of `PLAN.md` step 54; LV6, LV6b 57c9d10f, LV6c 0cc1a449; type-checked only, not run
 on Windows): the bff reads an instance's log and `.previous.log` itself (`llama-server@<id>.log`, or a
 Strata instance's `strata@<id>.log`, by the engine the list names: b36069f4)
 (`logs_file.rs`, tested on Linux), on a blocking task under the same 10 s, with the same routes,
@@ -774,8 +774,8 @@ The failures: 401 `session-required` first; 503 `metrics-unavailable` when the c
 `done` frame has not come within the bound (frames without it do not extend it); 403
 `session-not-administrator`, ending the session, when the observer refuses the user; 502
 `client-other` for any other error frame, an unreadable frame, a close before `done`, or a frame past
-the caps (a second frame for the live sample). On Windows both routes check the session, then answer
-503 `metrics-unavailable` without connecting (the query is not judged there). The error keys of
+the caps (a second frame for the live sample). On Windows the observer is reached over its named pipe,
+and a pipe another account made in its name is asked nothing, 503 too. The error keys of
 these routes (`log-unknown`, `log-unavailable`, `log-bad-cursor`, `log-streams-full`,
 `metrics-unavailable`, `metrics-bad-range`, `metrics-bad-series`) are wire keys only: neither `checks.rs` nor the strings
 files hold them.

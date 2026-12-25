@@ -1,9 +1,12 @@
 //! GM2: the sensors the observer's sampler reads on threads of their own
 //! (ARCHITECTURE.md "GPU use, temperatures and the 5-minute charts", (2)).
 
+#[cfg(not(windows))]
 use pai_core::node_sensors::{
-    card_pace, is_amdgpu, read_card, read_cpu_temp, read_ram_temp, CardReading, BUSY_NO_SOURCE,
-    BUSY_READ_FAILED, CARD_IDLE, SENSOR_PENDING, TEMP_NO_SOURCE, TEMP_READ_FAILED,
+    card_pace, is_amdgpu, read_card, read_cpu_temp, read_ram_temp, BUSY_NO_SOURCE,
+};
+use pai_core::node_sensors::{
+    CardReading, BUSY_READ_FAILED, CARD_IDLE, SENSOR_PENDING, TEMP_NO_SOURCE, TEMP_READ_FAILED,
 };
 use std::collections::HashMap;
 use std::path::Path;
@@ -11,7 +14,8 @@ use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-/// The period the CPU's and the RAM modules' temperatures are read at.
+/// The period the CPU's and the RAM modules' temperatures are read at, on
+/// Windows the cards' too.
 const PERIOD: Duration = Duration::from_secs(5);
 /// How long a reading stands with no newer one.
 const STANDS: Duration = Duration::from_secs(20);
@@ -74,8 +78,15 @@ impl Sensors {
         }
     }
 
-    /// The readers of `pai_core::node_sensors` on the monotonic clock.
+    /// The readers of `pai_core::node_sensors`, on Windows `node_windows`,
+    /// which has none for the CPU and the RAM, on the monotonic clock.
     pub fn system() -> Self {
+        #[cfg(windows)]
+        let read: SensorReader = Arc::new(|_, source| match source {
+            Source::Card(pci) => Reading::Card(pai_core::node_windows::read_card(pci)),
+            Source::Cpu | Source::Ram => Reading::Temp(Err(TEMP_NO_SOURCE)),
+        });
+        #[cfg(not(windows))]
         let read: SensorReader = Arc::new(|root, source| match source {
             Source::Card(pci) => Reading::Card(read_card(root, pci)),
             Source::Cpu => Reading::Temp(read_cpu_temp(root)),
@@ -89,10 +100,15 @@ impl Sensors {
     pub fn step<'a>(&mut self, root: &Path, cards: impl Iterator<Item = &'a str>) -> Standing {
         let cards = cards
             .map(|pci| {
+                #[cfg(not(windows))]
                 if !is_amdgpu(root, pci) {
                     return CardReading::none(BUSY_NO_SOURCE, TEMP_NO_SOURCE);
                 }
+                #[cfg(not(windows))]
                 let pace = card_pace(root, pci);
+                // Every driver answers there, and none says a card sleeps.
+                #[cfg(windows)]
+                let pace = Some(PERIOD);
                 match self.poll(root, Source::Card(pci.to_string()), pace) {
                     Ok(Reading::Card(reading)) => reading,
                     Ok(Reading::Temp(_)) => CardReading::none(BUSY_READ_FAILED, TEMP_READ_FAILED),

@@ -1,8 +1,9 @@
 //! M5: the node's metrics routes over the observer (`ARCHITECTURE.md`
 //! "Always running, and the node's metrics", "The bff"): `GET
 //! /api/node/metrics` and `GET /api/node/metrics/history?range=<r>`, both
-//! behind the session, both reading through the observer over its Unix socket
-//! with the manager pipe's framing, one request per connection.
+//! behind the session, both reading through the observer over its Unix socket,
+//! on Windows its named pipe, with the manager pipe's framing, one request per
+//! connection.
 //!
 //! The Live route is opened with `peeked` (a poll is no sign of a user at the
 //! keyboard, the idle deadline does not move) and asks
@@ -31,10 +32,6 @@
 //! `not-authorized` frame, 502 `client-other` for any other error frame, an
 //! unreadable frame, a close before `done`, or a frame past the gather's cap
 //! (16 frames or 8 MiB for History, one frame for Live).
-//!
-//! On an OS with no observer (Windows: no observer there, LV6 is the bff's
-//! own file reader, `ARCHITECTURE.md` M5 "Windows") both routes answer 503
-//! `metrics-unavailable` without connecting, the session gate standing.
 
 use crate::session::{Identity, Sessions};
 use axum::http::HeaderMap;
@@ -75,29 +72,19 @@ pub(crate) fn history_session(
 }
 
 /// The node's metrics routes over the observer at `observer`, each answer
-/// given the shorter of `observer_timeout` and the route's own bound
-/// ([`observer_routes`] on the OSes the observer serves; the 503 pair where
-/// there is none).
+/// given the shorter of `observer_timeout` and the route's own bound.
 pub(crate) fn routes(
     sessions: Arc<Sessions>,
     observer: PathBuf,
     observer_timeout: Duration,
 ) -> axum::Router {
-    #[cfg(unix)]
-    {
-        let (live_bound, history_bound) = bounds(observer_timeout);
-        observer_routes::routes(sessions, observer, live_bound, history_bound)
-    }
-    #[cfg(not(unix))]
-    {
-        no_observer_routes::routes(sessions, observer, observer_timeout)
-    }
+    let (live_bound, history_bound) = bounds(observer_timeout);
+    observer_routes::routes(sessions, observer, live_bound, history_bound)
 }
 
-/// The served side: the two reads over the observer's Unix socket, the
-/// manager pipe's framing and the failure mapping of the log routes
-/// (`crate::logs`, LV4), whose worker this module's [`converse`] mirrors.
-#[cfg(unix)]
+/// The two reads over the observer's connection, the manager pipe's framing
+/// and the failure mapping of the log routes (`crate::logs`, LV4), whose
+/// worker this module's [`converse`] mirrors.
 pub(crate) mod observer_routes {
     use crate::observer::{ObserverError, MAX_FRAMES};
     use crate::session::{self, Sessions};
@@ -477,56 +464,5 @@ pub(crate) mod observer_routes {
     /// The 502 of a frame the observer's answer should not hold.
     fn bad_frame() -> Response {
         session::error(StatusCode::BAD_GATEWAY, "client-other", &[])
-    }
-}
-
-/// The side with no observer to serve (Windows: LV6 is the bff's own file
-/// reader, ARCHITECTURE.md, M5 "Windows"). Both routes stand behind the
-/// session as everywhere else (M5 "The bff": both behind the session), then
-/// answer the 503 without connecting.
-#[cfg(not(unix))]
-mod no_observer_routes {
-    use crate::session::{self, Sessions};
-    use axum::extract::RawQuery;
-    use axum::http::{HeaderMap, StatusCode};
-    use std::path::PathBuf;
-    use std::sync::Arc;
-    use std::time::Duration;
-
-    /// The metrics routes: the session gate and the 503, the sessions opened as
-    /// the served side's.
-    pub(crate) fn routes(
-        sessions: Arc<Sessions>,
-        observer: PathBuf,
-        observer_timeout: Duration,
-    ) -> axum::Router {
-        let _ = (observer, observer_timeout);
-        let live = {
-            let sessions = sessions.clone();
-            move |headers: HeaderMap| {
-                let sessions = sessions.clone();
-                async move {
-                    if sessions.peeked(&headers).is_none() {
-                        return session::error(StatusCode::UNAUTHORIZED, "session-required", &[]);
-                    }
-                    session::error(StatusCode::SERVICE_UNAVAILABLE, "metrics-unavailable", &[])
-                }
-            }
-        };
-        let history = {
-            let sessions = sessions.clone();
-            move |RawQuery(query): RawQuery, headers: HeaderMap| {
-                let sessions = sessions.clone();
-                async move {
-                    if super::history_session(&sessions, &headers, query.as_deref()).is_none() {
-                        return session::error(StatusCode::UNAUTHORIZED, "session-required", &[]);
-                    }
-                    session::error(StatusCode::SERVICE_UNAVAILABLE, "metrics-unavailable", &[])
-                }
-            }
-        };
-        axum::Router::new()
-            .route("/api/node/metrics", axum::routing::get(live))
-            .route("/api/node/metrics/history", axum::routing::get(history))
     }
 }

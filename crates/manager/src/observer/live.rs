@@ -2,9 +2,9 @@
 //! the engines' and the gateway's journal lines, over the runs the store holds.
 //! Nothing is written. One read, or its failure, serves everybody for 4 s.
 
+use super::bounded_lines::BoundedLines;
 use super::engine_lines::{self, Ended, Progress, Runs, Said};
 use super::history::Phase;
-use super::runtime::BoundedLines;
 use super::speeds::{self, JournalReader, GATEWAY_UNIT};
 use super::store;
 use pai_core::speeds::{overlap, spread, Answer, Step};

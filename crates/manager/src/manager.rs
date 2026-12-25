@@ -1131,19 +1131,18 @@ pub(crate) fn applied_no_address_note(id: &str) -> String {
 /// check runs it.
 #[cfg(target_os = "linux")]
 fn observer_role() -> Result<i32, (i32, String)> {
+    use crate::observer::role::{start_sampling, CONNECTIONS, PEER_TIMEOUT};
     use crate::observer::runtime::{
         accept_error_ends_the_role, handle_accept, listen_fds, uid_of_account, ChildJournal,
         SystemMembers,
     };
-    use crate::observer::sampler::{next_deadline, Sampler};
-    use crate::observer::{check_euid, ConnLimit};
-    use crate::observer::{speeds, store};
+    use crate::observer::{check_euid, speeds, ConnLimit};
     use crate::strings;
     use std::io;
     use std::os::unix::io::FromRawFd;
     use std::os::unix::net::UnixListener;
     use std::sync::Arc;
-    use std::time::{Duration, Instant, SystemTime};
+    use std::time::Duration;
 
     let failed = |e: io::Error| {
         (
@@ -1195,29 +1194,11 @@ fn observer_role() -> Result<i32, (i32, String)> {
     let members = Arc::new(SystemMembers {
         group: service::PAI_GROUP.into(),
     });
-    // At most 16 connections at once (ARCHITECTURE.md, LV "Bounds"): the
-    // seventeenth is closed at accept. The limit outlives every connection
-    // thread, which holds its slot for the connection's life.
-    let limit: &'static ConnLimit = Box::leak(Box::new(ConnLimit::new(16)));
-    // The node's live samples: one thread steps the sampler over the real
-    // root once a second (ARCHITECTURE.md, "Always running, and the node's
-    // metrics": "The sampling"), the period kept by the deadline on the
-    // monotonic clock and each sample stamped with the wall clock. The
-    // sampler outlives every connection thread, which answers `Live` from
-    // it, as the limit does.
-    let sampler: &'static Sampler =
-        Box::leak(Box::new(Sampler::new(std::path::PathBuf::from("/"))));
-    // M4: the history survives restarts in the store (ARCHITECTURE.md,
-    // "Across a restart"): systemd's StateDirectory holds it, the stored
-    // tiers come back before the first step and the time the observer was
-    // down reads as gaps; the sampling thread commits them once a minute. A
-    // store that cannot be written leaves the live sample answering, with one
-    // line per failure streak.
+    // The limit outlives every connection thread, which holds its slot for
+    // the connection's life.
+    let limit: &'static ConnLimit = Box::leak(Box::new(ConnLimit::new(CONNECTIONS)));
+    // systemd's StateDirectory holds the store.
     let state_dir = crate::observer::runtime::state_dir();
-    let started_s = SystemTime::now()
-        .duration_since(SystemTime::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs());
-    sampler.restore(store::load(&state_dir, started_s));
     // SH3: the gateway's journal lines, read on a thread of their own and
     // written by the sampling thread's commit.
     let feed = Arc::new(speeds::Feed::new(&state_dir));
@@ -1231,39 +1212,7 @@ fn observer_role() -> Result<i32, (i32, String)> {
         },
         Arc::clone(&feed),
     );
-    let mut committer = store::Committer::new(&state_dir, started_s).with_speeds(feed);
-    let mut streak = store::StreakLog::new();
-    std::thread::spawn(move || {
-        let mut next = Instant::now();
-        loop {
-            sampler.step_guarded(SystemTime::now());
-            // The commit of the minute, after the step: a commit that
-            // panics answers Failed like a failed write, and the streak's
-            // line carries the store's own error text, once per streak.
-            let now_s = SystemTime::now()
-                .duration_since(SystemTime::UNIX_EPOCH)
-                .map_or(0, |d| d.as_secs());
-            let outcome = committer.tick_guarded(sampler, now_s);
-            if let Some(line) = streak.note(&outcome, committer.last_error().unwrap_or("")) {
-                eprintln!("{line}");
-            }
-            // The deadline, not a sleep after the work: a step that ran past
-            // its deadline skips the sleep and steps again at once, and one
-            // that ran a whole period past it moves the deadline to one
-            // period past now instead of catching up in a burst.
-            next = next_deadline(next, Instant::now());
-            if let Some(wait) = next.checked_duration_since(Instant::now()) {
-                std::thread::sleep(wait);
-            }
-        }
-    });
-    // The read timeout: a peer that connects and sends no request would hold
-    // its slot forever; past this wait the request read times out and the slot
-    // is freed. The bff sends its request at once, so this only catches a peer
-    // that goes silent; the observer's answer bound is `OBSERVER_TIMEOUT`
-    // (`crates/bff/src/lib.rs`): the socket that does not answer within it is
-    // 503.
-    let read_timeout = Duration::from_secs(5);
+    let sampler = start_sampling("/".into(), &state_dir, Some(feed));
     // The accept blocks: nothing else is checked between connections, the
     // observer always runs (ARCHITECTURE.md, "Always running, and the node's
     // metrics"; the idle exit is gone).
@@ -1279,7 +1228,7 @@ fn observer_role() -> Result<i32, (i32, String)> {
                         let _ = crate::observer::runtime::serve_unix_with_sampler(
                             &mut stream,
                             bff_uid,
-                            read_timeout,
+                            PEER_TIMEOUT,
                             &journal,
                             &*members,
                             sampler,
@@ -1549,7 +1498,13 @@ fn run(args: &[String]) -> Result<i32, (i32, String)> {
         // wiring; LV3's deploy check runs it.
         #[cfg(target_os = "linux")]
         ManagerCommand::Observer => return observer_role(),
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(windows)]
+        ManagerCommand::Observer => {
+            windows::entry::observe()
+                .map_err(|e| (1, strings::fill("manager-observer-failed", &[&e])))?;
+            return Ok(0);
+        }
+        #[cfg(not(any(target_os = "linux", windows)))]
         ManagerCommand::Observer => return Err((1, strings::t("not-on-this-os"))),
     };
     // The launcher's wait for the instance's bind (BL3b, ARCHITECTURE.md "Bind

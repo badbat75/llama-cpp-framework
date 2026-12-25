@@ -2176,7 +2176,7 @@ pub fn check_pipe_owner(owner: Option<&str>) -> Result<(), ClientError> {
 /// The SID, in text, of the owner of the object `file` is open on (the open
 /// asked for `READ_CONTROL`): None when it cannot be read.
 #[cfg(windows)]
-fn pipe_owner(file: &std::fs::File) -> Option<String> {
+pub fn pipe_owner(file: &std::fs::File) -> Option<String> {
     use std::os::windows::io::AsRawHandle;
     use windows_sys::Win32::Foundation::{LocalFree, ERROR_SUCCESS};
     use windows_sys::Win32::Security::Authorization::{

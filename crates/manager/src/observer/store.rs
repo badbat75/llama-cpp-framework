@@ -15,7 +15,6 @@ use pai_core::speeds::{Step, Sums, TIERS as SPEED_TIERS};
 use rusqlite::{params, Connection, ErrorCode, OpenFlags, OptionalExtension, Transaction};
 use std::collections::BTreeMap;
 use std::io;
-use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -762,9 +761,30 @@ fn store_error(e: rusqlite::Error) -> io::Error {
 /// taken at the open is compared against the path's current metadata before
 /// a held connection is reused, so a store replaced under the connection
 /// drops it.
+#[cfg(unix)]
 fn file_ident(path: &Path) -> io::Result<(u64, u64)> {
+    use std::os::unix::fs::MetadataExt;
     let m = std::fs::metadata(path)?;
     Ok((m.dev(), m.ino()))
+}
+
+/// On Windows, the volume's serial number and the file's index.
+#[cfg(windows)]
+fn file_ident(path: &Path) -> io::Result<(u64, u64)> {
+    use std::os::windows::fs::OpenOptionsExt;
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Storage::FileSystem::{
+        GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION,
+    };
+    // No access asked: the file's facts only.
+    let file = std::fs::OpenOptions::new().access_mode(0).open(path)?;
+    let mut info = BY_HANDLE_FILE_INFORMATION::default();
+    // SAFETY: an open handle and a live struct.
+    if unsafe { GetFileInformationByHandle(file.as_raw_handle() as _, &mut info) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let index = (u64::from(info.nFileIndexHigh) << 32) | u64::from(info.nFileIndexLow);
+    Ok((u64::from(info.dwVolumeSerialNumber), index))
 }
 
 /// What one `tick` did.

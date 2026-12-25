@@ -19,7 +19,6 @@ mod model_document;
 mod model_profiles;
 mod names;
 pub mod node;
-#[cfg(unix)]
 mod observer;
 mod origin;
 pub mod serve;
@@ -82,8 +81,12 @@ pub const HF_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(25);
 
 /// The observer's socket, the `ListenStream=` of `private-ai-observer.socket`
 /// (`ARCHITECTURE.md` "LV: the log screen, read by a small observer service",
-/// "Where and how long"): a constant, never a `bff.ini` key.
+/// "Where and how long"): a constant, never a `bff.ini` key. On Windows it is
+/// the observer's named pipe.
+#[cfg(not(windows))]
 pub const OBSERVER_SOCKET: &str = "/run/private-ai-observer.sock";
+#[cfg(windows)]
+pub const OBSERVER_SOCKET: &str = pai_core::client::timed_pipe::OBSERVER_PIPE;
 
 /// The gateway's admin socket (`ARCHITECTURE.md` "The routing synopsis for
 /// the web UI"): the unit's `RuntimeDirectory`, a constant, never a `bff.ini` key.
@@ -803,9 +806,7 @@ fn router_with_policy(
         .layer(axum::middleware::from_fn(framing))
 }
 
-/// The node's metrics routes (`metrics.rs`, M5): the observer's two reads on
-/// the OSes it serves, the 503 pair on the others, where no observer serves
-/// them (`ARCHITECTURE.md`, M5 "Windows").
+/// The node's metrics routes (`metrics.rs`, M5): the observer's two reads.
 fn metrics_routes(
     sessions: std::sync::Arc<session::Sessions>,
     observer: std::path::PathBuf,
@@ -816,8 +817,8 @@ fn metrics_routes(
 
 /// The log routes of [`router_with_policy`]: the observer's socket, bound and
 /// the stream's tunables on Linux, where the observer serves them; the bff's
-/// own file reader on Windows, where no observer serves and an instance's two
-/// log files are read directly (LV6, `ARCHITECTURE.md` "LV: the log screen",
+/// own file reader on Windows, where the observer serves no log yet and an
+/// instance's two log files are read directly (LV6, `ARCHITECTURE.md` "LV: the log screen",
 /// Windows). Neither serves the other operating systems.
 fn log_routes(
     connect: Connect,
@@ -842,8 +843,8 @@ fn log_routes(
     }
     #[cfg(windows)]
     {
-        // The file reader reads the log files itself; the observer's socket
-        // path is unix-only and unused here.
+        // The file reader reads the log files itself: the observer there has
+        // no logs yet.
         let _ = observer;
         logs::file_routes(connect, timeout, sessions, observer_timeout, tuning, slots)
     }

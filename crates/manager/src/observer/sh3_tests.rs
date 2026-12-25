@@ -570,10 +570,13 @@ fn sh3_the_observer_role_starts_the_speeds_reader() {
     let role = &text[text.find("fn observer_role").unwrap()..];
     let role = &role[..role.find("\n}\n").unwrap()];
     assert!(role.contains("speeds::start("), "no reading thread");
-    assert!(role.contains(".with_speeds("), "no commit of the batches");
+    let sampling = role.contains("start_sampling(") && role.contains("Some(feed)");
+    assert!(sampling, "no batches for the sampling thread");
+    let shared = include_str!("role.rs");
+    assert!(shared.contains(".with_speeds("), "no commit of the batches");
     // The first commit empties `buckets`: what the store held comes back first.
-    let restored = role.find("sampler.restore(store::load(");
-    let commit = role.find("tick_guarded(");
+    let restored = shared.find("sampler.restore(store::load(");
+    let commit = shared.find("tick_guarded(");
     assert!(
         restored.is_some() && restored < commit,
         "no restore before the first commit"

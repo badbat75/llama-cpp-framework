@@ -21,7 +21,7 @@
 //! alone, cut at 10 000 lines and at 5 MiB with a last line saying so,
 //! `text/plain` attachment, never cached.
 //!
-//! On Windows there is no observer (LV6): the same routes, answer shapes and
+//! On Windows the observer serves no log yet (LV6): the same routes, answer shapes and
 //! session rules read an instance's two log files (`llama-server@<id>.log`
 //! and `.previous.log`) through [`crate::logs_file`], the read a blocking
 //! task under the route's bound; the other logs have no file to read yet and

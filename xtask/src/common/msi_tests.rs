@@ -1458,11 +1458,11 @@ fn data_dirs_in(doc: &Document, root: &str, subs: &[&str]) -> BTreeMap<String, S
 }
 
 /// The framework's machine tree: `%ProgramData%\private-ai\config`
-/// (`bff.ini`) and `%ProgramData%\private-ai\models` (the node's models
-/// folder, F4a); the instances' config, logs and models are the engine's,
+/// (`bff.ini`), `models` (the node's models folder, F4a) and `observer`
+/// (the observer's history, OW4); the instances' config, logs and models are the engine's,
 /// under `%ProgramData%\llama.cpp` (llama.cpp's own MSI).
 fn data_dirs(doc: &Document) -> BTreeMap<String, String> {
-    data_dirs_in(doc, "private-ai", &["config", "models"])
+    data_dirs_in(doc, "private-ai", &["config", "models", "observer"])
 }
 
 /// The CreateFolder of folder `id`, in a component of `Main`.
@@ -1508,7 +1508,7 @@ fn the_machine_data_tree_is_under_programdata() {
     let text = read(WXS);
     let doc = Document::parse(&text).expect("the .wxs is XML");
     let ids = data_dirs(&doc);
-    assert_eq!(ids.len(), 3, "{ids:?}");
+    assert_eq!(ids.len(), 4, "{ids:?}");
 }
 
 /// Protected (nothing inherited from `%ProgramData%`, whose default ACL
@@ -1788,6 +1788,8 @@ mod engine_lifecycle;
 mod features;
 #[path = "msi_tests/minimal.rs"]
 mod minimal;
+#[path = "msi_tests/observer.rs"]
+mod observer;
 #[path = "msi_tests/two_installers.rs"]
 mod two_installers;
 

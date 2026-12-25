@@ -646,18 +646,19 @@ restart of the node, in step 42's order.
 Covers: R11. Asked by the user after signing in to the web UI on the Windows machine, where neither the charts nor the
 live traffic window is available. In this order, unless the user says otherwise:
 
-1. **The charts** (the node's CPU, memory and GPUs, their history, the engines' speeds): designed 2026-12-25 in slices OW1
-   to OW5 (`ARCHITECTURE.md`, "The observer on Windows"), OW1 (the trial) and OW2 (the readings,
-   `pai-core`'s `node_windows`) done the same day. Next: OW3, the observer's role on Windows. Windows gives no temperature of the CPU, the RAM or the VRAM. Today the
-   bff answers 503 `metrics-unavailable` there.
+1. **The observer, with the role it has on Linux** (user, 2026-12-25): the charts (the node's CPU, memory and GPUs, their
+   history), the logs and the engines' speeds (`ARCHITECTURE.md`, "The observer on Windows"). OW1 (the trial), OW2 (the
+   readings) and OW3 (the role, its pipe and the bff's client) are built. Next, in order: OW4, the MSI installs the service;
+   OW6, the logs move from the bff's file reader to the observer, the manager's and the web's among them; OW5, the speeds.
+   Until OW4 the bff answers 503 `metrics-unavailable` there. Windows gives no temperature of the CPU, the RAM or the VRAM.
 2. **The gateway**: slices GW8c to GW8h (`ARCHITECTURE.md`, "The gateway on Windows (GW8)"; GW8a, GW8b and the owner check
    of GW8d are built): the service, its log, the switch, the synopsis pipe the live traffic window reads, the MSI. The
    design's "nothing of the framework has run on a real Windows machine" no longer holds: check its assumptions against
    step 1's results first. In the MSI the gateway is an optional component with its own checkbox, like the others
    (user, 2026-12-24).
 
-- Done when: on the Windows machine the node page shows live figures and their history, the engines' speeds are
-  recorded, a client's request goes through the gateway to an instance, and the live traffic window shows it.
+- Done when: on the Windows machine the node page shows live figures and their history, the log screen shows the
+  instances', the manager's, the web's and the gateway's logs through the observer, the engines' speeds are recorded, a client's request goes through the gateway to an instance, and the live traffic window shows it.
 
 ### 38. Strata on Windows: our MSI (S10f) (user, 2026-12-17)
 

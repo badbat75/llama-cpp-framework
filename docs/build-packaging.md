@@ -120,7 +120,7 @@ ACLs and the test plan are in [installer\AGENTS.md](../installer/AGENTS.md).
 | Version | The llama.cpp release | The framework version |
 | Installs to | `%ProgramFiles%\llama.cpp\` (choosable), registered in `HKLM\Software\llama.cpp` | `%ProgramFiles%\private-ai\` (choosable), registered in `HKLM\Software\private-ai` |
 | Machine data | `%ProgramData%\llama.cpp\{config,logs,models,state}` | `%ProgramData%\private-ai\config\` (`bff.ini`: written by a first install, [the ports](../crates/README.md#default-tcp-ports)) |
-| Services | None; stops and restarts the running instances around a repair or upgrade, deletes the instance services on uninstall | `private-ai-manager`, `private-ai-bff` |
+| Services | None; stops and restarts the running instances around a repair or upgrade, deletes the instance services on uninstall | `private-ai-manager`, `private-ai-observer`, `private-ai-bff` |
 | Options | None | PATH entry for `bin\`, Start Menu shortcut |
 
 **`xtask package [llama|framework]` checks WiX first, then stages, builds into `dist/` and validates
@@ -243,6 +243,11 @@ boot, as the virtual account `NT SERVICE\private-ai-bff`, restarted 5 s after a 
 it before its files are replaced or removed and deletes it on uninstall; the process stopper leaves
 it alone. It reads `%ProgramData%\private-ai\config\bff.ini` through the read `NT SERVICE\ALL
 SERVICES` has on that folder.
+
+**It installs the observer `private-ai-observer` with the manager:** `pai-manager.exe observer`, started
+at boot, as the virtual account `NT SERVICE\private-ai-observer`, restarted 5 s after a failure. It keeps
+the machine's usage history in `%ProgramData%\private-ai\observer\`, a folder no other service and no
+user reads, kept by an uninstall (`installer/AGENTS.md`).
 
 **llama.cpp's MSI keeps the running instances across a repair and an upgrade.** Before its files are
 replaced (the old package, in an upgrade) a script writes the running `llama.cpp_*` services to
