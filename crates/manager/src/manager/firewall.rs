@@ -14,7 +14,16 @@ mod tests;
 pub const WEB_RULE: &str = "Private AI web UI";
 pub const INSTANCES_RULE: &str = "Private AI instances";
 pub const GATEWAY_RULE: &str = "Private AI gateway";
-pub const RULES: [&str; 3] = [WEB_RULE, INSTANCES_RULE, GATEWAY_RULE];
+/// One per backend: a rule admits one program, and each has its own.
+pub const STRATA_HIP_RULE: &str = "Private AI Strata instances (HIP)";
+pub const STRATA_CUDA_RULE: &str = "Private AI Strata instances (CUDA)";
+pub const RULES: [&str; 5] = [
+    WEB_RULE,
+    INSTANCES_RULE,
+    GATEWAY_RULE,
+    STRATA_HIP_RULE,
+    STRATA_CUDA_RULE,
+];
 
 /// The ports a rule opens; none is no rule.
 pub type Ports = BTreeSet<u16>;
@@ -75,6 +84,11 @@ fn line(verb: &str, name: &str, rest: &[&str]) -> Vec<String> {
     let name = format!("name={name}");
     let start = ["advfirewall", "firewall", verb, "rule", &name, "dir=in"];
     start.iter().chain(rest).map(|s| s.to_string()).collect()
+}
+
+/// The log's line for a file whose ports are not known.
+pub fn unreadable(file: &std::path::Path, error: &std::io::Error) -> String {
+    crate::strings::fill("cannot-read-file", &[&file.display(), error])
 }
 
 /// The rules whose outcome is news, each with why it was refused, if it was.

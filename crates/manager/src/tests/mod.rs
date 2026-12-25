@@ -252,6 +252,8 @@ mod bl2_bind;
 mod bl3_instance_bind;
 mod bl3b_readers;
 mod bls4_failure;
+// FW2: the firewall's rules of Strata's instances; one isolated phase per test.
+mod fw2_strata_firewall;
 
 // BLs4 (ARCHITECTURE.md, the BLs4 entry): the list reads no reason, one isolated phase in `bls4_failure.rs`.
 #[test]
@@ -5796,6 +5798,47 @@ fn fw1_the_ports_follow_the_binds() {
     isolated(
         "tests::fw1_the_ports_follow_the_binds",
         crate::tests::bl3_instance_bind::fw1_the_ports_follow_the_binds_phase,
+    );
+}
+
+#[test]
+fn fw2_each_backend_has_its_own_ports() {
+    isolated(
+        "tests::fw2_each_backend_has_its_own_ports",
+        fw2_strata_firewall::fw2_each_backend_has_its_own_ports_phase,
+    );
+}
+
+#[test]
+fn fw2_no_strata_beyond_the_loopback_opens_nothing() {
+    isolated(
+        "tests::fw2_no_strata_beyond_the_loopback_opens_nothing",
+        fw2_strata_firewall::fw2_no_strata_beyond_the_loopback_opens_nothing_phase,
+    );
+}
+
+#[test]
+fn fw2_an_unreadable_strata_record_says_nothing() {
+    isolated(
+        "tests::fw2_an_unreadable_strata_record_says_nothing",
+        fw2_strata_firewall::fw2_an_unreadable_strata_record_says_nothing_phase,
+    );
+}
+
+#[test]
+fn fw2_an_unreadable_strata_record_is_logged_once() {
+    isolated(
+        "tests::fw2_an_unreadable_strata_record_is_logged_once",
+        fw2_strata_firewall::fw2_an_unreadable_strata_record_is_logged_once_phase,
+    );
+}
+
+#[cfg(windows)]
+#[test]
+fn fw2_each_rule_admits_its_backend_s_python() {
+    isolated(
+        "tests::fw2_each_rule_admits_its_backend_s_python",
+        fw2_strata_firewall::fw2_each_rule_admits_its_backend_s_python_phase,
     );
 }
 

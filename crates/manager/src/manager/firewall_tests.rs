@@ -64,6 +64,14 @@ fn add(name: &str, ports: &str, program: &str) -> String {
     )
 }
 
+/// The uninstall removes the rules of `RULES`: one missing there stays behind.
+#[test]
+fn fw2_the_uninstall_knows_strata_s_rules() {
+    for rule in [STRATA_HIP_RULE, STRATA_CUDA_RULE] {
+        assert!(RULES.contains(&rule), "{rule} is left at the uninstall");
+    }
+}
+
 /// The first step replaces what an earlier manager left; the next runs nothing.
 #[test]
 fn fw1_the_rules_are_set_once() {

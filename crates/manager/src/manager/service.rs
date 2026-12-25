@@ -1416,6 +1416,9 @@ pub struct Manager<S: ServiceControl, A: Authority, R: Resolver> {
     pub(super) switching: super::engine_sync::Switching,
     /// What the gateway's configuration reads have logged (GW2b2).
     pub(super) gateway_notes: std::sync::Mutex<super::gateway::Notes>,
+    /// FW2: what the last read of the firewall's ports logged of a Strata file it could not read.
+    #[cfg(any(windows, test))]
+    strata_unreadable: std::sync::Mutex<Option<String>>,
     /// How many entries the models-folder listing visits before it stops and
     /// answers `truncated` ([`MODELS_WALK_MAX_ENTRIES`], lowered by
     /// [`Self::with_walk_max_entries`]).
@@ -1555,6 +1558,8 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             not_converged: std::sync::Mutex::new(Vec::new()),
             failure_cache: std::sync::Mutex::new(std::collections::HashMap::new()),
             gateway_notes: std::sync::Mutex::new(super::gateway::Notes::default()),
+            #[cfg(any(windows, test))]
+            strata_unreadable: std::sync::Mutex::new(None),
             switching: super::engine_sync::Switching::default(),
             #[cfg(not(windows))]
             download_child: None,
@@ -9934,13 +9939,16 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
 
     /// FW1: the ports each rule of the firewall opens, from the files as they
     /// stand: those of the web service, of the gateway and of every instance of
-    /// llama.cpp that listens on more than the loopback. An error is a file that could not be read: what
-    /// it says is not known, so nothing is to be closed for it.
+    /// either engine that listens on more than the loopback. An error is a file that could not be read: what
+    /// it says is not known, so nothing is to be closed for it. A file of Strata's that could not
+    /// be read leaves out Strata's rules alone.
     #[cfg(any(windows, test))]
     pub fn open_ports(
         &self,
     ) -> std::io::Result<std::collections::BTreeMap<&'static str, super::firewall::Ports>> {
-        use super::firewall::{Ports, GATEWAY_RULE, INSTANCES_RULE, WEB_RULE};
+        use super::firewall::{
+            Ports, GATEWAY_RULE, INSTANCES_RULE, STRATA_CUDA_RULE, STRATA_HIP_RULE, WEB_RULE,
+        };
         // No file is the default address, the loopback.
         let interfaces = bind_interfaces(&(self.interfaces)());
         let open = |set: Vec<std::net::SocketAddr>| -> Ports {
@@ -9959,12 +9967,86 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             .filter(|b| b.ips.iter().any(|ip| !ip.is_loopback()))
             .filter_map(|b| u16::try_from(b.port).ok())
             .collect();
-        Ok([
+        let mut rules = std::collections::BTreeMap::from([
             (WEB_RULE, open(web.unwrap_or_default())),
             (INSTANCES_RULE, instances),
             (GATEWAY_RULE, open(gateway.unwrap_or_default())),
-        ]
-        .into())
+        ]);
+        let strata = self.strata_open_ports();
+        self.note_strata_unreadable(strata.as_ref().err());
+        if let Ok(mut strata) = strata {
+            for (rule, backend) in [(STRATA_HIP_RULE, "hip"), (STRATA_CUDA_RULE, "cuda")] {
+                rules.insert(rule, strata.remove(backend).unwrap_or_default());
+            }
+        }
+        Ok(rules)
+    }
+
+    /// Logs why Strata's rules are left as they are when it begins or changes, and again only
+    /// after the files read.
+    #[cfg(any(windows, test))]
+    fn note_strata_unreadable(&self, why: Option<&String>) {
+        let mut noted = self
+            .strata_unreadable
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if let Some(line) = why.filter(|line| noted.as_ref() != Some(line)) {
+            self.action_log.record(line);
+        }
+        *noted = why.cloned();
+    }
+
+    /// FW2: the ports of Strata's instances that listen on more than the loopback, by the installed
+    /// backend each one runs. An instance whose backend its launch would refuse opens nothing. An
+    /// error is the log's line, which names the file that could not be read.
+    #[cfg(any(windows, test))]
+    fn strata_open_ports(
+        &self,
+    ) -> Result<std::collections::BTreeMap<String, super::firewall::Ports>, String> {
+        use super::firewall::unreadable;
+        let dir = self.engine_dir(Engine::Strata);
+        let read = |name: &str| {
+            let file = dir.join(name);
+            read_record(&file).map_err(|e| unreadable(&file, &e))
+        };
+        let record = read(INSTANCES_FILE)?;
+        let pool = read(INSTANCE_PROFILES_FILE)?;
+        let profiles = pai_core::instance_profiles::parse(&pool);
+        let backends = crate::paths::strata_install_dir()
+            .map(|install| crate::manager::strata_installed_backends(&install))
+            .unwrap_or_default();
+        let installed: Vec<&str> = backends.iter().map(String::as_str).collect();
+        let mut ports = std::collections::BTreeMap::<_, super::firewall::Ports>::new();
+        for section in pai_core::ini::parse_sections(&record) {
+            if !crate::paths::valid_instance_id(&section.id) {
+                continue;
+            }
+            let beyond = |b: &Binding| b.ips.iter().any(|ip| !ip.is_loopback());
+            let Some(port) = self
+                .strata_binding(&section)
+                .filter(beyond)
+                .and_then(|b| u16::try_from(b.port).ok())
+            else {
+                continue;
+            };
+            let Some(file) = section
+                .keys
+                .get(INSTANCE_PROFILE_KEY)
+                .and_then(|held| profiles.iter().find(|p| p.id == held.trim()))
+                .and_then(|p| server_profile_path(&dir, p.server_profile.as_deref()?.trim()))
+            else {
+                continue;
+            };
+            let text = match std::fs::read_to_string(&file) {
+                Ok(text) => text,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(e) => return Err(unreadable(&file, &e)),
+            };
+            if let Ok(server) = pai_core::strata_cfg::server_from_ini(&text, &installed) {
+                ports.entry(server.backend).or_default().insert(port);
+            }
+        }
+        Ok(ports)
     }
 
     /// Refuse when the binding `mine` collides with the address of another

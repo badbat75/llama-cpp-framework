@@ -2,7 +2,8 @@
 //! manager's own process (LocalSystem), and removed by `uninstall-services`.
 
 use crate::manager::firewall::{
-    remove, Answer, Opening, Ports, Rules, GATEWAY_RULE, RULES, WEB_RULE,
+    remove_all, Answer, Opening, Ports, Rules, GATEWAY_RULE, STRATA_CUDA_RULE, STRATA_HIP_RULE,
+    WEB_RULE,
 };
 use crate::manager::service::ActionLog;
 use crate::strings;
@@ -36,16 +37,24 @@ pub fn follow(
 }
 
 /// `ports` for the program behind the rule `name`: the web service's or the
-/// gateway's, beside this one, or llama.cpp's server. One that is not installed
-/// opens nothing.
-fn opening(name: &str, ports: Ports) -> Opening {
+/// gateway's, beside this one, the Python that serves a backend of Strata, or
+/// llama.cpp's server. One that is not installed opens nothing.
+pub(crate) fn opening(name: &str, ports: Ports) -> Opening {
     let ours = |file: &str| {
         let exe = std::env::current_exe().ok()?.with_file_name(file);
         exe.is_file().then_some(exe)
     };
+    let strata = |backend: &str| {
+        let backend = crate::paths::strata_install_dir()?.join(backend);
+        let exe = backend.join(r"terminal\current\python\python.exe");
+        // Rebuilt from its parts: the recorded folder may be written with `/`.
+        exe.is_file().then(|| exe.components().collect())
+    };
     let program = match name {
         WEB_RULE => ours("pai-bff.exe"),
         GATEWAY_RULE => ours("pai-gateway.exe"),
+        STRATA_HIP_RULE => strata("hip"),
+        STRATA_CUDA_RULE => strata("cuda"),
         _ => crate::paths::llama_server_exe(),
     };
     match program {
