@@ -1983,9 +1983,10 @@ const ROOTS_SCRIPT: &str = "installer/ci/data_roots.ps1";
 const PROBE_WXS: &str = "installer/ci/environment_probe.wxs";
 
 /// DG3: the manager's check of the machine folders reads real owners and rights on Windows alone.
+/// DG6: so does a child process find the machine's folder whatever its variables name.
 #[test]
 fn dg4_the_windows_tests_of_the_folders_check_run_in_the_workflow() {
-    assert_workflow_tests("-p pai-manager --lib", &["dg3"]);
+    assert_workflow_tests("-p pai-manager --lib", &["dg3", "dg6"]);
 }
 
 /// The place in the workflow of the one step that runs `phase` of the folders' script.

@@ -26,6 +26,14 @@
 # What could not be stopped is left to Windows Installer's files-in-use
 # handling.
 
+# Windows' folders from Windows itself, not from the environment: the same first
+# lines in every msi-*.ps1. The drive first: the known folder is built from it.
+$env:SystemDrive = [Environment]::SystemDirectory.Substring(0, 2)
+$env:Path = [Environment]::SystemDirectory
+$env:PSModulePath = "$PSHOME\Modules"
+$env:PSModuleAnalysisCachePath = 'NUL'   # no cache file
+function Get-MachineData { [Environment]::GetFolderPath('CommonApplicationData') }
+
 $ErrorActionPreference = 'SilentlyContinue'
 $ProgressPreference = 'SilentlyContinue'   # no CLIXML progress records in the MSI log
 try {

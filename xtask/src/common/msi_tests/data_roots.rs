@@ -114,6 +114,8 @@ foreach ($t in $ast.FindAll({ $args[0].TypeName -is [System.Management.Automatio
   $in = Get-Within $t
   if ($name -match '^(System\.)?IO\.Directory$' -and 'New-Root', 'Remove-Data' -contains $in) { continue }
   if ($name -match '^(System\.)?Environment(\+SpecialFolder)?$' -and 'Get-MachineData', 'Remove-Data' -contains $in) { continue }
+  # Only names a folder.
+  if ("$($t.Parent)" -match '^\[(System\.)?Environment\]::SystemDirectory$') { continue }
   throw "REFUSED, not known to be harmless: $t"
 }
 foreach ($s in $ast.FindAll({ $args[0] -is [System.Management.Automation.Language.StringConstantExpressionAst] }, $true)) {
@@ -620,18 +622,12 @@ if ($global:faults) { throw ($global:faults | Select-Object -Unique | Out-String
         assert_eq!(ps_code(SCRIPT).matches(IS_SYSTEM).count(), 1);
     }
 
-    /// The installing user's environment may reach the run as SYSTEM, which would
-    /// then load a module of theirs; `Add-Type` compiles through files in the
-    /// folder the environment names.
+    /// `Get-Acl` comes from a module; `Add-Type` compiles through files in the
+    /// temporary folder the environment names, which may be the installing
+    /// user's. The variables: `environment.rs`.
     #[test]
     fn dg1_the_data_roots_script_trusts_nothing_of_the_environment() {
         let code = ps_code(SCRIPT);
-        let first = code.lines().next().unwrap();
-        assert!(
-            first.starts_with("$env:PSModulePath = ") && first.contains("$PSHOME"),
-            "{first}"
-        );
-        assert_eq!(code.matches("$env:").count(), 1, "{code}");
         for command in ["Get-Acl", "Add-Type"] {
             assert!(!code.contains(command), "{command}: {code}");
         }

@@ -54,7 +54,7 @@ fn gw8d_the_upgrade_record_is_the_file_the_msi_scripts_write() {
     let d = windows_machine_dirs(pd);
     assert_eq!(d.upgrade_record, pd.join(ENGINE).join("instances.running"));
     let script = include_str!("../../../installer/msi-stop-instances.ps1");
-    assert!(script.contains(r"Join-Path $env:ProgramData 'llama.cpp\instances.running'"));
+    assert!(script.contains(r"Join-Path (Get-MachineData) 'llama.cpp\instances.running'"));
 }
 
 /// OW3: the observer is the framework's, and so is its store.
@@ -683,7 +683,7 @@ fn s10f10_strata_s_upgrade_record_is_the_file_its_msi_scripts_write() {
         .join("instances.running");
     assert_eq!(super::windows_strata_dirs(pd).upgrade_record, file);
     let script = include_str!("../../../installer/msi-strata-stop-instances.ps1");
-    assert!(script.contains(r"$data = Join-Path $env:ProgramData 'private-ai\strata'"));
+    assert!(script.contains(r"$data = Join-Path (Get-MachineData) 'private-ai\strata'"));
     assert!(script.contains("$record = Join-Path $data 'instances.running'"));
     let body = body_of("strata_upgrade_record");
     assert!(body.contains("windows_strata_dirs("), "{body}");

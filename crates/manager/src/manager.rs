@@ -1282,6 +1282,13 @@ fn run(args: &[String]) -> Result<i32, (i32, String)> {
         };
         (2, text)
     })?;
+    // Before the command does anything: all it does finds Windows' folders by these.
+    #[cfg(windows)]
+    let environment = match windows::environment::of_this_process(&command) {
+        // The uninstall deletes the services all the same.
+        Err(text) if command != ManagerCommand::UninstallServices => return Err((1, text)),
+        answer => answer,
+    };
     let id = match command {
         // The hidden child `service::VulkanProbe` spawns: it prints the node's
         // Vulkan drivers on stdout and answers nothing else, so the command ends
@@ -1418,33 +1425,38 @@ fn run(args: &[String]) -> Result<i32, (i32, String)> {
         // service left behind is deleted by the next manager's own sync.
         #[cfg(windows)]
         ManagerCommand::UninstallServices => {
-            // The next manager sets again the rules its files ask for (FW1).
-            for failure in windows::firewall::clear() {
-                eprintln!("{failure}");
-            }
-            let exe = std::env::current_exe()
-                .map_err(|e| (1, strings::fill("manager-uninstall-services-failed", &[&e])))?;
-            let scm = windows::scm::ScmService::new(exe);
-            for e in scm.remember_boot().err().into_iter().flatten() {
+            use pai_core::engine::Engine;
+            struct Work(windows::scm::ScmService);
+            fn text(e: service::ServiceError) -> String {
                 let detail = service::error_reply(&service::ManagerError::Service(e)).1;
-                eprintln!(
-                    "{}",
-                    strings::fill("manager-uninstall-services-failed", &[&detail])
-                );
+                strings::fill("manager-uninstall-services-failed", &[&detail])
             }
-            for engine in [
-                pai_core::engine::Engine::LlamaCpp,
-                pai_core::engine::Engine::Strata,
-            ] {
-                for failure in scm.sync(engine, &[]) {
-                    let (windows::SyncFailure::Scm(e) | windows::SyncFailure::Instance(_, e)) =
-                        failure;
-                    let detail = service::error_reply(&service::ManagerError::Service(e)).1;
-                    eprintln!(
-                        "{}",
-                        strings::fill("manager-uninstall-services-failed", &[&detail])
-                    );
+            impl windows::environment::Uninstall for Work {
+                /// The next manager sets again the rules its files ask for (FW1).
+                fn close_firewall(&mut self) -> Vec<String> {
+                    windows::firewall::clear()
                 }
+
+                fn remember_boot(&mut self) -> Vec<String> {
+                    let failures = self.0.remember_boot().err().into_iter().flatten();
+                    failures.map(text).collect()
+                }
+
+                fn delete_services(&mut self) -> Vec<String> {
+                    [Engine::LlamaCpp, Engine::Strata]
+                        .into_iter()
+                        .flat_map(|engine| self.0.sync(engine, &[]))
+                        .map(|failure| match failure {
+                            windows::SyncFailure::Scm(e) => text(e),
+                            windows::SyncFailure::Instance(_, e) => text(e),
+                        })
+                        .collect()
+                }
+            }
+            // No service is created here, so none needs the path of its program.
+            let scm = windows::scm::ScmService::new(std::path::PathBuf::new());
+            for failure in windows::environment::uninstall(environment, &mut Work(scm)) {
+                eprintln!("{failure}");
             }
             return Ok(0);
         }

@@ -18,10 +18,18 @@
 # that is kept is said in the log, with exit code 0.
 #
 # Nothing of the environment is trusted: it may be the installing user's. So
-# modules come from Windows PowerShell's own folder, and the native calls are
-# declared in memory: Add-Type compiles through files in the temporary folder.
+# the native calls are declared in memory: Add-Type compiles through files in
+# the temporary folder.
 
+# Windows' folders from Windows itself, not from the environment: the same first
+# lines in every msi-*.ps1. The drive first: the known folder is built from it.
+# The tests put their own Get-MachineData in place of this one.
+$env:SystemDrive = [Environment]::SystemDirectory.Substring(0, 2)
+$env:Path = [Environment]::SystemDirectory
 $env:PSModulePath = "$PSHOME\Modules"
+$env:PSModuleAnalysisCachePath = 'NUL'   # no cache file
+function Get-MachineData { [Environment]::GetFolderPath('CommonApplicationData') }
+
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'   # no CLIXML progress records in the MSI log
 
@@ -36,11 +44,8 @@ $trusted = 'S-1-5-18', 'S-1-5-32-544'   # SYSTEM, Administrators
 $readOnly = 0x1200a9                    # read and execute
 $system = [Security.Principal.WindowsIdentity]::GetCurrent().IsSystem
 
-# The tests put their own Get-MachineData, New-Root and Read-Folder in place of
-# these three, which alone reach the machine.
-function Get-MachineData {
-    [Environment]::GetFolderPath('CommonApplicationData')
-}
+# The tests put their own New-Root and Read-Folder in place of these two, which
+# with Get-MachineData (above) alone reach the machine.
 
 # Owner and rights in the one call that makes the folder, so it never has the
 # rights %ProgramData% hands down. One that is there is left as it is.

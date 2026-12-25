@@ -288,7 +288,7 @@ fn computer_name() -> Option<String> {
 }
 
 /// `GetTokenInformation` of `class` in a buffer aligned for its structure.
-fn token_info(token: HANDLE, class: TOKEN_INFORMATION_CLASS) -> Option<Vec<u64>> {
+pub(super) fn token_info(token: HANDLE, class: TOKEN_INFORMATION_CLASS) -> Option<Vec<u64>> {
     let mut len = 0u32;
     // SAFETY: a size query: no buffer.
     unsafe { GetTokenInformation(token, class, null_mut(), 0, &mut len) };

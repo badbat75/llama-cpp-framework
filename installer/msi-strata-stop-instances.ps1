@@ -18,10 +18,18 @@
 # the manager's to set, and without it there is no instance. Never fails the
 # installation: every error is swallowed, and the exit code is 0.
 
+# Windows' folders from Windows itself, not from the environment: the same first
+# lines in every msi-*.ps1. The drive first: the known folder is built from it.
+$env:SystemDrive = [Environment]::SystemDirectory.Substring(0, 2)
+$env:Path = [Environment]::SystemDirectory
+$env:PSModulePath = "$PSHOME\Modules"
+$env:PSModuleAnalysisCachePath = 'NUL'   # no cache file
+function Get-MachineData { [Environment]::GetFolderPath('CommonApplicationData') }
+
 $ErrorActionPreference = 'SilentlyContinue'
 $ProgressPreference = 'SilentlyContinue'   # no CLIXML progress records in the MSI log
 try {
-    $data = Join-Path $env:ProgramData 'private-ai\strata'
+    $data = Join-Path (Get-MachineData) 'private-ai\strata'
     $record = Join-Path $data 'instances.running'
     $folder = Test-Path -LiteralPath $data
     if (Test-Path -LiteralPath $record) {

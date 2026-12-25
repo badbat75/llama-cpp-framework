@@ -570,7 +570,7 @@ fn the_stop_script_records_the_running_instances_then_stops_them() {
     let code = ps_code(STOP_INSTANCES_PS1);
     assert!(code.contains("'llama.cpp_*'"), "{code}");
     assert!(code.contains("Running"), "only the running ones: {code}");
-    assert!(code.contains("$env:ProgramData"), "{code}");
+    assert!(code.contains("Join-Path (Get-MachineData) "), "{code}");
     assert!(
         !engine_files(&code).is_empty(),
         "no llama.cpp\\<file> record: {code}"
@@ -601,7 +601,7 @@ fn the_start_script_starts_what_was_recorded_and_forgets_it() {
         engine_files(&code).iter().any(|f| recorded.contains(f)),
         "not the stopper's record {recorded:?}: {code}"
     );
-    assert!(code.contains("$env:ProgramData"), "{code}");
+    assert!(code.contains("Join-Path (Get-MachineData) "), "{code}");
     assert!(
         ["Get-Content", "ReadAllLines", "ReadAllText"]
             .iter()

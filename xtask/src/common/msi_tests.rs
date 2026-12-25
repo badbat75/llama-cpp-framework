@@ -1796,6 +1796,8 @@ mod data_roots;
 mod data_roots_wxs;
 #[path = "msi_tests/engine_lifecycle.rs"]
 mod engine_lifecycle;
+#[path = "msi_tests/environment.rs"]
+mod environment;
 #[path = "msi_tests/features.rs"]
 mod features;
 #[path = "msi_tests/gateway.rs"]

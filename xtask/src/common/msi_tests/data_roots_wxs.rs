@@ -99,6 +99,20 @@ fn dg2_each_msi_checks_its_roots_twice_and_ends_on_a_bad_one() {
     }
 }
 
+/// A command line holds 32,767 characters. One of 30,812 in base64 was run by
+/// WixQuietExec (2026-12-25).
+pub(super) const ENCODED_LIMIT: usize = 30_000;
+
+/// The characters of a script's -EncodedCommand, without its comments and blank
+/// lines.
+pub(super) fn encoded_length(text: &str) -> usize {
+    let code: Vec<&str> = text
+        .lines()
+        .filter(|l| !l.trim().is_empty() && !l.trim_start().starts_with('#'))
+        .collect();
+    (code.join("\n").len() * 2).div_ceil(3) * 4
+}
+
 /// Strata makes nothing in `private-ai`, but installed alone it would leave the
 /// name free; the framework's manager writes in both.
 #[test]
@@ -116,14 +130,11 @@ fn dg2_each_msi_embeds_the_script_for_its_own_roots() {
         assert_eq!(vars.iter().any(|(k, _)| *k == DELETE), deletes, "{wxs}");
         for (name, text) in vars {
             assert!(!text.contains("'{"), "{wxs}: {name} is not filled in");
-            // A command line holds 32,767 characters. One of 30,812 in base64
-            // was run by WixQuietExec (2026-12-25).
-            let code: Vec<&str> = text
-                .lines()
-                .filter(|l| !l.trim().is_empty() && !l.trim_start().starts_with('#'))
-                .collect();
-            let encoded = (code.join("\n").len() * 2).div_ceil(3) * 4;
-            assert!(encoded < 30_000, "{wxs}: {name}: {encoded} characters");
+            let encoded = encoded_length(&text);
+            assert!(
+                encoded < ENCODED_LIMIT,
+                "{wxs}: {name}: {encoded} characters"
+            );
         }
     }
 }

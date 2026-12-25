@@ -7532,6 +7532,13 @@ code moves into it; the bff then reads no log file on any system. All four logs:
   Not in `logs\`: a bff that could write there could rewrite the record of who acted. The observer does the same with its own lines, in its folder.
 - *Two steps*: OW6a, the reader in the observer, the instances' and the manager's logs, the bff's reader removed; OW6b, the web's file and its folder in the MSI.
 
+**6. What runs as SYSTEM does not rely on its environment** (decided 2026-12-25, whatever point 5's probe answers; built, not yet run in CI)
+
+- `pai-manager`, running as SYSTEM, first of all and before any thread sets in its own process the variables that name Windows' folders (`SystemDrive`, `SystemRoot`, `windir`, then `ProgramData` and `ALLUSERSPROFILE`) from what Windows itself answers: the system folder first, the known folder after it. One place, so that every reader, and every program it starts, is right without a change.
+- The test's data root is not the machine's: as SYSTEM, `uninstall-services` drops it and goes on, since a refusal would leave the services behind; every other command ends with an error that names it. Any other account, so `run-instance`, the web service, the gateway, `pai` and the crates' tests, is as today.
+- The installers' scripts do the same in their first lines: the system drive from Windows' own folder, the machine's data folder from the known folder and never from the variable, modules from Windows PowerShell's own folder, no module cache file, and `Path` the system folder alone.
+- An error in this never keeps the services: `uninstall-services` says why, leaves out what needs a folder (the firewall's rules, the boot record), names both in its log, and deletes them.
+
 **Slices**, each test first; each is run on the real machine, not only in CI:
 
 - **OW1, a trial, done** (2026-12-25): the readings of (3) taken as a virtual service account in session 0, every 1.5 s during a
@@ -11094,6 +11101,7 @@ tree is judged, so the services' own accounts, which write in `llama.cpp`'s `mod
 | **DG3 the manager** | `windows/folders.rs`, `windows/entry.rs`, `windows_tests.rs` | the pure verdict from owner, link and entries; the check comes before the log is opened; `UninstallServices` over a refused root writes no record and deletes the services | built but for the CI: the manager starts only on good roots |
 | **DG4 CI** | `installers-windows.yml`, a script in `installer/ci/`, `ci_windows.rs` | the workflow's text | point 5 is green |
 | **DG5 the docs** | `installer/AGENTS.md`, `README.md` | none | the remedy is written |
+| **DG6 the environment** (point 6) | `crates/manager/src/manager.rs`, a small file in `manager/windows/`; the eight `installer/msi-*.ps1`; their tests in `msi_tests/`, and the line of `core/src/paths_tests.rs` that pins a script's text | the plan as a pure function of the account, the command, Windows' folders and the variables: SYSTEM or not, each command, the test's data root; a child process whose variables name another place still finds the machine's folder; every script starts with the same lines, and its tests replace the function that names the machine's folder instead of setting `ProgramData` | what runs as SYSTEM finds its folders without its environment |
 
 DG1 and DG3 touch different files and can go together; DG2 follows DG1 and waits until no other slice is changing the `.wxs` files; DG4 and DG5 come last. A root made with owner SYSTEM needs an elevated account, so that part is seen in CI alone.
 

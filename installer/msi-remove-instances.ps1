@@ -11,6 +11,14 @@
 # named llama.cpp_*; the framework's own services are its MSI's. Never fails
 # the uninstall: every error is swallowed, and the exit code is 0.
 
+# Windows' folders from Windows itself, not from the environment: the same first
+# lines in every msi-*.ps1. The drive first: the known folder is built from it.
+$env:SystemDrive = [Environment]::SystemDirectory.Substring(0, 2)
+$env:Path = [Environment]::SystemDirectory
+$env:PSModulePath = "$PSHOME\Modules"
+$env:PSModuleAnalysisCachePath = 'NUL'   # no cache file
+function Get-MachineData { [Environment]::GetFolderPath('CommonApplicationData') }
+
 $ErrorActionPreference = 'SilentlyContinue'
 $ProgressPreference = 'SilentlyContinue'   # no CLIXML progress records in the MSI log
 try {

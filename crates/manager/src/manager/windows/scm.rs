@@ -854,7 +854,7 @@ fn service_names(scm: &Handle) -> Result<Vec<String>, u32> {
 ///
 /// # Safety
 /// `p` points to a NUL-terminated UTF-16 string.
-unsafe fn from_wide(p: *const u16) -> String {
+pub(super) unsafe fn from_wide(p: *const u16) -> String {
     let mut len = 0;
     while *p.add(len) != 0 {
         len += 1;

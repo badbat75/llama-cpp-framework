@@ -21,8 +21,10 @@ const STRATA_STOP: &str = "installer/msi-strata-stop-instances.ps1";
 const STRATA_START: &str = "installer/msi-strata-start-instances.ps1";
 const STRATA_REMOVE: &str = "installer/msi-strata-remove-instances.ps1";
 
-/// Runs `-Script` with `%ProgramData%` at `-Root`, where `calls.log` gets a
-/// line for each thing done to a service: `stop` (waited for) or `ask` (told to
+/// Runs `-Script` with the machine's data folder at `-Root`: the script's own
+/// `Get-MachineData`, which asks Windows for it, is renamed in a copy of the
+/// text, and the harness's answers in its place. The variables that name the
+/// folder name another place. In `-Root`, `calls.log` gets a line for each thing done to a service: `stop` (waited for) or `ask` (told to
 /// stop, not waited for), each with the record as it was then, `stopped` (an
 /// asked one, seen by a later `Get-Service`), `start`, `delete`; and `released`
 /// when the held file is let go. `waited.log` gets the seconds slept: no sleep
@@ -44,7 +46,7 @@ const STRATA_REMOVE: &str = "installer/msi-strata-remove-instances.ps1";
 const HARNESS: &str = r#"
 param([string]$Script, [string]$Root)
 $ErrorActionPreference = 'Stop'
-if ($env:ProgramData -ne $Root) { throw "ProgramData is $env:ProgramData, not $Root" }
+if ($env:ProgramData -ne 'X:\theirs') { throw "ProgramData is $env:ProgramData" }
 
 $faked = 'Get-Service', 'Stop-Service', 'Start-Service', 'Get-ItemProperty', 'sc.exe', 'Get-Date', 'Start-Sleep'
 $harmless = 'Join-Path', 'Test-Path', 'Get-Item', 'New-Item', 'Remove-Item', 'Get-ChildItem',
@@ -52,11 +54,19 @@ $harmless = 'Join-Path', 'Test-Path', 'Get-Item', 'New-Item', 'Remove-Item', 'Ge
   'Where-Object', 'ForEach-Object'
 $ast = [System.Management.Automation.Language.Parser]::ParseFile($Script, [ref]$null, [ref]$null)
 foreach ($c in $ast.FindAll({ $args[0] -is [System.Management.Automation.Language.CommandAst] }, $true)) {
-  if (($faked + $harmless) -notcontains $c.GetCommandName()) { throw "REFUSED, not known to be harmless: $c" }
+  if (($faked + $harmless + 'Get-MachineData') -notcontains $c.GetCommandName()) { throw "REFUSED, not known to be harmless: $c" }
 }
 foreach ($t in $ast.FindAll({ $args[0].TypeName -is [System.Management.Automation.Language.ITypeName] }, $true)) {
+  # These two members only name a folder.
+  if ("$($t.Parent)" -match '^\[(System\.)?Environment\]::(SystemDirectory$|GetFolderPath\()') { continue }
   if ($t.TypeName.FullName -notmatch '^(System\.)?(IO\.\w+|String|string|void)$') { throw "REFUSED, not known to be harmless: $t" }
 }
+$text = [IO.File]::ReadAllText($Script)
+$own = [regex]'(?m)^function Get-MachineData\b'
+if ($own.Matches($text).Count -ne 1) { throw 'the script has no function Get-MachineData' }
+$Script = "$Root\renamed.ps1"
+[IO.File]::WriteAllText($Script, $own.Replace($text, 'function Get-MachineDataReal'))
+function Get-MachineData { $global:fakeRoot }
 
 # Global: in a function the script calls, $script: is that script's own scope.
 $global:fakeRoot = $Root
@@ -262,7 +272,7 @@ impl Machine {
             .env("FAKE_RECORD", self.engine.record)
             .env("FAKE_KEY", self.engine.key)
             .envs(faults.iter().copied())
-            .env("ProgramData", &self.root)
+            .env("ProgramData", r"X:\theirs")
             // PowerShell 7's, when cargo runs from it, holds modules 5.1 cannot load.
             .env_remove("PSModulePath")
             .output()

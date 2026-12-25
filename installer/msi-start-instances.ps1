@@ -10,10 +10,18 @@
 # whatever else the file holds. Never fails the installation: every error is
 # swallowed, and the exit code is 0.
 
+# Windows' folders from Windows itself, not from the environment: the same first
+# lines in every msi-*.ps1. The drive first: the known folder is built from it.
+$env:SystemDrive = [Environment]::SystemDirectory.Substring(0, 2)
+$env:Path = [Environment]::SystemDirectory
+$env:PSModulePath = "$PSHOME\Modules"
+$env:PSModuleAnalysisCachePath = 'NUL'   # no cache file
+function Get-MachineData { [Environment]::GetFolderPath('CommonApplicationData') }
+
 $ErrorActionPreference = 'SilentlyContinue'
 $ProgressPreference = 'SilentlyContinue'   # no CLIXML progress records in the MSI log
 try {
-    $record = Join-Path $env:ProgramData 'llama.cpp\instances.running'
+    $record = Join-Path (Get-MachineData) 'llama.cpp\instances.running'
     if (Test-Path -LiteralPath $record) {
         $names = @(Get-Content -LiteralPath $record -ErrorAction SilentlyContinue |
             ForEach-Object { $_.Trim() } |
