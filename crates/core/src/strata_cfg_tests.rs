@@ -4049,6 +4049,84 @@ fn s10b_16_a_shape_engine_is_found_by_its_exe() {
     assert_eq!(path_of(&json["exe"]), shape.join("strata.exe"));
 }
 
+/// The Windows hip render of the `q4_lite` shape: `main` is the `BUILD.json` of the backend's
+/// engine folder, `own` the shape's, when there is one. Gives both folders and the render.
+fn windows_shape_render(
+    root: &Path,
+    main: &str,
+    own: Option<&str>,
+) -> (PathBuf, PathBuf, Result<String, crate::checks::Refusal>) {
+    let install = windows_tree(root, "hip", Some(main));
+    let shape = install.join("hip/shapes/q4_lite/engine/0.1.84-windows");
+    if let Some(text) = own {
+        std::fs::write(shape.join("BUILD.json"), text).expect("the shape's BUILD.json");
+    }
+    let mut profile = swift_profile();
+    profile.extend(map(&[("shape", "q4_lite")]));
+    let out = render_on(
+        Layout::Windows,
+        root,
+        &install,
+        "hip",
+        &profile,
+        &swift_shadow(),
+    );
+    (install.join("hip/engine"), shape, out)
+}
+
+#[test]
+fn s10f3_1_a_shape_without_lib_dirs_gets_the_main_engines() {
+    for own in [None, Some(r#"{"version":"0.1.84"}"#)] {
+        let root = tempfile::tempdir().expect("temp dir");
+        let (engine, _, out) = windows_shape_render(root.path(), BUILD_JSON, own);
+        let json = json_of(&out.expect("the render"));
+        let dirs: Vec<&Path> = json["lib_dirs"]
+            .as_array()
+            .expect("lib_dirs")
+            .iter()
+            .map(path_of)
+            .collect();
+        assert_eq!(dirs, [engine.join("rocm").join("bin")], "own: {own:?}");
+    }
+}
+
+#[test]
+fn s10f3_2_a_shapes_own_lib_dirs_are_used_as_they_are() {
+    for (own, names) in [
+        (r#"{"lib_dirs":["own/bin"]}"#, vec!["own/bin"]),
+        (r#"{"lib_dirs":[]}"#, vec![]),
+    ] {
+        let root = tempfile::tempdir().expect("temp dir");
+        let (_, shape, out) = windows_shape_render(root.path(), BUILD_JSON, Some(own));
+        let json = json_of(&out.expect("the render"));
+        let dirs: Vec<&Path> = json["lib_dirs"]
+            .as_array()
+            .expect("lib_dirs")
+            .iter()
+            .map(path_of)
+            .collect();
+        let expected: Vec<PathBuf> = names.iter().map(|name| shape.join(name)).collect();
+        assert_eq!(dirs, expected, "own: {own}");
+    }
+}
+
+/// The way out of the folder stays refused, in the shape's file and in the main engine's.
+#[test]
+fn s10f3_3_a_shapes_lib_dirs_out_of_the_folder_are_refused() {
+    for bad in ["/abs", "../x"] {
+        let build = serde_json::json!({ "lib_dirs": [bad] }).to_string();
+        for (main, own) in [(BUILD_JSON, Some(build.as_str())), (build.as_str(), None)] {
+            let root = tempfile::tempdir().expect("temp dir");
+            let (_, _, out) = windows_shape_render(root.path(), main, own);
+            let refusal = match out {
+                Err(refusal) => refusal,
+                Ok(render) => panic!("{bad:?} is accepted, own {own:?}: {render}"),
+            };
+            assert_eq!(refusal.key, "strata-lib-dir", "{:?}", refusal.values);
+        }
+    }
+}
+
 /// The Linux layout reads no `BUILD.json` and keeps its bytes: it is what `render_run` gives
 /// where it is the host's (on Windows `render_run` is the other layout).
 #[cfg(not(windows))]

@@ -3560,11 +3560,12 @@ needs no prompt, keeps the rules as the configuration files say. There is no swi
   again and only a rule whose ports changed is set. This covers every verb, an edit by hand and an interface that gets its address
   later. A file that cannot be read changes nothing; one of Strata's leaves only Strata's two rules as they are, the others still follow, and the
   manager's log says it once, again only if the reason changes or comes back. A rule changed or removed by hand comes back at the manager's next start.
-- **How**: `netsh advfirewall firewall`, by its absolute path, judged by its exit code alone. Rejected: the firewall's COM API, a new dependency
-  for the same few calls. A rule is looked for before it is deleted: one that stays is a failure, tried again at every read, and never told as closed.
-  What was set or refused is a line of the manager's log.
-- **Removal**: `uninstall-services`, which the MSI runs before it removes files, deletes the rules.
-- **Limits**: Strata's rules admit a Python interpreter, not a server of ours: a local user able to run that `python.exe` could listen on an open port
+- **How**: `netsh advfirewall firewall`, by its absolute path, adds and deletes, judged by its exit code. Whether a rule is there is asked of the firewall's COM API
+  (`HNetCfg.FwPolicy2`, `INetFwRules::Item`, through Microsoft's `windows` crate; FW3), at first rejected as a new dependency for the same few calls: `netsh`
+  exits 1 for "no such rule" and for every failure alike. A rule is looked for before it is deleted: a lookup that fails, or a rule that stays, is a failure, tried again at every
+  read (5 s), logged once per rule and never told as closed. What was set or refused is a line of the manager's log.
+- **Removal**: `uninstall-services`, which the MSI runs before it removes files, deletes the rules and names any it may have left.
+- **Limits**: `Item` finds an outbound rule of our name too, which the inbound delete does not remove: our port then never opens, and the log says so. Strata's rules admit a Python interpreter, not a server of ours: a local user able to run that `python.exe` could listen on an open port
   while its instance is stopped. A group policy that ignores local rules wins; an instance with no API key on such a bind can be used by anyone on the
   allowed network. On Linux the firewall stays the administrator's.
 
@@ -10204,7 +10205,7 @@ found install, the service `strata_<id>`, a launch and a stop of their own, thre
    The launch is built inside the service's main, after it has registered: a bind's 30 s wait ahead of the dispatcher would pass the SCM's start limit.
 5. **The render** is `render_run`'s, with three differences on Windows: program names end in `.exe`; `cwd` is resolved without the `\\?\` prefix; `lib_dirs`
    for hip is the engine folder's `BUILD.json` `lib_dirs` joined to it (an absolute entry or one with `..` is refused, a missing file gives `[]`), since the ROCm DLLs are not beside `strata.exe`. The differences are inputs of the function, so
-   Linux's tests cover them. A shape's engine without `lib_dirs` of its own gets the main engine's once S10f3 is built (below).
+   Linux's tests cover them. A shape's engine without `lib_dirs` of its own gets the main engine's (S10f3, below).
 6. **Stop.** The service reports stop pending with a checkpoint every `STOP_TICK`, closes the pipe, and waits `ShutdownTimeout` + 60 s, at most 345 s, 15 under the restart's wait (the server's own steps
    after the drain take up to 50 s: `docs/CLOSING.md`; the 10 s are a preference). Past it, it ends the server, and the job object ends the engine. No snapshot is saved. A Strata service's preshutdown time and the restart's
    wait become 360 s (the 300 s maximum of `ShutdownTimeout` + 60); llama.cpp's stay.

@@ -699,20 +699,20 @@ impl Layout {
     }
 }
 
-/// The folders the Windows HIP engine's libraries are in: `lib_dirs` of the engine folder's
-/// `BUILD.json`, joined to the folder. No file or no key is none; an entry that could leave the
-/// folder is refused.
-fn build_lib_dirs(engine: &Path) -> Result<Vec<String>, Refusal> {
+/// The folders a Windows HIP engine's libraries are in: `lib_dirs` of the engine folder's
+/// `BUILD.json`, joined to the folder. `None` without the file or the key; an entry that could
+/// leave the folder is refused.
+fn build_lib_dirs(engine: &Path) -> Result<Option<Vec<String>>, Refusal> {
     let file = engine.join("BUILD.json");
     let bad = |why: &dyn Display| refusal("strata-build-json", &[&file.display(), why]);
     let contents = match std::fs::read_to_string(&file) {
         Ok(contents) => contents,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(bad(&e)),
     };
     let build: Value = serde_json::from_str(&contents).map_err(|e| bad(&e))?;
     let entries = match build.get("lib_dirs") {
-        None => return Ok(Vec::new()),
+        None => return Ok(None),
         Some(value) => value
             .as_array()
             .and_then(|list| list.iter().map(Value::as_str).collect::<Option<Vec<_>>>())
@@ -730,7 +730,8 @@ fn build_lib_dirs(engine: &Path) -> Result<Vec<String>, Refusal> {
             dir.extend(parts().filter(|p| !p.is_empty()));
             Ok(text(&dir))
         })
-        .collect()
+        .collect::<Result<_, _>>()
+        .map(Some)
 }
 
 /// What the Windows service starts: program, argv, current folder and the environment's changes.
@@ -957,7 +958,11 @@ pub fn render_run_for(inputs: &RunInputs, layout: Layout) -> Result<String, Refu
             js(if backend == "cuda" {
                 vec![text(&engine)]
             } else if layout == Layout::Windows {
-                build_lib_dirs(&engine)?
+                // A shape that names no folders uses the libraries of the backend's own engine.
+                match build_lib_dirs(&engine)? {
+                    Some(dirs) => dirs,
+                    None => build_lib_dirs(&base.join("engine"))?.unwrap_or_default(),
+                }
             } else {
                 Vec::new()
             }),
