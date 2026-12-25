@@ -648,9 +648,10 @@ live traffic window is available. In this order, unless the user says otherwise:
 
 1. **The observer, with the role it has on Linux** (user, 2026-12-25): the charts (the node's CPU, memory and GPUs, their
    history), the logs and the engines' speeds (`ARCHITECTURE.md`, "The observer on Windows"). OW1 (the trial), OW2 (the
-   readings) and OW3 (the role, its pipe and the bff's client) are built. Next, in order: OW4, the MSI installs the service;
-   OW6, the logs move from the bff's file reader to the observer, the manager's and the web's among them; OW5, the speeds.
-   Until OW4 the bff answers 503 `metrics-unavailable` there. Windows gives no temperature of the CPU, the RAM or the VRAM.
+   readings) and OW3 (the role, its pipe and the bff's client) are built. OW4, the MSI installs the service: installed and
+   repaired on the real machine, the history kept (2026-12-25); left are the node page seen with live figures, a restart of the
+   machine, the removal and the idle cards' power. Next, in order: OW6, the logs move from the bff's file reader to the
+   observer, the manager's and the web's among them; OW5, the speeds. Windows gives no temperature of the CPU, the RAM or the VRAM.
 2. **The gateway**: slices GW8c to GW8h (`ARCHITECTURE.md`, "The gateway on Windows (GW8)"; GW8a, GW8b and the owner check
    of GW8d are built): the service, its log, the switch, the synopsis pipe the live traffic window reads, the MSI. The
    design's "nothing of the framework has run on a real Windows machine" no longer holds: check its assumptions against

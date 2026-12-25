@@ -7261,7 +7261,7 @@ and `cpuThreads` the node's static inventory.
 
 #### Windows
 
-"The observer on Windows" below. Until the MSI installs its service (OW4), `/api/node/metrics` and its history answer 503
+"The observer on Windows" below. While its service does not run, `/api/node/metrics` and its history answer 503
 `metrics-unavailable`, and the page shows the engine rows labelled with `probedAt` and no RAM or CPU figure.
 
 #### Trust boundaries (additions to the table above)
@@ -7486,8 +7486,9 @@ the cursor and `restarted` over the frames, and the read of each file by the obs
   generation, at no cost to it (70 tokens/s before, during and after). The counters were refused, which changed (3).
 - **OW2, the readings** in `pai-core`, `hwmon` using them: built (2026-12-25).
 - **OW3, the role on Windows**: the service, the pipe with its owner, the store's identity, and the bff's client over it in place of the 503:
-  built (2026-12-25), tested over pipes of the tests' own; the service itself runs first in OW4.
-- **OW4, the MSI**: the service and the store's folder (written 2026-12-25, not installed yet); install, upgrade, repair, removal. Done when the node page shows live figures and
+  built (2026-12-25), tested over pipes of the tests' own; the service itself ran first in OW4.
+- **OW4, the MSI**: the service and the store's folder; install, upgrade, repair, removal. On the real machine (2026-12-25) an upgrade
+  installed the service, every reading of (3) reached the store during a generation, and a repair kept the history and went on with it. Left: the removal. Done when the node page shows live figures and
   a history that outlives a restart of the machine; the idle cards' power with and without the 5 s read is measured there.
 - **OW6, the logs**, before OW5: designed, then built.
 - **OW5, the speeds**: designed, then built.
