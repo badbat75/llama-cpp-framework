@@ -25,6 +25,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
 import ico from 'sharp-ico';
+import { download } from './download.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -42,13 +43,14 @@ const RADIUS = 0.22 * CANVAS; // rounded-tile corner radius
 const SIZES = [256, 128, 64, 48, 32, 24, 16];
 
 if (!existsSync(SRC)) {
-	const res = await fetch(BRAND_URL);
-	if (!res.ok) {
-		console.error(`download failed (${res.status}) from ${BRAND_URL}`);
-		console.error('Fetch it by hand into resources/llama-brand-logo.svg, or fix the network, and re-run.');
+	let logo;
+	try {
+		logo = await download(BRAND_URL);
+	} catch (e) {
+		console.error(e.message);
 		process.exit(1);
 	}
-	writeFileSync(SRC, await res.text());
+	writeFileSync(SRC, logo);
 }
 
 const svg = readFileSync(SRC, 'utf8').replaceAll('currentColor', GLYPH);
