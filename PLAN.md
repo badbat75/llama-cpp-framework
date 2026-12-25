@@ -674,6 +674,9 @@ live traffic window is available. In this order, unless the user says otherwise:
    live traffic window and the logs were seen on the real machine in the web UI (user, 2026-12-25).
 4. **The defects of the review after the fact** (2026-12-25; the Windows code of steps 1 and 54 had gone in with no independent review).
    Each one test first, reviewed and rerun before its commit:
+   - **llama.cpp's MSI misses a library**: every `ggml-cpu-*.dll` imports `libomp140.x86_64.dll`, which Visual Studio keeps among the
+     files that may not be shipped; it works here only because System32 has one. On a clean PC the engine would have no CPU backend.
+     The design comes first, shared with Strata's `inkling2`; then a check that stops the package on an import nobody provides;
    - a service that reports a failure is not restarted: the SCM's flag for failures that are not crashes is not set for the
      manager and the observer; an observer whose thread panics stays Running with no pipe (`windows/entry.rs`, `until_stopped`);
    - a clock set back between two starts of an instance loses the new run's speeds (`observer/engine_files.rs`, `Run::open`);
@@ -708,7 +711,11 @@ line, with the HIP libraries of llama.cpp's install beside the engine: 4098 toke
 greedy run each, not a benchmark and not in bench.db; up to 22 GiB of the process in RAM. Its server, two cards and `strata` itself
 were not run. `strata-device` refuses the processor's
 integrated card (`gfx1036`), which Windows lists first, so an instance must be told its cards. The picture readers, `hy4`,
-`inkling2` and `q4_lite` were not tried. Next: the design.
+`inkling2`, `q4_lite` and the Terminal compile too, for `gfx1201` alone.
+
+Designed 2026-12-25 (`ARCHITECTURE.md` (12), "S10f: our MSI"): one MSI, a checkbox per backend, every compilation Linux makes. The
+slices S10f1 to S10f12 and what each needs are in its table: 1, 2, 3, 6 and 7 at the same time, then 4, 5, 8, 9, then CI (11) and
+the real machine (12). CUDA is built and installed but cannot be run here (no NVIDIA card).
 
 S11: done 2026-12-23, with the user's yes: the strata-framework repo is archived on GitHub, its open items carried to 13c, and this
 node's leftovers (`/etc/systemd/system/strata.service`, `/opt/strata-hip/`) removed.
