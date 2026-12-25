@@ -7512,8 +7512,9 @@ code moves into it; the bff then reads no log file on any system. All four logs:
 - **OW6, the logs**, before OW5: OW6a and OW6b are built (tests over a real pipe and with the real `pai-bff`) and installed on
   the real machine (2026-12-25: the services run, `web\` has its rights, both new log files are there). Left: the three logs seen in the
   log window, the manager's among them, which shows whether the observer's account reads `logs\`.
-- **OW5, the speeds**: built (2026-12-25), tested over files and a pipe of the tests' own. Done when an answer of a real model is in the
-  charts and in the history, and a restart of the instance and of the observer neither loses nor doubles one.
+- **OW5, the speeds**: built and installed on the real machine (2026-12-25): three answers of a real model, with a restart of the instance
+  before the third and of the observer after it, are in the history once each, at the engine's own speed. An answer reaches the history within two minutes (a read
+  and a commit, each once a minute). Left: the charts seen in the web UI.
 
 **Trust**: the observer reads counters and its own folder and writes only there; a compromised one can give false figures. The
 manager's pipe does not know it. Unlike Linux's unit, nothing here takes the network from it, and it can read what `config\` lets every service read (no secret).

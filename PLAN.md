@@ -652,8 +652,8 @@ live traffic window is available. In this order, unless the user says otherwise:
    repaired on the real machine, the history kept (2026-12-25); left are the node page seen with live figures, a restart of the
    machine, the removal and the idle cards' power. OW6, the instances', the manager's and the web service's
    logs through the observer, is built and installed on the real machine (2026-12-25), to be
-   seen in the log window. OW5, the engines' speeds from the log files, is built; to be installed and seen with a real answer.
-   Windows gives no temperature of the CPU, the RAM or the VRAM.
+   seen in the log window. OW5, the engines' speeds from the log files, is installed there too and records a real
+   model's answers; its charts are to be seen in the web UI. Windows gives no temperature of the CPU, the RAM or the VRAM.
 2. **The firewall's rules follow the bind** (user, 2026-12-25; before, no package opened a port). On Windows the web service, each
    instance of either engine and, once it is there, the gateway have an inbound rule of Windows Firewall while their bind is
    not `localhost` alone, and none otherwise. The manager (LocalSystem, so no prompt) sets them at its start, which covers an

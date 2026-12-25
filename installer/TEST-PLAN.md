@@ -20,7 +20,8 @@ Each step: `msiexec ... /l*v <log>` keeps a verbose log; `StopProcesses`, `Unins
 - What made that repair end with 3010, fixed, passed the same day (exit 0, no file in use, the instance back): the engine process holding the model outlived its stopped service by about 3 s (three stops timed), while the installer checks the files 0.6 s after the stop. The scripts that stop the instances now wait, 30 s at most, until the files of `bin\` can be written.
 - Failed, fixed, passed the same day: the framework's repair created the instance services again as manual, so an instance set to start with the system no longer did; it keeps its start at boot.
 - 6b with the instance running: CUDA removed (3 s) and added back (5 s), the instance back each time with its model.
-- The `pai-manager` tests that need an elevated shell: 169 passed, none failed (1 ignored, a helper the others start; on 80ed4ecd, 2026-12-25).
+- The `pai-manager` tests that need an elevated shell: 177 passed, none failed (1 ignored, a helper the others start; on 873650b8, 2026-12-25).
+- The engines' speeds (2026-12-25, 873650b8): three answers, the instance restarted before the third and the observer after it, were in the history once each. The web UI answered at the machine's full name (`<name>.<suffix given by DHCP>`), refused 403 before.
 - Not a result: the instance halves of 6b, 20 and 22a, run while the instance had no model profile and refused to start, naming the reason in its log, as it should.
 - The web sign-in passed (2026-12-25) with a local account made for it, a member of `pai` alone, denied the desktop, remote desktop, batch and service logons: the network logon is the only one the sign-in needs. The machine's Microsoft account could not sign in: `runas` refused the same password too (1326).
 - Not run: any dialog, the uninstalls, downgrades, a standard user, and what follows from them.
