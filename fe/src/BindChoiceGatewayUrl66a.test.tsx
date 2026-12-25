@@ -15,7 +15,9 @@ import App from './App.tsx'
 import {
   en,
   fakeBff,
+  gatewayRow,
   navigate,
+  reply,
   settingsWith,
   startAt,
   type BffOptions,
@@ -131,6 +133,67 @@ test('66a BC.12: an empty urls shows no Client base URL and no Copy button', asy
   await open(row({ bind: 'localhost', port: 23600, urls: [] }))
   expect(document.getElementById(URL_ID), 'no URL').toBeNull()
   expect(screen.queryByRole('button', { name: COPY }), 'no Copy').toBeNull()
+})
+
+test('66a BC.12: a saved change to All interfaces moves the Client base URL with no reload (user, 2026-12-25)', async () => {
+  const row = (over: Partial<SettingRow>, revision: string) =>
+    settingsWith({
+      'gateway.listen': { port: 23600, revision, ...over },
+      gateway: gatewayRow({ revision }) as Partial<SettingRow>,
+    })
+  let reads = 0
+  fakeBff({
+    interfaces: () =>
+      reply(200, [
+        {
+          name: 'eno1',
+          up: true,
+          loopback: false,
+          addresses: [{ ip: '192.168.50.210', scope: 'private' }],
+        },
+      ]),
+    settingsPut: () => reply(204),
+    settings: () => {
+      reads += 1
+      return reply(
+        200,
+        reads === 1
+          ? row(
+              {
+                bind: 'localhost',
+                effective: '127.0.0.1:23600',
+                urls: ['http://127.0.0.1:23600/'],
+              },
+              'r1',
+            )
+          : row(
+              {
+                bind: 'all',
+                effective: '0.0.0.0:23600',
+                urls: ['http://192.168.50.210:23600/'],
+              },
+              'r2',
+            ),
+      )
+    },
+  })
+  render(<App />)
+  await screen.findByRole('button', { name: en('session-sign-out') })
+  navigate(HASH)
+  const shown = () => document.getElementById(URL_ID)?.textContent
+  await waitFor(() => expect(shown()).toBe('http://127.0.0.1:23600/v1'))
+  await screen.findByRole('checkbox', { name: 'eno1' })
+  fireEvent.click(screen.getByRole('radio', { name: en('bind-all') }))
+  fireEvent.click(
+    screen.getByRole('button', {
+      name: new RegExp(
+        `^(${en('settings-gateway-settings-save')}|${en('settings-gateway-settings-save-restart')})$`,
+      ),
+    }),
+  )
+  await waitFor(() =>
+    expect(shown()).toBe(`http://${window.location.hostname}:23600/v1`),
+  )
 })
 
 /** The Settings > Gateway page as a browser on the IPv6 host `[::1]` loads it:

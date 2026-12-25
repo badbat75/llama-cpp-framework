@@ -117,8 +117,8 @@ Fixtures (page host, `effective`, URL): `10.0.0.9`, `127.0.0.1:23600`, `http://1
 when: the gateway is not installed (NS3b.9's view, unchanged, also after a poll or a 422 renders it:
 59 GL.9, 58 GS.8); `effective` is `null` (a refused value: the Notice already says why); `effective`
 is not `a.b.c.d:port` or `[v6]:port`; or its host carries a zone id (`[fe80::1%2]:23600`: a browser
-URL cannot hold one, `new URL` refuses it). The URL is the arrival read's, like the address: the poll
-of brief 59 does not change it.
+URL cannot hold one, `new URL` refuses it). The URL is the saved address's as the page last read it: the
+arrival read, then the read after each save (user, 2026-12-25); the poll of brief 59 does not change it.
 
 **CU.4 The button.** `button#settings-gateway-client-url-copy`, `type="button"`, class `ot-add`, the
 `copy` icon (`aria-hidden`) and a `span.visually-hidden` with `settings-gateway-client-url-copy`, so

@@ -320,12 +320,17 @@ function GatewayBody({
   const [open, setOpen] = useState<string | null>(gateway.open)
   // The saved address as the last read after a write left it (GQ5a5 review
   // D1): the Address and limits section says the row its read-back and its
-  // 409 rebase read landed on, and the last key's delete Notice follows it;
-  // the arrival read starts it.
+  // 409 rebase read landed on, and the last key's delete Notice and the Client
+  // base URL follow it; the arrival read starts it.
   const [landedAddress, setLandedAddress] = useState<{
     bind: string | null
     effective: string | null
-  }>({ bind: gateway.bind, effective: gateway.listen.effective })
+    urls: string[] | null
+  }>({
+    bind: gateway.bind,
+    effective: gateway.listen.effective,
+    urls: gateway.urls,
+  })
   // The write or its follow-up runs: the Switch is aria-disabled meanwhile.
   const [busy, setBusy] = useState(false)
   const [status, setStatus] = useState('')
@@ -378,8 +383,8 @@ function GatewayBody({
   // the Switch's 200 feed it; the sign-out and the not-installed view take
   // the line with the page.
   const { stale, good: goodAnswer, failed: failedRead } = useStaleState()
-  // The Client base URL row (brief 60): the URL, the arrival read's like the
-  // address's (the poll never changes it), the status line, the span the
+  // The Client base URL row (brief 60): the URL, of the saved address as last
+  // read (the poll never changes it), the status line, the span the
   // selection fallback reads, and the press count that drops a late answer.
   // BC.12 (brief 66, designer review): the row's `urls` answer the URL when
   // the row carries a Bind choice that is not `all` (the bff lists every
@@ -388,9 +393,11 @@ function GatewayBody({
   // from the effective address, and a row without a Bind choice (an unconverted
   // value) does too. An empty list shows no URL.
   const url =
-    gateway.bind !== null && gateway.bind !== 'all' && gateway.urls !== null
-      ? clientUrlOf(gateway.urls, window.location.hostname)
-      : clientUrl(gateway.listen.effective, window.location.hostname)
+    landedAddress.bind !== null &&
+    landedAddress.bind !== 'all' &&
+    landedAddress.urls !== null
+      ? clientUrlOf(landedAddress.urls, window.location.hostname)
+      : clientUrl(landedAddress.effective, window.location.hostname)
   const [copyStatus, setCopyStatus] = useState('')
   const urlSpan = useRef<HTMLSpanElement>(null)
   const copyEpoch = useRef(0)
@@ -707,7 +714,11 @@ function GatewayBody({
    * `open` follows the keyless region; an answer without `open` keeps the
    * last known value. */
   const sectionSaved = (landed: Landed) => {
-    setLandedAddress({ bind: landed.bind, effective: landed.effective })
+    setLandedAddress({
+      bind: landed.bind,
+      effective: landed.effective,
+      urls: landed.urls,
+    })
     if (landed.open !== undefined) setOpen(landed.open)
   }
 

@@ -91,6 +91,8 @@ type ReadBack = {
   /** The listen row's effective address (GQ5a5 review D1), null when the
    * row carries none. */
   effective: string | null
+  /** The listen row's `urls`, null when it carries none. */
+  urls: string[] | null
   /** The read's `open` (68 NK4) when it carries one as a string (GQ5a5
    * review D2b); absent when it carries none. */
   open?: string
@@ -98,11 +100,12 @@ type ReadBack = {
 
 /** The row a landed read leaves, said to the page after the section's own
  * read (GQ5a5 review D1, D2b): the saved address the last key's delete
- * Notice follows, and the read's `open` when it carries one, which the
- * keyless region follows. */
+ * Notice and the Client base URL follow, and the read's `open` when it
+ * carries one, which the keyless region follows. */
 export type Landed = {
   bind: string | null
   effective: string | null
+  urls: string[] | null
   /** The read's `open` (68 NK4) when it carries one; absent when it carries
    * none, the page then keeping its last known value. */
   open?: string
@@ -818,6 +821,7 @@ function readBack(body: unknown): ReadBack | null {
       isRecord(listen) && typeof listen.effective === 'string'
         ? listen.effective
         : null,
+    urls: fields.urls,
     ...(open === undefined ? {} : { open }),
   }
 }
