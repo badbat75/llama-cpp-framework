@@ -13,7 +13,7 @@ Every phase is a cargo command, `cargo run -p xtask -- <phase>` (`prereq`, `conf
 The Rust crates (source map: [crates\README.md](crates/README.md)):
 
 - `pai`: the command line; it configures `server.ini` and per-model `models.ini` (through the manager where there is one).
-- `pai-manager`: runs llama-server as a system service on Linux and Windows; `pai` and the web UI are its clients. On Windows it has started as a service and answered the web service, in CI and on one real machine; no instance has served a model there yet (`PLAN.md` step 1).
+- `pai-manager`: runs llama-server as a system service on Linux and Windows; `pai` and the web UI are its clients. On Windows it has started as a service and answered the web service, in CI and on one real machine, where an instance served a model on its two GPUs (2026-12-25; what is left: `PLAN.md` step 1).
 - `pai-bff`: the backend-for-frontend with its own web UI (`fe\`), a service on Linux and Windows, not on macOS. Its routes, statuses and pages: [crates\bff\README.md](crates/bff/README.md); the contract: `fe\briefs\api-contract.md`.
 - `pai-gateway`: the OpenAI-compatible gateway, Linux only, shipped disabled.
 - Strata, the second engine: on Linux built, packaged and run; on Windows the manager can run an instance of it, seen only in CI, with no supported installer ([crates\README.md](crates/README.md)).

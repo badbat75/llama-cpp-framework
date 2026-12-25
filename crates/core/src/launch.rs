@@ -50,8 +50,23 @@ pub fn server_args(
         args.push(mm.to_string());
     }
 
+    // `localhost` goes as the address our own clients dial, never as the name:
+    // the engine binds only the first address the name resolves to, the IPv6
+    // loopback on Windows, where nothing of ours would find it.
+    let mut hosts: Vec<String> = Vec::new();
+    for host in crate::net_ifaces::parse_hosts(&hostname) {
+        let host = if host.eq_ignore_ascii_case("localhost") {
+            crate::http::LOOPBACK.to_string()
+        } else {
+            host
+        };
+        // The engine takes no address twice.
+        if !hosts.contains(&host) {
+            hosts.push(host);
+        }
+    }
     args.push("--host".into());
-    args.push(hostname);
+    args.push(crate::net_ifaces::join_hosts(&hosts));
 
     // --no-ui : no built-in chat UI. Only the OFF state is spelled out: on is
     //   llama.cpp's default, so on and unset both pass nothing. It belongs on

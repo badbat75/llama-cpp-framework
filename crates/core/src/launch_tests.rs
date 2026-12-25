@@ -90,10 +90,7 @@ fn auto_fields_omit_their_flags() {
         assert!(!a.contains(&flag.to_string()), "{flag} is per preset");
     }
     // Framework policy flags and always-written fields remain present.
-    assert!(
-        a.contains(&"localhost".to_string()),
-        "host is always written"
-    );
+    assert!(a.contains(&"--host".to_string()), "host is always written");
     assert!(
         !a.contains(&"--webui-mcp-proxy".to_string()),
         "off unless asked for"
@@ -1059,6 +1056,27 @@ fn hf_token_is_absent_when_an_own_token_or_a_mirror_is_inherited() {
             instance_hf_token(dir.path(), NOW, &inherited).is_none(),
             "an inherited {name} keeps the node's token out"
         );
+    }
+}
+
+/// `localhost` reaches the engine as the address every client of ours dials
+/// (`http::dial_host`), never as the name: the engine binds only the first
+/// address the name resolves to, which on Windows is the IPv6 loopback.
+#[test]
+fn a_localhost_hostname_is_launched_as_the_address_clients_dial() {
+    for (hostname, want) in [
+        (None, "127.0.0.1"),
+        (Some("LocalHost"), "127.0.0.1"),
+        (Some("localhost,127.0.0.1"), "127.0.0.1"),
+        (Some("192.168.1.5, localhost"), "192.168.1.5,127.0.0.1"),
+        (Some("0.0.0.0"), "0.0.0.0"),
+    ] {
+        let args = args_for(&ServerConfig {
+            hostname: hostname.map(Into::into),
+            ..Default::default()
+        });
+        let at = args.iter().position(|a| a == "--host").expect("--host");
+        assert_eq!(args[at + 1], want, "{hostname:?}");
     }
 }
 

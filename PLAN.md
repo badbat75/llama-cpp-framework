@@ -121,19 +121,22 @@ Done when each category's keys are read and saved from its page, each save check
 
 ### 1. Run llama-server as a service under `private-ai-manager`
 
-Covers: R8. Built, installed and running on the Linux node; on Windows its services run, no model yet (the design: `ARCHITECTURE.md`; what was decided and done: `git log` of this file). Left:
+Covers: R8. Built, installed and running on the Linux node; on Windows an instance has served a model on both R9700 as its service (2026-12-25) (the design: `ARCHITECTURE.md`; what was decided and done: `git log` of this file). Left:
 
 - Windows, on a real machine (started 2026-12-24 with the build of 2.99.9, b13550 and every backend; what passed and
-  failed: `installer/TEST-PLAN.md`, "Run on a real machine"): the two services, the re-key and the data trees are seen.
-  Left, each with the user at the machine (UAC, a new logon for the group `pai`):
-  - the framework's MSI with the group fix installed over that machine, whose failed upgrade left no manager;
-  - an instance serving a model under the SCM on the GPU (LocalService the fallback if GPU compute fails from
-    session 0), its GPU libraries read from the installed `bin\`;
-  - with it running: a change of components, both repairs, an upgrade, and the snapshot at a stop;
+  failed: `installer/TEST-PLAN.md`, "Run on a real machine"). Left, each with the user at the machine (UAC):
+  - the framework built with the `localhost` fix installed, and an instance at its shipped address read running
+    (without the fix it never reads ready, saves no snapshot, and by the code is ended after 10 minutes);
+  - the service's GPU libraries read from the installed `bin\` (its modules can be listed only from an elevated shell);
+  - with an instance running: a change of components, both repairs and an upgrade;
   - the dialogs, the uninstalls, a downgrade, a standard user, and the web sign-in;
   - the `pai-manager` tests that need an elevated shell (`gw2_*`, `gw2b_*`, `gw2d_*`, `m5b_*`, `m5j_*`, `s10c_*`,
     `s10d_*`, `ns6w1*`).
-- The 240 s save budget and the stop timeouts set from a first measured save.
+- `pai model-profile fit` numbers the GPUs as the user's session does, the service as its own: with the user's
+  `HIP_VISIBLE_DEVICES=1,2` the advice named `ROCm0,ROCm1`, which for the service are the integrated GPU and one R9700
+  (2026-12-25). Under the manager the advice must use the manager's device list (`Devices`).
+- The 240 s save budget and the stop timeouts judged from measured saves: one of 13,823 tokens (590 MiB) took about half a
+  second on Windows (2026-12-25); a long conversation is not measured.
 - Watched: a start that took 9 minutes before the backends had loaded, on a busy disk with the memory in swap
   (2026-11-25, twice).
 
@@ -425,8 +428,15 @@ libraries' six among them; the engine is llama.cpp `b13550`, the user's decision
   instance services have no dependency on the manager, and `installer/msi-stop-processes.ps1` runs
   `pai control stop` with no `--instance`, which a node of several instances refuses, so it falls to its
   kill of pai (TEST-PLAN step 22 makes a server file by hand).
-- 9d (the restore at an instance's start): its first run on Windows, and the 240 s and 300 s from a first
-  measured save of a real conversation (the user's GPU window).
+- **The web UI's sign-in without the system password** (asked by the user, 2026-12-25; planned, not started): a Windows
+  account used with a PIN alone may have no password the sign-in can check. Proposed, to settle with the user and the
+  architect before any code: a setting with three modes. *Token*, the default: `pai web` opens the browser already signed
+  in through a one-use link, the manager knowing the caller from the OS; for another computer, tokens created with `pai`,
+  one per device, revocable, pasted in the sign-in page, each valid only while its user is in `pai`. *Password*: as today.
+  *None*: only while the web UI listens on the loopback alone. No Microsoft account is involved in any of them. Over
+  plain HTTP a token crosses the network in clear, as the password does.
+- 9d (the restore at an instance's start): ran on Windows on 2026-12-25 for a model loaded at startup; the 240 s and
+  300 s are still to be judged from a save of a long real conversation (the user's GPU window).
 - Later: `Secure` and `__Host-` cookies with step 14's TLS.
 - The user or Windows: SI3's call site and SI4 (Windows only); `WRITE_TIMEOUT` from a first real save; the
   bff's account reading `config\`; the network logon right.
