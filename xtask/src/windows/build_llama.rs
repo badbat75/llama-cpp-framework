@@ -9,6 +9,7 @@ use crate::common::dists::Dists;
 use crate::common::llama::{
     cache_get, check_web_ui, checkout, reset_cuda_detection, SccacheDaemon,
 };
+use crate::common::llvm_openmp;
 use crate::common::ui;
 use crate::common::util::{self, cmd, run as run_cmd};
 use anyhow::{bail, Result};
@@ -41,6 +42,16 @@ fn same_path(a: &str, b: &str) -> bool {
 
 fn fwd(p: &Path) -> String {
     p.display().to_string().replace('\\', "/")
+}
+
+/// The copy scripts\00-install-prerequisites.ps1 keeps current comes first, from
+/// its fixed directory: this path is part of every compile command via the
+/// launcher, so it must not move between builds. PATH second.
+pub(super) fn find_sccache() -> Option<PathBuf> {
+    std::env::var_os("LOCALAPPDATA")
+        .map(|d| PathBuf::from(d).join(r"Programs\sccache\sccache.exe"))
+        .filter(|p| p.is_file())
+        .or_else(|| util::which("sccache"))
 }
 
 pub fn run(revision: Option<&str>) -> Result<()> {
@@ -81,6 +92,22 @@ pub fn run(revision: Option<&str>) -> Result<()> {
     if !cached_dir.is_empty() && !same_path(&cached_dir, &build_dir.display().to_string()) {
         ui::warn("Build dir was relocated:");
         ui::warn(format!("  {cached_dir} -> {}", build_dir.display()));
+        ui::warn(format!(
+            "  wiping {} for a clean configure",
+            build_dir.display()
+        ));
+        util::remove_all(&build_dir)?;
+        std::fs::create_dir_all(&build_dir)?;
+    }
+
+    // LLVM's OpenMP runtime in place of Visual Studio's, which may not be
+    // shipped. The objects do not depend on which one is linked, so ninja would
+    // keep libraries that import the old one: another one means a clean build.
+    let openmp = llvm_openmp::find(&dists.root, &llvm_openmp::pinned()?)?;
+    let cached_openmp = cache_get(&cache, "OpenMP_libomp_LIBRARY");
+    if llvm_openmp::moved(&cached_openmp, &openmp) {
+        ui::warn("OpenMP runtime changed:");
+        ui::warn(format!("  {cached_openmp} -> {}", openmp.display()));
         ui::warn(format!(
             "  wiping {} for a clean configure",
             build_dir.display()
@@ -180,13 +207,7 @@ pub fn run(revision: Option<&str>) -> Result<()> {
     }
 
     // ── sccache ────────────────────────────────────────────────────────
-    // The copy scripts\00-install-prerequisites.ps1 keeps current comes first, from
-    // its fixed directory: this path is part of every compile command via the
-    // launcher, so it must not move between builds. PATH second.
-    let fixed = std::env::var_os("LOCALAPPDATA")
-        .map(|d| PathBuf::from(d).join(r"Programs\sccache\sccache.exe"))
-        .filter(|p| p.is_file());
-    let sccache = fixed.or_else(|| util::which("sccache"));
+    let sccache = find_sccache();
     let daemon = match &sccache {
         Some(sc) => Some(SccacheDaemon::start(sc)?),
         None => {
@@ -224,6 +245,7 @@ pub fn run(revision: Option<&str>) -> Result<()> {
         format!("-DCMAKE_C_COMPILER={}", cfg.c_compiler),
         format!("-DCMAKE_CXX_COMPILER={}", cfg.cxx_compiler),
         format!("-DOPENSSL_ROOT_DIR:PATH={openssl}"),
+        llvm_openmp::cmake_arg(&openmp),
     ]);
     args.extend(vulkan_args);
     args.extend(openssl_reset);

@@ -1,7 +1,7 @@
 ---
 title: Build prerequisites
 type: reference
-updated: 2026-11-14
+updated: 2026-12-25
 ---
 
 # Build prerequisites
@@ -45,7 +45,11 @@ On Windows the dist also holds `Runtime\vulkan-1.dll`, the loader llama.cpp's MS
 what makes a dist complete: a build never needs it, and `xtask package` is what refuses a Vulkan
 build without it.
 
-The finders are `xtask/src/<os>/dists.rs` and `Find-Dist` in `scripts\dists.ps1`. The directory
+`LLVM-OpenMP` (Windows) sits on the same layout but is no GPU SDK: it has no marker, and the version
+taken is the pinned one, never the highest. It needs `libomp.dll`, `libomp.lib` and `omp.h`
+(`xtask/src/common/llvm_openmp.rs`).
+
+The finders of the others are `xtask/src/<os>/dists.rs` and `Find-Dist` in `scripts\dists.ps1`. The directory
 `VULKAN_SDK` names is the dist itself on Windows, `<Version>/linux/x86_64` on Linux and
 `<Version>/macos/macOS` on macOS. The Linux loader is in `lib/VulkanLoader/lib` on 1.4.3xx SDKs and
 in `lib/` on older ones, and `vulkan_loader` handles both.
@@ -102,7 +106,8 @@ bootstrap installs them (winget's Node.js LTS on Windows, apt's `nodejs npm` on 
 **The bootstrap is idempotent, and every GPU dist converges to the newest stable release its vendor
 publishes.** `installer/dist-sources.*` says where each is looked up and holds no versions. A source
 that cannot be reached keeps what is installed and the report says so. Nothing is downgraded or
-deleted. WiX is the one pin: `installer/wix-toolset.psd1`.
+deleted. Two things are pinned, both for Windows: WiX (`installer/wix-toolset.psd1`) and LLVM's OpenMP
+runtime (`installer/llvm-openmp.psd1`).
 
 | Item | Newest version from | Checked by |
 | --- | --- | --- |
@@ -149,6 +154,7 @@ so it works on a fresh machine before `xtask configure` has run.
 | Vulkan SDK | LunarG's installer, headless, into `<DistRoot>\VulkanSDK\<version>\windows`; then the loader copied from System32, where the SDK's `Helpers\VulkanRT.exe` leaves it, into its `Runtime\`, also for an SDK already installed | Elevated |
 | sccache | `%LOCALAPPDATA%\Programs\sccache\sccache.exe`, its directory added to the user PATH | User |
 | WiX 7.0.1 and extensions | `dotnet tool`, moved to the pin with `--allow-downgrade`; `WixToolset.UI.wixext`, `WixToolset.Util.wixext` | User |
+| LLVM's OpenMP runtime, pinned | `libomp.dll`, `libomp.lib` and `omp.h` taken out of LLVM's release archive (about 900 MB, downloaded once to TEMP, checked against the pin's sha256 before it is opened, then deleted) into `<DistRoot>\LLVM-OpenMP\<version>\windows`; with `-Minimal` too, since that build links it | User; the elevated session then locks the folder if others can write it |
 | Rust | winget's `Rustlang.Rustup`, when no cargo is found | User |
 
 **WiX v7 needs `wix eula accept wix7` once per user.** The script never runs it. The report names it

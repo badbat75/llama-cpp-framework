@@ -674,11 +674,10 @@ live traffic window is available. In this order, unless the user says otherwise:
    live traffic window and the logs were seen on the real machine in the web UI (user, 2026-12-25).
 4. **The defects of the review after the fact** (2026-12-25; the Windows code of steps 1 and 54 had gone in with no independent review).
    Each one test first, reviewed and rerun before its commit:
-   - **llama.cpp's MSI misses a library**: every `ggml-cpu-*.dll` imports `libomp140.x86_64.dll`, which Visual Studio keeps among the
-     files that may not be shipped, and `ggml-base.dll` does too; it works here only because System32 has one. On a clean PC
-     `llama-server` would not start. The C++ runtime is not carried either. Designed (`ARCHITECTURE.md`, "The Windows packages
-     carry every library they need (CL)"): LLVM's `libomp.dll` and the C++ runtime in the packages, and a check that stops a package
-     on an import nobody provides. CL1 to CL3 together, before S10f4, S10f6 and S10f8; then CL4 (CI) and CL5 (the speed, old against new);
+   - **llama.cpp's MSI carries every library it needs** (`ARCHITECTURE.md`, "The Windows packages carry every library they need (CL)";
+     the installed one still lacks LLVM's `libomp.dll` and the C++ runtime). Left: a full `xtask build llama.cpp` and `xtask package`
+     with them; CL4, in CI, the engine started on a machine without Visual Studio's files, and whether anything opens the three
+     libraries named there; CL5, on the GPUs with the user's yes, the speed with the old OpenMP runtime against the new;
    - before the next release: an upgrade whose package holds a library of an older version than the installed one may leave neither
      (`ARCHITECTURE.md`, CL point 5; read, not reproduced). Recommended there: `REINSTALLMODE=amus` in every MSI, after CI has shown
      the defect, the fix, and that an edited configuration survives it;

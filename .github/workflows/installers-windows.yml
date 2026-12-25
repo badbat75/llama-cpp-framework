@@ -34,6 +34,14 @@ jobs:
       - name: Free disk space
         run: Get-PSDrive -PSProvider FileSystem | Format-Table Name, Used, Free -AutoSize
 
+      # The three files the prerequisites take out of LLVM's 900 MB archive: kept
+      # until the pin changes, so a run downloads it only then.
+      - name: Keep LLVM's OpenMP runtime between runs
+        uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/dists/LLVM-OpenMP
+          key: llvm-openmp-${{ hashFiles('installer/llvm-openmp.psd1') }}
+
       - name: Prerequisites (without GPU SDKs)
         run: |
           $ErrorActionPreference = 'Stop'

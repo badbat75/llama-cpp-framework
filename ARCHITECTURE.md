@@ -10804,10 +10804,10 @@ the new key; neutral names on macOS too.
 3. The record lives in `/etc/private-ai/model-profiles.ini` (point 1).
 4. A prepare onto a profile that already has a Strata form is refused, `strata-form-exists` (point 9).
 
-## The Windows packages carry every library they need (CL): designed 2026-12-25, not built
+## The Windows packages carry every library they need (CL): designed 2026-12-25; CL1 to CL3 built the same day, CL4 and CL5 open
 
-**The defect.** `ggml-base.dll` and all fourteen `ggml-cpu-*.dll` import `libomp140.x86_64.dll`, and `xtask package` treats it as a system library. It is not one, so on a PC without Visual
-Studio's own files `llama-server` does not start at all, not only its CPU half. `msvcp140.dll` and `vcruntime140*.dll` are not in either MSI: both name the Visual C++ Redistributable as needed in a dialog, and neither checks it.
+**The defect** (packages made before CL1 to CL3). `ggml-base.dll` and all fourteen `ggml-cpu-*.dll` imported `libomp140.x86_64.dll`, and `xtask package` treated it as a system library. It is not one, so on a PC without Visual
+Studio's own files `llama-server` did not start at all, not only its CPU half. `msvcp140.dll` and `vcruntime140*.dll` were not in either MSI: a dialog named the Visual C++ Redistributable as needed, and nothing checked it.
 
 | Fact | Source |
 | --- | --- |
@@ -10829,7 +10829,8 @@ Studio's own files `llama-server` does not start at all, not only its CPU half. 
 | (e) Ship `libomp140`, or rename LLVM's file to that name | The first is forbidden; the second hides whose file it is, and a copy in System32 could be taken for it | Rejected |
 
 The name is settled at link time: `libomp.lib` names `libomp.dll`. The pin is `installer/llvm-openmp.psd1` (version, URL, SHA-256 of the archive), apart from `dist-sources.psd1`, which holds no versions, as `wix-toolset.psd1` is. The prerequisites
-script lays the three files at `<DistRoot>\LLVM-OpenMP\<version>\windows`. Of LLVM's archives it takes the `.tar.xz` (901 MB, once): Windows' own `tar` refused the `.tar.zst`, and that it reads the `.xz` is not tried. Licence: Apache 2.0 with the LLVM exception, `installer/licenses/llvm.txt`, already mapped to `omp`.
+script lays the three files at `<DistRoot>\LLVM-OpenMP\<version>\windows`. Of LLVM's archives it takes the `.tar.xz` (901 MB, once): Windows' own `tar` refused the `.tar.zst` and reads the `.xz` (a real run, 2026-12-25: 63 s, the archive's hash verified). The dist
+folder can be written by ordinary users, so the archive's hash says nothing of the files later: the pin also gets the SHA-256 of `libomp.dll` and `libomp.lib`, checked at each build, on the copy staged for the MSI and by the script, which lays the files again when one differs. Licence: Apache 2.0 with the LLVM exception, `installer/licenses/llvm.txt`, already mapped to `omp`.
 Patch `0010` is about mapped files and does not touch OpenMP, but every Windows CPU figure in bench.db was made with today's runtime.
 
 **2. The Visual C++ runtime**
@@ -10842,6 +10843,7 @@ Patch `0010` is about mapped files and does not touch OpenMP, but every Windows 
 
 **3. The guard.** After staging, for both products, every import and delay-import of every program and library must be one of: a staged file; a name on a **written list of Windows' own libraries** (and `api-ms-win-*`, `ext-ms-win-*`). Anything else stops the package, naming the file and who imports it. The list is written, never "it is
 in System32": on a build machine Visual Studio's files are there too. `libomp140*` and debug runtimes are never on it. A library opened by name at run time is in no import table: those stay the named cases of `common/dlopened.rs`, and point 4 looks for them.
+Three such names are written inside DLLs we install, in no import table and not shipped: `nvrtc64_130_0.dll` (in `cublasLt64_13.dll`), `rocsparse.dll` (in `rocsolver.dll`) and `dxil.dll` (in `amd_comgr.dll`). Whether anything we run opens them is not known: to check in CL4.
 
 **4. The proof**
 
@@ -10849,17 +10851,30 @@ in System32": on a build machine Visual Studio's files are there too. `libomp140
   step must show it has; if it fails, the module check alone still finds a file taken from System32.
 - **By hand, once per release**: [Windows Sandbox](https://learn.microsoft.com/en-us/windows/security/application-security/application-isolation/windows-sandbox/) (Windows Pro has it), "as clean as a brand-new installation": both MSIs, then a small model on the CPU. Turning the feature on is the user's to allow.
 
+**5. An older library in a newer package** (design note, from the review of CL1 to CL3; not built, not reproduced). Windows Installer keeps the file with the higher version ("[Highest Version Wins](https://learn.microsoft.com/en-us/windows/win32/msi/file-versioning-rules)") and
+settles which files to copy before the old release is removed (`afterInstallValidate`, both MSIs). A package whose DLL has a lower version than the installed one so skips it, the removal then deletes the installed one, and nothing starts. It takes a release built with an older toolset, or a dist whose DLL went
+down in version. It concerns every library that carries a version: the C++ runtime, ROCm's (`amdhip64_7`, `rocblas`, `rocsolver`...), CUDA's, OpenSSL's, the Vulkan loader.
+
+| Option | Cost | Verdict |
+| --- | --- | --- |
+| (a) The property `REINSTALLMODE` = `amus` in each MSI: every file is copied, whatever its version. Without `REINSTALL` it sets the overwrite mode "for a normal installation" ([Microsoft](https://learn.microsoft.com/en-us/windows/win32/msi/reinstallmode)) | One line per MSI. The usual harm, an older file put over a shared one, does not arise: our DLLs lie in our own folders. The configuration files are `NeverOverwrite`, which a test must show still holds | **Recommended**: it removes the cause for every library |
+| (b) `xtask package` refuses a DLL older than a recorded minimum | A committed list of every shipped DLL's version, kept at each release; it blocks a release when upstream lowers a version, and does not see packages made elsewhere | The fallback, if the test of (a) fails |
+| (c) The MSI refuses to install over a newer file | A version search per library, and the user is left with no way but to uninstall first | Rejected |
+| (d) The old release removed last (`afterInstallExecute`) | The newer file stays, so libraries of two releases run together, untested; component ids must never change; the stop and start of the instances to prove again | Rejected |
+
+Its proof, in CI: a package whose DLL has a lower version, installed over one with a higher, leaves the DLL there, and an edited `server@default.ini` unchanged. Strata's MSI takes the same line. To be done before a release that replaces one holding these libraries.
+
 **Slices**, each test first
 
 | Slice | Files | Tests | Outcome |
 | --- | --- | --- | --- |
-| **CL1 the guard** | `windows/package.rs`, a pure list and check in `common/` | an unknown import is refused with its importer; `libomp140` and `msvcp140` refused unless staged; every Windows library of today's package passes | today's build **is refused**, which shows the defect; committed with CL2 and CL3 |
-| **CL2 LLVM's OpenMP** | `installer/llvm-openmp.psd1`, `scripts/00-install-prerequisites.ps1`, `windows/{dists,configure,build_llama,package}.rs` | the pin's form; the cmake argument; a missing file stops the build by name; a changed path wipes the cmake cache | `ggml-*.dll` import `libomp.dll`, staged with its licence |
-| **CL3 the C++ runtime** | `windows/package.rs`, `common/licenses.rs`, both `.wxs` (the dialogs' text), `README.md` | the redist folder found; `debug_nonredist` refused; the licence is there | both MSIs hold what they import; nobody is asked for the Redistributable |
+| **CL1 the guard** | `windows/package.rs`, a pure list and check in `common/` | an unknown import is refused with its importer; `libomp140` and `msvcp140` refused unless staged; every Windows library of today's package passes | built: a package with an import nobody provides is refused; committed with CL2 and CL3 |
+| **CL2 LLVM's OpenMP** | `installer/llvm-openmp.psd1`, `scripts/00-install-prerequisites.ps1`, `windows/{dists,configure,build_llama,package}.rs` | the pin's form; the cmake argument; a missing file stops the build by name; a changed path wipes the cmake cache | built: `ggml-*.dll` import `libomp.dll`, staged with its licence |
+| **CL3 the C++ runtime** | `windows/package.rs`, `common/licenses.rs`, both `.wxs` (the dialogs' text), `README.md` | the redist folder found; `debug_nonredist` refused; the licence is there | built: both MSIs hold what they import; nobody is asked for the Redistributable |
 | **CL4 CI** | the workflow, `ci_windows.rs`, a script in `installer/ci/` | the workflow's text | the step of point 4 is green |
 | **CL5 the speed** | none; bench.db on the user's yes | none | the CPU prefill of `flash-next-cpu-prefill-windows-20261021` repeated with old and new runtime, the rest equal. Slower beyond the runs' own spread: back to the coordinator before a release |
 
-CL1, CL2 and CL3 all touch `windows/package.rs`: one after the other. They come **before S10f6 and S10f8**, which use the same pin, C++ runtime and guard. CL4 needs a CI run, CL5 the GPUs: each with the user's go-ahead.
+CL1 to CL3 come **before S10f6 and S10f8**, which use the same pin, C++ runtime and guard. CL4 needs a CI run, CL5 the GPUs: each with the user's go-ahead.
 
 ## One copy of the GPU runtimes for every engine (`PLAN.md` step 43, user 2026-12-22: smaller packages): designed 2026-12-23, GS1 to GS5 built (Linux, ROCm); the `llama.cpp-<sdk>` packages retired by step 50, built and installed the same day (last section)
 

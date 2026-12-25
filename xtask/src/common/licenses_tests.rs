@@ -609,12 +609,137 @@ fn a_library_with_no_known_licence_stops_the_package() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+// ── Strata's MSI (S10f6) ──
+
+/// `every_vendored_text_named_by_the_table_is_in_the_repo` wants the text.
+#[test]
+fn s10f6_the_microsoft_cpp_runtime_has_a_text_of_its_own() {
+    for file in [
+        "msvcp140.dll",
+        "msvcp140_1.dll",
+        "msvcp140_atomic_wait.dll",
+        "vcruntime140.dll",
+        "vcruntime140_1.dll",
+        "concrt140.dll",
+        "vcomp140.dll",
+    ] {
+        assert_eq!(
+            origin(file),
+            Some(Origin::Vendored("msvc-runtime")),
+            "{file}"
+        );
+    }
+}
+
+/// Visual Studio's build of LLVM's OpenMP: only its `debug_nonredist` folder
+/// has it, so LLVM's text, which its name reaches, must not let it through.
+#[test]
+fn s10f6_visual_studio_s_openmp_library_has_no_licence_to_ship_under() {
+    assert_eq!(origin("libomp140.x86_64.dll"), None);
+    assert_eq!(origin("libomp.dll"), Some(Origin::Vendored("llvm")));
+}
+
+/// A Strata clone, a llama.cpp clone and the folder the texts go to.
+struct StrataTree(PathBuf);
+
+impl Drop for StrataTree {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+impl StrataTree {
+    fn new(name: &str) -> Self {
+        let tree = Self(
+            std::env::temp_dir().join(format!("xtask-strata-lic-{name}-{}", std::process::id())),
+        );
+        let _ = std::fs::remove_dir_all(&tree.0);
+        for (file, text) in [
+            ("llama/LICENSE", "llama.cpp's MIT"),
+            ("strata/LICENSE", "Strata's own licence"),
+            (NEMOCHONK_NOTICE, "NemoChonk's notice"),
+        ] {
+            let path = tree.0.join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        }
+        tree
+    }
+
+    fn stage(&self, libraries: &[&str], nemochonk: bool) -> Result<Vec<Entry>> {
+        let libraries: Vec<String> = libraries.iter().map(|l| l.to_string()).collect();
+        let sources = Sources {
+            llama_cpp: self.0.join("llama"),
+            ..Default::default()
+        };
+        stage_strata(
+            &self.0.join("licenses"),
+            &libraries,
+            &sources,
+            &self.0.join("strata"),
+            nemochonk,
+        )
+    }
+
+    fn text(&self, file: &str) -> String {
+        std::fs::read_to_string(self.0.join("licenses").join(file))
+            .unwrap_or_else(|e| panic!("{file}: {e}"))
+    }
+}
+
+const NEMOCHONK_NOTICE: &str = "strata/tools/packaging/nemochonk/NOTICE-nemochonk.txt";
+
+#[test]
+fn s10f6_strata_s_package_carries_its_licence_and_nemochonk_s_notice() {
+    let tree = StrataTree::new("texts");
+    tree.stage(&["ggml-cpu.dll", "amdhip64_7.dll"], true)
+        .unwrap();
+    // The names Linux's build gives the two.
+    assert_eq!(tree.text("LICENSE-strata.txt"), "Strata's own licence");
+    assert_eq!(tree.text("NOTICE-nemochonk.txt"), "NemoChonk's notice");
+    assert_eq!(tree.text("llama.cpp.txt"), "llama.cpp's MIT");
+    let readme = tree.text("README.txt");
+    for named in [
+        "LICENSE-strata.txt",
+        "NOTICE-nemochonk.txt",
+        "llama.cpp.txt",
+        "rocm-clr.txt: amdhip64_7.dll",
+    ] {
+        assert!(readme.contains(named), "{named}: {readme}");
+    }
+    assert!(!names_agpl(&readme), "the framework's licence: {readme}");
+}
+
+#[test]
+fn s10f6_a_missing_nemochonk_notice_stops_only_the_package_that_holds_it() {
+    let tree = StrataTree::new("notice");
+    std::fs::remove_file(tree.0.join(NEMOCHONK_NOTICE)).unwrap();
+    let err = tree
+        .stage(&[], true)
+        .expect_err("no notice, and shipped")
+        .to_string();
+    assert!(err.contains("NOTICE-nemochonk.txt"), "{err}");
+    tree.stage(&[], false)
+        .expect("a CUDA package has no NemoChonk");
+}
+
+#[test]
+fn s10f6_a_library_with_no_known_licence_stops_strata_s_package() {
+    let tree = StrataTree::new("unknown");
+    let err = tree
+        .stage(&["somethingnew.dll"], true)
+        .expect_err("an unknown library")
+        .to_string();
+    assert!(err.contains("somethingnew.dll"), "{err}");
+}
+
 #[test]
 fn the_rpm_field_names_every_text_a_linux_package_can_carry() {
     for (_, origin) in TABLE {
         let file = match origin {
             Origin::RocmDoc(name) => format!("rocm-{name}.txt"),
-            Origin::Vendored("moltenvk") => continue,
+            // Only a macOS and a Windows package carry these.
+            Origin::Vendored("moltenvk" | "msvc-runtime") => continue,
             Origin::Vendored(name) => format!("{name}.txt"),
             Origin::CudaEula => CUDA_EULA_FILE.to_string(),
             Origin::OpenSsl => continue,

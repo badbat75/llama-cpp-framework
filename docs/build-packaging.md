@@ -1,7 +1,7 @@
 ---
 title: Packaging and install
 type: reference
-updated: 2026-12-23
+updated: 2026-12-25
 ---
 
 # Packaging and install
@@ -14,7 +14,7 @@ the packages down. The `.pkg` files are on [the macOS page](build-macos.md). The
 ## Packaging
 
 **What a machine installs is self-contained: the target needs the GPU drivers and little else.** On
-Windows that also means the VC++ runtime. Each OS stages into `staging/` under the build root
+Windows it needs nothing else: the MSIs carry the Microsoft C++ runtime too. Each OS stages into `staging/` under the build root
 ([the build dir](build-compiling.md#configure-phase)), and the staged tree is the installed tree.
 
 **Windows ships two MSIs, Linux eight packages per format and macOS four, so a machine can leave out
@@ -75,7 +75,9 @@ program prints (`pai`, `pai-manager`, `pai-bff`); it is the only file in `crates
 executable with an `install()` rule, so count them from the staging tree, not the build directory.
 
 **Which runtime libraries is never a list.** It is the closure of what the staged binaries link,
-restricted to what resolves inside a dist. Everything else stays a system library.
+restricted to what resolves inside a dist. Everything else stays a system library, except on Windows:
+there the C++ and OpenMP runtimes ship too, and an import nobody provides
+[stops the package](#the-msis-windows).
 
 **Every package carries its licences.** Each MSI holds its own in `share\licenses\` beside `bin\`. On Linux
 each package holds its own `/usr/share/private-ai/licenses/<package>/`, and on macOS its own
@@ -116,7 +118,7 @@ ACLs and the test plan are in [installer\AGENTS.md](../installer/AGENTS.md).
 
 | | llama.cpp's MSI | The framework's MSI |
 | --- | --- | --- |
-| Holds | llama.cpp's executables and DLLs, the ggml backends, the GPU runtimes and OpenSSL, the read-only defaults, the installed versions in `share\versions\` | `pai.exe`, `pai-manager.exe`, `pai-bff.exe`, `pai-gateway.exe`, the benchmark method, the strings |
+| Holds | llama.cpp's executables and DLLs, the ggml backends, the GPU runtimes, OpenSSL, the C++ and OpenMP runtimes, the read-only defaults, the installed versions in `share\versions\` | `pai.exe`, `pai-manager.exe`, `pai-bff.exe`, `pai-gateway.exe`, the C++ runtime, the benchmark method, the strings |
 | Version | The llama.cpp release | The framework version |
 | Installs to | `%ProgramFiles%\llama.cpp\` (choosable), registered in `HKLM\Software\llama.cpp` | `%ProgramFiles%\private-ai\` (choosable), registered in `HKLM\Software\private-ai` |
 | Machine data | `%ProgramData%\llama.cpp\{config,logs,models,state}` | `%ProgramData%\private-ai\config\` (`bff.ini`: written by a first install, `gateway.ini`: whenever it is missing; [the ports](../crates/README.md#default-tcp-ports)) |
@@ -177,6 +179,8 @@ features and the page: [installer/AGENTS.md](../installer/AGENTS.md).
 | `amd_comgr*.dll` | By name from the ROCm dist: no import table shows it |
 | `rocprofiler-sdk*.dll` (the profiler's attach family) | By name from the ROCm dist, beside the register: the register LoadLibrarys them at attach time (`ROCP_TOOL_ATTACH=1`), no import table shows them |
 | `rocblas\library`, `hipblaslt\library` (`.kpack\blas_lib_*` beside `bin\`) | For the architectures in `GpuTargets` only, plus whatever names no architecture |
+| LLVM's OpenMP runtime, `libomp.dll` | Import closure, from the [pinned copy](build-prerequisites.md#windows-prerequisites) in the dist root |
+| The Microsoft C++ runtime (the framework's `bin\` too) | Import closure, from the `x64` folder of Visual Studio's redist (`VCToolsRedistDir`), never from `debug_nonredist` |
 
 The GPU runtimes add about 1.6 GB on top of the binaries. It refuses a `ggml-hip.dll` without
 `hipblas.dll`, a `ggml-cuda.dll` without `cublas64_*.dll`, or a `ggml-vulkan.dll` without
@@ -277,8 +281,12 @@ the same guard on `Uninstall\llama.cpp`, which 2.4's MSI-written entry passes), 
 reads only `HKLM\Software\private-ai`. Details and the test step:
 [installer\AGENTS.md](../installer/AGENTS.md).
 
-**System libraries stay external:** the VC++ redist x64 (`libomp140.x86_64.dll` included) and the
-GPU drivers. cudart is static. The load-order reasons are in [installer\AGENTS.md](../installer/AGENTS.md).
+**Only Windows' own libraries and the GPU drivers stay external.** `xtask package` refuses either
+product when a staged `.exe` or `.dll` imports a library that is neither staged nor on the written list
+in `xtask/src/common/windows_imports.rs`, naming the library and who imports it. The list does not ask
+System32, where a build machine has Visual Studio's files too. Visual Studio's own OpenMP runtime,
+`libomp140.x86_64.dll`, may not be shipped, so llama.cpp links LLVM's
+([OpenMP](build-compiling.md#windows)). cudart is static. The load-order reasons are in [installer\AGENTS.md](../installer/AGENTS.md).
 
 <details>
 <summary>Why the OpenSSL scan works the way it does</summary>

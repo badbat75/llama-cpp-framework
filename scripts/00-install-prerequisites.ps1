@@ -31,6 +31,10 @@
 # once per user (`wix eula accept wix7`): this script never does that on the
 # user's behalf, it reports it.
 #
+# LLVM's OpenMP runtime, which llama.cpp links and its MSI carries, is PINNED in
+# installer\llvm-openmp.psd1 and goes to <DistRoot>\LLVM-OpenMP\<Version>\windows:
+# three files out of LLVM's release archive (about 900 MB, downloaded once).
+#
 # When build\windows\config-build.psd1 + llama.cpp clone exist, also fetches the
 # source and flags a rebuild when a newer release tag (vX.Y.Z) is available. (No `git
 # pull`: xtask build pins the clone to a tag on a detached HEAD, so a pull
@@ -38,7 +42,8 @@
 #
 # -Minimal installs the toolchain without the GPU SDKs: nothing is looked up at
 # AMD, NVIDIA or LunarG, for the CI-only build of `xtask configure --minimal`
-# (docs\build-compiling.md, "The minimal build"). It also leaves PowerShell 7
+# (docs\build-compiling.md, "The minimal build"); LLVM's OpenMP runtime stays,
+# that build links it too. It also leaves PowerShell 7
 # alone: the script runs in pwsh.exe, and upgrading it under the running shell
 # kills the run. WiX, sccache and Rust are handled as without it; an OpenSSL
 # already installed is left as it is (missing, it is installed as without it).
@@ -503,6 +508,63 @@ function Install-Wix {
     return $null
 }
 
+# ── LLVM's OpenMP runtime ───────────────────────────────────────────
+# What llama.cpp's CPU half links and the MSI carries: libomp.dll, its import
+# library and its header, PINNED in installer\llvm-openmp.psd1, which says why.
+# -Minimal has it too: that build has a CPU half.
+$openmpPin = Import-PowerShellDataFile (Join-Path $repoRoot 'installer\llvm-openmp.psd1')
+
+# Lays the pinned files in the dist layout, unless they are there and the two that
+# are linked are the pin's by their hashes: until the folder is locked, other
+# accounts can write it. Returns $null on success, else the reason (the report
+# prints it). LLVM publishes them only inside the archive of the whole release: it is downloaded for them, checked
+# against the pin before it is opened, and deleted. In TEMP, which only this
+# account writes, unlike the dist root.
+function Install-LlvmOpenmp {
+    # Same PS 5.1 redirected-stderr rationale as Get-WingetVersion.
+    $ErrorActionPreference = 'Continue'
+    $dir = Join-Path $distRoot "LLVM-OpenMP\$($openmpPin.Version)\windows"
+    $files = 'libomp.dll', 'libomp.lib', 'omp.h'
+    $hashes = @{ 'libomp.dll' = $openmpPin.DllSha256; 'libomp.lib' = $openmpPin.LibSha256 }
+    $isPinned = {
+        param([string]$Path, [string]$File)
+        (Test-Path $Path) -and (-not $hashes.ContainsKey($File) -or
+            (Get-FileHash $Path -Algorithm SHA256).Hash -eq $hashes[$File])
+    }
+    if (-not @($files | Where-Object { -not (& $isPinned (Join-Path $dir $_) $_) }).Count) { return $null }
+    $work = Join-Path $env:TEMP "llvm-openmp-$($openmpPin.Version)-install"
+    if (Test-Path $work) { Remove-Item $work -Recurse -Force }
+    New-Item -ItemType Directory -Force -Path $work | Out-Null
+    try {
+        Write-Host "  downloading LLVM $($openmpPin.Version) for its OpenMP runtime (about 900 MB, once)" -ForegroundColor Cyan
+        $archive = Join-Path $work 'llvm.tar.xz'
+        curl.exe --fail -L --retry 3 --retry-delay 5 -o $archive $openmpPin.Url
+        if ($LASTEXITCODE -ne 0) { return "download failed (curl exit $LASTEXITCODE)" }
+        $hash = (Get-FileHash $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($hash -ne $openmpPin.Sha256) { return "sha256 mismatch on $($openmpPin.Url) (got $hash)" }
+        Write-Host "  taking $($files -join ', ') out of it" -ForegroundColor Cyan
+        # Windows' own tar: another one on PATH (Git's) reads C: as a host name.
+        # -q stops at the first match of each pattern.
+        & "$env:SystemRoot\System32\tar.exe" -xqf $archive -C $work '*/bin/libomp.dll' '*/lib/libomp.lib' '*/include/omp.h'
+        if ($LASTEXITCODE -ne 0) { return "extraction failed (tar exit $LASTEXITCODE)" }
+        try {
+            New-Item -ItemType Directory -Force -Path $dir -ErrorAction Stop | Out-Null
+            foreach ($file in $files) {
+                $from = Get-ChildItem $work -Recurse -Filter $file | Select-Object -First 1
+                if (-not $from) { return "no $file in the archive" }
+                if (-not (& $isPinned $from.FullName $file)) { return "the archive's $file is not the one installer\llvm-openmp.psd1 pins" }
+                # Under another name first: a copy that dies halfway is not taken for the file.
+                $to = Join-Path $dir $file
+                Copy-Item $from.FullName "$to.new" -Force -ErrorAction Stop
+                Move-Item "$to.new" $to -Force -ErrorAction Stop
+            }
+        } catch { return "cannot write ${dir}: $($_.Exception.Message)" }
+        return $null
+    } finally {
+        Remove-Item $work -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+
 # ── Rust (rustup) ───────────────────────────────────────────────────
 # Every phase after this script is a cargo command (cargo run -p xtask), so
 # Rust is installed when missing: winget's Rustlang.Rustup runs rustup-init -y
@@ -609,8 +671,8 @@ function Protect-DistDir([string]$Dir) {
 # like a version, the ones Find-Dist can ever return: anything else under a
 # root other accounts may write is not ours to touch.
 function Get-LayoutDistDirs {
-    foreach ($name in 'Rocm', 'Cuda', 'Vulkan') {
-        $distHome = Get-DistHome $name $sources $distRoot
+    $homes = @('Rocm', 'Cuda', 'Vulkan' | ForEach-Object { Get-DistHome $_ $sources $distRoot })
+    foreach ($distHome in $homes + (Join-Path $distRoot 'LLVM-OpenMP')) {
         if (-not (Test-Path $distHome)) { continue }
         foreach ($v in (Get-ChildItem $distHome -Directory -ErrorAction SilentlyContinue)) {
             if ($v.Name -notmatch '^\d+(\.\d+){1,3}$') { continue }
@@ -619,6 +681,8 @@ function Get-LayoutDistDirs {
         }
     }
 }
+# Before the list of what to lock, so a folder it makes now is on it.
+$openmpIssue = Install-LlvmOpenmp
 $distUnlocked = @(Get-LayoutDistDirs | Where-Object { @(Get-DistBroadWriters $_).Count })
 foreach ($d in $distUnlocked) {
     Write-Host "  [..] $d is writable by $((Get-DistBroadWriters $d) -join ', '): will be locked" -ForegroundColor Yellow
@@ -1287,6 +1351,12 @@ if (-not $wixAfter) {
 }
 if ($wixIssue) {
     Write-ReportRow "    " Yellow "" $wixIssue
+}
+
+if ($openmpIssue) {
+    Write-ReportRow "[!!]" Red "LLVM OpenMP" "$($openmpPin.Version) not installed: $openmpIssue"
+} else {
+    Write-ReportRow "[OK]" DarkGray "LLVM OpenMP" $openmpPin.Version
 }
 
 $cargoExe = Get-CargoExe

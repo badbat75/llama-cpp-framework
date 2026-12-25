@@ -1,7 +1,7 @@
 ---
 title: Build pipeline
 type: reference
-updated: 2026-12-20
+updated: 2026-12-25
 ---
 
 # Build pipeline
@@ -42,7 +42,7 @@ CI, with a minimal engine and no GPU backend.
 
 | Step | What it does | What it writes |
 | --- | --- | --- |
-| Bootstrap script | Installs Rust and the system packages. On Windows, also the GPU dists, sccache and WiX. | System packages; Windows dists under the dist root |
+| Bootstrap script | Installs Rust and the system packages. On Windows, also the GPU dists, LLVM's OpenMP runtime, sccache and WiX. | System packages; Windows dists under the dist root |
 | `xtask prereq` | Linux, macOS: installs sccache and the newest GPU dists. On Windows it refuses: the script does this. | Dists under the dist root |
 | `xtask configure` | Detects paths and tools, derives the GPU targets, records the dist root and the build dir. | `build/<os>/config-build.*`; on Windows also `.cargo/config.toml` |
 | `xtask build` | Checks out the newest llama.cpp release (`--revision <ref>` builds a ref you name instead, [Compiling](build-compiling.md#release-tag-and-patches)), applies the patches, builds llama.cpp, then the web UI in `fe/` with npm, then `pai`, `pai-manager` and `pai-bff`. With `strata --backend hip\|cuda` (Linux) it builds Strata alone: the newest Strata release, its own llama.cpp clone at the commit Strata pins, the engine and the Terminal. | `<root>/llama.cpp-cmake/`, `<root>/cargo-target/`, `fe/dist/`; for Strata `<root>/strata/` |
@@ -65,6 +65,7 @@ CI, with a minimal engine and no GPU backend.
 | --- | --- |
 | The ROCm dist or the dist root | `configure`, `build` (a full rebuild, since the compiler path moves), `package` |
 | The CUDA Toolkit, NCCL or the Vulkan SDK | `build`, `package`: the build finds the newest on every run |
+| The pin of LLVM's OpenMP runtime (Windows) | The bootstrap script, then `build llama.cpp` (a full rebuild, [OpenMP](build-compiling.md#windows)), `package llama.cpp` |
 | A newer llama.cpp release | `build`, `package` |
 | The framework only (`crates/`, `fe/`), on Linux and Windows | `build pai`, `package pai` (the aliases `framework` and `llama` still work) |
 | llama.cpp's patches or CMake options only, on Linux and Windows | `build llama.cpp`, `package llama.cpp` |
@@ -120,7 +121,7 @@ root.
 | Config file | `config-build.psd1` | `config-build.toml` | `config-build.toml` |
 | `.cargo/config.toml` | Generated | Not written | Not written |
 | Default dist root | `E:\` | `/mnt/data` | `~/dists` |
-| Dists | `TheRock`, `CUDA`, `VulkanSDK` | The same, with `NCCL` | `VulkanSDK` |
+| Dists | `TheRock`, `CUDA`, `VulkanSDK`, `LLVM-OpenMP` (pinned) | `TheRock`, `CUDA`, `VulkanSDK`, `NCCL` | `VulkanSDK` |
 | Machine environment | `HIP_PATH` and PATH of the active ROCm dist | None | None |
 | sccache binary | `%LOCALAPPDATA%\Programs\sccache\sccache.exe` | `~/.local/bin/sccache` | `~/.local/bin/sccache` |
 | Packages | Two MSIs | Eight `.deb`, eight `.rpm` (Strata's two per backend beside them) | Four `.pkg` (the minimal build's three run in CI) |

@@ -1,6 +1,7 @@
 //! Paths, processes and version comparison shared by every phase.
 
 use anyhow::{bail, Context, Result};
+use sha2::{Digest, Sha256};
 use std::cmp::Ordering;
 use std::ffi::OsStr;
 #[cfg(not(windows))]
@@ -383,6 +384,19 @@ pub fn remove_all(p: &Path) -> Result<()> {
         }
         Ok(_) => std::fs::remove_file(p).with_context(|| format!("removing {}", p.display())),
     }
+}
+
+/// Is `want` the SHA-256 of the file? No, for a file that cannot be read.
+pub fn sha256_matches(p: &Path, want: &str) -> bool {
+    let Ok(mut f) = std::fs::File::open(p) else {
+        return false;
+    };
+    let mut h = Sha256::new();
+    if std::io::copy(&mut f, &mut h).is_err() {
+        return false;
+    }
+    let got: String = h.finalize().iter().map(|b| format!("{b:02x}")).collect();
+    got.eq_ignore_ascii_case(want)
 }
 
 /// The first `gfx<alnum>+` in a file name.

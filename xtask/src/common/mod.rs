@@ -14,6 +14,9 @@ pub mod dists;
 pub mod dlopened;
 pub mod licenses;
 pub mod llama;
+#[cfg(any(windows, test))]
+#[cfg_attr(not(windows), allow(dead_code))]
+pub mod llvm_openmp;
 #[cfg(unix)]
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub mod macos_pkg;
@@ -39,8 +42,14 @@ pub mod strings_share;
 pub mod test_phase;
 pub mod ui;
 pub mod util;
+#[cfg(any(windows, test))]
+#[cfg_attr(not(windows), allow(dead_code))]
+pub mod vc_runtime;
 pub mod version;
 pub mod versions_share;
+#[cfg(any(windows, test))]
+#[cfg_attr(not(windows), allow(dead_code))]
+pub mod windows_imports;
 
 /// The web UI's address a first install writes into `bff.ini`: `pai-core`'s
 /// one constant, so the packages, the manager, the bff and `pai` read the same

@@ -725,7 +725,7 @@
         <Control Id="Title" Type="Text" X="135" Y="15" Width="225" Height="30" Transparent="yes" NoPrefix="yes"
                  Text="{\WixUI_Font_Bigger}Private AI Framework v$(var.Version)" />
         <Control Id="Description" Type="Text" X="135" Y="45" Width="225" Height="185" Transparent="yes" NoPrefix="yes"
-                 Text="This installs Private AI Framework: the manager service and, as you choose, the pai command line, the web UI and the gateway.&#13;&#10;&#13;&#10;Needed, not included:&#13;&#10;- llama.cpp v$(var.LlamaCppMin) or newer, from its own installer: install it first&#13;&#10;- Visual C++ Redistributable x64: always required&#13;&#10;- the GPU drivers llama.cpp's installer names" />
+                 Text="This installs Private AI Framework: the manager service and, as you choose, the pai command line, the web UI and the gateway.&#13;&#10;&#13;&#10;Needed, not included:&#13;&#10;- llama.cpp v$(var.LlamaCppMin) or newer, from its own installer: install it first&#13;&#10;- the GPU drivers llama.cpp's installer names" />
       </Dialog>
 
       <!--

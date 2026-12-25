@@ -130,20 +130,24 @@ pub struct StrataSection {
     pub cmake_extra: String,
 }
 
-/// The configure keys the build of one backend needs (02-build.sh dies on an empty one): the hip
-/// build needs `gpu_targets`, the cuda build `cuda_variant` and `cuda_archs`. The error names the key.
-pub fn check_section(section: &StrataSection, backend: Backend) -> anyhow::Result<()> {
-    let keys: &[(&str, &str)] = match backend {
+/// The first configure key the build of one backend needs and `section` leaves empty (02-build.sh
+/// dies on one): the hip build needs `gpu_targets`, the cuda build `cuda_variant` and `cuda_archs`.
+pub fn missing_key(section: &StrataSection, backend: Backend) -> Option<&'static str> {
+    let keys: &[(&'static str, &str)] = match backend {
         Backend::Hip => &[("gpu_targets", &section.gpu_targets)],
         Backend::Cuda => &[
             ("cuda_variant", &section.cuda_variant),
             ("cuda_archs", &section.cuda_archs),
         ],
     };
-    for (key, value) in keys {
-        if value.is_empty() {
-            bail!("the [strata] part sets no {key}: a {backend:?} build needs it");
-        }
+    keys.iter().find(|(_, v)| v.is_empty()).map(|(key, _)| *key)
+}
+
+/// Refuses a section with a [`missing_key`], by the key's name in config-build.toml.
+#[cfg(any(target_os = "linux", test))]
+pub fn check_section(section: &StrataSection, backend: Backend) -> anyhow::Result<()> {
+    if let Some(key) = missing_key(section, backend) {
+        bail!("the [strata] part sets no {key}: a {backend:?} build needs it");
     }
     Ok(())
 }

@@ -472,7 +472,7 @@
         <Control Id="Title" Type="Text" X="135" Y="15" Width="225" Height="30" Transparent="yes" NoPrefix="yes"
                  Text="{\WixUI_Font_Bigger}llama.cpp v$(var.Version)" />
         <Control Id="Description" Type="Text" X="135" Y="45" Width="225" Height="185" Transparent="yes" NoPrefix="yes"
-                 Text="This installs llama.cpp v$(var.Version). The AMD ROCm, NVIDIA CUDA, Vulkan loader and OpenSSL runtime libraries are bundled; you choose the GPU backends.&#13;&#10;&#13;&#10;Not bundled, needed at runtime:&#13;&#10;- Visual C++ Redistributable x64: always required&#13;&#10;- AMD GPU: the Adrenalin driver&#13;&#10;- NVIDIA GPU: the NVIDIA driver&#13;&#10;- Vulkan: the driver of the GPU, any vendor&#13;&#10;&#13;&#10;A backend whose driver is missing is skipped when llama-server starts." />
+                 Text="This installs llama.cpp v$(var.Version). The AMD ROCm, NVIDIA CUDA, Vulkan loader and OpenSSL runtime libraries are bundled; you choose the GPU backends.&#13;&#10;&#13;&#10;Not bundled, needed at runtime:&#13;&#10;- AMD GPU: the Adrenalin driver&#13;&#10;- NVIDIA GPU: the NVIDIA driver&#13;&#10;- Vulkan: the driver of the GPU, any vendor&#13;&#10;&#13;&#10;A backend whose driver is missing is skipped when llama-server starts." />
       </Dialog>
 
       <!--

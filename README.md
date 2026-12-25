@@ -62,6 +62,8 @@ GPU SDKs, installed/updated to their newest stable release by `scripts\00-instal
 - [CUDA Toolkit](https://developer.nvidia.com/cuda-toolkit) in `CUDA` (assembled from NVIDIA's redist archives; no driver touched)
 - [Vulkan SDK](https://vulkan.lunarg.com/) in `VulkanSDK`
 
+LLVM's OpenMP runtime, which llama.cpp links and its MSI carries, goes to `LLVM-OpenMP` on the same layout, at the version pinned in `installer\llvm-openmp.psd1` (a download of about 900 MB, once).
+
 `DistRoot` defaults to `E:\` (`installer\dist-sources.psd1`). Pass `-DistRoot <path>` to `scripts\00-install-prerequisites.ps1` and `--dist-root <path>` to `xtask configure`, or set `PRIVATE_AI_DIST_ROOT`, to keep them elsewhere; `xtask configure` records the root, so the later steps need nothing. The build takes its GPU SDKs from this layout only.
 
 ## Quick start
@@ -187,7 +189,7 @@ All build artifacts live under the **build root**, in a per-OS directory: the re
 │       ├── llama.cpp-cmake/    ← cmake binary dir (out-of-source build)
 │       └── staging/            ← the trees the MSIs install, llama/ and framework/ (xtask package, removed unless --keep-staging), and each one's WiX intermediates (transient)
 ├── dist/                    ← the finished installers (.msi)
-├── installer/               ← the two MSI sources (.wxs + custom-action scripts), the WiX pin, dist-sources.psd1 (where external dists come from)
+├── installer/               ← the two MSI sources (.wxs + custom-action scripts), the WiX and LLVM OpenMP pins, dist-sources.psd1 (where external dists come from)
 ├── crates/                  ← the Rust crates: core/ (pai-core, shared), app/ (pai-app, the shared logic behind the command line), manager/ (pai-manager, the runtime service binary), cli/ (pai-cli: pai, the command line), bff/ (pai-bff, the web UI's service)
 ├── fe/                      ← the web UI pai-bff embeds (React + Vite, TypeScript), built by xtask build
 ├── patches/                 ← checked-in build workarounds (HIP clang runtime wrapper, per clang major)
@@ -241,7 +243,7 @@ Runtime configs are created and edited with `pai` (`pai server`, `pai model-prof
 llama.cpp's MSI:
 
 - Installs llama.cpp to `C:\Program Files\llama.cpp\` by default, the directory choosable, and registers it in `HKLM\Software\llama.cpp`, where the framework finds `llama-server.exe`.
-- Is self-contained for the GPU backends: the ROCm and CUDA runtime libraries the backends load (with rocBLAS's and hipBLASLt's kernels for the targeted GPU architectures) are copied out of the dists the build linked against, into `bin\` and `.kpack\`. The Vulkan loader is bundled too. The target machine needs the GPU drivers and the Visual C++ Redistributable; nothing is downloaded at install time.
+- Is self-contained for the GPU backends: the ROCm and CUDA runtime libraries the backends load (with rocBLAS's and hipBLASLt's kernels for the targeted GPU architectures) are copied out of the dists the build linked against, into `bin\` and `.kpack\`. The Vulkan loader, the Visual C++ runtime and LLVM's OpenMP runtime are bundled too. The target machine needs the GPU drivers; nothing is downloaded at install time.
 - Creates `%ProgramData%\llama.cpp\` with `config\` (the instances' server and model profile files and the instance records, which users reach only through the manager), `logs\` (each instance's `llama-server@<id>.log`), `models\` and `state\` (the folders an instance uses when its server file sets no models folder or snapshot folder: one in a user's profile is not readable by the instances; `pai` leaves both unset at a save and scans and downloads into `models\`, which only an elevated user can write), and copies its defaults into `config\` only when missing (`server@default.ini` with the port and host, an empty `models.ini`, and the instance record `instances.ini` with the instance profile pool `instance-profiles.ini`, the pair copied only when `instances.ini` is missing).
 - Removes release 2.4's `llama.cpp-framework` first, whose folder and registry key it takes over.
 - Stops the running instances before a repair or upgrade replaces its files and starts them again afterwards.

@@ -9,11 +9,14 @@
 use super::build_llama::load_build_env;
 use crate::common::dlopened;
 use crate::common::licenses;
+use crate::common::llvm_openmp;
 use crate::common::msi;
 use crate::common::ui;
 use crate::common::util::{self, cmd, gfx_arch, run as run_cmd};
+use crate::common::vc_runtime;
 use crate::common::version;
 use crate::common::versions_share;
+use crate::common::windows_imports::{self, is_pe};
 use crate::Product;
 use anyhow::{bail, Context, Result};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -122,12 +125,6 @@ fn files_in(dir: &Path) -> Vec<PathBuf> {
         .unwrap_or_default()
 }
 
-fn is_pe(p: &Path) -> bool {
-    p.extension()
-        .map(|e| e.eq_ignore_ascii_case("exe") || e.eq_ignore_ascii_case("dll"))
-        .unwrap_or(false)
-}
-
 /// Is there a file in `dir` named `<prefix>*<suffix>` (case ignored, as
 /// Windows does)?
 fn any_like(dir: &Path, prefix: &str, suffix: &str) -> bool {
@@ -228,9 +225,14 @@ fn pe_image_size(path: &Path) -> Result<u32> {
     read_u32(pe + 24 + 56)
 }
 
-/// The DLL names a PE32+ image imports, normal and delay-load, read from its
-/// import directories. Headers only: ggml-hip.dll is huge.
+/// The DLL names a PE32+ image imports, normal and delay-load. A table that
+/// cannot be read is an error naming the file, never "imports nothing".
 fn pe_imports(path: &Path) -> Result<Vec<String>> {
+    read_pe_imports(path).with_context(|| format!("reading what {} imports", path.display()))
+}
+
+/// Read from the import directories. Headers only: ggml-hip.dll is huge.
+fn read_pe_imports(path: &Path) -> Result<Vec<String>> {
     let mut f = std::fs::File::open(path)?;
     let mut rd = |off: u64, n: usize| -> Result<Vec<u8>> {
         f.seek(SeekFrom::Start(off))?;
@@ -247,8 +249,8 @@ fn pe_imports(path: &Path) -> Result<Vec<String>> {
     let opt_size = u16_at(&coff, 20) as u64;
     let opt = pe + 24;
     let opt_hdr = rd(opt, opt_size as usize)?;
-    if u16_at(&opt_hdr, 0) != 0x20B {
-        return Ok(Vec::new()); // PE32+ only
+    if !opt_hdr.starts_with(&0x20Bu16.to_le_bytes()) {
+        bail!("not a 64-bit image (PE32+)");
     }
     // (VirtualSize, VirtualAddress, SizeOfRawData, PointerToRawData)
     let mut sections = Vec::new();
@@ -266,6 +268,7 @@ fn pe_imports(path: &Path) -> Result<Vec<String>> {
             .iter()
             .find(|(vsize, vaddr, raw, _)| rva >= *vaddr && rva < vaddr + (*vsize).max(*raw))
             .map(|(_, vaddr, _, ptr)| rva - vaddr + ptr)
+            .context("its import table points outside the file's sections")
     };
 
     let mut names = Vec::new();
@@ -281,19 +284,14 @@ fn pe_imports(path: &Path) -> Result<Vec<String>> {
         if rva == 0 {
             continue;
         }
-        let Some(table) = to_offset(rva) else {
-            continue;
-        };
+        let table = to_offset(rva)?;
         for i in 0.. {
             let name_rva = u32_at(&rd(table + size * i + name_at, 4)?, 0) as u64;
             if name_rva == 0 {
                 break;
             }
-            let Some(off) = to_offset(name_rva) else {
-                break;
-            };
             let mut name = Vec::new();
-            let mut at = off;
+            let mut at = to_offset(name_rva)?;
             loop {
                 let b = rd(at, 1)?[0];
                 if b == 0 {
@@ -527,8 +525,9 @@ pub fn run(product: Option<Product>, keep_staging: bool, wix_arg: Option<PathBuf
             // ── Bundle the GPU runtimes ─────────────────────────────────────────
             // The import closure of the staged binaries, restricted to what
             // resolves inside a dist (ROCm, CUDA, Vulkan SDK with the loader the
-            // prerequisites put in its Runtime\): everything else is a system library
-            // and stays one (Windows' DLLs, the VC++ runtime). Flat in bin\, next to llama-server.exe, which
+            // prerequisites put in its Runtime\): the C++ and OpenMP runtimes come after
+            // both products are staged, and what is left is Windows' own, checked there.
+            // Flat in bin\, next to llama-server.exe, which
             // precedes System32 in the search order, so the bundled amdhip64_*.dll
             // also wins over the driver's copy and the dist's rocBLAS never runs
             // against the DRIVER's HIP runtime (the mix that aborts BF16/F16 models on
@@ -793,6 +792,32 @@ pub fn run(product: Option<Product>, keep_staging: bool, wix_arg: Option<PathBuf
             ]);
         }
 
+        // ── The C++ and OpenMP runtimes, then the guard ─────────────────
+        // The clean Windows this installs on has neither. Whatever a staged
+        // file still needs after this, and Windows does not have, stops here.
+        let redist = vc_runtime::redist_dir(std::env::var_os("VCToolsRedistDir").as_deref())?;
+        let openmp_pin = llvm_openmp::pinned()?;
+        let openmp = (product == Product::Llama)
+            .then(|| llvm_openmp::find(&dists.root, &openmp_pin))
+            .transpose()?;
+        windows_imports::bundle(
+            &stage_bin,
+            |name| match &openmp {
+                Some(dir) if name.eq_ignore_ascii_case(llvm_openmp::DLL) => {
+                    Some(dir.join(llvm_openmp::DLL))
+                }
+                _ => vc_runtime::find(&redist, name),
+            },
+            pe_imports,
+        )?;
+        // The copy, not the dist's file again: that one may change after `find`.
+        llvm_openmp::check_staged(&stage_bin, &openmp_pin)?;
+        let mut staged = Vec::new();
+        for file in walk(&stage).into_iter().filter(|p| is_pe(p)) {
+            staged.push((file.strip_prefix(&stage)?.to_path_buf(), pe_imports(&file)?));
+        }
+        windows_imports::check(&staged)?;
+
         // The icon (the Apps list entry, the Start Menu shortcut, the MSI's
         // own): generated, not checked in; regenerated here if it went missing.
         let resources = repo.join("resources");
@@ -957,6 +982,10 @@ pub fn run(product: Option<Product>, keep_staging: bool, wix_arg: Option<PathBuf
     }
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "pe_imports_tests.rs"]
+mod pe_imports_tests;
 
 #[cfg(test)]
 mod tests {

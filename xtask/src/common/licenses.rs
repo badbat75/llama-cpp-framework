@@ -109,6 +109,11 @@ const TABLE: &[(&str, Origin)] = &[
     ("nccl", Origin::Vendored("nccl")),
     ("vulkan", Origin::Vendored("vulkan-loader")),
     ("MoltenVK", Origin::Vendored("moltenvk")),
+    // Microsoft's Visual C++ runtime, out of Visual Studio's redist folder.
+    ("msvcp140", Origin::Vendored("msvc-runtime")),
+    ("vcruntime140", Origin::Vendored("msvc-runtime")),
+    ("concrt140", Origin::Vendored("msvc-runtime")),
+    ("vcomp140", Origin::Vendored("msvc-runtime")),
     ("crypto", Origin::OpenSsl),
     ("ssl", Origin::OpenSsl),
 ];
@@ -121,6 +126,11 @@ fn stem(file: &str) -> &str {
 
 pub fn origin(file: &str) -> Option<Origin> {
     let stem = stem(file);
+    // Visual Studio's build of LLVM's OpenMP, only in `debug_nonredist`:
+    // Microsoft does not let it be shipped, whatever LLVM's licence says.
+    if stem.starts_with("omp140") {
+        return None;
+    }
     TABLE
         .iter()
         .find(|(prefix, _)| stem.starts_with(prefix))
@@ -291,6 +301,14 @@ pub fn stage_in(
             copy(&sources.web_ui_text(file), &dir.join(file))?;
         }
     }
+    let entries = stage_bundled(dir, libraries, sources)?;
+    std::fs::write(dir.join("README.txt"), readme(&entries, product, web_ui))?;
+    Ok(entries)
+}
+
+/// The texts every package needs: llama.cpp's, and one for each of `libraries`;
+/// a library without one stops the package.
+fn stage_bundled(dir: &Path, libraries: &[String], sources: &Sources) -> Result<Vec<Entry>> {
     copy(
         &sources.llama_cpp.join("LICENSE"),
         &dir.join("llama.cpp.txt"),
@@ -322,12 +340,51 @@ pub fn stage_in(
         copy(&from, &dir.join(&file))?;
         pairs.push((library.clone(), file));
     }
-    let entries = group(pairs);
-    std::fs::write(dir.join("README.txt"), readme(&entries, product, web_ui))?;
     ui::dim(format!(
         "Licences of {} libraries in share/licenses",
         libraries.len()
     ));
+    Ok(group(pairs))
+}
+
+/// [`stage_in`] for Strata's MSI: Strata's licence from its clone `strata`,
+/// NemoChonk's notice when the package holds that engine, llama.cpp's licence
+/// and a text for every library.
+// Called by the package of Strata's MSI (S10f8); until then by the tests alone.
+#[allow(dead_code)]
+pub fn stage_strata(
+    dir: &Path,
+    libraries: &[String],
+    sources: &Sources,
+    strata: &Path,
+    nemochonk: bool,
+) -> Result<Vec<Entry>> {
+    std::fs::create_dir_all(dir)?;
+    copy(&strata.join("LICENSE"), &dir.join("LICENSE-strata.txt"))?;
+    let mut text = String::from("Strata is under the MIT licence (LICENSE-strata.txt).\n");
+    if nemochonk {
+        let notice = "NOTICE-nemochonk.txt";
+        copy(
+            &strata.join("tools/packaging/nemochonk").join(notice),
+            &dir.join(notice),
+        )?;
+        text.push_str(&format!("Its NemoChonk engine comes with {notice}.\n"));
+    }
+    let entries = stage_bundled(dir, libraries, sources)?;
+    text.push_str(
+        "The llama.cpp code in it is under the MIT licence (llama.cpp.txt).\n\n\
+         The bundled libraries are redistributed under their own licences, which\n\
+         the MIT licences above do not cover:\n\n",
+    );
+    text.push_str(&listing(&entries));
+    text.push_str(&library_notes(&entries));
+    text.push_str(
+        "\nThe Terminal is Strata's Python server with its own CPython and the Python packages\n\
+         it bundles. Each carries its licence text beside it, under the install folder:\n\
+         <backend>\\terminal\\current\\python\\LICENSE.txt, and the licences of each *.dist-info\n\
+         in <backend>\\terminal\\current\\python\\Lib\\site-packages.\n",
+    );
+    std::fs::write(dir.join("README.txt"), text)?;
     Ok(entries)
 }
 
@@ -366,6 +423,13 @@ fn readme(entries: &[Entry], product: Product, web_ui: bool) -> String {
              under lucide.txt, and the React it is built on under react.txt.\n",
         );
     }
+    text.push_str(&library_notes(entries));
+    text
+}
+
+/// What the terms of some bundled libraries want said beside the list.
+fn library_notes(entries: &[Entry]) -> String {
+    let mut text = String::new();
     if entries.iter().any(|e| e.file == CUDA_EULA_FILE) {
         text.push_str(
             "\nThe NVIDIA libraries are distributed with this application under NVIDIA's terms:\n\

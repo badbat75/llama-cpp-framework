@@ -5,10 +5,9 @@
 
 use crate::common::dists::Dists;
 use crate::common::ui;
-use crate::common::util::{self, cmd, output, succeeds};
+use crate::common::util::{self, cmd, output, sha256_matches, succeeds};
 use anyhow::{bail, Result};
 use serde_json::Value;
-use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 
 /// What the phase did, and what is left to fix by hand.
@@ -33,18 +32,6 @@ pub fn fetch(url: &str) -> Option<String> {
 
 pub fn fetch_json(url: &str) -> Option<Value> {
     serde_json::from_str(&fetch(url)?).ok()
-}
-
-pub fn sha256_matches(p: &Path, want: &str) -> bool {
-    let Ok(mut f) = std::fs::File::open(p) else {
-        return false;
-    };
-    let mut h = Sha256::new();
-    if std::io::copy(&mut f, &mut h).is_err() {
-        return false;
-    }
-    let got: String = h.finalize().iter().map(|b| format!("{b:02x}")).collect();
-    got.eq_ignore_ascii_case(want)
 }
 
 /// Resumable download into `dest`, with an optional sha256. A file that is

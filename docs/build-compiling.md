@@ -1,7 +1,7 @@
 ---
 title: Compiling llama.cpp and the framework
 type: reference
-updated: 2026-12-23
+updated: 2026-12-25
 ---
 
 # Compiling llama.cpp and the framework
@@ -29,7 +29,7 @@ missing.** The config is still written, so you can fix the gaps one at a time.
 | nvcc host compiler | n/a | `cuda_host_compiler` | n/a |
 | Jobs and build type | `BuildJobs`, `BuildType` (Release) | `build_jobs`, `build_type` | `build_jobs`, `build_type` |
 | Minimal build | `Minimal` (`1` or `0`) | n/a | `minimal` |
-| Strata part | n/a | `[strata]` table, [below](#strata-engine-build) | n/a |
+| Strata part | `StrataGpuTargets`, `StrataCudaVariant`, `StrataCudaArchs`, `StrataBuildJobs`, `StrataOffloadJobs`, `StrataCmakeExtra` | `[strata]` table, [below](#strata-engine-build) | n/a |
 | Windows only | `OpenSSLDir`, `VsDevShell`, `WixExe` | n/a | n/a |
 
 **The CUDA Toolkit, NCCL and the Vulkan SDK are shown, not recorded.** The build finds the newest of
@@ -197,7 +197,7 @@ with no UI on only a cmake warning.
 | Linker | `CMAKE_LINKER`, `-U` of the three linker flags | The three flags set, `-UCMAKE_LINKER_TYPE` | Nothing |
 | Vulkan | Four `Vulkan_*` paths | The same | The same |
 | CUDA | `CMAKE_CUDA_COMPILER` | The same, with `CUDAToolkit_ROOT`, `CMAKE_BUILD_RPATH`, `CMAKE_CUDA_HOST_COMPILER` | n/a |
-| Other | `OPENSSL_ROOT_DIR` | `GGML_HIP_RCCL`, `NCCL_INCLUDE_DIR`, `NCCL_LIBRARY` | n/a |
+| Other | `OPENSSL_ROOT_DIR`, `OpenMP_libomp_LIBRARY` | `GGML_HIP_RCCL`, `NCCL_INCLUDE_DIR`, `NCCL_LIBRARY` | n/a |
 | Launchers | C, CXX; `-U` CUDA | C, CXX, HIP; `-U` CUDA | C, CXX; `-U` OBJC |
 
 **These are CACHE entries, so deleting a line does nothing on an existing build directory.** The
@@ -210,6 +210,7 @@ entry keeps its cached value. To retire an option, set it explicitly, or wipe
 | --- | --- |
 | Compiler path differs from the cache | The build directory is wiped: full rebuild, on every OS |
 | Build directory or repo moved (Windows) | The build directory is wiped, because cmake refuses a cache that names another location |
+| OpenMP library differs from the cache (Windows): a new pin, a moved dist root, a tree from before the pin | The build directory is wiped: [OpenMP](#windows) |
 | CUDA Toolkit version | Only the CUDA objects recompile |
 | Vulkan SDK version | Only the Vulkan backend recompiles |
 | `GGML_CUDA_FA_QUANTS` | ggml-cuda and ggml-hip recompile in full |
@@ -536,6 +537,15 @@ recorded as `VsDevShell`, and `xtask build` and `xtask package` copy its result 
 `CMakeCache.txt`. CMake would otherwise reuse them without checking them. The search runs again with
 no build directory wipe.
 
+**OpenMP is LLVM's `libomp.dll`, not Visual Studio's.** CMake's own search finds the `libomp.lib` of
+Visual Studio, which imports `libomp140.x86_64.dll`, a file that may not be shipped. `xtask build`
+passes `OpenMP_libomp_LIBRARY` with the `libomp.lib` of the version pinned in
+`installer/llvm-openmp.psd1`, from `<DistRoot>\LLVM-OpenMP\<version>\windows`, and stops when one of
+its files is missing (the [prerequisites script](build-prerequisites.md#windows-prerequisites) puts
+them there). The objects do not depend on which library is linked, so ninja would keep the old links:
+when the cache names another library, the build directory is wiped. A tree built before the pin is
+therefore rebuilt in full once.
+
 **The framework's three programs** build with `CARGO_TARGET_DIR` at `cargo-target` under the build
 root, and the binaries stay in `release\`. `xtask package` stages them from there.
 
@@ -671,6 +681,10 @@ part leaves empty stops and names it.
 | `offload_jobs` | `4` | the device-image jobs of the hip engine (`STRATA_FW_OFFLOAD_JOBS`) |
 | `cmake_extra` | the sccache launchers, when sccache is on PATH | extra CMake arguments, appended to every engine's |
 
+**On Windows** the same keys are flat in `config-build.psd1`, with the prefix `Strata` (`StrataGpuTargets` is
+`gpu_targets`), and a re-run keeps the same hand edits. Three have no Windows key: the ROCm dist is `HipPath`,
+the CUDA dist is found at build time, and there is no `lto`.
+
 **Deviations from the scripts**, kept on purpose: no `nice -n 10`; a failed step prints the log path
 instead of a `tail`; LTO and the offload jobs come from `[strata]`, not from the environment; with CUDA 11 and 12 both
 installed, the 12 dist is used at the point where the script stopped; RCCL's libraries are copied as files, which the
@@ -719,6 +733,8 @@ work: [build-packaging.md](build-packaging.md#the-strata-packages-linux) and [PL
 | `installer/dist-sources.toml` | Dist roots and download sources for xtask, with no versions |
 | `installer/dist-sources.psd1` | The same data for the Windows PowerShell scripts: a source changes in both files |
 | `installer/wix-toolset.psd1` | The WiX pin |
+| `installer/llvm-openmp.psd1`, `xtask/src/common/llvm_openmp.rs` | The pin of LLVM's OpenMP runtime (Windows) and the code that finds and links it |
+| `xtask/src/common/vc_runtime.rs`, `xtask/src/common/windows_imports.rs` | What `xtask package` does for the MSIs: finds the Microsoft C++ runtime, and refuses an import nobody provides |
 | `scripts/00-install-prerequisites.*` | The bootstrap, the one step that is not xtask's |
 | `scripts\dists.ps1`, `scripts\common.ps1` | PowerShell libraries, see [Windows](#windows) |
 | `patches/llama.cpp/` | Out-of-tree patches; their README says what each changes and when to drop it |

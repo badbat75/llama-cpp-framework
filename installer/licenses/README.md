@@ -19,6 +19,7 @@ The licences of libraries a package bundles whose text the dist does not carry. 
 | `vulkan-loader.txt` | Vulkan loader: `vulkan-1.dll` on Windows, `libvulkan.so.1` on Linux | `KhronosGroup/Vulkan-Loader`, `LICENSE.txt` |
 | `moltenvk.txt` | MoltenVK | `KhronosGroup/MoltenVK`, `LICENSE` |
 | `llvm.txt` | LLVM, clang-cpp, OpenMP | `llvm/llvm-project`, `llvm/LICENSE.TXT` |
+| `msvc-runtime.txt` | Microsoft's Visual C++ runtime (`msvcp140`, `vcruntime140`, `concrt140`, `vcomp140`), Windows only | the license terms `vc_redist.x64.exe` of Visual Studio 18 names (`aka.ms/VCRedistLicense`), the text of the `.docx` that page offers, read 2026-12-25; its automatic numbering is written out. They are the terms of who receives the runtime; a paragraph of ours before them says what lets a package carry it: Visual Studio's own license and its list of distributable files (`VC\redist`, `debug_nonredist` excluded: `learn.microsoft.com/en-us/visualstudio/releases/2026/redistribution`) |
 | `bzip2.txt` | bzip2 | `gitlab.com/bzip2/bzip2`, `COPYING` |
 | `libdrm.txt` | libdrm | the notice in `xf86drm.c` of `gitlab.freedesktop.org/mesa/drm`, read through the mirror `grate-driver/libdrm`: the project has no licence file |
 | `elfutils.txt` | elfutils' libelf | `sourceware.org/git/elfutils.git`, `COPYING-LGPLV3` and `COPYING-GPLV2`, joined |

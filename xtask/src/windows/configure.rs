@@ -10,9 +10,12 @@
 //! there, this file staying in build\windows\.
 
 use super::WinConfig;
-use crate::common::dists::Dists;
+use crate::common::dists::{dist_version, Dists};
 use crate::common::report::Rows;
 use crate::common::rocm::{gpu_targets, GPU_TARGETS_FALLBACK};
+use crate::common::strata::{
+    cmake_extra, cuda_variant, default_jobs, keep_hand_edits, StrataSection, HIP_ARCHS,
+};
 use crate::common::ui;
 use crate::common::util::{self, cmd, output, which};
 use anyhow::{bail, Context, Result};
@@ -115,7 +118,8 @@ pub fn run(
     minimal: bool,
     build_dir: Option<PathBuf>,
 ) -> Result<()> {
-    let recorded = WinConfig::load_optional().ok().flatten();
+    let mut recorded = WinConfig::load_optional().ok().flatten();
+    let recorded_strata = recorded.as_mut().and_then(|c| c.strata.take());
     let dists = Dists::resolve(
         dist_root.as_deref(),
         recorded.as_ref().map(|c| c.dist_root.as_str()),
@@ -170,7 +174,8 @@ pub fn run(
     }
     // Shown, not recorded (see the module header), so a missing one is seen
     // here rather than as a backend silently left to CMake's own search.
-    match dists.find_cuda() {
+    let cuda = dists.find_cuda();
+    match &cuda {
         Some(d) => rows.ok("CUDA Toolkit", d.display().to_string()),
         None => rows.opt(
             "CUDA Toolkit",
@@ -203,6 +208,40 @@ pub fn run(
         rows.opt(
             "GpuTargets",
             "no kernel list found in the dist, using the 7.14.0 snapshot",
+        );
+    }
+
+    // Strata, the second engine: its part of the config.
+    let sccache = super::build_llama::find_sccache();
+    // A recorded part keeps its own CMake arguments, whatever sccache's path is.
+    if let (None, Some(sc)) = (&recorded_strata, &sccache) {
+        if cmake_launcher(sc).is_none() {
+            ui::warn(format!(
+                "Strata would build without sccache: the space in {} would split its CMake arguments",
+                sc.display()
+            ));
+            ui::warn(format!(
+                "  put sccache in a path without spaces, then set StrataCmakeExtra in build\\windows\\config-build.psd1 to '{}' (configure keeps the empty value)",
+                cmake_extra(Some(Path::new("<path>/sccache.exe")), None)
+            ));
+        }
+    }
+    let strata = strata_section(
+        recorded_strata,
+        cuda.as_deref(),
+        sccache.as_deref(),
+        super::logical_cores(),
+    );
+    match &hip {
+        Some(_) => rows.ok("Strata HIP", strata.gpu_targets.clone()),
+        None => rows.opt("Strata HIP", "no ROCm dist (optional)"),
+    }
+    if strata.cuda_variant.is_empty() {
+        rows.opt("Strata CUDA", "no CUDA 12 or 13 dist (optional)");
+    } else {
+        rows.ok(
+            "Strata CUDA",
+            format!("{} ({})", strata.cuda_variant, strata.cuda_archs),
         );
     }
 
@@ -318,6 +357,7 @@ pub fn run(
         build_jobs: jobs,
         minimal,
         build_dir,
+        strata: Some(strata),
     }
     .save()?;
     ui::ok("  build\\windows\\config-build.psd1 written.");
@@ -339,6 +379,41 @@ pub fn run(
     }
     Ok(())
 }
+
+/// The path of `sccache` as Strata's CMake arguments can hold it, with forward
+/// slashes; None when it cannot be there: a space would split the arguments.
+fn cmake_launcher(sccache: &Path) -> Option<PathBuf> {
+    let path = sccache.display().to_string().replace('\\', "/");
+    (!path.contains(' ')).then(|| path.into())
+}
+
+/// Strata's part as this machine gives it: the card families of Linux's
+/// package, the variant of the CUDA dist `cuda`, the jobs of `cores`; the hand
+/// edits of the `recorded` part are kept, as on Linux.
+fn strata_section(
+    recorded: Option<StrataSection>,
+    cuda: Option<&Path>,
+    sccache: Option<&Path>,
+    cores: u32,
+) -> StrataSection {
+    let (variant, archs) = cuda
+        .and_then(|d| cuda_variant(&dist_version(d)))
+        .unwrap_or_default();
+    let fresh = StrataSection {
+        gpu_targets: HIP_ARCHS.into(),
+        cuda_variant: variant.into(),
+        cuda_archs: archs.into(),
+        build_jobs: default_jobs(cores),
+        offload_jobs: super::STRATA_OFFLOAD_JOBS,
+        cmake_extra: cmake_extra(sccache.and_then(cmake_launcher).as_deref(), None),
+        ..Default::default()
+    };
+    keep_hand_edits(fresh, recorded)
+}
+
+#[cfg(test)]
+#[path = "configure_tests.rs"]
+mod tests;
 
 /// The same job count for CARGO, as a config file rather than a flag, so a
 /// bare `cargo build` / `cargo test` typed by hand or fired by an IDE obeys
