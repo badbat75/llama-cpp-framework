@@ -7,6 +7,7 @@
 # by handle's own tests on NTFS), a Strata instance through its life with a fake
 # server (S10e, installer/ci/strata_instance.ps1), a second repair of the engine
 # with the instance record standing (the IP8 pair rule), a silent uninstall of both and what is left.
+# Between them, the check of the machine folders (DG4, installer/ci/data_roots.ps1), one phase a step.
 # The MSIs and every msiexec log are uploaded, pass or fail. Pinned as text by
 # xtask/src/ci_windows.rs.
 #
@@ -114,13 +115,13 @@ jobs:
           cargo test -p pai-manager --lib -- remove_by_handle cm3b_10 ns6w1 ns6w2 --skip ns6w1_a_real_service_token_holds_the_five_sids
           if ($LASTEXITCODE -ne 0) { throw "cargo test failed ($LASTEXITCODE)" }
 
-      - name: Strata's paths, render, backend marker, services, folders, launch and upgrade record (S10b, S10c, S10d, S10f10), the firewall's rules (FW1, FW2, FW3), and how the services end (OD1, OD3, OD4, GW10)
+      - name: Strata's paths, render, backend marker, services, folders, launch and upgrade record (S10b, S10c, S10d, S10f10), the firewall's rules (FW1, FW2, FW3), how the services end (OD1, OD3, OD4, GW10), and the machine folders' check (DG3)
         timeout-minutes: 30
         run: |
           $ErrorActionPreference = 'Stop'
           cargo test -p pai-core --lib -- s10b s10c s10d s10f10 gw8d
           if ($LASTEXITCODE -ne 0) { throw "cargo test failed ($LASTEXITCODE)" }
-          cargo test -p pai-manager --lib -- s10b s10c s10d s10f10 fw1 fw2 fw3 od1 od3 od4
+          cargo test -p pai-manager --lib -- s10b s10c s10d s10f10 fw1 fw2 fw3 od1 od3 od4 dg3
           if ($LASTEXITCODE -ne 0) { throw "cargo test failed ($LASTEXITCODE)" }
           cargo test -p pai-gateway --lib --bins -- gw10
           if ($LASTEXITCODE -ne 0) { throw "cargo test failed ($LASTEXITCODE)" }
@@ -145,6 +146,13 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "xtask package failed ($LASTEXITCODE)" }
           Get-ChildItem dist\*.msi | Format-Table Name, Length -AutoSize
 
+      - name: The scripts in the built MSIs are their sources (DG2)
+        timeout-minutes: 30
+        run: |
+          $ErrorActionPreference = 'Stop'
+          cargo test -p xtask -- --ignored dg2_the_built_msis_hold_their_scripts
+          if ($LASTEXITCODE -ne 0) { throw "cargo test failed ($LASTEXITCODE)" }
+
       - name: The framework alone is refused (test plan step 2)
         timeout-minutes: 20
         run: |
@@ -160,6 +168,16 @@ jobs:
           foreach ($dir in "$env:ProgramFiles\private-ai", "$env:ProgramData\private-ai") {
             if (Test-Path $dir) { throw "the refused install left $dir" }
           }
+
+      - name: The engine's first install over another account's folder is refused (DG4)
+        timeout-minutes: 10
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # The engine's MSI alone: without it the framework's stops at its launch condition,
+          # so its own first install is checked after the uninstall.
+          $ll = (Get-ChildItem dist\llama.cpp-v*-x64.msi | Select-Object -First 1).FullName
+          & ./installer/ci/data_roots.ps1 -Phase first -Logs "$PWD\build\windows" -Engine $ll
+          if ($LASTEXITCODE -ne 0) { throw "the machine folders expectations failed ($LASTEXITCODE)" }
 
       - name: xtask install
         timeout-minutes: 20
@@ -378,6 +396,13 @@ jobs:
           Get-LocalGroup -Name pai-automation
           $automationMembers = @(Get-LocalGroupMember -Group pai-automation)
           if ($automationMembers.Count -ne 0) { throw "pai-automation is not empty: $($automationMembers.Name -join ', ')" }
+
+      - name: Who owns the installed machine folders, and what a standard account can add (DG4)
+        timeout-minutes: 5
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & ./installer/ci/data_roots.ps1 -Phase installed -Logs "$PWD\build\windows"
+          if ($LASTEXITCODE -ne 0) { throw "the machine folders expectations failed ($LASTEXITCODE)" }
 
       - name: Repair both (test plan step 7)
         timeout-minutes: 20
@@ -710,6 +735,20 @@ jobs:
             Remove-LocalUser -Name $paiUser -ErrorAction SilentlyContinue
           }
 
+      # The engine's own upgrade over a refused root is not covered: there is no second build of the
+      # engine here. The framework's upgrade runs the same script. The step ends with the framework
+      # of dist\ installed, as the uninstall below needs.
+      - name: Repairs, an upgrade and the manager over a refused machine folder (DG4)
+        timeout-minutes: 30
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # The gateway step installed the build it made: the upgrade here needs one more.
+          cargo run -p xtask -- package pai
+          if ($LASTEXITCODE -ne 0) { throw "xtask package failed ($LASTEXITCODE)" }
+          $fw = (Get-ChildItem dist\private-ai-framework-v*-x64.msi | Select-Object -First 1).FullName
+          & ./installer/ci/data_roots.ps1 -Phase refused -Logs "$PWD\build\windows" -Framework $fw
+          if ($LASTEXITCODE -ne 0) { throw "the machine folders expectations failed ($LASTEXITCODE)" }
+
       - name: Repair the engine with the record standing (test plan step 7, the IP8 pair)
         timeout-minutes: 20
         run: |
@@ -797,6 +836,15 @@ jobs:
           $trees = @("$env:ProgramData\private-ai", "$env:ProgramData\llama.cpp") | Where-Object { Test-Path -LiteralPath $_ }
           if ($trees) { Get-ChildItem -Recurse -Force -LiteralPath $trees | Select-Object FullName }
 
+      - name: The framework's first install, the uninstalls and the deletion over refused machine folders (DG4)
+        timeout-minutes: 20
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ll = (Get-ChildItem dist\llama.cpp-v*-x64.msi | Select-Object -First 1).FullName
+          $fw = (Get-ChildItem dist\private-ai-framework-v*-x64.msi | Select-Object -First 1).FullName
+          & ./installer/ci/data_roots.ps1 -Phase uninstall -Logs "$PWD\build\windows" -Engine $ll -Framework $fw
+          if ($LASTEXITCODE -ne 0) { throw "the machine folders expectations failed ($LASTEXITCODE)" }
+
       - name: Upload the MSIs and the logs
         if: always()
         uses: actions/upload-artifact@v7
@@ -807,6 +855,16 @@ jobs:
             build/windows/msi-*.log
             build/windows/ci-*.log
           if-no-files-found: warn
+
+      # After the upload, so that its failure skips no other step and its log, which holds the
+      # environment, stays on the runner.
+      - name: Whether an installing user's variable is in a deferred action's environment (DG4)
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & ./installer/ci/data_roots.ps1 -Phase environment -Logs "$PWD\build\windows"
+          if ($LASTEXITCODE -ne 0) { throw "the environment expectations failed ($LASTEXITCODE)" }
 
       - name: The token of a real service holds the services' SIDs (NS6w)
         if: ${{ !cancelled() }}

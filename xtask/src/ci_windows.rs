@@ -1978,3 +1978,416 @@ fn ns6w2_the_models_folder_script_asks_every_refusal_and_cleans_up() {
         assert!(cleanup.contains(needle), "the cleanup lacks `{needle}`");
     }
 }
+
+const ROOTS_SCRIPT: &str = "installer/ci/data_roots.ps1";
+const PROBE_WXS: &str = "installer/ci/environment_probe.wxs";
+
+/// DG3: the manager's check of the machine folders reads real owners and rights on Windows alone.
+#[test]
+fn dg4_the_windows_tests_of_the_folders_check_run_in_the_workflow() {
+    assert_workflow_tests("-p pai-manager --lib", &["dg3"]);
+}
+
+/// The place in the workflow of the one step that runs `phase` of the folders' script.
+fn roots_step(text: &str, phase: &str) -> usize {
+    let call = format!("{ROOTS_SCRIPT} -Phase {phase} ");
+    let found: Vec<_> = steps(text)
+        .into_iter()
+        .map(|s| s.join("\n"))
+        .filter(|s| s.contains(&call))
+        .collect();
+    assert_eq!(found.len(), 1, "{WORKFLOW}: steps that run `{call}`");
+    // The script runs msiexec out of the sight of the test on every msiexec step.
+    let minutes = found[0]
+        .lines()
+        .find_map(|l| l.strip_prefix("        timeout-minutes: "))
+        .and_then(|m| m.trim().parse::<u32>().ok());
+    assert!(
+        minutes.is_some_and(|m| (1..=30).contains(&m)),
+        "{phase}: {minutes:?}"
+    );
+    let ran = found[0].find(&call).expect("the call");
+    assert!(
+        found[0][ran..]
+            .lines()
+            .nth(1)
+            .is_some_and(|l| l.contains("$LASTEXITCODE") && l.contains("throw")),
+        "{phase}: a failed expectation does not fail the step"
+    );
+    text.find(&call).expect("the call")
+}
+
+/// DG4: each phase stands where the runner is in the state it needs: nothing installed; just
+/// installed; a second build to upgrade to, before the repair that leaves llama.cpp's record and
+/// pool apart; everything uninstalled and checked, the logs still to upload.
+#[test]
+fn dg4_the_workflow_runs_each_phase_of_the_folders_check_in_its_place() {
+    let text = workflow();
+    let alone = after(&text, 0, "must be installed first", "the framework alone");
+    let install = after(&text, alone, "xtask -- install", "xtask install");
+    let checked = after(&text, install, "- name: Check the installed", "the check");
+    let repair = after(&text, checked, "- name: Repair both", "the repair");
+    let gateway = after(&text, repair, GATEWAY_SCRIPT, "the gateway script");
+    let pair = after(&text, gateway, "ci-repair-llama.cpp-pair.log", "the pair");
+    let gone = after(&text, pair, "ci-uninstall-llama.cpp.log", "the uninstall");
+    let upload = after(&text, gone, "actions/upload-artifact@", "the upload");
+    for (phase, from, to) in [
+        ("first", alone, install),
+        ("installed", checked, repair),
+        ("refused", gateway, pair),
+        ("uninstall", gone, upload),
+    ] {
+        let at = roots_step(&text, phase);
+        assert!(from < at && at < to, "{phase} is out of its place");
+    }
+    let refused = roots_step(&text, "refused");
+    assert!(
+        text[gateway..refused].contains("xtask -- package pai"),
+        "no build of the framework's MSI that is not the installed one"
+    );
+}
+
+/// DG4: what the script must keep asking of the product.
+#[test]
+fn dg4_the_folders_script_asks_each_thing_of_the_design() {
+    let code = code_lines(&read(ROOTS_SCRIPT)).join("\n");
+    for name in [
+        // first
+        "a root another account made refuses the first install",
+        "a root that is a link refuses the first install",
+        // installed
+        "SYSTEM or the Administrators own the roots and their folders",
+        "a standard account can add nothing to the roots",
+        // refused
+        "a repair is refused",
+        "an upgrade is refused",
+        "the installed release still answers",
+        "the manager does not run over a refused root",
+        "handed back, the manager starts by itself",
+        "handed back, the upgrade passes",
+        // uninstall
+        "a root another account made refuses the framework",
+        "an uninstall over refused roots goes through",
+        "an uninstall over refused roots keeps what they hold",
+        "the deletion as SYSTEM keeps a refused root",
+        "the deletion as SYSTEM deletes a good root",
+    ] {
+        let expectation = format!("Expect '{name}'");
+        assert!(code.contains(&expectation), "no `{expectation}`");
+    }
+    // 1603 is any fatal error: the script's own message, with the folder, proves the refusal.
+    for needle in ["1603", "Refused: the folder ", "mklink /J", "Get-FileHash"] {
+        assert!(code.contains(needle), "the script lacks `{needle}`");
+    }
+}
+
+/// DG4: the SCM starts the manager again once the root is handed back, not the script.
+#[test]
+fn dg4_the_folders_script_leaves_the_manager_s_start_to_the_scm() {
+    let code = code_lines(&read(ROOTS_SCRIPT)).join("\n");
+    let (_, rest) = code
+        .split_once("Expect 'the manager does not run over a refused root'")
+        .expect("the refused manager");
+    let (between, _) = rest
+        .split_once("Expect 'handed back, the manager starts by itself'")
+        .expect("the manager handed back");
+    for start in ["Start-Service", "Restart-Service", "sc.exe start"] {
+        assert!(!between.contains(start), "`{start}` starts the manager");
+    }
+}
+
+/// DG4: the steps after a phase find the owners, the account and the environment as they were.
+#[test]
+fn dg4_the_folders_script_takes_back_what_it_changed() {
+    let code = code_lines(&read(ROOTS_SCRIPT)).join("\n");
+    assert!(code.contains("New-LocalUser"), "no standard account");
+    let cleanup = &code[code.rfind("finally {").expect("a finally block")..];
+    for needle in ["Restore-Owners", "Remove-LocalUser", "Remove-Marker"] {
+        assert!(cleanup.contains(needle), "the cleanup lacks `{needle}`");
+    }
+}
+
+/// DG4: whose environment a deferred script gets. A package of the job's own runs `set` by the
+/// installers' own kind of action, whose output is in the log; ours print no environment. After
+/// the upload, so that the answer, if it is the bad one, skips no other step.
+#[test]
+fn dg4_the_workflow_looks_for_the_installing_user_s_variable_as_system() {
+    let text = workflow();
+    let upload = after(&text, 0, "actions/upload-artifact@", "the upload");
+    let at = roots_step(&text, "environment");
+    assert!(upload < at, "the probe is before the upload");
+    let step = text[..at].rfind("\n      - ").expect("its step");
+    assert!(
+        text[step..at].contains("if: ${{ !cancelled() }}"),
+        "a red step before it skips the probe"
+    );
+    let wxs = read(PROBE_WXS);
+    for needle in [
+        r#"BinaryRef="Wix4UtilCA_X64""#,
+        r#"DllEntry="WixQuietExec""#,
+        r#"Execute="deferred""#,
+        r#"Execute="immediate""#,
+        "ci-probe user begin",
+        "ci-probe system begin",
+    ] {
+        assert!(wxs.contains(needle), "the probe's actions lack `{needle}`");
+    }
+    // The other one is the installing user's.
+    assert_eq!(wxs.matches(r#"Impersonate="no""#).count(), 1);
+    let phase = roots_function("Test-Environment");
+    for needle in [
+        "environment_probe.wxs",
+        // The registry's is not in the environment of a PowerShell that runs already.
+        "SetEnvironmentVariable($markers[0], 'ci', 'User')",
+        "SetEnvironmentVariable($markers[0], 'ci', 'Process')",
+        "SetEnvironmentVariable($markers[1], 'ci', 'Process')",
+        "Get-ProbeArrivals ",
+        "Get-ProbeFault ",
+        "Expect 'no variable of the installing user reaches SYSTEM'",
+    ] {
+        assert!(phase.contains(needle), "the phase lacks `{needle}`");
+    }
+}
+
+/// A function of the folders' script, to the brace that closes it at the start of a line.
+fn roots_function(name: &str) -> String {
+    let code = code_lines(&read(ROOTS_SCRIPT)).join("\n");
+    let (_, rest) = code
+        .split_once(&format!("\nfunction {name}"))
+        .unwrap_or_else(|| panic!("the script has no {name}"));
+    rest.split("\n}").next().unwrap_or_default().to_string()
+}
+
+/// DG4: the framework's uninstall over a refused root deletes an instance's service and writes no
+/// record of it. Only an automatic instance would be recorded, and the engine's own uninstall
+/// would hide a service left behind.
+#[test]
+fn dg4_the_uninstall_over_refused_roots_has_an_automatic_instance_to_forget() {
+    let phase = roots_function("Test-Uninstall");
+    let mut at = 0;
+    for needle in [
+        "Expect 'there is one instance, not in the boot record'",
+        "-StartupType Automatic",
+        // A service says Stopped just before its process ends, which may still write.
+        ".ProcessId",
+        "Stop-Service ",
+        "Expect 'the processes of the services have ended'",
+        "Get-Files $roots",
+        "Invoke-Msi 'uninstall-framework'",
+        "Expect 'the framework takes the service of the instance away'",
+        "Invoke-Msi 'uninstall-engine'",
+        "Get-Changes ",
+        "Expect 'an uninstall over refused roots keeps what they hold'",
+    ] {
+        at += phase[at..]
+            .find(needle)
+            .unwrap_or_else(|| panic!("`{needle}` missing or out of order"));
+    }
+    // It passed over a file that was added.
+    let code = code_lines(&read(ROOTS_SCRIPT)).join("\n");
+    assert!(!code.contains("Get-Lost"), "Get-Lost is still used");
+}
+
+/// Functions of the folders' script that only compute, RUN over fixtures by the PowerShell the
+/// workflow uses. Their names hold `_script_run_`, the filter the workflow runs.
+#[cfg(windows)]
+mod roots_script_run {
+    use super::*;
+
+    /// Loads the function `-Name` of `-Script`, those named `Get-Probe*`, which may share their
+    /// reading of the log, and `$markers`; prints as JSON what `-Name` answers to each case of
+    /// `cases.json`, a list of its arguments, each a list of lines. Refuses a function that could
+    /// reach the machine.
+    const HARNESS: &str = r#"
+param([string]$Script, [string]$Name, [string]$Cases)
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+$ast = [Management.Automation.Language.Parser]::ParseFile($Script, [ref]$null, [ref]$null)
+$functions = @($ast.FindAll({ $args[0] -is [Management.Automation.Language.FunctionDefinitionAst] -and ($args[0].Name -eq $Name -or $args[0].Name -like 'Get-Probe*') }, $true))
+if ($functions.Name -notcontains $Name) { throw "the script has no function $Name" }
+$harmless = @('Where-Object', 'ForEach-Object', 'Select-Object', 'Sort-Object', 'Compare-Object', 'Select-String') + $functions.Name
+$markers = 'CI_PROBE_USER', 'CI_PROBE_PROCESS'
+foreach ($function in $functions) {
+  foreach ($c in $function.FindAll({ $args[0] -is [Management.Automation.Language.CommandAst] }, $true)) {
+    if ($harmless -notcontains $c.GetCommandName()) { throw "REFUSED, not known to be harmless: $c" }
+  }
+  . ([scriptblock]::Create($function.Extent.Text))
+}
+$said = foreach ($case in (Get-Content -Raw $Cases | ConvertFrom-Json -NoEnumerate)) {
+  $lists = @(foreach ($list in $case) { , [string[]]@($list) })
+  (& $Name @lists) -join "`n"
+}
+ConvertTo-Json -Compress -InputObject @($said)
+"#;
+
+    /// What the function `name` answers to each case, its lines joined.
+    fn ask(name: &str, cases: &[Vec<Vec<String>>]) -> Vec<String> {
+        let dir = std::env::temp_dir().join(format!("xtask-dg4-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("harness.ps1"), HARNESS).unwrap();
+        let text = serde_json::to_string(cases).unwrap();
+        std::fs::write(dir.join("cases.json"), text).unwrap();
+        let out = std::process::Command::new("pwsh")
+            .args(["-NoProfile", "-NonInteractive"])
+            .args(["-ExecutionPolicy", "Bypass", "-File"])
+            .arg(dir.join("harness.ps1"))
+            .arg("-Script")
+            .arg(repo().join(ROOTS_SCRIPT))
+            .args(["-Name", name, "-Cases"])
+            .arg(dir.join("cases.json"))
+            .output()
+            .expect("pwsh");
+        let _ = std::fs::remove_dir_all(&dir);
+        let said = String::from_utf8_lossy(&out.stdout);
+        let failed = String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.success(), "{said}{failed}");
+        let answers: Vec<String> = serde_json::from_str(said.trim()).expect(&said);
+        assert_eq!(answers.len(), cases.len(), "{said}");
+        answers
+    }
+
+    fn lines(text: &[&str]) -> Vec<String> {
+        text.iter().map(|l| l.to_string()).collect()
+    }
+
+    /// `Get-Changes <before> <now>`, two listings of `<hash> <path>`: a line for each file gone,
+    /// changed or added, with its path; nothing when they are the same.
+    #[test]
+    fn dg4_the_folders_script_run_names_every_file_gone_changed_or_added() {
+        let two = lines(&[r"AA C:\r\a.ini", r"BB C:\r\b.ini"]);
+        let said = ask(
+            "Get-Changes",
+            &[
+                vec![two.clone(), two.clone()],
+                vec![two.clone(), lines(&[r"AA C:\r\a.ini"])],
+                vec![two.clone(), lines(&[r"AA C:\r\a.ini", r"CC C:\r\b.ini"])],
+                vec![
+                    two.clone(),
+                    lines(&[
+                        r"AA C:\r\a.ini",
+                        r"BB C:\r\b.ini",
+                        r"DD C:\r\instances.boot",
+                    ]),
+                ],
+                vec![two, vec![]],
+                vec![vec![], lines(&[r"DD C:\r\instances.boot"])],
+            ],
+        );
+        assert_eq!(said[0], "", "the same files");
+        for (case, named) in [
+            (1, &["b.ini"][..]),
+            (2, &["b.ini"]),
+            (3, &["instances.boot"]),
+            (4, &["a.ini", "b.ini"]),
+            (5, &["instances.boot"]),
+        ] {
+            for file in ["a.ini", "b.ini", "instances.boot"] {
+                assert_eq!(
+                    said[case].contains(file),
+                    named.contains(&file),
+                    "case {case}, {file}: {}",
+                    said[case]
+                );
+            }
+        }
+    }
+
+    /// One answer of the probe as the installer's log holds it: `set` and `whoami` between two
+    /// lines of its own.
+    fn answer(who: &str, sid: &str, markers: &[&str]) -> Vec<String> {
+        let mut said = vec![
+            format!("ci-probe {who} begin"),
+            r"SystemRoot=C:\Windows".to_string(),
+        ];
+        said.extend(markers.iter().map(|m| format!("{m}=ci")));
+        said.push(format!(r#""somebody","{sid}""#));
+        said.push(format!("ci-probe {who} end"));
+        said.iter().map(|l| format!("WixQuietExec:  {l}")).collect()
+    }
+
+    const USER: &str = "S-1-5-21-1-2-3-500";
+    const SYSTEM: &str = "S-1-5-18";
+
+    /// The one argument of a case: a log with these answers. It holds the command lines too,
+    /// which are no answer.
+    fn log(parts: &[Vec<String>]) -> Vec<Vec<String>> {
+        let mut all = lines(&[
+            "Property(S): WixQuietExecCmdLine = cmd.exe /c echo ci-probe user begin & set & whoami & echo ci-probe user end",
+            "CustomActionData=cmd.exe /c echo ci-probe system begin & set & whoami & echo ci-probe system end",
+        ]);
+        all.extend(parts.concat());
+        all.push("MainEngineThread is returning 0".to_string());
+        vec![all]
+    }
+
+    /// `Get-ProbeArrivals <the log's lines>`: which markers each action has, whatever the verdict.
+    #[test]
+    fn dg4_the_folders_script_run_says_which_marker_arrived_where() {
+        let said = ask(
+            "Get-ProbeArrivals",
+            &[
+                log(&[
+                    answer("user", USER, &["CI_PROBE_USER", "CI_PROBE_PROCESS"]),
+                    answer("system", SYSTEM, &[]),
+                ]),
+                log(&[
+                    answer("user", USER, &["CI_PROBE_PROCESS"]),
+                    answer("system", SYSTEM, &["CI_PROBE_USER"]),
+                ]),
+                log(&[answer("user", USER, &[])]),
+            ],
+        );
+        assert_eq!(
+            said,
+            [
+                "user: CI_PROBE_USER, CI_PROBE_PROCESS\nsystem: none",
+                "user: CI_PROBE_PROCESS\nsystem: CI_PROBE_USER",
+                "user: none\nsystem: no answer",
+            ]
+        );
+    }
+
+    /// `Get-ProbeFault <the log's lines>`: nothing when the marker of the process that starts the
+    /// installer reached the user's action and neither marker SYSTEM's; `the probe proves nothing`
+    /// when the log does not show that much; else the markers SYSTEM has.
+    #[test]
+    fn dg4_the_folders_script_run_believes_the_probe_only_when_the_markers_arrived() {
+        let both = ["CI_PROBE_USER", "CI_PROBE_PROCESS"];
+        let user = answer("user", USER, &both);
+        let system = answer("system", SYSTEM, &[]);
+        let cut = |part: &[String]| part[..part.len() - 1].to_vec();
+        let said = ask(
+            "Get-ProbeFault",
+            &[
+                log(&[user.clone(), system.clone()]),
+                // The process's marker did not reach the installer, or that is not shown.
+                log(&[answer("user", USER, &[]), system.clone()]),
+                log(&[answer("user", USER, &both[..1]), system.clone()]),
+                log(&[answer("user", SYSTEM, &both), system.clone()]),
+                log(std::slice::from_ref(&system)),
+                // SYSTEM's answer is missing, cut short, or another account's.
+                log(std::slice::from_ref(&user)),
+                log(&[user.clone(), cut(&system)]),
+                log(&[user.clone(), answer("system", USER, &[])]),
+                // SYSTEM has one, or both.
+                log(&[user.clone(), answer("system", SYSTEM, &both[..1])]),
+                log(&[user.clone(), answer("system", SYSTEM, &both)]),
+                // The process's marker is enough at the user's action.
+                log(&[answer("user", USER, &both[1..]), system.clone()]),
+            ],
+        );
+        assert_eq!(said[0], "", "both arrived, SYSTEM has none");
+        assert_eq!(said[10], "", "the process's arrived, SYSTEM has none");
+        for (case, fault) in said.iter().enumerate().take(8).skip(1) {
+            assert!(
+                fault.contains("the probe proves nothing"),
+                "case {case}: `{fault}`"
+            );
+        }
+        for (case, found) in [(8, [true, false]), (9, [true, true])] {
+            let fault = &said[case];
+            assert!(!fault.contains("proves nothing"), "case {case}: {fault}");
+            assert_eq!(both.map(|m| fault.contains(m)), found, "{case}: {fault}");
+        }
+    }
+}

@@ -162,6 +162,28 @@ fn dg2_a_define_wix_would_change_is_refused_by_name() {
     }
 }
 
+/// The scripts are read back from the MSIs the workflow just built, before they
+/// are installed: the test is ignored elsewhere, and names itself in full, since
+/// a filter that finds nothing passes.
+#[test]
+fn dg2_the_workflow_reads_the_scripts_back_from_the_built_msis() {
+    let text = read(".github/workflows/installers-windows.yml");
+    let package = text.find("xtask -- package").expect("xtask package");
+    let call = "cargo test -p xtask -- --ignored dg2_the_built_msis_hold_their_scripts";
+    let at = text
+        .find(call)
+        .unwrap_or_else(|| panic!("no step runs `{call}`"));
+    let install = text.find("xtask -- install").expect("xtask install");
+    assert!(package < at && at < install, "out of its place");
+    let next = text[at..].lines().nth(1).unwrap_or_default();
+    assert!(
+        next.contains("$LASTEXITCODE") && next.contains("throw"),
+        "{next}"
+    );
+    let test = read("xtask/src/windows/built_msi_tests.rs");
+    assert!(test.contains("fn dg2_the_built_msis_hold_their_scripts()"));
+}
+
 /// `rd` as SYSTEM would follow whoever holds the root: the user's own folder
 /// alone goes that way, with the user's rights.
 #[test]
