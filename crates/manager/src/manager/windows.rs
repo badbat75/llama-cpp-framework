@@ -15,6 +15,8 @@ use std::path::{Path, PathBuf};
 #[cfg(windows)]
 pub mod entry;
 #[cfg(windows)]
+pub mod firewall;
+#[cfg(windows)]
 pub mod folders;
 #[cfg(windows)]
 mod job;

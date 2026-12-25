@@ -182,7 +182,7 @@ fn run_manager(report: Report) -> std::io::Result<()> {
             TokenAuthority,
             SystemResolver,
         )
-        .with_log(log)
+        .with_log(log.clone())
         // The memory check measures against the node's own cards.
         .with_gpus(ProbedGpus::for_node())
         // The create of an instance whose caller names no id draws its 8 hex
@@ -239,6 +239,10 @@ fn run_manager(report: Report) -> std::io::Result<()> {
     // file renders again.
     let failures = manager.start_up();
     manager.report_render_failures(&failures);
+    // The firewall's rules follow the binds, which the start above may have
+    // converted (FW1).
+    let watched = manager.clone();
+    std::thread::spawn(move || super::firewall::follow(|| watched.open_ports(), &*log));
     // M8: the re-key of the instances, in a thread nothing joins: a stop's wait
     // of up to 620 s never holds the service's exit. A stop mid-way ends the
     // thread with the process; the next start resumes from the record's keys.

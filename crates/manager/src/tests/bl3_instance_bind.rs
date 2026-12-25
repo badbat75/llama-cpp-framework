@@ -484,6 +484,37 @@ pub(crate) fn bl3_c_the_first_start_converts_loopback_and_wildcard_hosts_phase()
     );
 }
 
+/// FW1: a rule opens the ports of what listens on more than the loopback: the
+/// web service's, and those of the instances of both engines. A record that
+/// cannot be read says nothing.
+pub(crate) fn fw1_the_ports_follow_the_binds_phase() {
+    use crate::manager::firewall::{INSTANCES_RULE, WEB_RULE};
+    let ports = |rule: &str| -> Vec<u16> {
+        let all = mgr().open_ports().expect("the files are read");
+        all[rule].iter().copied().collect()
+    };
+    let _root = fresh_root();
+    seed("");
+    assert_eq!(ports(WEB_RULE), [0; 0], "the default is the loopback");
+    seed(&format!(
+        "[{DESK}]\nInstanceProfile = {POOL}\nBind = all\nPort = 23630\n\
+         [{LAB}]\nInstanceProfile = {POOL}\nBind = localhost\nPort = 23631\n\
+         [{ALT}]\nInstanceProfile = {POOL}\nHostname = 192.168.1.5\nPort = 23632\n"
+    ));
+    let strata = pai_core::paths::engine_config_dir_of(pai_core::engine::Engine::Strata);
+    std::fs::create_dir_all(&strata).expect("strata's folder");
+    let section = "[7a8b9c0d]\nBind = localhost, eno1\nPort = 23633\n";
+    std::fs::write(strata.join("instances.ini"), section).expect("strata's record");
+    write_system("bff.ini", "[Bff]\nBind = eno1\nPort = 23601\n");
+    assert_eq!(ports(WEB_RULE), [23601]);
+    assert_eq!(ports(INSTANCES_RULE), [23630, 23632, 23633]);
+    // An interface with no address opens nothing.
+    write_system("bff.ini", "[Bff]\nBind = enp20s0\nPort = 23601\n");
+    assert_eq!(ports(WEB_RULE), [0; 0]);
+    std::fs::write(strata.join("instances.ini"), [0xff, 0xfe]).expect("no text");
+    assert!(mgr().open_ports().is_err());
+}
+
 /// BL3 c: a `Hostname` an interface holds converts to that interface by name;
 /// one no interface holds is kept as it was written.
 pub(crate) fn bl3_c_the_first_start_converts_a_held_host_and_keeps_an_unheld_one_phase() {

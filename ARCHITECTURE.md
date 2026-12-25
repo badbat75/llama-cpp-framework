@@ -3543,6 +3543,25 @@ they compute one:
   interfaces: the request's `Host` when it is a literal among the new addresses, else the first url. `pai web` opens the first url.
   Settings > Gateway's Client base URL shows the first url, or for `all` the page-host rule.
 
+### Windows Firewall follows the bind (FW1; user, 2026-12-25)
+
+On Windows a bind beyond `localhost` is of no use while the firewall refuses the port, so the manager, which is LocalSystem and
+needs no prompt, keeps the rules as the configuration files say. There is no switch: the bind is the choice.
+
+- **Two rules, by fixed names**: `Private AI web UI` (the port of `bff.ini`) and `Private AI instances` (the ports of every instance
+  of llama.cpp and Strata, running or not). The gateway's comes with its Windows package (`PLAN.md` step 54). One rule per kind and a fixed name mean a
+  rule is always replaced or removed by name, so a moved port or a removed instance leaves nothing behind.
+- **What is open**: a port whose bind resolves to at least one address that is not the loopback. None left, no rule.
+- **To whom**: private and domain networks, and the local subnet alone. On a public network the ports stay closed.
+- **When**: at the manager's start, which covers an install, an upgrade and a repair, and then every few seconds the files are read
+  again and only a rule whose ports changed is set. This covers every verb, an edit by hand and an interface that gets its address
+  later. A file that cannot be read changes nothing. A rule changed or removed by hand comes back at the manager's next start.
+- **How**: `netsh advfirewall firewall`, by its absolute path, judged by its exit code alone. Rejected: the firewall's COM API, a new dependency
+  for the same two calls. What was set or refused is a line of the manager's log.
+- **Removal**: `uninstall-services`, which the MSI runs before it removes files, deletes the rules.
+- **Limits**: a group policy that ignores local rules wins; an instance with no API key on such a bind can be used by anyone on the
+  allowed network. On Linux the firewall stays the administrator's.
+
 ### (5) Security
 
 - **Trust boundaries**: unchanged. Browser to bff (session and guards), bff to manager as the signed-in `pai` member (`As`,
@@ -5333,7 +5352,7 @@ serves signed-in members of `pai`, as on Linux), users nothing: client addresses
 **(3) The files**, in `%ProgramData%\private-ai\config\`: `gateway.ini`, shipped with the defaults (loopback, 23600) by a component of its own,
 never overwritten and permanent, **without** `bff.ini`'s first-install condition, or an upgrade from a version with no gateway would never lay it. It inherits the
 folder's rights (services read, users nothing). `gateway-keys.ini` does not change: SYSTEM and Administrators only, the
-gateway gets its records from the manager. The MSI opens no firewall port, as for the web service.
+gateway gets its records from the manager. The MSI opens no firewall port; on Windows the manager does ("Windows Firewall follows the bind").
 
 **(4) The manager's pipe** gains `(A;;0x12008b;;;<GATEWAY_SID>)`, the rights the bff has. Behind it `is_gateway` decides as on
 Linux: `GatewayConfig`, `EngineSync` and the reads with no gate; the rest `NotAuthorized`.
@@ -5529,7 +5548,7 @@ C. `bff_cfg::DEFAULT_LISTEN` keeps 8590, its comment saying why; `INSTALL_LISTEN
   Start Menu for everyone (`web-unreadable-bff`); the file holds an address and a public client id, no secret. A path known is opened without list rights (bypass traverse). To be confirmed in CI, as a user (not checked in this pass).
 - **The gateway** was never released before the range: `gateway_cfg::DEFAULT_LISTEN` and the shipped `gateway.ini` say 23600.
 
-Nothing else learns a port: the shortcuts and the desktop file run `pai web`, which reads `bff.ini`; `opencode.json` is built from the instance's address; no package opens a firewall.
+Nothing else learns a port: the shortcuts and the desktop file run `pai web`, which reads `bff.ini`; `opencode.json` is built from the instance's address; no package opens a firewall (on Windows the manager does: "Windows Firewall follows the bind").
 
 ### Slices (test first)
 
@@ -10141,7 +10160,7 @@ found install, the service `strata_<id>`, a launch and a stop of their own, thre
    | (a) The user's own upstream install, found by a record | Least code | It sits in one user's profile: a virtual account cannot read it, and widening its rights would let any program of that user replace what a service runs. `strata update` removes the version folder a running instance uses | Rejected |
    | (b) A tree in our layout, named by `HKLM\Software\strata` `InstallDir`, as llama.cpp's MSI registers itself | One registry read | A tree laid by hand is as safe as its folder's rights; only an administrator can write the record | **Taken, for S10** |
    | (c) Our MSI, per backend, made from upstream's published archives checked against pinned SHA-256 values: no compile, so the GPU-less runner can build it | An installer source, pins at each Strata release, one card family per HIP package, licence texts | Large downloads; the payload is never run on a card here | **Next, S10f**, writing the same record: no code changes when it lands |
-   | (d) Our MSI, compiled from source as on Linux | A Windows ROCm or CUDA build | Nothing here can compile it or run it | Rejected |
+   | (d) Our MSI, compiled from source as on Linux | A Windows ROCm or CUDA build | Nothing here can compile it or run it | Rejected on 2026-12-23; **taken for S10f in place of (c)** (user, 2026-12-25: our own build, its libraries inside the package), now that a Windows machine with the SDKs and two R9700 can do both. To be designed |
 
    The tree is Linux's: `<InstallDir>\<hip or cuda>\{engine,shapes,terminal\current}` and `<InstallDir>\share\versions\{strata,strata-<backend>}`.
    `terminal\current` is a plain folder holding the Terminal zip. `engine\` holds one HIP card family, the installer's choice.

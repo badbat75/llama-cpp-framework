@@ -28,6 +28,7 @@ as the column says. A requirement still open must be covered by a step.
 | R12 | The framework is built and versioned apart from its engines: each engine (llama.cpp today, Strata later) is named explicitly and has its own package at the engine's version, the framework's packages carry only the framework's version and a minimum-version dependency on the engine (decided with the user on 2026-11-14); a release comes out for every OS at once, on one llama.cpp release (user, 2026-12-23) | Met: installed on Linux; built, installed and removed in CI on Windows and macOS |
 | R13 | The director: an optional component, installed on its own server, that governs several `private-ai-manager`s on other machines (nodes) and hosts the models they download (user, 2026-11-21); a bff connected to it also offers the management of the nodes (user, 2026-11-15) | Open: step 14 |
 | R14 | A minimal install image (like the appliance images hypervisors ship) with only the node's `private-ai-manager` installed; that manager then installs the packages the node needs (the engines: llama.cpp, Strata). Asked by the user on 2026-11-22, last in the order. | Not started: step 15. |
+| R15 | Feature parity between Linux and the other OSes (user, 2026-12-25) | Open: steps 54, 38 and 55 |
 
 ### How we work
 
@@ -93,7 +94,7 @@ No run in bench.db is on v0.9.0 or later. What was checked among the out-of-tree
 ### 42. The order of work (user, 2026-12-23)
 
 Close 13f, 10 and 49, in this order, then 53 (added by the user the same day); 2.99.8, 35, 50, 51 and 52 are closed (2026-12-24). On the
-Windows machine, once step 1's fixes are installed: 54, the metrics and the gateway there (user, 2026-12-25). Every
+Windows machine, once step 1's fixes are installed: 54, the metrics and the gateway there, then 38, Strata, then 55, the same features on every OS (user, 2026-12-25). Every
 other step waits for the user. Remove this section when the list is done.
 
 ### 13f. A Settings menu for PAI's own components (user, 2026-12-04)
@@ -658,10 +659,10 @@ live traffic window is available. In this order, unless the user says otherwise:
    instance of either engine and, once it is there, the gateway have an inbound rule of Windows Firewall while their bind is
    not `localhost` alone, and none otherwise. The manager (LocalSystem, so no prompt) sets them at its start, which covers an
    install and an upgrade, and at each change of bind or port, a drawn port included; it removes an instance's with the instance, and the uninstall
-   removes them all. It touches only the rules it made, named after their owner; the one made by hand on the real machine,
-   `private-ai-web`, is replaced. To design first: the failure told to the user (a rule refused or overridden by policy) and
-   the text beside the bind choice that says the port is opened. Proposed, not yet the user's word: private and domain
-   networks and the local subnet only. Linux is out: its firewall is the distribution's.
+   removes them all. Private and domain networks and the local subnet only (user, 2026-12-25). Linux is out: its firewall is the
+   distribution's. FW1 (`ARCHITECTURE.md`, "Windows Firewall follows the bind") is built for the web service and the instances, to be
+   installed on the real machine, where it replaces the rule made by hand. Left: the gateway's rule, with item 3, and the text
+   beside the bind choice in the web UI that says the port is opened (a refusal is only in the manager's log today).
    - Done when: on the Windows machine another computer opens the web UI by address and by the machine's full name, a change of port
      moves the rule, `localhost` removes it, and an uninstall leaves none.
 3. **The gateway**: slices GW8c to GW8h (`ARCHITECTURE.md`, "The gateway on Windows (GW8)"; GW8a, GW8b and the owner check
@@ -678,14 +679,30 @@ live traffic window is available. In this order, unless the user says otherwise:
 S10 designed 2026-12-23 (ARCHITECTURE.md "Strata as the second engine", section (12)): upstream runs natively on Windows; the
 manager finds a machine-wide tree through `HKLM\Software\strata`, runs `strata_<id>` under its own virtual account and stops it by
 closing a pipe. S10a to S10e are done, green in one Windows CI run
-(51236592484), an instance with a fake server from creation to removal among them: no real engine, model or GPU was seen there. S10f, our MSI of
-upstream's archives, waits for the user (with a Windows machine to run it on; which HIP card families); until then Windows has no
-supported way to install Strata.
+(51236592484), an instance with a fake server from creation to removal among them: no real engine, model or GPU was seen there. Until
+S10f Windows has no supported way to install Strata.
+
+S10f decided (user, 2026-12-25), after step 54: `xtask build strata` and `xtask package strata` on Windows too, our own build from
+source as on Linux and not upstream's archives, with the libraries it needs inside the package. First the architect's
+design, then a trial build with ROCm for the real machine's R9700 cards; the backends and card families follow Linux's.
 
 S11: done 2026-12-23, with the user's yes: the strata-framework repo is archived on GitHub, its open items carried to 13c, and this
 node's leftovers (`/etc/systemd/system/strata.service`, `/opt/strata-hip/`) removed.
 
-- Done when: S10f is decided and, if a yes, built and run on a Windows machine.
+- Done when: S10f's MSI, built here, is installed on the Windows machine and an instance of Strata serves a model on its cards.
+
+### 55. The same features on every OS (user, 2026-12-25)
+
+Covers: R15. What Linux has and another OS does not, as known today; the first task is to check this list against the code and
+the packages, and to write down for each line how it is closed or why the OS cannot have it.
+
+- **Windows**: the gateway and the live traffic (step 54), Strata (step 38) and its speeds in the observer. No source exists in
+  Windows for the temperatures of the CPU, the RAM and the VRAM.
+- **macOS**: the manager, the web UI and its service, the observer, the gateway, Strata; `pai` runs llama-server itself there.
+  No Mac is at hand: only CI's runner, which runs no model on a real card, so what can be checked is to be agreed with the user first.
+- **Linux**, the other way round: the firewall's rules that follow the bind (step 54) are Windows's alone.
+
+- Done when: every line above is closed or its reason is agreed with the user.
 
 ## Waiting for the user
 

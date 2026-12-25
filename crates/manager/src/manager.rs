@@ -18,6 +18,9 @@ pub mod api_keys;
 pub mod dbus;
 // GW6c: `EngineSync`, the switcher's round and the manager as its node.
 pub mod engine_sync;
+// FW1: the rules of Windows Firewall, decided here and run by `windows/firewall.rs`.
+#[cfg(any(windows, test))]
+pub mod firewall;
 mod gateway;
 pub mod listener;
 pub mod models_dir_probe;
@@ -1415,6 +1418,8 @@ fn run(args: &[String]) -> Result<i32, (i32, String)> {
         // service left behind is deleted by the next manager's own sync.
         #[cfg(windows)]
         ManagerCommand::UninstallServices => {
+            // The next manager sets again the rules its files ask for (FW1).
+            windows::firewall::clear();
             let exe = std::env::current_exe()
                 .map_err(|e| (1, strings::fill("manager-uninstall-services-failed", &[&e])))?;
             let scm = windows::scm::ScmService::new(exe);

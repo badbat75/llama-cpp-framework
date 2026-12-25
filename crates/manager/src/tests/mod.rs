@@ -5792,6 +5792,14 @@ fn bl3_c_the_first_start_converts_loopback_and_wildcard_hosts() {
 }
 
 #[test]
+fn fw1_the_ports_follow_the_binds() {
+    isolated(
+        "tests::fw1_the_ports_follow_the_binds",
+        crate::tests::bl3_instance_bind::fw1_the_ports_follow_the_binds_phase,
+    );
+}
+
+#[test]
 fn bl3_c_the_first_start_converts_a_held_host_and_keeps_an_unheld_one() {
     isolated(
         "tests::bl3_c_the_first_start_converts_a_held_host_and_keeps_an_unheld_one",
