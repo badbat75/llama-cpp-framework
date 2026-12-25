@@ -7456,11 +7456,11 @@ observer's SID, as GW8 (4) and (9) do. Served: `Live`, `History`, `Speeds`, `Spe
 | --- | --- | --- |
 | The cards | `D3DKMTEnumAdapters2`, hardware adapters with a PCI address, in bus order; the LUID changes at each boot, so the address names the series | yes; the adapter with no bus is software |
 | VRAM used | counter `\GPU Adapter Memory(*)\Dedicated Usage`, by LUID; total from `D3DKMT_SEGMENTSIZEINFO` | yes, with a model loaded on both cards |
-| GPU busy | `\GPU Engine(*)\Utilization Percentage`: summed over the processes per engine of a card, the busiest engine is the card's figure, as Task Manager's | the counter, not its value under a ROCm load |
+| GPU busy | `\GPU Engine(*)\Utilization Percentage`: summed over the processes per engine of a card, the busiest engine is the card's figure, as Task Manager's | yes: 90% and 79% on the two cards while ROCm generated (engine `compute 0`), under the 0.5% shown when idle |
 | GPU temperature | `KMTQAITYPE_ADAPTERPERFDATA`, tenths of a degree; 0 is no sensor | yes, 0.3 to 1.2 ms a read |
 | VRAM temperature | none in Windows: `temperature-no-source` | |
-| RAM | `GlobalMemoryStatusEx`: total and available | |
-| CPU load | `GetSystemTimes`: the kernel time includes the idle time | |
+| RAM | `GlobalMemoryStatusEx`: total and available | yes |
+| CPU load | `GetSystemTimes`: the kernel time includes the idle time | yes |
 | CPU and RAM temperature | none without a vendor's kernel driver: `temperature-no-source` | |
 
 The readings move from `pai-app`'s `hwmon/windows.rs`, which the manager cannot link, to `pai-core`, one copy for both. The
@@ -7479,8 +7479,8 @@ is kept with the file's identity. The launch line (SH11) that names the configur
 **Slices**, each test first; each is run on the real machine, not only in CI:
 
 - **OW1, a trial, before any code is kept**: the readings of (3) taken as a virtual service account in session 0. The performance counters may refuse
-  it (then: the group `Performance Monitor Users`, or the VRAM from `D3DKMTQueryStatistics`); the figure of GPU busy while ROCm generates; the
-  cost of a read during a generation; the idle cards' power with and without the 5 s read. It can change (3).
+  it (then: the group `Performance Monitor Users`, or the VRAM from `D3DKMTQueryStatistics`); the cost of a read
+  during a generation (as the user, a read every 3 s: none, 70 tokens/s before, during and after); the idle cards' power with and without the 5 s read. It can change (3).
 - **OW2, the readings** in `pai-core`, `hwmon` using them.
 - **OW3, the role on Windows**: the service, the pipe with its owner, the store's identity, and the bff's client over it in place of the 503.
 - **OW4, the MSI**: the service and the store's folder; install, upgrade, repair, removal. Done when the node page shows live figures and

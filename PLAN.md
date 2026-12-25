@@ -126,9 +126,7 @@ Covers: R8. Built, installed and running on the Linux node; on Windows an instan
 
 - Windows, on a real machine (started 2026-12-24 with the build of 2.99.9, b13550 and every backend; what passed and
   failed: `installer/TEST-PLAN.md`, "Run on a real machine"). Left, each with the user at the machine (UAC):
-  - the engine's repair with an instance running ends with 0, no file in use (3010 before the scripts waited for the
-    engine's process);
-  - the dialogs, the uninstalls, a downgrade and a standard user.
+  the dialogs, the uninstalls, a downgrade and a standard user.
 - `pai model-profile fit` numbers the GPUs as the user's session does, the service as its own: with the user's
   `HIP_VISIBLE_DEVICES=1,2` the advice named `ROCm0,ROCm1`, which for the service are the integrated GPU and one R9700
   (2026-12-25). Under the manager the advice must use the manager's device list (`Devices`).
@@ -650,7 +648,7 @@ live traffic window is available. In this order, unless the user says otherwise:
 
 1. **The charts** (the node's CPU, memory and GPUs, their history, the engines' speeds): designed 2026-12-25 in slices OW1
    to OW5 (`ARCHITECTURE.md`, "The observer on Windows"), not built. Next: OW1, the trial of the readings as a service
-   account, with the user at the machine (UAC). Windows gives no temperature of the CPU, the RAM or the VRAM. Today the
+   account, with the user at the machine (UAC); as the user every reading works, GPU busy under ROCm included. Windows gives no temperature of the CPU, the RAM or the VRAM. Today the
    bff answers 503 `metrics-unavailable` there.
 2. **The gateway**: slices GW8c to GW8h (`ARCHITECTURE.md`, "The gateway on Windows (GW8)"; GW8a, GW8b and the owner check
    of GW8d are built): the service, its log, the switch, the synopsis pipe the live traffic window reads, the MSI. The
