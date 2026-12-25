@@ -52,6 +52,9 @@ pub(crate) struct ChainPlan {
     pub use_props2_khr: bool,
     /// The device's PCI bus id is read.
     pub pci: bool,
+    /// The device's LUID is read, to ask Windows for the bus id its driver
+    /// does not give (AMD's lists no `VK_EXT_pci_bus_info` there).
+    pub luid: bool,
     /// The device's driver name and info are read.
     pub driver: bool,
 }
@@ -82,11 +85,13 @@ pub(crate) fn chain_plan(
     // so no properties2 call reads neither. The driver properties are core from
     // Vulkan 1.2, the extension promoted there.
     let props2 = use_props2_core || use_props2_khr;
+    let pci = props2 && lists(device_exts, vk::EXT_PCI_BUS_INFO_NAME);
     ChainPlan {
         instance_api,
         use_props2_core,
         use_props2_khr,
-        pci: props2 && lists(device_exts, vk::EXT_PCI_BUS_INFO_NAME),
+        pci,
+        luid: use_props2_core && !pci && device_api_version >= V1_1,
         driver: props2
             && (lists(device_exts, vk::KHR_DRIVER_PROPERTIES_NAME) || device_api_version >= V1_2),
     }
@@ -270,6 +275,9 @@ fn read_devices() -> Result<Vec<Value>, Ended> {
         let mut row = Map::new();
         if plan.pci {
             put(&mut row, "pci", bus_id(&props2, *device));
+        } else if plan.luid {
+            let pci = luid(&props2, *device).and_then(pci_of_luid);
+            put(&mut row, "pci", pci);
         }
         put(&mut row, "name", text(props.device_name.as_ptr()));
         if plan.driver {
@@ -320,6 +328,73 @@ fn bus_id(props2: &Props2, device: vk::PhysicalDevice) -> Option<String> {
         "{:04x}:{:02x}:{:02x}.{}",
         pci.pci_domain, pci.pci_bus, pci.pci_device, pci.pci_function
     ))
+}
+
+/// The device's LUID, Windows' name for the adapter until the next boot, from
+/// the device ids (core from Vulkan 1.1). `None` when the driver marks it not
+/// valid, as every driver outside Windows does.
+fn luid(props2: &Props2, device: vk::PhysicalDevice) -> Option<[u8; vk::LUID_SIZE]> {
+    let mut ids = vk::PhysicalDeviceIDProperties::default();
+    {
+        let mut props = vk::PhysicalDeviceProperties2::default().push_next(&mut ids);
+        // SAFETY: as in `bus_id`.
+        unsafe { props2.read(device, &mut props) };
+    }
+    (ids.device_luid_valid != vk::FALSE).then_some(ids.device_luid)
+}
+
+/// The PCI bus id of the adapter Windows knows by `luid`, in the form of
+/// [`bus_id`]; the domain is the one the kernel's Windows rows are given.
+/// `None` for an adapter that is on no PCI bus.
+#[cfg(windows)]
+fn pci_of_luid(luid: [u8; vk::LUID_SIZE]) -> Option<String> {
+    use windows_sys::Wdk::Graphics::Direct3D::{
+        D3DKMTCloseAdapter, D3DKMTOpenAdapterFromLuid, D3DKMTQueryAdapterInfo,
+        D3DKMT_ADAPTERADDRESS, D3DKMT_CLOSEADAPTER, D3DKMT_OPENADAPTERFROMLUID,
+        D3DKMT_QUERYADAPTERINFO, KMTQAITYPE_ADAPTERADDRESS,
+    };
+    use windows_sys::Win32::Foundation::LUID;
+    let [a, b, c, d, e, f, g, h] = luid;
+    let mut open = D3DKMT_OPENADAPTERFROMLUID {
+        AdapterLuid: LUID {
+            LowPart: u32::from_ne_bytes([a, b, c, d]),
+            HighPart: i32::from_ne_bytes([e, f, g, h]),
+        },
+        hAdapter: 0,
+    };
+    // SAFETY: the struct of the call, alive for it.
+    if unsafe { D3DKMTOpenAdapterFromLuid(&mut open) } < 0 {
+        return None;
+    }
+    let mut address = D3DKMT_ADAPTERADDRESS::default();
+    let mut query = D3DKMT_QUERYADAPTERINFO {
+        hAdapter: open.hAdapter,
+        Type: KMTQAITYPE_ADAPTERADDRESS,
+        pPrivateDriverData: std::ptr::from_mut(&mut address).cast(),
+        PrivateDriverDataSize: size_of::<D3DKMT_ADAPTERADDRESS>() as u32,
+    };
+    // SAFETY: the adapter just opened, and the out-struct this query fills, of
+    // the size given; the adapter is closed once and not used after.
+    let answered = unsafe {
+        let status = D3DKMTQueryAdapterInfo(&mut query);
+        D3DKMTCloseAdapter(&D3DKMT_CLOSEADAPTER {
+            hAdapter: open.hAdapter,
+        });
+        status >= 0
+    };
+    // An adapter on no PCI bus answers with all ones.
+    (answered && address.BusNumber <= 0xff).then(|| {
+        format!(
+            "0000:{:02x}:{:02x}.{}",
+            address.BusNumber, address.DeviceNumber, address.FunctionNumber
+        )
+    })
+}
+
+/// No LUID names an adapter outside Windows.
+#[cfg(not(windows))]
+fn pci_of_luid(_: [u8; vk::LUID_SIZE]) -> Option<String> {
+    None
 }
 
 /// The driver's name and its readable version, from `VK_KHR_driver_properties`

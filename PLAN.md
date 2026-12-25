@@ -92,7 +92,8 @@ No run in bench.db is on v0.9.0 or later. What was checked among the out-of-tree
 
 ### 42. The order of work (user, 2026-12-23)
 
-Close 13f, 10 and 49, in this order, then 53 (added by the user the same day); 2.99.8, 35, 50, 51 and 52 are closed (2026-12-24). Every
+Close 13f, 10 and 49, in this order, then 53 (added by the user the same day); 2.99.8, 35, 50, 51 and 52 are closed (2026-12-24). On the
+Windows machine, once step 1's fixes are installed: 54, the metrics and the gateway there (user, 2026-12-25). Every
 other step waits for the user. Remove this section when the list is done.
 
 ### 13f. A Settings menu for PAI's own components (user, 2026-12-04)
@@ -125,11 +126,12 @@ Covers: R8. Built, installed and running on the Linux node; on Windows an instan
 
 - Windows, on a real machine (started 2026-12-24 with the build of 2.99.9, b13550 and every backend; what passed and
   failed: `installer/TEST-PLAN.md`, "Run on a real machine"). Left, each with the user at the machine (UAC):
-  - the framework built with the `localhost` fix installed, and an instance at its shipped address read running
-    (without the fix it never reads ready, saves no snapshot, and by the code is ended after 10 minutes);
+  - the framework built with the `localhost` and the GPU join fixes installed: an instance at its shipped address read
+    running (without the fix it never reads ready, saves no snapshot, and by the code is ended after 10 minutes), and
+    each card once on the node page;
   - the service's GPU libraries read from the installed `bin\` (its modules can be listed only from an elevated shell);
   - with an instance running: a change of components, both repairs and an upgrade;
-  - the dialogs, the uninstalls, a downgrade, a standard user, and the web sign-in;
+  - the dialogs, the uninstalls, a downgrade and a standard user;
   - the `pai-manager` tests that need an elevated shell (`gw2_*`, `gw2b_*`, `gw2d_*`, `m5b_*`, `m5j_*`, `s10c_*`,
     `s10d_*`, `ns6w1*`).
 - `pai model-profile fit` numbers the GPUs as the user's session does, the service as its own: with the user's
@@ -645,6 +647,25 @@ restart of the node, in step 42's order.
 - Done when: after a restart of the gateway or of an engine, the web UI still shows the speeds of the last days for a chosen configuration,
   instance and engine, equal to what the answers' timings say, and no prompt or answer text is stored; and the live charts move every
   5 s while an engine reads or answers, and open that history at a click.
+
+### 54. The metrics and the gateway on Windows (user, 2026-12-25)
+
+Covers: R11. Asked by the user after signing in to the web UI on the Windows machine, where neither the charts nor the
+live traffic window is available. In this order, unless the user says otherwise:
+
+1. **The charts** (the node's CPU, memory and GPUs, their history, the engines' speeds): the observer is Linux only and
+   has no Windows design, so the architect's comes first: which service samples and keeps `metrics.db`, under which
+   account, how the bff reads it (there is no unix socket and no journal: the instances' logs are files), and what each
+   figure is read from. `pai`'s own readings (`crates/app/src/hwmon/windows.rs`) already take the adapters, their memory
+   and the CPU from Windows. Today the bff answers 503 `metrics-unavailable` there.
+2. **The gateway**: slices GW8c to GW8h (`ARCHITECTURE.md`, "The gateway on Windows (GW8)"; GW8a, GW8b and the owner check
+   of GW8d are built): the service, its log, the switch, the synopsis pipe the live traffic window reads, the MSI. The
+   design's "nothing of the framework has run on a real Windows machine" no longer holds: check its assumptions against
+   step 1's results first. In the MSI the gateway is an optional component with its own checkbox, like the others
+   (user, 2026-12-24).
+
+- Done when: on the Windows machine the node page shows live figures and their history, the engines' speeds are
+  recorded, a client's request goes through the gateway to an instance, and the live traffic window shows it.
 
 ### 38. Strata on Windows: our MSI (S10f) (user, 2026-12-17)
 

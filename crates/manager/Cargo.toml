@@ -70,6 +70,7 @@ nix = { version = "0.31", features = ["user", "fs", "socket", "process", "signal
 [target.'cfg(windows)'.dependencies]
 windows-service = "0.8.1"
 windows-sys = { version = "0.61", features = [
+    "Wdk_Graphics_Direct3D",
     "Win32_Foundation",
     "Win32_NetworkManagement_IpHelper",
     "Win32_NetworkManagement_NetManagement",

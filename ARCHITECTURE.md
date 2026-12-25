@@ -2257,8 +2257,9 @@ memory only; `ggml_backend_dev_props` has no driver field), so the manager reads
 - **Fallbacks, each a fact, never an error:** no loader or no ICD (`VK_ERROR_INCOMPATIBLE_DRIVER`)
   gives `"vulkan": "none"` and `vulkan: null` on every row; a child that times out, crashes or prints
   what does not parse gives `"failed"`; a device below 1.2 without `VK_KHR_driver_properties` gives
-  `driver` and `info` `null`; a device without `VK_EXT_pci_bus_info` cannot be joined and becomes its
-  own row. `driverVersion` is not sent: its encoding is the vendor's, while `driverInfo` carries the
+  `driver` and `info` `null`; for a device without `VK_EXT_pci_bus_info` (AMD's Windows driver lists
+  none) the child asks Windows for the bus id of the device's LUID (`D3DKMTOpenAdapterFromLuid`), and
+  one that has neither cannot be joined and becomes its own row. `driverVersion` is not sent: its encoding is the vendor's, while `driverInfo` carries the
   readable version.
 - **Join.** A Vulkan device whose bus id matches a kernel row fills that row's `vulkan` (and its `name`
   when the row has none); an unmatched one is appended with `driver` and `version` `null`. The rule

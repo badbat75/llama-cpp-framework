@@ -27,7 +27,8 @@
 //! device of type `cpu`. `pci` is the bus id in the form sysfs names a device
 //! (`domain:bus:device.function`, lower-case hex), so it matches
 //! [`crate::host::GpuDriver`]'s as it stands; `null` for a device with no
-//! `VK_EXT_pci_bus_info`, which cannot be joined. `driver` and `info` are the
+//! `VK_EXT_pci_bus_info` that Windows cannot place by its LUID either, which
+//! cannot be joined. `driver` and `info` are the
 //! driver's name and its readable version (`driverInfo`); `driverVersion` is
 //! not sent, its encoding is the vendor's. A key the child leaves out is the
 //! same as a value too long: `None`.

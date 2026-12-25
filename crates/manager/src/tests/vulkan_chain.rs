@@ -197,6 +197,23 @@ fn with_no_properties2_the_device_is_planned_for_name_and_type_only() {
     assert!(!plan.driver, "the driver text is a properties2 chain too");
 }
 
+// ── The LUID, for a driver with no bus id (AMD's on Windows) ───────────────
+
+#[test]
+fn a_device_with_no_pci_bus_info_is_planned_for_its_luid() {
+    assert!(
+        chain_plan(Some(V1_3), &[], &[DRIVER], V1_3).luid,
+        "the device ids are core from 1.1: Windows finds the card by its LUID"
+    );
+}
+
+#[test]
+fn the_luid_is_not_planned_beside_a_bus_id_or_where_it_cannot_be_read() {
+    assert!(!chain_plan(Some(V1_3), &[], &[PCI], V1_3).luid, "a bus id");
+    assert!(!chain_plan(Some(V1_1), &[], &[], V1_0).luid, "a 1.0 device");
+    assert!(!chain_plan(None, &[PROPS2], &[], V1_1).luid, "a 1.0 loader");
+}
+
 // ── The wiring (the source's text, comments left out) ─────────────────────
 
 /// The decision is a pure function, so the registry's split is pinned above;
