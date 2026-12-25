@@ -7263,8 +7263,8 @@ and `cpuThreads` the node's static inventory.
 
 No observer on Windows. As LM decided (user, 2026-12-09), no live value there: `/api/node/metrics` and its history answer
 503 `metrics-unavailable` under `cfg(windows)` without connecting, and the page shows the engine rows labelled with
-`probedAt` and no RAM or CPU figure. A Windows sampler (PDH and D3DKMT for VRAM, as `pai-app`'s `hwmon` reads them) waits
-for a real Windows node, in a Windows observer service designed then.
+`probedAt` and no RAM or CPU figure. The Windows observer that changes this is designed, not built: "The observer on
+Windows" below.
 
 #### Trust boundaries (additions to the table above)
 
@@ -7434,6 +7434,61 @@ raise the sampling rate, since a request never causes a read of the card.
    First read of a card during a generation: 0.15 to 1.05 ms. Raw results: `~/.cache/private-ai/gm4-20261223/`.
 
 The page and the metric window (the designer's brief) come after GM3.
+
+### The observer on Windows (`PLAN.md` step 54, user 2026-12-25): designed, not built
+
+What the node page, its metric windows and the engines' speeds have on Linux, on Windows. The shared code stays as it is:
+`History` and its tiers, the sampler's loop, the sensor threads, the store, the frames and requests, the page. New are the
+readings, the channel and the service.
+
+**(1) The service**: `private-ai-observer`, `pai-manager.exe observer`, account `NT SERVICE\private-ai-observer`, automatic
+start, restarted after a crash like its siblings, installed with the manager's feature. Its own process and not a thread of the manager, for Linux's
+reason: the history has no hole when the manager restarts, and a GPU driver that hangs a read does not hold LocalSystem's service.
+
+**(2) The channel**: the pipe `\\.\pipe\private-ai-observer`, the frames and bounds of the Unix socket, first instance only, no
+remote client. Its DACL lets in the bff's service SID alone (`0x12008b`), and the bff goes on only when the pipe's owner is the
+observer's SID, as GW8 (4) and (9) do. Served: `Live`, `History`, `Speeds`, `SpeedsList`. `Tail` and `Follow` are refused
+`log-bad-request`: the bff reads the logs' files itself there (LV6). The principal is checked at every request, as on Linux.
+
+**(3) The readings.** "Seen" is a read on the user's machine (2 R9700 and an integrated GPU, AMD's driver, 2026-12-25), as the user, not yet as the service's account.
+
+| Reading | Source | Seen |
+| --- | --- | --- |
+| The cards | `D3DKMTEnumAdapters2`, hardware adapters with a PCI address, in bus order; the LUID changes at each boot, so the address names the series | yes; the adapter with no bus is software |
+| VRAM used | counter `\GPU Adapter Memory(*)\Dedicated Usage`, by LUID; total from `D3DKMT_SEGMENTSIZEINFO` | yes, with a model loaded on both cards |
+| GPU busy | `\GPU Engine(*)\Utilization Percentage`: summed over the processes per engine of a card, the busiest engine is the card's figure, as Task Manager's | the counter, not its value under a ROCm load |
+| GPU temperature | `KMTQAITYPE_ADAPTERPERFDATA`, tenths of a degree; 0 is no sensor | yes, 0.3 to 1.2 ms a read |
+| VRAM temperature | none in Windows: `temperature-no-source` | |
+| RAM | `GlobalMemoryStatusEx`: total and available | |
+| CPU load | `GetSystemTimes`: the kernel time includes the idle time | |
+| CPU and RAM temperature | none without a vendor's kernel driver: `temperature-no-source` | |
+
+The readings move from `pai-app`'s `hwmon/windows.rs`, which the manager cannot link, to `pai-core`, one copy for both. The
+counters are added by their English names and one query stays open: adding them costs far more than collecting them. The 1 s loop
+takes memory, RAM and CPU; busy and the temperature go to the sensor threads each 5 s. Windows has no `runtime_status` to ask
+before a read, so whether the 5 s read keeps an idle card awake has to be measured (OW1).
+
+**(4) The store**: `%ProgramData%\private-ai\observer\metrics.db`, in a folder the MSI makes with a protected DACL (SYSTEM and
+Administrators full, the observer modify, nobody else), kept by upgrades and by an uninstall like `config\`. The store's file identity (`dev`, `ino`) becomes
+the volume's serial and the file's index.
+
+**(5) The engines' speeds**: read from the instances' log files, not a journal. An engine's line carries the time since its start,
+not the wall time, so the reader needs the start of each run; and a file is renamed to `.previous.log` at the next start, so its place in the file
+is kept with the file's identity. The launch line (SH11) that names the configuration must be written there too. This part gets its own design after OW4: nothing before it depends on it.
+
+**Slices**, each test first; each is run on the real machine, not only in CI:
+
+- **OW1, a trial, before any code is kept**: the readings of (3) taken as a virtual service account in session 0. The performance counters may refuse
+  it (then: the group `Performance Monitor Users`, or the VRAM from `D3DKMTQueryStatistics`); the figure of GPU busy while ROCm generates; the
+  cost of a read during a generation; the idle cards' power with and without the 5 s read. It can change (3).
+- **OW2, the readings** in `pai-core`, `hwmon` using them.
+- **OW3, the role on Windows**: the service, the pipe with its owner, the store's identity, and the bff's client over it in place of the 503.
+- **OW4, the MSI**: the service and the store's folder; install, upgrade, repair, removal. Done when the node page shows live figures and
+  a history that outlives a restart of the machine.
+- **OW5, the speeds**: designed, then built.
+
+**Trust**: the observer reads counters and its own folder and writes only there; a compromised one can give false figures. The
+manager's pipe does not know it. Unlike Linux's unit, nothing here takes the network from it, and it can read what `config\` lets every service read (no secret).
 
 ## Copy another model entry's settings when adding a model (`PLAN.md` step 17, user 2026-12-14): built (S17a fa4df611, S17b b362bd65, S17c dd6f498f, S17d f9110779, S17e a55e4909; 2026-12-14)
 
