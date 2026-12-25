@@ -71,6 +71,13 @@ nix = { version = "0.31", features = ["user", "fs", "socket", "process", "signal
 # password check and local groups).
 [target.'cfg(windows)'.dependencies]
 windows-service = "0.8.1"
+# The COM interface of Windows Firewall (manager/windows/firewall.rs), which
+# windows-sys does not declare; 0.62 shares windows-sys 0.61's windows-link.
+windows = { version = "0.62.2", default-features = false, features = [
+    "Win32_Foundation",
+    "Win32_NetworkManagement_WindowsFirewall",
+    "Win32_System_Com",
+] }
 windows-sys = { version = "0.61", features = [
     "Wdk_Graphics_Direct3D",
     "Win32_Foundation",

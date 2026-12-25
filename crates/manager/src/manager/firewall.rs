@@ -48,16 +48,30 @@ impl Answer {
     }
 }
 
-/// Removes the rule `name`, if there is one: a rule that stays is a failure.
-pub fn remove(
+/// Removes the rule `name`, if `there` answers there is one: a rule that stays
+/// is a failure.
+fn remove(
     name: &str,
+    there: &mut impl FnMut(&str) -> Result<bool, String>,
     run: &mut impl FnMut(&[String]) -> Result<Answer, String>,
 ) -> Result<(), String> {
     // The delete's own refusal does not tell a rule that is not there.
-    if !run(&line("show", name, &[]))?.ok {
+    if !there(name)? {
         return Ok(());
     }
     run(&line("delete", name, &[]))?.done()
+}
+
+/// Removes every rule of the framework; answers those that could not be, each
+/// with why.
+pub fn remove_all(
+    mut there: impl FnMut(&str) -> Result<bool, String>,
+    mut run: impl FnMut(&[String]) -> Result<Answer, String>,
+) -> Vec<(&'static str, String)> {
+    RULES
+        .into_iter()
+        .filter_map(|name| Some((name, remove(name, &mut there, &mut run).err()?)))
+        .collect()
 }
 
 /// The command line that adds the rule `name`: private and domain networks,
@@ -101,10 +115,11 @@ pub struct Rules(BTreeMap<&'static str, (Opening, Result<(), String>)>);
 impl Rules {
     /// Makes the rules open `wanted`, running each `netsh` command line with
     /// `run`; answers the rules whose outcome is news. The first call sets every
-    /// rule, whatever the firewall holds.
+    /// rule, whatever the firewall holds. `there`: whether it has a rule.
     pub fn follow(
         &mut self,
         wanted: &BTreeMap<&'static str, Opening>,
+        mut there: impl FnMut(&str) -> Result<bool, String>,
         mut run: impl FnMut(&[String]) -> Result<Answer, String>,
     ) -> News {
         let mut news = Vec::new();
@@ -113,7 +128,7 @@ impl Rules {
             if last.is_some_and(|(_, outcome)| outcome.is_ok()) {
                 continue;
             }
-            let mut outcome = remove(name, &mut run);
+            let mut outcome = remove(name, &mut there, &mut run);
             if outcome.is_ok() && !open.ports.is_empty() {
                 outcome = run(&addition(name, open)).and_then(Answer::done);
             }

@@ -684,7 +684,6 @@ live traffic window is available. In this order, unless the user says otherwise:
    - a clock set back between two starts of an instance loses the new run's speeds (`observer/engine_files.rs`, `Run::open`);
    - the record of the start at boot can go stale, or be lost whole when one service's query fails (`remember_boot`);
    - the gateway takes no stop while it waits for its address, and `pai gateway off` then leaves it automatic;
-   - a `netsh` that fails is read as "no such rule", so an uninstall may leave one in silence (`manager/firewall.rs`);
    - the changed scripts have not run yet in CI: `installer/ci/gateway.ps1` (its cleanup puts the bind back on localhost), the
      check that the uninstall leaves no firewall rule, the tests of the instance scripts;
    - without a test: the web's and the gateway's programs in their rules, `unmap_fragment` of llama.cpp's patch 0010, the

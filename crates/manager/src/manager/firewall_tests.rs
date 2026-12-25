@@ -1,6 +1,7 @@
 //! FW1: the command lines of a node whose ports change.
 
 use super::*;
+use std::cell::RefCell;
 
 fn wanted(web: &[u16], instances: &[u16]) -> BTreeMap<&'static str, Opening> {
     let open = |ports: &[u16], program: &str| Opening {
@@ -19,14 +20,28 @@ struct Fake {
     rules: Vec<String>,
     refused: Vec<&'static str>,
     ran: Vec<String>,
+    /// It does not say which rules it has.
+    silent: bool,
 }
 
 impl Fake {
+    fn there(&self, name: &str) -> Result<bool, String> {
+        let there = self.rules.iter().any(|rule| rule == name);
+        (!self.silent).then_some(there).ok_or("no answer".into())
+    }
+
+    fn clear(&mut self) -> Vec<(&'static str, String)> {
+        let fake = RefCell::new(self);
+        remove_all(
+            |name| fake.borrow().there(name),
+            |args| fake.borrow_mut().run(args),
+        )
+    }
+
     fn run(&mut self, args: &[String]) -> Result<Answer, String> {
         let (verb, name) = (args[2].as_str(), args[4].replace("name=", ""));
         let there = self.rules.contains(&name);
         let ok = match verb {
-            "show" => there,
             _ if self.refused.contains(&verb) => false,
             "delete" => {
                 self.rules.retain(|rule| *rule != name);
@@ -37,9 +52,7 @@ impl Fake {
                 true
             }
         };
-        if verb != "show" {
-            self.ran.push(args.join(" "));
-        }
+        self.ran.push(args.join(" "));
         let said = format!("{verb} refused");
         Ok(Answer { ok, said })
     }
@@ -50,7 +63,12 @@ impl Fake {
         rules: &mut Rules,
         wanted: &BTreeMap<&'static str, Opening>,
     ) -> (Vec<String>, News) {
-        let told = rules.follow(wanted, |args| self.run(args));
+        let fake = RefCell::new(&mut *self);
+        let told = rules.follow(
+            wanted,
+            |name| fake.borrow().there(name),
+            |args| fake.borrow_mut().run(args),
+        );
         (std::mem::take(&mut self.ran), told)
     }
 }
@@ -120,6 +138,34 @@ fn fw1_a_refused_rule_is_told_once_and_tried_again() {
     assert_eq!(told, []);
     fake.refused.clear();
     assert_eq!(fake.step(&mut rules, &node).1, [(WEB_RULE, Ok(()))]);
+}
+
+/// A firewall that does not say whether it has the rule may still have it.
+#[test]
+fn fw3_a_rule_not_known_to_be_gone_is_a_failure_tried_again() {
+    let (mut fake, mut rules) = (Fake::default(), Rules::default());
+    fake.step(&mut rules, &wanted(&[23601], &[]));
+    fake.silent = true;
+    let (ran, told) = fake.step(&mut rules, &wanted(&[], &[]));
+    assert_eq!(told, [(WEB_RULE, Err("no answer".to_string()))]);
+    assert!(ran.is_empty(), "{ran:?}");
+    fake.silent = false;
+    let (ran, told) = fake.step(&mut rules, &wanted(&[], &[]));
+    assert_eq!(ran, [DELETE_WEB]);
+    assert_eq!(told, [(WEB_RULE, Ok(()))]);
+}
+
+#[test]
+fn fw3_the_uninstall_names_the_rules_it_may_have_left() {
+    let mut fake = Fake {
+        rules: vec![WEB_RULE.into()],
+        silent: true,
+        ..Fake::default()
+    };
+    assert_eq!(fake.clear(), RULES.map(|name| (name, "no answer".into())));
+    fake.silent = false;
+    assert_eq!(fake.clear(), []);
+    assert!(fake.rules.is_empty(), "{:?}", fake.rules);
 }
 
 /// A rule that could not be removed is not told as closed, and is tried again.

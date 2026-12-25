@@ -106,13 +106,13 @@ jobs:
           cargo test -p pai-manager --lib -- remove_by_handle cm3b_10 ns6w1 ns6w2 --skip ns6w1_a_real_service_token_holds_the_five_sids
           if ($LASTEXITCODE -ne 0) { throw "cargo test failed ($LASTEXITCODE)" }
 
-      - name: Strata's paths, render, backend marker, services, folders and launch (S10b, S10c, S10d), and the firewall's rules (FW1, FW2)
+      - name: Strata's paths, render, backend marker, services, folders and launch (S10b, S10c, S10d), and the firewall's rules (FW1, FW2, FW3)
         timeout-minutes: 30
         run: |
           $ErrorActionPreference = 'Stop'
           cargo test -p pai-core --lib -- s10b s10c s10d gw8d
           if ($LASTEXITCODE -ne 0) { throw "cargo test failed ($LASTEXITCODE)" }
-          cargo test -p pai-manager --lib -- s10b s10c s10d fw1 fw2
+          cargo test -p pai-manager --lib -- s10b s10c s10d fw1 fw2 fw3
           if ($LASTEXITCODE -ne 0) { throw "cargo test failed ($LASTEXITCODE)" }
           cargo test -p pai-bff --lib -- s10d
           if ($LASTEXITCODE -ne 0) { throw "cargo test failed ($LASTEXITCODE)" }
