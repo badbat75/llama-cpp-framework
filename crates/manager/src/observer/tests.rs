@@ -756,4 +756,10 @@ fn hyg_3_tail_of_an_id_in_the_redirected_strata_record_reads_strata_unit_phase()
         Ok(argv("strata@5e5e5e5e.service", &["-n", "10"])),
         "HYG.3: the Strata unit, from the redirected record"
     );
+    // OW6: so does the log's file on Windows.
+    #[cfg(windows)]
+    {
+        let file = runtime_windows::log_path(&Log::Instance("5e5e5e5e".into())).expect("a path");
+        assert!(file.ends_with("strata@5e5e5e5e.log"), "{file:?}");
+    }
 }

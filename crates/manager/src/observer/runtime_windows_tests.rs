@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::observer::sensors::{Reading, Sensors, Source};
+use crate::observer::shown_frames;
 use pai_core::client::pipe::{read_frame, write_frame, CLIENT_ACCESS};
 use pai_core::client::timed_pipe::Listener;
 use pai_core::node_sample::Sample;
@@ -21,8 +22,14 @@ impl Members for Only {
     }
 }
 
-/// The frames the request is answered with, up to the connection's end.
 fn ask(test: &str, request: &Value) -> Vec<Value> {
+    ask_in(test, Path::new(""), request, usize::MAX)
+}
+
+/// The frames the request is answered with, the logs in `logs`: up to a done
+/// or an error frame, or to `most` of them.
+fn ask_in(test: &str, logs: &Path, request: &Value, most: usize) -> Vec<Value> {
+    let logs = logs.to_path_buf();
     let name = format!(r"\\.\pipe\pai-test-observer-{test}-{}", std::process::id());
     let mut listener = Listener::bind(&name, "D:(A;;GA;;;WD)").expect("bind");
     let server = std::thread::spawn(move || {
@@ -37,7 +44,12 @@ fn ask(test: &str, request: &Value) -> Vec<Value> {
         sampler.step(SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000));
         let store = tempfile::tempdir().unwrap();
         let pipe = listener.accept(BOUND).expect("accept");
-        serve_pipe(pipe, &sampler, &Only("alice"), store.path());
+        let files = FileLogs(|log: &Log| match log {
+            Log::Instance(_) => Ok(logs.join("i.log")),
+            Log::Manager => Ok(logs.join("m.log")),
+            _ => Ok(logs.join("none.log")),
+        });
+        serve_pipe(pipe, &files, &sampler, &Only("alice"), store.path());
     });
     let mut client = std::fs::OpenOptions::new()
         .access_mode(CLIENT_ACCESS)
@@ -50,7 +62,7 @@ fn ask(test: &str, request: &Value) -> Vec<Value> {
             .last()
             .is_some_and(|f| f["done"] == true || f.get("error").is_some())
     };
-    while !over(&frames) {
+    while !over(&frames) && frames.len() < most {
         let body = read_frame(&mut client).expect("read").expect("a frame");
         frames.push(serde_json::from_slice(&body).expect("json"));
     }
@@ -73,11 +85,105 @@ fn ow3_a_principal_outside_pai_is_refused() {
     assert_eq!(frames, [json!({ "error": "not-authorized" })]);
 }
 
-/// The bff reads the logs' files itself there.
+fn tail_of(log: Value) -> Value {
+    json!({ "Tail": { "log": log, "lines": 10, "principal": "alice" } })
+}
+
+fn write(path: &Path, text: &str) {
+    let mut file = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+        .unwrap();
+    std::io::Write::write_all(&mut file, text.as_bytes()).unwrap();
+}
+
+/// The tail reads the previous run's file and the current one, an engine's
+/// debug lines dropped, the manager's lines as they are.
 #[test]
-fn ow3_a_log_is_refused() {
-    let tail = json!({ "Tail": { "log": "manager", "lines": 10, "principal": "alice" } });
-    assert_eq!(ask("tail", &tail), [json!({ "error": "log-bad-request" })]);
+fn ow6a_a_tail_crosses_the_pipe() {
+    let dir = tempfile::tempdir().unwrap();
+    write(&dir.path().join("i.previous.log"), "0.00.001.000 I old\n");
+    let debug = "0.00.001.000 D hidden\n0.00.002.000 I new\n";
+    write(&dir.path().join("i.log"), debug);
+    write(&dir.path().join("m.log"), "action=\"start\"\n");
+    let frames = ask_in(
+        "tail",
+        dir.path(),
+        &tail_of(json!({ "instance": "ab12cd34" })),
+        1,
+    );
+    let texts: Vec<_> = frames[0]["lines"].as_array().unwrap().iter().collect();
+    assert_eq!(texts.len(), 2, "{frames:?}");
+    assert!(texts[0]["text"].as_str().unwrap().contains("old"));
+    assert_eq!(texts[0]["time"], Value::Null);
+    let frames = ask_in("tail-m", dir.path(), &tail_of(json!("manager")), 1);
+    assert_eq!(frames[0]["lines"][0]["text"], "action=\"start\"");
+}
+
+#[test]
+fn ow6a_a_log_with_no_file_is_unknown() {
+    let dir = tempfile::tempdir().unwrap();
+    let frames = ask_in("none", dir.path(), &tail_of(json!("web")), 1);
+    assert_eq!(frames, [json!({ "error": "log-unknown" })]);
+    let follow = json!({ "Follow": { "log": "web", "principal": "alice" } });
+    let frames = ask_in("none-f", dir.path(), &follow, 1);
+    assert_eq!(frames, [json!({ "error": "log-unknown" })]);
+}
+
+/// From a cursor of another file: the new file's lines, said to be a restart.
+#[test]
+fn ow6a_a_follow_says_the_log_restarted() {
+    let dir = tempfile::tempdir().unwrap();
+    write(&dir.path().join("m.log"), "one\n");
+    let follow = json!({ "Follow": { "log": "manager", "principal": "alice", "after": "7_9" } });
+    let frames = ask_in("restart", dir.path(), &follow, 3);
+    assert_eq!(frames[0], json!({ "heartbeat": true }));
+    let restart = json!({ "lines": [], "cursor": null, "restarted": true });
+    assert_eq!(frames[1], restart);
+    assert_eq!(frames[2]["lines"][0]["text"], "one");
+    // The cursor given out is one the next request may carry.
+    let follow = json!({ "Follow": {
+        "log": "manager", "principal": "alice", "after": frames[2]["cursor"]
+    } });
+    write(&dir.path().join("m.log"), "two\n");
+    let frames = ask_in("resume", dir.path(), &follow, 2);
+    assert_eq!(frames[1]["lines"][0]["text"], "two");
+    assert_eq!(frames[1].get("restarted"), None);
+}
+
+/// The cursor is past every line of a read: only its last frame carries it.
+#[test]
+fn ow6a_the_last_frame_of_a_read_carries_the_cursor() {
+    let mut shown = Shown {
+        lines: vec!["x".to_string(); 201],
+        cursor: "7_9".to_string(),
+        restarted: true,
+        gap: true,
+    };
+    let frames = shown_frames(&shown);
+    let cursors: Vec<_> = frames.iter().map(|f| f["cursor"].clone()).collect();
+    assert_eq!(
+        cursors,
+        [json!(null), json!(null), json!(null), json!("7_9")]
+    );
+    assert_eq!(frames[1], json!({ "gap": true }));
+    shown.lines.clear();
+    assert_eq!(shown_frames(&shown)[0]["cursor"], "7_9");
+}
+
+/// The files are the observer's to name: a log it does not serve, or an id
+/// that is no id, names none.
+#[test]
+fn ow6a_the_logs_paths() {
+    let _no_config = pai_core::paths::no_machine_config();
+    let manager = log_path(&Log::Manager).unwrap();
+    assert!(manager.ends_with(r"logs\private-ai-manager.log"));
+    let web = log_path(&Log::Web).unwrap();
+    assert!(web.ends_with(r"web\private-ai-bff.log"));
+    assert_eq!(log_path(&Log::Gateway), Err(ObserverError::LogUnknown));
+    let bad = log_path(&Log::Instance(r"..\x".into()));
+    assert_eq!(bad, Err(ObserverError::BadRequest));
 }
 
 /// A card is read at the sensors' own pace with no sysfs to ask first.

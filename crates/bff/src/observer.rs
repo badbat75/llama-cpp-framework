@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 #[cfg(all(test, windows))]
 #[path = "observer_windows_tests.rs"]
-mod tests;
+pub(crate) mod tests;
 
 /// The most frames a gathered answer holds: 16, the 16th carrying its `done`
 /// whole; a frame past them is the 502 of a frame the answer should not hold.
@@ -31,6 +31,11 @@ const NOT_AUTHORIZED: &str = "not-authorized";
 /// gateway's admin socket before its first answer from the source).
 const NOT_READY: &str = "not-ready";
 
+/// The refusal words of a log that has no file, and of one that cannot be read
+/// (Windows, OW6).
+pub(crate) const LOG_UNKNOWN: &str = "log-unknown";
+pub(crate) const LOG_UNAVAILABLE: &str = "log-unavailable";
+
 /// Why the observer's answer could not be used.
 pub(crate) enum ObserverError {
     /// The connect failed, or no `done` frame arrived within the bound.
@@ -39,6 +44,8 @@ pub(crate) enum ObserverError {
     NotAuthorized,
     /// The `not-ready` frame: the service has nothing to answer yet.
     NotReady,
+    /// The `log-unknown` frame: the log has no file (Windows).
+    LogUnknown,
     /// Any other error frame, an unreadable frame, or a close before `done`.
     BadFrame,
 }
@@ -66,30 +73,31 @@ pub(crate) fn converse(
 }
 
 #[cfg(unix)]
-type Stream = std::os::unix::net::UnixStream;
+pub(crate) type Stream = std::os::unix::net::UnixStream;
 /// The pipe, where a read has its bound too.
 #[cfg(windows)]
-type Stream = pai_core::client::timed_pipe::TimedPipe;
+pub(crate) type Stream = pai_core::client::timed_pipe::TimedPipe;
 
 #[cfg(unix)]
-fn open(path: &Path, _bound: Duration) -> io::Result<Stream> {
+pub(crate) fn open(path: &Path, _bound: Duration) -> io::Result<Stream> {
     Stream::connect(path)
 }
 
 /// A pipe another account made in the observer's name is asked nothing.
 #[cfg(windows)]
-fn open(path: &Path, bound: Duration) -> io::Result<Stream> {
+pub(crate) fn open(path: &Path, bound: Duration) -> io::Result<Stream> {
     let name = path.to_str().ok_or(ErrorKind::InvalidInput)?;
     Stream::connect(name, pai_core::client::timed_pipe::OBSERVER_SID, bound)
 }
 
+/// The bound of the next read.
 #[cfg(unix)]
-fn set_left(stream: &mut Stream, left: Duration) -> io::Result<()> {
+pub(crate) fn set_left(stream: &mut Stream, left: Duration) -> io::Result<()> {
     stream.set_read_timeout(Some(left))
 }
 
 #[cfg(windows)]
-fn set_left(stream: &mut Stream, left: Duration) -> io::Result<()> {
+pub(crate) fn set_left(stream: &mut Stream, left: Duration) -> io::Result<()> {
     stream.set_bound(left);
     Ok(())
 }
@@ -121,6 +129,10 @@ fn gather(
                         ObserverError::NotAuthorized
                     } else if key == NOT_READY {
                         ObserverError::NotReady
+                    } else if key == LOG_UNKNOWN {
+                        ObserverError::LogUnknown
+                    } else if key == LOG_UNAVAILABLE {
+                        ObserverError::Unavailable
                     } else {
                         ObserverError::BadFrame
                     });

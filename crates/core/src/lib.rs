@@ -75,6 +75,8 @@ pub mod proc;
 pub mod profile_ids;
 pub mod secrets;
 pub mod server_cfg;
+#[cfg(windows)]
+pub mod service_log;
 // The save leg of the slot snapshots, over the router's HTTP endpoints.
 pub mod slot_save;
 // The restore at the instance's start (ARCHITECTURE.md, "The restore at the instance's start").

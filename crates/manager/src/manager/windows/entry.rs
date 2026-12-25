@@ -268,11 +268,16 @@ fn serve_main(_arguments: Vec<OsString>) {
     until_stopped(super::MANAGER_SERVICE, move || run_manager(report));
 }
 
+/// Its messages go to a file beside its store (OW6b).
 fn observer_main(_arguments: Vec<OsString>) {
-    until_stopped(
-        super::OBSERVER_SERVICE,
-        crate::observer::runtime_windows::run,
-    );
+    let log = pai_core::paths::observer_dir().join("private-ai-observer.log");
+    let _ = pai_core::service_log::redirect_stderr(&log);
+    until_stopped(super::OBSERVER_SERVICE, || {
+        crate::observer::runtime_windows::run().inspect_err(|e| {
+            let message = crate::strings::fill("manager-observer-failed", &[e]);
+            eprintln!("{}", crate::strings::fill("error-line", &[&message]));
+        })
+    });
 }
 
 /// The main of the service `name`, whose work `run` ends only by failing: the

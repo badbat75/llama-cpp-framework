@@ -12,7 +12,6 @@ mod instance_pool;
 mod instances;
 pub mod listen;
 mod logs;
-pub mod logs_file;
 mod manager_errors;
 pub mod metrics;
 mod model_document;
@@ -815,11 +814,8 @@ fn metrics_routes(
     metrics::routes(sessions, observer, observer_timeout)
 }
 
-/// The log routes of [`router_with_policy`]: the observer's socket, bound and
-/// the stream's tunables on Linux, where the observer serves them; the bff's
-/// own file reader on Windows, where the observer serves no log yet and an
-/// instance's two log files are read directly (LV6, `ARCHITECTURE.md` "LV: the log screen",
-/// Windows). Neither serves the other operating systems.
+/// The log routes of [`router_with_policy`]: the observer's socket, its pipe on
+/// Windows (OW6), the bound and the stream's tunables.
 fn log_routes(
     connect: Connect,
     timeout: std::time::Duration,
@@ -829,38 +825,15 @@ fn log_routes(
     tuning: StreamTuning,
     slots: std::sync::Arc<logs::StreamSlots>,
 ) -> axum::Router {
-    #[cfg(unix)]
-    {
-        logs::routes(
-            connect,
-            timeout,
-            sessions,
-            observer,
-            observer_timeout,
-            tuning,
-            slots,
-        )
-    }
-    #[cfg(windows)]
-    {
-        // The file reader reads the log files itself: the observer there has
-        // no logs yet.
-        let _ = observer;
-        logs::file_routes(connect, timeout, sessions, observer_timeout, tuning, slots)
-    }
-    #[cfg(not(any(unix, windows)))]
-    {
-        let _ = (
-            connect,
-            timeout,
-            sessions,
-            observer,
-            observer_timeout,
-            tuning,
-            slots,
-        );
-        axum::Router::new()
-    }
+    logs::routes(
+        connect,
+        timeout,
+        sessions,
+        observer,
+        observer_timeout,
+        tuning,
+        slots,
+    )
 }
 
 /// `router_with_session` with the names the `Host` guard answers beside

@@ -304,6 +304,15 @@ pub fn observer_dir() -> PathBuf {
     windows_machine_dirs(&program_data()).observer
 }
 
+/// The web service's log on Windows (OW6): in a folder of its own, since a
+/// service that could write in the manager's `logs` could rewrite the record of
+/// who acted. On Linux the journal keeps it.
+#[cfg(windows)]
+pub fn web_log() -> PathBuf {
+    let root = env_path(DATA_ROOT_VAR).unwrap_or_else(|| program_data().join(APP_DIR));
+    root.join("web").join("private-ai-bff.log")
+}
+
 /// Strata's machine folders on Windows under the `%ProgramData%` root
 /// (`ARCHITECTURE.md`, "Strata on Windows", decision 2).
 #[derive(Debug, Clone, PartialEq, Eq, Default)]

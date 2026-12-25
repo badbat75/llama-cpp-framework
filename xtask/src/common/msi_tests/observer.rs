@@ -97,3 +97,27 @@ fn ow4_the_store_s_folder_is_the_observer_s_alone() {
         assert!(!d.names(other), "observer\\ names {other}");
     }
 }
+
+/// The web service writes its log, the observer reads it, no user does: as on
+/// Linux, where the journal is not every user's.
+#[test]
+fn ow6b_the_web_s_log_folder_is_written_by_the_web_service_alone() {
+    let text = read(WXS);
+    let doc = Document::parse(&text).expect("the .wxs is XML");
+    let ids = data_dirs(&doc);
+    let d = folder_dacl(&doc, &ids["web"]);
+    let observer = constant("crates/core/src/client/timed_pipe.rs", "OBSERVER_SID");
+    let manager = read("crates/manager/src/manager/windows.rs");
+    let web = manager
+        .lines()
+        .find_map(|l| l.strip_prefix("const BFF_SID: &str = \""))
+        .and_then(|l| l.split('"').next())
+        .expect("BFF_SID");
+    assert!(d.protected, "web\\ inherits from its parent");
+    assert_eq!(d.granted(web), MODIFY);
+    assert_eq!(d.granted(&observer), 0x12_00a9);
+    assert_eq!(d.writers(), [SYSTEM, ADMINISTRATORS, web].map(String::from));
+    for other in [USERS, ALL_SERVICES, "S-1-5-11", "S-1-1-0", "S-1-5-4"] {
+        assert!(!d.names(other), "web\\ names {other}");
+    }
+}

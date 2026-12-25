@@ -242,7 +242,7 @@ Windows Installer does not know; the new manager recreates them, their start at 
 boot, as the virtual account `NT SERVICE\private-ai-bff`, restarted 5 s after a failure. The SCM stops
 it before its files are replaced or removed and deletes it on uninstall; the process stopper leaves
 it alone. It reads `%ProgramData%\private-ai\config\bff.ini` through the read `NT SERVICE\ALL
-SERVICES` has on that folder.
+SERVICES` has on that folder, and writes its log in `%ProgramData%\private-ai\web\`, which no user reads.
 
 **It installs the observer `private-ai-observer` with the manager:** `pai-manager.exe observer`, started
 at boot, as the virtual account `NT SERVICE\private-ai-observer`, restarted 5 s after a failure. It keeps

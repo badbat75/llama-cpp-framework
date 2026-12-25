@@ -41,12 +41,14 @@ fn append(path: &Path, text: &str) {
 
 #[test]
 fn lv6_1_both_files_missing_is_not_found_with_the_log_unknown_key() {
+    use crate::observer::{error_key, ObserverError};
     let p = pair();
     let err = tail(&p.previous, &p.current, 500, 1 << 20, true).unwrap_err();
     assert_eq!(err, LogFileError::NotFound);
-    assert_eq!(err.key(), "log-unknown");
-    assert_eq!(LogFileError::Unavailable.key(), "log-unavailable");
-    assert_eq!(LogFileError::BadCursor.key(), "log-bad-cursor");
+    let key = |e: LogFileError| error_key(&ObserverError::from(e));
+    assert_eq!(key(err), "log-unknown");
+    assert_eq!(key(LogFileError::Unavailable), "log-unavailable");
+    assert_eq!(key(LogFileError::BadCursor), "log-bad-cursor");
 }
 
 #[test]

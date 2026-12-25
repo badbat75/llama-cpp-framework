@@ -141,7 +141,9 @@ mod unix {
         })
         .map_err(|e| match e {
             ObserverError::Unavailable | ObserverError::NotReady => Failure::Unreachable,
-            ObserverError::NotAuthorized | ObserverError::BadFrame => Failure::Other,
+            ObserverError::NotAuthorized | ObserverError::LogUnknown | ObserverError::BadFrame => {
+                Failure::Other
+            }
         })?;
         let frame = answer.ok_or(Failure::Other)?;
         let shaped = frame["paths"].as_array().is_some_and(|paths| {

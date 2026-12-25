@@ -37,6 +37,12 @@ fn run(args: &[String]) -> Result<i32, (i32, String)> {
     if service {
         return Err((1, strings::t("bff-service-unavailable")));
     }
+    // Before the config is read: its error is the one to find there. Where the
+    // log cannot be opened the messages stay on standard error.
+    #[cfg(windows)]
+    if service {
+        let _ = pai_core::service_log::redirect_stderr(&pai_core::paths::web_log());
+    }
     let path = listen::config_path();
     let setting = listen::load_setting(&path).map_err(|e| {
         let text = match e {
@@ -60,31 +66,32 @@ fn run(args: &[String]) -> Result<i32, (i32, String)> {
     }
     // BL4: a bind choice serves every address it resolves to, followed on
     // each re-read; a literal `Listen` is the one address it always was.
+    let at = address(&setting);
     match setting {
-        pai_core::bff_cfg::Setting::Listen(addr) => serve::serve(addr, serve::stop_signal())
-            .map_err(|e| {
-                let text = match e {
-                    ServeError::Bind(e) => strings::fill("bff-bind-failed", &[&addr, &e]),
-                    ServeError::Key(e) => strings::fill("bff-revision-key-failed", &[&e]),
-                    ServeError::Runtime(e) | ServeError::Serve(e) => {
-                        strings::fill("bff-serve-failed", &[&e])
-                    }
-                };
-                (1, text)
-            }),
+        pai_core::bff_cfg::Setting::Listen(addr) => serve::serve(addr, serve::stop_signal()),
         pai_core::bff_cfg::Setting::Bind { bind, port } => {
-            let choice = pai_core::bind::canonical(&bind);
-            serve::serve_set(&bind, port, serve::machine_net(), serve::stop_signal()).map_err(|e| {
-                let text = match e {
-                    ServeError::Bind(e) => strings::fill("bff-bind-failed", &[&choice, &e]),
-                    ServeError::Key(e) => strings::fill("bff-revision-key-failed", &[&e]),
-                    ServeError::Runtime(e) | ServeError::Serve(e) => {
-                        strings::fill("bff-serve-failed", &[&e])
-                    }
-                };
-                (1, text)
-            })
+            serve::serve_set(&bind, port, serve::machine_net(), serve::stop_signal())
         }
-    }?;
+    }
+    .map_err(|e| (1, failure(&e, &at)))?;
     Ok(0)
+}
+
+/// The address or the bind choice of `setting`, as a failure names it.
+pub(crate) fn address(setting: &pai_core::bff_cfg::Setting) -> String {
+    match setting {
+        pai_core::bff_cfg::Setting::Listen(addr) => addr.to_string(),
+        pai_core::bff_cfg::Setting::Bind { bind, .. } => {
+            pai_core::bind::canonical(bind).to_string()
+        }
+    }
+}
+
+/// Why serving at `at` failed.
+pub(crate) fn failure(error: &ServeError, at: &str) -> String {
+    match error {
+        ServeError::Bind(e) => strings::fill("bff-bind-failed", &[&at, e]),
+        ServeError::Key(e) => strings::fill("bff-revision-key-failed", &[e]),
+        ServeError::Runtime(e) | ServeError::Serve(e) => strings::fill("bff-serve-failed", &[e]),
+    }
 }

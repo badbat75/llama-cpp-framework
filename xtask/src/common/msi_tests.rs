@@ -1458,11 +1458,12 @@ fn data_dirs_in(doc: &Document, root: &str, subs: &[&str]) -> BTreeMap<String, S
 }
 
 /// The framework's machine tree: `%ProgramData%\private-ai\config`
-/// (`bff.ini`), `models` (the node's models folder, F4a) and `observer`
-/// (the observer's history, OW4); the instances' config, logs and models are the engine's,
-/// under `%ProgramData%\llama.cpp` (llama.cpp's own MSI).
+/// (`bff.ini`), `models` (the node's models folder, F4a), `observer`
+/// (the observer's history, OW4) and `web` (the web service's log, OW6b); the
+/// instances' config, logs and models are the engine's, under
+/// `%ProgramData%\llama.cpp` (llama.cpp's own MSI).
 fn data_dirs(doc: &Document) -> BTreeMap<String, String> {
-    data_dirs_in(doc, "private-ai", &["config", "models", "observer"])
+    data_dirs_in(doc, "private-ai", &["config", "models", "observer", "web"])
 }
 
 /// The CreateFolder of folder `id`, in a component of `Main`.
@@ -1508,7 +1509,7 @@ fn the_machine_data_tree_is_under_programdata() {
     let text = read(WXS);
     let doc = Document::parse(&text).expect("the .wxs is XML");
     let ids = data_dirs(&doc);
-    assert_eq!(ids.len(), 4, "{ids:?}");
+    assert_eq!(ids.len(), 5, "{ids:?}");
 }
 
 /// Protected (nothing inherited from `%ProgramData%`, whose default ACL

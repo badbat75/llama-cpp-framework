@@ -7,11 +7,11 @@ use serde_json::json;
 use std::io::Read;
 use std::os::windows::fs::OpenOptionsExt;
 
-const LONG: Duration = Duration::from_secs(20);
+pub(crate) const LONG: Duration = Duration::from_secs(20);
 const SHORT: Duration = Duration::from_millis(100);
 
 /// A pipe of this account, and the account's SID as the pipe's owner.
-fn bind(test: &str) -> (String, Listener, String) {
+pub(crate) fn bind(test: &str) -> (String, Listener, String) {
     let name = format!(r"\\.\pipe\pai-test-bff-{test}-{}", std::process::id());
     let mut listener = Listener::bind(&name, "D:(A;;GA;;;WD)").expect("bind");
     let file = std::fs::OpenOptions::new()
@@ -25,7 +25,7 @@ fn bind(test: &str) -> (String, Listener, String) {
 }
 
 /// What `converse` answers over a connected pipe whose server runs `serve`.
-fn talk(
+pub(crate) fn talk(
     test: &str,
     bound: Duration,
     serve: impl FnOnce(TimedPipe) + Send + 'static,

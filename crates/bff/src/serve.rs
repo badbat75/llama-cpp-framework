@@ -421,12 +421,17 @@ pub mod windows {
         let stop = async {
             let _ = rx.await;
         };
+        let at = crate::bff::address(&setting);
         let exit = match setting {
             pai_core::bff_cfg::Setting::Listen(addr) => serve(addr, stop),
             pai_core::bff_cfg::Setting::Bind { bind, port } => {
                 serve_set(&bind, port, machine_net(), stop)
             }
         };
+        if let Err(e) = &exit {
+            let message = crate::bff::failure(e, &at);
+            eprintln!("{}", pai_core::strings::fill("error-line", &[&message]));
+        }
         let exit = match exit {
             Ok(()) => ServiceExitCode::NO_ERROR,
             Err(

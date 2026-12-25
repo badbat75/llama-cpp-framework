@@ -5406,7 +5406,7 @@ So the MSI slice comes after the synopsis and the log route, or the pages would 
 - **GW8d, the manager's side** (`windows.rs` SDDL, `ScmComponents`, `client/pipe.rs` owner check, `paths`, `run_switcher`). Here: the SDDL text, the steps of on and off over a fake, the owner rule, the record's path. The existing CI run shows that `pai` and the bff still reach the
   real manager with the owner check.
 - **GW8e, the synopsis pipe** (`gateway/admin.rs`, `synopsis` out of `cfg(unix)`, `bff/gateway_routes.rs`). Here: the frames and the refusals on the shared half. CI, with GW8g: the bff's route answers 200, a user's connect is denied.
-- **GW8f, the gateway's log in the bff** (`logs.rs`, `logs_file.rs`, the reader of the instances' files; JSON lines shaped as the observer shapes them). CI, with GW8g: `/api/logs/gateway` shows the refused request.
+- **GW8f, the gateway's log through the observer** (`observer/runtime_windows.rs` `log_path`, `log_files.rs`; JSON lines shaped as the observer shapes them). CI, with GW8g: `/api/logs/gateway` shows the refused request.
 - **GW8g, the MSI** (`private-ai-framework.wxs`, `msi::CARGO_EXES`, staging, `ci_windows.rs`, the workflow). Here: the MSI's text as its siblings' is pinned. CI: installed stopped and on demand; `pai gateway on` as a member of `pai`; `/v1/models` answers; a wrong key is 401 once one exists; the folder's rights; a repair
   keeps it on and running, and once off keeps it off; uninstall leaves no service. **Done when that run is green.** An upgrade is shown only by building the same package at a higher version in the run: do it, it is the riskiest text here.
 - **GW8h, a switch in CI**: an llama.cpp instance and the fake Strata of `strata_instance.ps1` in one group, both marked; a request for the second stops the first and is answered by the fake; a request for the first brings it back; at no sample are both processes alive. It costs two 120 s stays.
@@ -6956,7 +6956,7 @@ All behind the session and the `Host` guard; `{log}` is `instance/{id}`, `gatewa
   as the signed-in user (`InstancesAs`, its failures mapped as `GET /api/instances` maps them), the observer then not
   connected; 403 `session-not-administrator` ending the session on `not-authorized`; 502 `client-other` for any other
   error frame, an unreadable frame, or a close before the `done` frame; the observer's detail never in the body;
-  `log-bad-cursor` 400 on the stream only. The keys are raw wire keys of the bff (`logs.rs`, `logs_file.rs`), in neither
+  `log-bad-cursor` 400 on the stream only. The keys are raw wire keys of the bff (`logs.rs`, `observer.rs`), in neither
   `checks.rs`'s list nor `cli.toml`; the web UI words two of them, `api-log-unavailable` and `api-log-unknown` in `en_US.json`.
 - **Where and how long.** The socket path is a constant in the bff, never a `bff.ini` key; the bound is 10 s for the whole
   answer, connect to `done` (the observer kills a tail child at 5 s and answers its partial; a 5 s bound in the bff would
@@ -7047,22 +7047,18 @@ until TCP gives up.
 3. **W2 (client)**: the brief's section 4, LW129.31 and .32 with it. May be written before LW-S against its stub; **deployed only
    with or after LW-S**, or every deploy with a window open waits 90 s, and a third window is refused.
 
-### Windows (type-checked; nothing ran on Windows)
+### Windows: the logs are files
 
-No observer: the two logs that exist are files every local user already reads (`BUILTIN\Users`), and every web user is a
-local account (sign-in is `LogonUserW`), so the bff reading them itself widens nothing. As built (LV6, LV6b 57c9d10f,
-LV6c 0cc1a449): `crates/bff/src/logs_file.rs` and the `cfg(windows)` routes of `crates/bff/src/logs.rs` read an
-instance's two engine log files read-only, sharing read and write, with the observer's routes, answer shapes and session
-rules. The cursor is `<file id>_<offset>[;d]` (the file index from `GetFileInformationByHandle`, the offset after the last
+The observer reads them (OW6: "The observer on Windows", part (6), where the wire, the rights and the paths are); until 2026-12-25 the
+bff did (LV6, LV6b 57c9d10f, LV6c 0cc1a449). The reader is `crates/manager/src/observer/log_files.rs`: a log's two files, read-only,
+sharing read and write. The cursor is `<file id>_<offset>[;d]` (the file index from `GetFileInformationByHandle`, the offset after the last
 complete line; `;d`: the read ended inside a debug body, so the next read drops its leading unprefixed lines, and a tail
 region not reaching the file's start enters with the dropping on). Both read caps are 16 MiB; a partial line longer than
 the cap is skipped, marked by `gap`. A follow polls once a second and says `restarted` (its own SSE event, ahead of `gap`
 and `lines`) when the file id differs or the file shrank; a `NotFound` is retried for at most 5 minutes, then the stream
 ends and a reconnect is 404 `log-unknown` while the file stays gone. Lines go through `log_view` with `time` `null`
-(llama.cpp's stamps are relative). The gateway, manager and web logs answer 404 `log-unknown` on Windows until GW8 and a
-bff log file exist. The debug drop is a display filter there, not an access control. Open: LV6's Windows CI step (the
-read through `/api/logs/instance/{id}`, and whether `NT SERVICE\private-ai-bff`'s token holds `BUILTIN\Users`; if not,
-the framework MSI grants that SID read on the two `logs\` folders with `util:PermissionEx`).
+(llama.cpp's stamps are relative). The debug drop is a display filter there, not an access control: every local user reads the
+engines' files.
 
 ### Who may read which log
 
@@ -7468,8 +7464,8 @@ before a read, so whether the 5 s read keeps an idle card awake has to be measur
 
 **(4) The store**: `%ProgramData%\private-ai\observer\metrics.db`, in a folder the MSI makes with a protected DACL (SYSTEM and
 Administrators full, the observer modify, nobody else), kept by upgrades and by an uninstall like `config\`. The store's file identity (`dev`, `ino`) becomes
-the volume's serial and the file's index. A service has no console, so the line of a store that cannot be written is seen nowhere until the
-observer has a log file.
+the volume's serial and the file's index. The line of a store that cannot be written goes to the observer's own log beside it,
+`private-ai-observer.log` (6).
 
 **(5) The engines' speeds**: read from the instances' log files, not a journal. An engine's line carries the time since its start,
 not the wall time, so the reader needs the start of each run; and a file is renamed to `.previous.log` at the next start, so its place in the file
@@ -7477,8 +7473,22 @@ is kept with the file's identity. The launch line (SH11) that names the configur
 
 **(6) The logs** (user, 2026-12-25): the observer answers `Tail` and `Follow` as on Linux, in place of the bff's own file reader (LV6), whose
 code moves into it; the bff then reads no log file on any system. All four logs: an instance's two files, the manager's
-(`%ProgramData%\private-ai\logs\private-ai-manager.log`), and the web's and the gateway's once they write one (the gateway's is GW8's). To design:
-the cursor and `restarted` over the frames, and the read of each file by the observer's account.
+(`%ProgramData%\private-ai\logs\private-ai-manager.log`), and the web's and the gateway's once they write one (the gateway's is GW8's). Designed 2026-12-25:
+
+- *The files*: the observer takes the log's name and builds the path itself, never one from the client: an instance's by its
+  engine (`paths::instance_log_of`, the id checked first), the manager's and the web's fixed. Each is the pair `<stem>.previous.log` and `<stem>.log`.
+- *The wire*: the requests and frames of Linux. A line's `time` is `null`. The cursor is LV6's, inside the charset both ends check. New,
+  from Windows alone: a follow frame may carry `"restarted": true` (the lines after it are the first of another file) or be `{"gap": true}` (an
+  over-cap partial line was skipped); of the frames of one read only the last carries the cursor, `null` in the others, so a connection lost
+  between them repeats lines and misses none; and the refusals `log-unknown` (no such file) and `log-unavailable` (it cannot be read), which the bff answers 404 and 503.
+- *The follow* keeps LV6's rules: a check each second, the 15 s heartbeat, a missing file waited for 5 minutes at most. The membership
+  re-check each minute and the bound on connections are the observer's own, which the bff's reader did not have.
+- *The rights*: the engine's `logs\` lets every service in. The manager's `logs\` lets users read, and whether a virtual account's token
+  holds `BUILTIN\Users` is checked on the real machine; if it does not, the MSI gives the observer's SID a read there.
+- *The web's log*: a service has no console, so `pai-bff service` sends its standard error to `private-ai-bff.log` in a folder of its own,
+  `%ProgramData%\private-ai\web\` (SYSTEM and Administrators full, the bff modify, the observer read), moved to `.previous.log` at 10 MiB at a start.
+  Not in `logs\`: a bff that could write there could rewrite the record of who acted. The observer does the same with its own lines, in its folder.
+- *Two steps*: OW6a, the reader in the observer, the instances' and the manager's logs, the bff's reader removed; OW6b, the web's file and its folder in the MSI.
 
 **Slices**, each test first; each is run on the real machine, not only in CI:
 
@@ -7490,7 +7500,8 @@ the cursor and `restarted` over the frames, and the read of each file by the obs
 - **OW4, the MSI**: the service and the store's folder; install, upgrade, repair, removal. On the real machine (2026-12-25) an upgrade
   installed the service, every reading of (3) reached the store during a generation, and a repair kept the history and went on with it. Left: the removal. Done when the node page shows live figures and
   a history that outlives a restart of the machine; the idle cards' power with and without the 5 s read is measured there.
-- **OW6, the logs**, before OW5: designed, then built.
+- **OW6, the logs**, before OW5: OW6a and OW6b are built (tests over a real pipe and with the real `pai-bff`), not yet run as the
+  installed services: left are the three logs read in the log window and the observer's read of the manager's `logs\`.
 - **OW5, the speeds**: designed, then built.
 
 **Trust**: the observer reads counters and its own folder and writes only there; a compromised one can give false figures. The

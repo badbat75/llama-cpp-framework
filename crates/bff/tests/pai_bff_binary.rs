@@ -414,6 +414,21 @@ fn service_outside_the_service_manager_is_refused_without_serving() {
     assert_filled(&r.stderr);
 }
 
+/// A service has no console: where the installer made the log's folder, its
+/// messages go to the file there (OW6b).
+#[cfg(windows)]
+#[test]
+fn ow6b_the_service_s_messages_go_to_its_log() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    write_bff_ini(dir.path(), &format!("127.0.0.1:{}", free_port()));
+    std::fs::create_dir(dir.path().join("web")).expect("web");
+    let r = pai_bff(dir.path(), &["service"]);
+    assert_eq!(r.code, Some(1), "stdout: {} stderr: {}", r.stdout, r.stderr);
+    let log = std::fs::read_to_string(dir.path().join(r"web\private-ai-bff.log")).expect("the log");
+    assert!(log.starts_with("Error: "), "{log}");
+    assert_eq!(r.stderr, "");
+}
+
 /// `service` takes nothing after it: anything more is a usage error naming
 /// the extra argument.
 #[test]

@@ -1,8 +1,8 @@
 //! LV6: the Windows log reader's pure core (ARCHITECTURE.md, "LV", "Windows"):
 //! an instance's `llama-server@<id>.previous.log` and `.log` read as files, the
 //! tail across both, the follow by cursor, `restarted` when the current file is
-//! not the one the cursor names, every line through `pai_core::log_view`. Not
-//! cfg-gated, so it is tested on Linux; the routes that call it are Windows-only.
+//! not the one the cursor names, every line through `pai_core::log_view`. The
+//! Windows runtime reads every log through it (OW6); its tests run on Linux too.
 //!
 //! The cursor is `<file id>_<offset>`, both decimal (the stream's
 //! `Last-Event-ID` charset `[A-Za-z0-9=;_-]` forbids the colon the first draft
@@ -23,7 +23,7 @@
 //! no prefix drops with it.
 
 #[cfg(test)]
-#[path = "logs_file_tests.rs"]
+#[path = "log_files_tests.rs"]
 mod tests;
 
 use pai_core::log_view::display_lines_state;
@@ -31,8 +31,7 @@ use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 
-/// Why a read failed. The route maps `NotFound` to 404 `log-unknown`,
-/// `Unavailable` to 503 `log-unavailable`, `BadCursor` to 400 `log-bad-cursor`.
+/// Why a read failed.
 #[derive(Debug, PartialEq, Eq)]
 pub enum LogFileError {
     NotFound,
@@ -40,13 +39,12 @@ pub enum LogFileError {
     BadCursor,
 }
 
-impl LogFileError {
-    /// The keyed refusal the route answers.
-    pub fn key(&self) -> &'static str {
-        match self {
-            LogFileError::NotFound => "log-unknown",
-            LogFileError::Unavailable => "log-unavailable",
-            LogFileError::BadCursor => "log-bad-cursor",
+impl From<LogFileError> for super::ObserverError {
+    fn from(error: LogFileError) -> Self {
+        match error {
+            LogFileError::NotFound => Self::LogUnknown,
+            LogFileError::Unavailable => Self::LogUnavailable,
+            LogFileError::BadCursor => Self::BadCursor,
         }
     }
 }

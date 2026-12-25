@@ -77,6 +77,9 @@ mod gm2_tests;
 #[cfg(target_os = "linux")]
 pub mod runtime; // LV2c: the runtime around the pure core (socket, peer uid, journal children)
 
+#[cfg(any(windows, all(test, unix)))]
+mod log_files; // OW6: the logs that are files (Windows), tested on every OS
+
 #[cfg(windows)]
 pub mod runtime_windows; // OW3: the same on Windows (the pipe, the membership)
 
@@ -103,6 +106,10 @@ pub enum ObserverError {
     /// A metrics request whose arguments do not parse: a `principal` that is
     /// no string (ARCHITECTURE.md, "The wire").
     MetricsBadRequest,
+    /// The log has no file (Windows).
+    LogUnknown,
+    /// The log's file cannot be read (Windows).
+    LogUnavailable,
     /// The journal child or the stream failed.
     Io(io::Error),
 }
@@ -116,7 +123,9 @@ impl PartialEq for ObserverError {
             | (Self::BadRequest, Self::BadRequest)
             | (Self::BadCursor, Self::BadCursor)
             | (Self::NotAuthorized, Self::NotAuthorized)
-            | (Self::MetricsBadRequest, Self::MetricsBadRequest) => true,
+            | (Self::MetricsBadRequest, Self::MetricsBadRequest)
+            | (Self::LogUnknown, Self::LogUnknown)
+            | (Self::LogUnavailable, Self::LogUnavailable) => true,
             (Self::Io(a), Self::Io(b)) => a.kind() == b.kind(),
             _ => false,
         }
@@ -130,13 +139,25 @@ pub trait Journal {
     fn live(&self) -> Option<&speeds::Live> {
         None
     }
-    /// Whether there are logs to read: without them `Tail` and `Follow` are
-    /// refused (Windows, where the bff reads the files itself, LV6).
-    fn has_logs(&self) -> bool {
-        true
+    /// The tail of `log`: `journalctl`'s by default; Windows reads files (OW6).
+    fn read_tail(&self, log: &Log, lines: usize) -> Result<TailAnswer, ObserverError> {
+        let argv = tail_argv(log, lines)?;
+        self.tail_answer(&argv, lines, is_engine(log))
+            .map_err(ObserverError::Io)
+    }
+    /// The follow of `log`, after `after` when given.
+    fn open_follow(
+        &self,
+        log: &Log,
+        after: Option<&str>,
+    ) -> Result<Box<dyn FollowSource>, ObserverError> {
+        let argv = follow_argv(log, after)?;
+        self.follow_source(&argv).map_err(ObserverError::Io)
     }
     /// Run a tail to its end (the real one kills the child at 5 s) and give its stdout.
-    fn tail(&self, argv: &[String]) -> io::Result<Vec<u8>>;
+    fn tail(&self, _argv: &[String]) -> io::Result<Vec<u8>> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
     /// The tail as the core serves it: the shown lines, the cursor of the last
     /// entry read and whether the answer was cut (a cap or the 5 s kill, so a
     /// killed child answers what it wrote with `truncated`; ARCHITECTURE.md,
@@ -150,7 +171,9 @@ pub trait Journal {
         Ok(answer_from_stdout(&self.tail(argv)?, lines, engine, false))
     }
     /// Start a follow child and give its stdout, one JSON entry per line.
-    fn follow(&self, argv: &[String]) -> io::Result<Box<dyn BufRead + Send>>;
+    fn follow(&self, _argv: &[String]) -> io::Result<Box<dyn BufRead + Send>> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
     /// A follow's source for [`follow_loop`]. The default reads `follow`'s
     /// reader synchronously ([`BlockingSource`]); a journal that can poll
     /// overrides it, so a quiet log still heartbeats and re-checks.
@@ -533,6 +556,8 @@ fn error_key(error: &ObserverError) -> &'static str {
         ObserverError::BadCursor => BAD_CURSOR_KEY,
         ObserverError::NotAuthorized => NOT_AUTHORIZED_KEY,
         ObserverError::MetricsBadRequest => METRICS_BAD_REQUEST_KEY,
+        ObserverError::LogUnknown => "log-unknown",
+        ObserverError::LogUnavailable => "log-unavailable",
         ObserverError::Euid0 | ObserverError::Io(_) => BAD_REQUEST_KEY,
     }
 }
@@ -588,9 +613,6 @@ pub fn serve_request<S: Read + Write>(stream: &mut S, deps: &Deps) -> Result<(),
         return refuse(stream, ObserverError::NotAuthorized);
     }
     match request {
-        Request::Tail { .. } | Request::Follow { .. } if !deps.journal.has_logs() => {
-            refuse(stream, ObserverError::BadRequest)
-        }
         Request::Tail { log, lines } => serve_tail(stream, &log, lines, deps),
         Request::Follow { log, after } => {
             serve_follow(stream, &log, after.as_deref(), &principal, deps)
@@ -688,15 +710,11 @@ fn serve_tail<S: Write>(
     lines: usize,
     deps: &Deps,
 ) -> Result<(), ObserverError> {
-    let argv = match tail_argv(log, lines) {
-        Ok(argv) => argv,
+    let answer = match deps.journal.read_tail(log, lines) {
+        Ok(answer) => answer,
+        Err(error @ ObserverError::Io(_)) => return Err(error),
         Err(error) => return refuse(stream, error),
     };
-    let engine = matches!(log, Log::Instance(_));
-    let answer = deps
-        .journal
-        .tail_answer(&argv, lines, engine)
-        .map_err(ObserverError::Io)?;
     let shown: Vec<Value> = answer
         .lines
         .iter()
@@ -713,10 +731,54 @@ fn serve_tail<S: Write>(
 #[derive(Debug, PartialEq, Eq, Clone)]
 pub enum Polled {
     Line(String),
+    /// Lines of a log file, already as they are shown (Windows, OW6).
+    Shown(Shown),
     /// Nothing arrived within the wait.
     Quiet,
     /// The child ended.
     End,
+}
+
+/// One read of a log file's follow.
+#[derive(Debug, PartialEq, Eq, Clone)]
+pub struct Shown {
+    pub lines: Vec<String>,
+    pub cursor: String,
+    /// The lines are the first of another file than the cursor's.
+    pub restarted: bool,
+    /// Bytes were skipped, never shown.
+    pub gap: bool,
+}
+
+/// The frames of one [`Shown`]: the restart, the gap, then the lines. The
+/// cursor is past every line, so the last frame alone carries it: a client
+/// that lost the connection between two frames sees lines again, and misses
+/// none.
+fn shown_frames(shown: &Shown) -> Vec<Value> {
+    let mut lines: Vec<Value> = follow_frames(&shown.lines, None, &shown.cursor)
+        .iter()
+        .filter_map(|body| serde_json::from_str(body).ok())
+        .collect();
+    if let Some((_, earlier)) = lines.split_last_mut() {
+        for frame in earlier {
+            frame["cursor"] = Value::Null;
+        }
+    }
+    let mut frames = Vec::new();
+    if shown.restarted {
+        let cursor = lines.is_empty().then_some(&shown.cursor);
+        frames.push(json!({ "lines": [], "cursor": cursor, "restarted": true }));
+    }
+    if shown.gap {
+        frames.push(json!({ "gap": true }));
+    }
+    frames.append(&mut lines);
+    frames
+}
+
+/// Whether the log is an engine's, whose debug lines are not shown.
+fn is_engine(log: &Log) -> bool {
+    matches!(log, Log::Instance(_))
 }
 
 /// A follow's journal lines, read with a bounded wait so a quiet log can
@@ -825,17 +887,22 @@ pub fn follow_loop<S: io::Write>(
         if tick.recheck && !deps.members.is_member(principal) {
             return refuse(stream, ObserverError::NotAuthorized);
         }
-        if let Polled::Line(line) = polled {
-            let Some(entry) = parse_entry(&line) else {
-                continue;
-            };
-            for body in follow_frames(
-                &display_lines(&entry.message, engine),
-                entry.time,
-                &entry.cursor,
-            ) {
-                write_frame(stream, body.as_bytes()).map_err(ObserverError::Io)?;
+        let frames = match polled {
+            Polled::Line(line) => {
+                let Some(entry) = parse_entry(&line) else {
+                    continue;
+                };
+                follow_frames(
+                    &display_lines(&entry.message, engine),
+                    entry.time,
+                    &entry.cursor,
+                )
             }
+            Polled::Shown(shown) => shown_frames(&shown).iter().map(Value::to_string).collect(),
+            Polled::Quiet | Polled::End => continue,
+        };
+        for body in frames {
+            write_frame(stream, body.as_bytes()).map_err(ObserverError::Io)?;
         }
     }
 }
@@ -853,18 +920,14 @@ fn serve_follow<S: Write>(
     principal: &str,
     deps: &Deps,
 ) -> Result<(), ObserverError> {
-    let argv = match follow_argv(log, after) {
-        Ok(argv) => argv,
-        Err(error) => return refuse(stream, error),
-    };
     // The source polls with a bound (the real journal's does), so a quiet log
     // still heartbeats and re-checks.
-    let mut source = deps
-        .journal
-        .follow_source(&argv)
-        .map_err(ObserverError::Io)?;
-    let engine = matches!(log, Log::Instance(_));
-    follow_loop(stream, &mut *source, engine, principal, deps)
+    let mut source = match deps.journal.open_follow(log, after) {
+        Ok(source) => source,
+        Err(error @ ObserverError::Io(_)) => return Err(error),
+        Err(error) => return refuse(stream, error),
+    };
+    follow_loop(stream, &mut *source, is_engine(log), principal, deps)
 }
 
 /// The `Live` answer: one frame, the sampler's newest sample in the wire

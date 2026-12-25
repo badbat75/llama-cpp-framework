@@ -2,31 +2,138 @@
 //! on Windows"): the pipe, whose rights let the bff alone in, the membership
 //! and the store's folder. The service around it: `manager/windows/entry.rs`.
 
+use super::log_files::{self, LogFileError};
 use super::role::{handle_accept, start_sampling, Uptime, CONNECTIONS, PEER_TIMEOUT};
 use super::sampler::Sampler;
-use super::{serve_request, ConnLimit, Deps, Journal, Members, ObserverError};
+use super::{
+    is_engine, serve_request, valid_cursor, ConnLimit, Deps, FollowSource, Journal, Log, Members,
+    ObserverError, Polled, Shown, TailAnswer, TAIL_BYTES, TAIL_LINES,
+};
+use crate::manager::action_log::manager_log_path;
 use crate::manager::service::PAI_GROUP;
-use crate::manager::windows::{logon, OBSERVER_PIPE_SDDL};
+use crate::manager::windows::{logon, previous_log, OBSERVER_PIPE_SDDL};
 use pai_core::client::timed_pipe::{Listener, TimedPipe, OBSERVER_PIPE};
-use std::io::{self, BufRead};
-use std::path::Path;
+use pai_core::paths::valid_instance_id;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 #[cfg(test)]
 #[path = "runtime_windows_tests.rs"]
 mod tests;
 
-/// No journal: the bff reads the logs' files itself (LV6).
-struct NoLogs;
+/// How long a follow waits for a file that is gone: a restart moves it for a
+/// moment.
+const MISSING_MAX: Duration = Duration::from_secs(5 * 60);
 
-impl Journal for NoLogs {
-    fn has_logs(&self) -> bool {
-        false
+/// The logs as files (OW6), each where the function says: the current run's;
+/// the previous one is beside it.
+struct FileLogs<F>(F);
+
+impl<F: Fn(&Log) -> Result<PathBuf, ObserverError>> Journal for FileLogs<F> {
+    fn read_tail(&self, log: &Log, lines: usize) -> Result<TailAnswer, ObserverError> {
+        if !(1..=TAIL_LINES).contains(&lines) {
+            return Err(ObserverError::BadRequest);
+        }
+        let file = (self.0)(log)?;
+        let engine = is_engine(log);
+        let tail = log_files::tail(&previous_log(&file), &file, lines, TAIL_BYTES, engine)?;
+        Ok(TailAnswer {
+            lines: tail.lines.into_iter().map(|text| (text, None)).collect(),
+            cursor: Some(tail.cursor),
+            truncated: tail.truncated,
+        })
     }
-    fn tail(&self, _argv: &[String]) -> io::Result<Vec<u8>> {
-        Err(io::ErrorKind::Unsupported.into())
+
+    /// With no cursor, from the log's end. The first read is made here, so its
+    /// failure is a refusal.
+    fn open_follow(
+        &self,
+        log: &Log,
+        after: Option<&str>,
+    ) -> Result<Box<dyn FollowSource>, ObserverError> {
+        let file = (self.0)(log)?;
+        let engine = is_engine(log);
+        let after = match after {
+            Some(cursor) if valid_cursor(cursor) => cursor.to_string(),
+            Some(_) => return Err(ObserverError::BadCursor),
+            None => log_files::tail(&previous_log(&file), &file, 1, TAIL_BYTES, engine)?.cursor,
+        };
+        let mut follow = FileFollow {
+            file,
+            engine,
+            cursor: after,
+            first: None,
+            missing_since: None,
+        };
+        follow.first = Some(follow.read()?);
+        Ok(Box::new(follow))
     }
-    fn follow(&self, _argv: &[String]) -> io::Result<Box<dyn BufRead + Send>> {
-        Err(io::ErrorKind::Unsupported.into())
+}
+
+/// A log file's follow: a read at each wait's end.
+struct FileFollow {
+    file: PathBuf,
+    engine: bool,
+    cursor: String,
+    first: Option<Polled>,
+    missing_since: Option<Instant>,
+}
+
+impl FileFollow {
+    fn read(&mut self) -> Result<Polled, LogFileError> {
+        let read = log_files::follow(&self.file, &self.cursor, self.engine)?;
+        self.cursor.clone_from(&read.cursor);
+        if read.lines.is_empty() && !read.restarted && !read.gap {
+            return Ok(Polled::Quiet);
+        }
+        Ok(Polled::Shown(Shown {
+            lines: read.lines,
+            cursor: read.cursor,
+            restarted: read.restarted,
+            gap: read.gap,
+        }))
+    }
+}
+
+impl FollowSource for FileFollow {
+    fn next_line(&mut self, wait: Duration) -> io::Result<Polled> {
+        if let Some(first) = self.first.take() {
+            return Ok(first);
+        }
+        std::thread::sleep(wait);
+        match self.read() {
+            Ok(polled) => {
+                self.missing_since = None;
+                Ok(polled)
+            }
+            Err(LogFileError::NotFound) => {
+                let since = self.missing_since.get_or_insert_with(Instant::now);
+                Ok(if since.elapsed() > MISSING_MAX {
+                    Polled::End
+                } else {
+                    Polled::Quiet
+                })
+            }
+            Err(_) => Err(io::ErrorKind::Other.into()),
+        }
+    }
+}
+
+/// Where a log's file is: named here, never by the client. The gateway writes
+/// none yet (GW8).
+pub(super) fn log_path(log: &Log) -> Result<PathBuf, ObserverError> {
+    match log {
+        Log::Instance(id) => {
+            if !valid_instance_id(id) {
+                return Err(ObserverError::BadRequest);
+            }
+            let engine = pai_core::engine::instance_engine(id).map_err(ObserverError::Io)?;
+            pai_core::paths::instance_log_of(engine, id).ok_or(ObserverError::LogUnknown)
+        }
+        Log::Manager => Ok(manager_log_path()),
+        Log::Web => Ok(pai_core::paths::web_log()),
+        Log::Gateway => Err(ObserverError::LogUnknown),
     }
 }
 
@@ -40,9 +147,15 @@ impl Members for LocalGroup {
 }
 
 /// One connection: its request answered, then the client's close waited for.
-pub fn serve_pipe(mut pipe: TimedPipe, sampler: &Sampler, members: &dyn Members, store: &Path) {
+pub fn serve_pipe(
+    mut pipe: TimedPipe,
+    journal: &dyn Journal,
+    sampler: &Sampler,
+    members: &dyn Members,
+    store: &Path,
+) {
     let deps = Deps {
-        journal: &NoLogs,
+        journal,
         members,
         clock: &Uptime,
         sampler,
@@ -71,7 +184,7 @@ pub fn run() -> io::Result<()> {
         handle_accept(
             pipe,
             limit,
-            move |pipe| serve_pipe(pipe, sampler, &LocalGroup, &store),
+            move |pipe| serve_pipe(pipe, &FileLogs(log_path), sampler, &LocalGroup, &store),
             |job| std::thread::Builder::new().spawn(job).map(|_| ()),
         );
     }

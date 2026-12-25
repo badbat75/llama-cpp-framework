@@ -52,8 +52,9 @@ Assets card and the file picks read-only ([below](#the-web-ui-fe)).
   2026-11-19, which answered a request with no session): the service active, `/api/version`
   answered, `/api/instances` `[]` with 200, and 503 `unavailable` with the manager stopped.
 - Windows: the framework's MSI installs the service `private-ai-bff` (`pai-bff.exe service`, automatic start,
-  `NT SERVICE\private-ai-bff`, restarted after a failure). Its `Error:` line goes nowhere there: by
-  the code, a bad `bff.ini` or a bind failure shows only in the service manager's state and exit code.
+  `NT SERVICE\private-ai-bff`, restarted after a failure). What it prints on standard error, a bad `bff.ini` or a bind failure
+  included, goes to its log, `%ProgramData%\private-ai\web\private-ai-bff.log` (`paths::web_log`,
+  `pai_core::service_log`, OW6b; no user reads the folder), which the web UI shows as the web service's log.
   In CI (run 43651545466, a `windows-2025` runner) it ran as that service, its path and account as
   declared, `/api/version` answering the framework version and `/api/instances` 200 (since run
   43654217880 listing exactly `default`, engine `llama.cpp`, state `inactive`, those builds answering a
@@ -643,7 +644,7 @@ manager. On Windows the traffic route answers 422 `gateway-not-installed`, the s
 ## The logs and the node's metrics
 
 Five routes read the node's logs and its usage (LV4 to LV6c, M5; `crates/bff/src/logs.rs`,
-`logs_file.rs`, `metrics.rs`; the design in [ARCHITECTURE.md](../../ARCHITECTURE.md) "LV: the log
+`observer.rs`, `metrics.rs`; the design in [ARCHITECTURE.md](../../ARCHITECTURE.md) "LV: the log
 screen, read by a small observer service" and "Always running, and the node's metrics"). All five
 stand behind the session and the `Host` guard. On Linux they read through the observer,
 `pai-manager observer` ([crates/README.md](../README.md#the-observer-pai-manager-observer-linux)),
@@ -679,7 +680,7 @@ waiting longer after each failure (30 s at most), and `log-bad-cursor` re-reads 
 the lines stay, with a Sign in button.
 The observer is installed
 and running on this node since 2026-12-12 (its unit's journal). Tests: `tests/lv4_logs.rs`,
-`tests/lv5_stream.rs`, `tests/m5_metrics.rs`, `src/logs_tests.rs`, `src/logs_file_tests.rs`.
+`tests/lv5_stream.rs`, `tests/m5_metrics.rs`, `src/logs_tests.rs`, `src/logs_windows_tests.rs`.
 
 ### The logs
 
@@ -723,11 +724,13 @@ past the gather's caps on the tail and the download (at most 16 frames and 8 MiB
 stream, 400 `log-bad-cursor` (also the observer's refusal of a cursor) and 429 `log-streams-full`.
 The observer's detail is never in the body.
 
-**On Windows the observer serves no log yet** (OW6 of `PLAN.md` step 54; LV6, LV6b 57c9d10f, LV6c 0cc1a449; type-checked only, not run
-on Windows): the bff reads an instance's log and `.previous.log` itself (`llama-server@<id>.log`, or a
-Strata instance's `strata@<id>.log`, by the engine the list names: b36069f4)
-(`logs_file.rs`, tested on Linux), on a blocking task under the same 10 s, with the same routes,
-shapes and session rules; `gateway`, `manager` and `web` answer 404 `log-unknown`. The tail spans
+**On Windows the logs are files** and the observer reads them too (OW6a, `PLAN.md` step 54; run in this repository's tests over a real
+pipe, not yet as the installed service): an instance's `llama-server@<id>.log`, or a Strata instance's
+`strata@<id>.log`, by the engine its record names, and the manager's
+`%ProgramData%\private-ai\logs\private-ai-manager.log` and the web's
+`%ProgramData%\private-ai\web\private-ai-bff.log` (OW6b), each with its `.previous.log`. The gateway's
+comes with GW8: until then it answers 404 `log-unknown`. The routes, the shapes, the bounds and the
+session rules are the same, over `\\.\pipe\private-ai-observer`. The tail spans
 the previous file then the current one, every `time` `null` (a file line carries none), the lines
 shown as on Linux (`pai_core::log_view`). The cursor is `<fileid>_<offset>[;d]`, both decimal: the
 file's index from `GetFileInformationByHandle` (the inode on unix) and the offset after the last
@@ -738,8 +741,9 @@ tail's backward read, a follow's read): a larger append is read in pieces, and a
 than 16 MiB is skipped, the cursor moving past it, the skip marked by `event: gap` as a cut batch
 is. A missing file is waited on, since a restart moves it for a moment, but one missing for 5
 minutes of consecutive polls ends the stream; a reconnect while it is gone is 404 `log-unknown`.
-The file errors: both files missing 404 `log-unknown`, a file that cannot be read 503
-`log-unavailable`, a cursor the reader did not give out 400 `log-bad-cursor`.
+The observer's refusals of a file: both missing `log-unknown`, 404; one that cannot be read
+`log-unavailable`, 503; a cursor it did not give out `log-bad-cursor`, 400. Of the frames of one read
+only the last carries the cursor, so a stream lost between them repeats lines and misses none.
 
 ### The node's metrics
 

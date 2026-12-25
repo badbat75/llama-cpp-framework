@@ -133,7 +133,8 @@
     <!--
       The framework's machine data tree, %ProgramData%\private-ai: config\
       (bff.ini), models\ (the node's models folder, the one the instances
-      and pai share) and observer\ (the observer's history). The instances'
+      and pai share), observer\ (the observer's history) and web\ (the web
+      service's log). The instances'
       config, logs and state are the engine's, under %ProgramData%\llama.cpp
       (llama.cpp's MSI). Each folder has its own protected DACL (MachineData
       below).
@@ -143,6 +144,7 @@
         <Directory Id="MACHINECONFIGFOLDER" Name="config" />
         <Directory Id="MACHINEMODELSFOLDER" Name="models" />
         <Directory Id="MACHINEOBSERVERFOLDER" Name="observer" />
+        <Directory Id="MACHINEWEBFOLDER" Name="web" />
       </Directory>
     </StandardDirectory>
     <StandardDirectory Id="ProgramMenuFolder">
@@ -293,7 +295,9 @@
       (Util keeps the DACL protected and adds the one entry; the group exists
       by then, SchedSecureObjects runs after InstallServices). observer\: the
       observer's service SID alone modifies, no other service and no user has
-      an ACE. Windows Installer removes such a folder only when it is empty, so
+      an ACE. web\: the web service's SID modifies, the observer's reads; not
+      in the manager's logs\, where a service that writes could rewrite the
+      record of who acted. Windows Installer removes such a folder only when it is empty, so
       the machine's data outlives an uninstall.
       The key path of each component is its folder, so the GUIDs are fixed.
     -->
@@ -316,6 +320,11 @@
     <Component Id="MachineDataObserver" Directory="MACHINEOBSERVERFOLDER" Guid="6D2E9A41-5B7C-4F13-A8D0-3C94E1F7B265" KeyPath="yes">
       <CreateFolder>
         <PermissionEx Sddl="D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1301bf;;;S-1-5-80-4143781525-3092790460-4138549847-653503625-1579326891)" />
+      </CreateFolder>
+    </Component>
+    <Component Id="MachineDataWeb" Directory="MACHINEWEBFOLDER" Guid="A17F3C58-9E24-4B6D-8D05-72C1B9E3F4A6" KeyPath="yes">
+      <CreateFolder>
+        <PermissionEx Sddl="D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1301bf;;;S-1-5-80-4088784262-1422927641-1363593751-33154763-2531830098)(A;OICI;0x1200a9;;;S-1-5-80-4143781525-3092790460-4138549847-653503625-1579326891)" />
       </CreateFolder>
     </Component>
     <!--
@@ -444,6 +453,7 @@
       <ComponentRef Id="MachineDataConfig" />
       <ComponentRef Id="MachineDataModels" />
       <ComponentRef Id="MachineDataObserver" />
+      <ComponentRef Id="MachineDataWeb" />
       <ComponentRef Id="BffConfigFile" />
       <ComponentRef Id="PaiGroup" />
       <ComponentRef Id="AutomationGroup" />
