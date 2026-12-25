@@ -13,7 +13,8 @@ mod tests;
 /// by its name, so none is ever left behind.
 pub const WEB_RULE: &str = "Private AI web UI";
 pub const INSTANCES_RULE: &str = "Private AI instances";
-pub const RULES: [&str; 2] = [WEB_RULE, INSTANCES_RULE];
+pub const GATEWAY_RULE: &str = "Private AI gateway";
+pub const RULES: [&str; 3] = [WEB_RULE, INSTANCES_RULE, GATEWAY_RULE];
 
 /// The ports a rule opens; none is no rule.
 pub type Ports = BTreeSet<u16>;

@@ -488,7 +488,7 @@ pub(crate) fn bl3_c_the_first_start_converts_loopback_and_wildcard_hosts_phase()
 /// web service's, and those of llama.cpp's instances. A record that
 /// cannot be read says nothing.
 pub(crate) fn fw1_the_ports_follow_the_binds_phase() {
-    use crate::manager::firewall::{INSTANCES_RULE, WEB_RULE};
+    use crate::manager::firewall::{GATEWAY_RULE, INSTANCES_RULE, WEB_RULE};
     let ports = |rule: &str| -> Vec<u16> {
         let all = mgr().open_ports().expect("the files are read");
         all[rule].iter().copied().collect()
@@ -504,6 +504,10 @@ pub(crate) fn fw1_the_ports_follow_the_binds_phase() {
     write_system("bff.ini", "[Bff]\nBind = eno1\nPort = 23601\n");
     assert_eq!(ports(WEB_RULE), [23601]);
     assert_eq!(ports(INSTANCES_RULE), [23630, 23632]);
+    // The gateway's (GW8g), the loopback too with no file.
+    assert_eq!(ports(GATEWAY_RULE), [0; 0]);
+    write_system("gateway.ini", "[Gateway]\nBind = all\nPort = 23600\n");
+    assert_eq!(ports(GATEWAY_RULE), [23600]);
     // An interface with no address opens nothing.
     write_system("bff.ini", "[Bff]\nBind = enp20s0\nPort = 23601\n");
     assert_eq!(ports(WEB_RULE), [0; 0]);

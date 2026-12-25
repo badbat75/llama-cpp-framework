@@ -526,6 +526,7 @@ fn the_engine_msi_holds_nothing_of_the_framework() {
         "pai-config.exe",
         "pai-manager.exe",
         "pai-bff.exe",
+        "pai-gateway.exe",
     ] {
         assert!(!text.contains(exe), "llama.cpp.wxs names {exe}");
     }

@@ -3548,9 +3548,10 @@ they compute one:
 On Windows a bind beyond `localhost` is of no use while the firewall refuses the port, so the manager, which is LocalSystem and
 needs no prompt, keeps the rules as the configuration files say. There is no switch: the bind is the choice.
 
-- **Two rules, by fixed names**: `Private AI web UI` (the port of `bff.ini`, for `pai-bff.exe`) and `Private AI instances` (the ports of every instance
-  of llama.cpp, running or not, for its `llama-server.exe`). Each admits its one program: another program that takes a port of ours
-  is not let in. The gateway's and Strata's, other programs, come with their Windows packages (`PLAN.md` steps 54 and 38). One rule per kind and a fixed name mean a
+- **Three rules, by fixed names**: `Private AI web UI` (the port of `bff.ini`, for `pai-bff.exe`), `Private AI gateway` (the port of `gateway.ini`, for
+  `pai-gateway.exe`; GW8g) and `Private AI instances` (the ports of every instance of llama.cpp, running or not, for its `llama-server.exe`). Each
+  admits its one program: another program that takes a port of ours is not let in. A program of ours that is not installed has no rule. Strata's,
+  another program, comes with its Windows package (`PLAN.md` step 38). One rule per kind and a fixed name mean a
   rule is always replaced or removed by name, so a moved port or a removed instance leaves nothing behind.
 - **What is open**: a port whose bind resolves to at least one address that is not the loopback. None left, no rule.
 - **To whom**: private and domain networks, and the local subnet alone. On a public network the ports stay closed.
@@ -5323,7 +5324,7 @@ one busy minute here is some hundred lines, a day missed is made up in three rea
 
 **Can wait**: speeds in `pai`, drafts' acceptance over time, the whole card's throughput.
 
-### The gateway on Windows (GW8): designed 2026-12-23, not built
+### The gateway on Windows (GW8): designed 2026-12-23, built to GW8g (2026-12-25)
 
 What Linux has, on Windows: the service, its log, its files, the switch, the engine switcher, the pages. The gateway's
 code already compiles there (`main.rs` in a console, `pai_core::client::pipe::connect`, the keepalive), the wire already
@@ -5343,7 +5344,7 @@ a real Windows machine: each slice says what the CI runner can show.
 
 | Where it is packaged | Verdict |
 | --- | --- |
-| **The framework's MSI, always installed, off (chosen)** | One product, one upgrade. An unused exe and a stopped service on a node that never asks for it |
+| **The framework's MSI, a component with its own checkbox (user, 2026-12-24), installed off (chosen)** | One product, one upgrade. An unused exe and a stopped service on a node that keeps the box ticked and never asks for it |
 | A third MSI, the twin of the `-gateway` package | A lifecycle, an upgrade code and a CI matrix of its own, for a machine that only balances, which needs the director (step 14). Wait for it |
 
 **(2) The log**: `%ProgramData%\private-ai\gateway\private-ai-gateway.log`, the same JSON lines with `time` (UTC, RFC 3339) first, 10 MiB, then
@@ -5430,7 +5431,7 @@ So the MSI slice comes after the synopsis and the log route, or the pages would 
   real manager with the owner check.
 - **GW8e, the synopsis pipe** (built 2026-12-25: the answer and the live traffic's stream run over a real pipe in the tests, under a name of their own) (`gateway/admin.rs`, `synopsis` out of `cfg(unix)`, `bff/gateway_routes.rs`). Here: the frames and the refusals on the shared half. CI, with GW8g: the bff's route answers 200, a user's connect is denied.
 - **GW8f, the gateway's log through the observer** (built 2026-12-25) (`observer/runtime_windows.rs` `log_path`, `log_files.rs`; JSON lines shaped as the observer shapes them). CI, with GW8g: `/api/logs/gateway` shows the refused request.
-- **GW8g, the MSI** (`private-ai-framework.wxs`, `msi::CARGO_EXES`, staging, `ci_windows.rs`, the workflow). Here: the MSI's text as its siblings' is pinned. CI: installed stopped and on demand; `pai gateway on` as a member of `pai`; `/v1/models` answers; a wrong key is 401 once one exists; the folder's rights; a repair
+- **GW8g, the MSI** (written 2026-12-25: an optional component, by the user's choice of 2026-12-24; the firewall's rule with it; the run is `installer/ci/gateway.ps1`) (`private-ai-framework.wxs`, `msi::CARGO_EXES`, staging, `ci_windows.rs`, the workflow). Here: the MSI's text as its siblings' is pinned. CI: installed stopped and on demand; `pai gateway on` as a member of `pai`; `/v1/models` answers; a wrong key is 401 once one exists; the folder's rights; a repair
   keeps it on and running, and once off keeps it off; uninstall leaves no service. **Done when that run is green.** An upgrade is shown only by building the same package at a higher version in the run: do it, it is the riskiest text here.
 - **GW8h, a switch in CI**: an llama.cpp instance and the fake Strata of `strata_instance.ps1` in one group, both marked; a request for the second stops the first and is answered by the fake; a request for the first brings it back; at no sample are both processes alive. It costs two 120 s stays.
 

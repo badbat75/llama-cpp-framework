@@ -9933,23 +9933,24 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     }
 
     /// FW1: the ports each rule of the firewall opens, from the files as they
-    /// stand: those of the web service and of every instance of llama.cpp that
-    /// listens on more than the loopback. An error is a file that could not be read: what
+    /// stand: those of the web service, of the gateway and of every instance of
+    /// llama.cpp that listens on more than the loopback. An error is a file that could not be read: what
     /// it says is not known, so nothing is to be closed for it.
     #[cfg(any(windows, test))]
     pub fn open_ports(
         &self,
     ) -> std::io::Result<std::collections::BTreeMap<&'static str, super::firewall::Ports>> {
-        use super::firewall::{Ports, INSTANCES_RULE, WEB_RULE};
-        // No `bff.ini` is the default address, the loopback.
+        use super::firewall::{Ports, GATEWAY_RULE, INSTANCES_RULE, WEB_RULE};
+        // No file is the default address, the loopback.
+        let interfaces = bind_interfaces(&(self.interfaces)());
+        let open = |set: Vec<std::net::SocketAddr>| -> Ports {
+            let open = set.iter().filter(|addr| !addr.ip().is_loopback());
+            open.map(std::net::SocketAddr::port).collect()
+        };
         let text = read_record(&pai_core::bff_cfg::config_path())?;
-        let web = pai_core::bff_cfg::listen_set_over(&text, &bind_interfaces(&(self.interfaces)()));
-        let web: Ports = web
-            .unwrap_or_default()
-            .iter()
-            .filter(|addr| !addr.ip().is_loopback())
-            .map(std::net::SocketAddr::port)
-            .collect();
+        let web = pai_core::bff_cfg::listen_set_over(&text, &interfaces);
+        let text = read_record(&crate::paths::system_config_dir().join("gateway.ini"))?;
+        let gateway = pai_core::gateway_cfg::listen_set_over(&text, &interfaces);
         let record = read_record(&self.engine_dir(Engine::LlamaCpp).join(INSTANCES_FILE))?;
         let instances: Ports = pai_core::ini::parse_sections(&record)
             .iter()
@@ -9958,7 +9959,12 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             .filter(|b| b.ips.iter().any(|ip| !ip.is_loopback()))
             .filter_map(|b| u16::try_from(b.port).ok())
             .collect();
-        Ok([(WEB_RULE, web), (INSTANCES_RULE, instances)].into())
+        Ok([
+            (WEB_RULE, open(web.unwrap_or_default())),
+            (INSTANCES_RULE, instances),
+            (GATEWAY_RULE, open(gateway.unwrap_or_default())),
+        ]
+        .into())
     }
 
     /// Refuse when the binding `mine` collides with the address of another

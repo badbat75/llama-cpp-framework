@@ -1727,6 +1727,38 @@ fn gw8b_the_strata_script_shows_the_whole_tree_gone() {
     }
 }
 
+const GATEWAY_SCRIPT: &str = "installer/ci/gateway.ps1";
+
+/// GW8g: the gateway of the installed products, with a second build of the
+/// framework's MSI as the upgrade.
+#[test]
+fn gw8g_the_workflow_runs_the_gateway_s_checks_over_a_second_build() {
+    let text = workflow();
+    let installed = after(&text, 0, "xtask -- install", "xtask install");
+    let build = after(&text, installed, "xtask -- package pai", "the second build");
+    let at = after(&text, build, GATEWAY_SCRIPT, "the gateway script");
+    after(&text, at, "ci-uninstall-framework.log", "the uninstall");
+    let line = text[at..].lines().next().unwrap_or_default();
+    for needle in ["-Upgrade", "-Logs", "-Member"] {
+        assert!(line.contains(needle), "{line}");
+    }
+}
+
+/// GW8g: the runs that install the service again, with the gateway on and off.
+#[test]
+fn gw8g_the_gateway_script_checks_the_switch_across_repairs_and_an_upgrade() {
+    let code = code_lines(&read(GATEWAY_SCRIPT)).join("\n");
+    for needle in [
+        "'a repair keeps it on'",
+        "'an upgrade keeps it on'",
+        "'a repair keeps it off'",
+        "'pai gateway off'",
+        "'key', 'delete'",
+    ] {
+        assert!(code.contains(needle), "the script lacks `{needle}`");
+    }
+}
+
 const MODELS_SCRIPT: &str = "installer/ci/models_folder.ps1";
 
 /// NS6w-2: the installed products save the models folder, on the Python of the Terminal the

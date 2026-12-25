@@ -663,15 +663,13 @@ live traffic window is available. In this order, unless the user says otherwise:
    removes them all. Private and domain networks and the local subnet only (user, 2026-12-25). Linux is out: its firewall is the
    distribution's. FW1 (`ARCHITECTURE.md`, "Windows Firewall follows the bind") is built for the web service and llama.cpp's instances and
    installed on the real machine (2026-12-25): the web's rule set at the start, moved with the port, gone with `localhost` and after a
-   real uninstall. Left: the web UI opened from another computer, an instance's rule seen there, the gateway's rule, with item 3, and the text
+   real uninstall. Left: the web UI opened from another computer, an instance's rule and the gateway's (built with GW8g) seen there, and the text
    beside the bind choice in the web UI that says the port is opened (a refusal is only in the manager's log today).
    - Done when: on the Windows machine another computer opens the web UI by address and by the machine's full name, a change of port
      moves the rule, `localhost` removes it, and an uninstall leaves none.
-3. **The gateway**: slices GW8g and GW8h (`ARCHITECTURE.md`, "The gateway on Windows (GW8)"; GW8a to GW8f are
-   built): the service, its log, the switch, the synopsis pipe the live traffic window reads, the MSI. The
-   design's "nothing of the framework has run on a real Windows machine" no longer holds: check its assumptions against
-   step 1's results first. In the MSI the gateway is an optional component with its own checkbox, like the others
-   (user, 2026-12-24).
+3. **The gateway** (`ARCHITECTURE.md`, "The gateway on Windows (GW8)"; GW8a to GW8f are built). GW8g, the MSI, is written
+   and text-checked, an optional component with its own checkbox (user, 2026-12-24). Left: `installer\ci\gateway.ps1` green in CI
+   and on the real machine, the live traffic window and the gateway's log seen there, then GW8h, a switch of engines in CI.
 4. **The RAM a loaded model leaves in use** (seen by the user, 2026-12-25): with a memory-mapped load, llama.cpp gives back the parts of
    the file it copied to the cards on Linux only (`src/llama-mmap.cpp`, `unmap_fragment`, empty on Windows). On the real machine the engine
    of a model wholly on the two cards but for an 11 GiB mapped CPU buffer held 33.3 GiB of RAM, 0.6 GiB of it private, and the node

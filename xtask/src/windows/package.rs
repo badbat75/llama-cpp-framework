@@ -782,6 +782,7 @@ pub fn run(product: Option<Product>, keep_staging: bool, wix_arg: Option<PathBuf
                     crate::common::INSTALL_LISTEN.port()
                 ),
             )?;
+            std::fs::write(config.join("gateway.ini"), msi::GATEWAY_INI)?;
             defines.extend([
                 ("Version", framework_version.clone()),
                 ("LlamaCppMin", llama_version.clone()),

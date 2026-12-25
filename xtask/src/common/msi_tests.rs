@@ -329,14 +329,20 @@ fn sddl_reads_aliases_hex_and_protection() {
 
 // ── Staging: the framework's programs ────────────────────────────────
 
-/// The staged executables are the manager, the command line and the
-/// web service: the manager's service runs it (`serve`), and so do the
+/// The staged executables are the manager, the command line, the
+/// web service and the gateway: the manager's service runs it (`serve`), and so do the
 /// instances' services (`run-instance <id>`), by the path of the running
 /// manager. No `pai-config.exe`: the GUI is retired (ARCHITECTURE.md,
 /// "Removing pai-config", slice GR4).
 #[test]
-fn cargo_exes_stage_the_manager_the_cli_and_the_web_service() {
-    assert_eq!(CARGO_EXES, ["pai-manager.exe", "pai.exe", "pai-bff.exe"]);
+fn cargo_exes_stage_the_programs_and_no_gui() {
+    let programs = [
+        "pai-manager.exe",
+        "pai.exe",
+        "pai-bff.exe",
+        "pai-gateway.exe",
+    ];
+    assert_eq!(CARGO_EXES, programs);
     assert!(
         !CARGO_EXES.contains(&"pai-config.exe"),
         "the package still stages the retired GUI: {CARGO_EXES:?}"
@@ -1463,7 +1469,8 @@ fn data_dirs_in(doc: &Document, root: &str, subs: &[&str]) -> BTreeMap<String, S
 /// instances' config, logs and models are the engine's, under
 /// `%ProgramData%\llama.cpp` (llama.cpp's own MSI).
 fn data_dirs(doc: &Document) -> BTreeMap<String, String> {
-    data_dirs_in(doc, "private-ai", &["config", "models", "observer", "web"])
+    let subs = ["config", "gateway", "models", "observer", "web"];
+    data_dirs_in(doc, "private-ai", &subs)
 }
 
 /// The CreateFolder of folder `id`, in a component of `Main`.
@@ -1509,7 +1516,7 @@ fn the_machine_data_tree_is_under_programdata() {
     let text = read(WXS);
     let doc = Document::parse(&text).expect("the .wxs is XML");
     let ids = data_dirs(&doc);
-    assert_eq!(ids.len(), 5, "{ids:?}");
+    assert_eq!(ids.len(), 6, "{ids:?}");
 }
 
 /// Protected (nothing inherited from `%ProgramData%`, whose default ACL
@@ -1787,6 +1794,8 @@ fn nothing_removes_the_machine_data() {
 mod engine_lifecycle;
 #[path = "msi_tests/features.rs"]
 mod features;
+#[path = "msi_tests/gateway.rs"]
+mod gateway;
 #[path = "msi_tests/minimal.rs"]
 mod minimal;
 #[path = "msi_tests/observer.rs"]

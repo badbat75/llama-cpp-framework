@@ -74,6 +74,12 @@
       <RegistrySearch Id="PreviousInstallDir" Root="HKLM" Key="Software\private-ai" Name="InstallDir" Type="directory" Bitness="always64" />
     </Property>
 
+    <!-- The gateway's start type as it stands before this run: raw, so #2 is
+         automatic, the gateway switched on (see KeepGatewayOn). -->
+    <Property Id="GATEWAYSTART" Secure="yes">
+      <RegistrySearch Id="GatewayStart" Root="HKLM" Key="SYSTEM\CurrentControlSet\Services\private-ai-gateway" Name="Start" Type="raw" Bitness="always64" />
+    </Property>
+
     <!--
       llama.cpp at the release this framework was built against, or newer.
       Windows Installer compares no versions in a condition, so the engine is
@@ -132,9 +138,9 @@
     </StandardDirectory>
     <!--
       The framework's machine data tree, %ProgramData%\private-ai: config\
-      (bff.ini), models\ (the node's models folder, the one the instances
-      and pai share), observer\ (the observer's history) and web\ (the web
-      service's log). The instances'
+      (bff.ini, gateway.ini), gateway\ (the gateway's log), models\ (the
+      node's models folder, the one the instances and pai share), observer\
+      (the observer's history) and web\ (the web service's log). The instances'
       config, logs and state are the engine's, under %ProgramData%\llama.cpp
       (llama.cpp's MSI). Each folder has its own protected DACL (MachineData
       below).
@@ -142,6 +148,7 @@
     <StandardDirectory Id="CommonAppDataFolder">
       <Directory Id="MACHINEDATAFOLDER" Name="private-ai">
         <Directory Id="MACHINECONFIGFOLDER" Name="config" />
+        <Directory Id="MACHINEGATEWAYFOLDER" Name="gateway" />
         <Directory Id="MACHINEMODELSFOLDER" Name="models" />
         <Directory Id="MACHINEOBSERVERFOLDER" Name="observer" />
         <Directory Id="MACHINEWEBFOLDER" Name="web" />
@@ -166,13 +173,14 @@
       across builds. Subdirectories follow the staging tree.
     -->
     <ComponentGroup Id="Payload">
-      <!-- pai-manager.exe and pai-bff.exe are the key paths of
-           ManagerService and BffService, which install their services:
+      <!-- pai-manager.exe, pai-bff.exe and pai-gateway.exe are the key paths
+           of ManagerService, BffService and GatewayService, which install their services:
            Windows Installer wants the service's executable there, so they
            are not harvested too; pai.exe is PaiExe below. -->
       <Files Directory="BINFOLDER" Include="$(var.StagingDir)\bin\**">
         <Exclude Files="$(var.StagingDir)\bin\pai-manager.exe" />
         <Exclude Files="$(var.StagingDir)\bin\pai-bff.exe" />
+        <Exclude Files="$(var.StagingDir)\bin\pai-gateway.exe" />
         <Exclude Files="$(var.StagingDir)\bin\pai.exe" />
       </Files>
       <!-- Read-only: cli.toml, share\strings, the texts of every program,
@@ -284,6 +292,25 @@
     </Component>
 
     <!--
+      The gateway, private-ai-gateway: pai-gateway service, as its virtual
+      account. Installed off, on demand and not started, as the Linux package
+      ships it: `pai gateway on` and the web UI set it automatic and start it
+      through the manager, and that start type is the only record of the
+      switch (KeepGatewayOn carries it over an upgrade).
+    -->
+    <Component Id="GatewayService" Directory="BINFOLDER">
+      <File Id="PaiGatewayExe" Source="$(var.StagingDir)\bin\pai-gateway.exe" KeyPath="yes" />
+      <ServiceInstall Id="GatewayService" Name="private-ai-gateway"
+                      DisplayName="Private AI Framework gateway"
+                      Description="Offers the models of this machine's instances at one OpenAI-compatible address. Off until it is switched on."
+                      Type="ownProcess" Start="demand" ErrorControl="normal" Arguments="service"
+                      Account="NT SERVICE\private-ai-gateway">
+        <util:ServiceConfig FirstFailureActionType="restart" SecondFailureActionType="restart" ThirdFailureActionType="restart" RestartServiceDelayInSeconds="5" ResetPeriodInDays="1" />
+      </ServiceInstall>
+      <ServiceControl Id="GatewayService" Name="private-ai-gateway" Stop="both" Remove="uninstall" />
+    </Component>
+
+    <!--
       %ProgramData%\private-ai and its folders, each with a protected DACL
       (P: nothing inherited from %ProgramData%, whose ACL lets any user
       create files; OICI: files and subfolders inherit it). SY is SYSTEM,
@@ -297,7 +324,8 @@
       observer's service SID alone modifies, no other service and no user has
       an ACE. web\: the web service's SID modifies, the observer's reads; not
       in the manager's logs\, where a service that writes could rewrite the
-      record of who acted. Windows Installer removes such a folder only when it is empty, so
+      record of who acted. gateway\: the same for the gateway's log, whose
+      lines name the clients' addresses. Windows Installer removes such a folder only when it is empty, so
       the machine's data outlives an uninstall.
       The key path of each component is its folder, so the GUIDs are fixed.
     -->
@@ -326,6 +354,20 @@
       <CreateFolder>
         <PermissionEx Sddl="D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1301bf;;;S-1-5-80-4088784262-1422927641-1363593751-33154763-2531830098)(A;OICI;0x1200a9;;;S-1-5-80-4143781525-3092790460-4138549847-653503625-1579326891)" />
       </CreateFolder>
+    </Component>
+    <Component Id="MachineDataGateway" Directory="MACHINEGATEWAYFOLDER" Guid="C4E81B7F-2D5A-4C36-9F0E-8B63D7A1524C" KeyPath="yes">
+      <CreateFolder>
+        <PermissionEx Sddl="D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1301bf;;;S-1-5-80-2204959170-1039471563-1536988270-1261409399-75162194)(A;OICI;0x1200a9;;;S-1-5-80-4143781525-3092790460-4138549847-653503625-1579326891)" />
+      </CreateFolder>
+    </Component>
+    <!--
+      The gateway's settings, the defaults written out. No first-install
+      condition: an upgrade from a version with no gateway lays the file down
+      too. NeverOverwrite and Permanent keep the one that is there. Its rights
+      are the folder's: the services read, users do not.
+    -->
+    <Component Id="GatewayConfigFile" Directory="MACHINECONFIGFOLDER" Guid="E95D3A20-71BC-4E8D-A6F4-0C27B8915D3E" Permanent="yes" NeverOverwrite="yes">
+      <File Id="GatewayIni" Name="gateway.ini" Source="$(var.StagingDir)\config\gateway.ini" KeyPath="yes" />
     </Component>
     <!--
       The web UI's address, written by a first install only: the component's
@@ -454,6 +496,7 @@
       <ComponentRef Id="MachineDataModels" />
       <ComponentRef Id="MachineDataObserver" />
       <ComponentRef Id="MachineDataWeb" />
+      <ComponentRef Id="MachineDataGateway" />
       <ComponentRef Id="BffConfigFile" />
       <ComponentRef Id="PaiGroup" />
       <ComponentRef Id="AutomationGroup" />
@@ -484,6 +527,12 @@
           <ComponentRef Id="PaiExe" />
           <ComponentRef Id="DesktopShortcut" />
         </Feature>
+      </Feature>
+      <Feature Id="GatewayFeature" Title="Gateway"
+               Description="The gateway service, one OpenAI-compatible address for every instance. Installed switched off."
+               Level="1" AllowAdvertise="no">
+        <ComponentRef Id="GatewayService" />
+        <ComponentRef Id="GatewayConfigFile" />
       </Feature>
     </Feature>
 
@@ -541,7 +590,26 @@
                  Value="&quot;[BINFOLDER]pai-manager.exe&quot; uninstall-services" />
     <CustomAction Id="UninstallInstanceServices" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec" Execute="deferred" Impersonate="no" Return="ignore" />
 
+    <!--
+      A gateway that was on stays on: InstallServices writes the package's
+      start type (demand) at every upgrade and repair, so the automatic one
+      AppSearch read before the old service went is set again, and the service
+      started once the others are. Only on a run that lays the gateway down
+      ($GatewayService = 3, INSTALLSTATE_LOCAL). Return="ignore": a gateway
+      that does not start must not fail the install.
+    -->
+    <SetProperty Id="KeepGatewayOn" Sequence="execute" Before="KeepGatewayOn"
+                 Value="&quot;[System64Folder]sc.exe&quot; config private-ai-gateway start= auto" />
+    <CustomAction Id="KeepGatewayOn" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec" Execute="deferred" Impersonate="no" Return="ignore" />
+    <SetProperty Id="StartGateway" Sequence="execute" Before="StartGateway"
+                 Value="&quot;[System64Folder]sc.exe&quot; start private-ai-gateway" />
+    <CustomAction Id="StartGateway" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec" Execute="deferred" Impersonate="no" Return="ignore" />
+
     <InstallExecuteSequence>
+      <Custom Action="KeepGatewayOn" After="InstallServices"
+              Condition="GATEWAYSTART = &quot;#2&quot; AND $GatewayService = 3" />
+      <Custom Action="StartGateway" After="StartServices"
+              Condition="GATEWAYSTART = &quot;#2&quot; AND $GatewayService = 3" />
       <Custom Action="StopProcesses" Before="InstallValidate"
               Condition="NOT Installed OR REMOVE~=&quot;ALL&quot; OR REINSTALL OR $PaiExe = 2" />
       <Custom Action="UninstallInstanceServices" After="StopServices"
@@ -592,6 +660,10 @@
       <Publish Dialog="LlamaWelcomeDlg" Control="Next" Property="InstallStartMenu" Order="8" Condition="NOT (&amp;StartMenuFeature = 3 OR (&amp;StartMenuFeature = -1 AND !StartMenuFeature = 3))" />
       <Publish Dialog="LlamaWelcomeDlg" Control="Next" Property="InstallDesktop" Value="1" Order="9" Condition="&amp;DesktopFeature = 3 OR (&amp;DesktopFeature = -1 AND !DesktopFeature = 3)" />
       <Publish Dialog="LlamaWelcomeDlg" Control="Next" Property="InstallDesktop" Order="10" Condition="NOT (&amp;DesktopFeature = 3 OR (&amp;DesktopFeature = -1 AND !DesktopFeature = 3))" />
+      <Publish Dialog="LlamaWelcomeDlg" Control="Next" Property="InstallGateway" Value="1" Order="11" Condition="&amp;GatewayFeature = 3 OR (&amp;GatewayFeature = -1 AND !GatewayFeature = 3)" />
+      <Publish Dialog="LlamaWelcomeDlg" Control="Next" Property="InstallGateway" Order="12" Condition="NOT (&amp;GatewayFeature = 3 OR (&amp;GatewayFeature = -1 AND !GatewayFeature = 3))" />
+      <Publish Dialog="MaintenanceTypeDlg" Control="ChangeButton" Property="InstallGateway" Value="1" Order="11" Condition="&amp;GatewayFeature = 3 OR (&amp;GatewayFeature = -1 AND !GatewayFeature = 3)" />
+      <Publish Dialog="MaintenanceTypeDlg" Control="ChangeButton" Property="InstallGateway" Order="12" Condition="NOT (&amp;GatewayFeature = 3 OR (&amp;GatewayFeature = -1 AND !GatewayFeature = 3))" />
       <Publish Dialog="MaintenanceTypeDlg" Control="ChangeButton" Property="InstallCli" Value="1" Order="1" Condition="&amp;CliFeature = 3 OR (&amp;CliFeature = -1 AND !CliFeature = 3)" />
       <Publish Dialog="MaintenanceTypeDlg" Control="ChangeButton" Property="InstallCli" Order="2" Condition="NOT (&amp;CliFeature = 3 OR (&amp;CliFeature = -1 AND !CliFeature = 3))" />
       <Publish Dialog="MaintenanceTypeDlg" Control="ChangeButton" Property="InstallPath" Value="1" Order="3" Condition="&amp;SystemPathFeature = 3 OR (&amp;SystemPathFeature = -1 AND !SystemPathFeature = 3)" />
@@ -640,7 +712,7 @@
         <Control Id="Title" Type="Text" X="135" Y="15" Width="225" Height="30" Transparent="yes" NoPrefix="yes"
                  Text="{\WixUI_Font_Bigger}Private AI Framework v$(var.Version)" />
         <Control Id="Description" Type="Text" X="135" Y="45" Width="225" Height="185" Transparent="yes" NoPrefix="yes"
-                 Text="This installs Private AI Framework: the manager service and, as you choose, the pai command line and the web UI.&#13;&#10;&#13;&#10;Needed, not included:&#13;&#10;- llama.cpp v$(var.LlamaCppMin) or newer, from its own installer: install it first&#13;&#10;- Visual C++ Redistributable x64: always required&#13;&#10;- the GPU drivers llama.cpp's installer names" />
+                 Text="This installs Private AI Framework: the manager service and, as you choose, the pai command line, the web UI and the gateway.&#13;&#10;&#13;&#10;Needed, not included:&#13;&#10;- llama.cpp v$(var.LlamaCppMin) or newer, from its own installer: install it first&#13;&#10;- Visual C++ Redistributable x64: always required&#13;&#10;- the GPU drivers llama.cpp's installer names" />
       </Dialog>
 
       <!--
@@ -659,8 +731,10 @@
                  EnableCondition="InstallWeb" DisableCondition="NOT InstallWeb" Text="&amp;Start Menu shortcut" />
         <Control Id="Desktop" Type="CheckBox" X="40" Y="146" Width="305" Height="17" Property="InstallDesktop" CheckBoxValue="1"
                  EnableCondition="InstallWeb" DisableCondition="NOT InstallWeb" Text="&amp;Desktop icon" />
-        <Control Id="Folder" Type="PathEdit" X="25" Y="190" Width="250" Height="18" Property="INSTALLFOLDER" DisableCondition="Installed" />
-        <Control Id="Browse" Type="PushButton" X="284" Y="190" Width="56" Height="17" Text="B&amp;rowse..." DisableCondition="Installed">
+        <Control Id="Gateway" Type="CheckBox" X="25" Y="166" Width="320" Height="17" Property="InstallGateway" CheckBoxValue="1"
+                 Text="&amp;Gateway: one address for every instance, installed switched off" />
+        <Control Id="Folder" Type="PathEdit" X="25" Y="206" Width="250" Height="18" Property="INSTALLFOLDER" DisableCondition="Installed" />
+        <Control Id="Browse" Type="PushButton" X="284" Y="206" Width="56" Height="17" Text="B&amp;rowse..." DisableCondition="Installed">
           <Publish Property="_BrowseProperty" Value="INSTALLFOLDER" Order="1" />
           <Publish Event="SpawnDialog" Value="BrowseDlg" Order="2" />
         </Control>
@@ -680,6 +754,8 @@
           <Publish Event="Remove" Value="StartMenuFeature" Order="9" Condition="NOT InstallStartMenu OR NOT InstallWeb" />
           <Publish Event="AddLocal" Value="DesktopFeature" Order="10" Condition="InstallDesktop AND InstallWeb" />
           <Publish Event="Remove" Value="DesktopFeature" Order="11" Condition="NOT InstallDesktop OR NOT InstallWeb" />
+          <Publish Event="AddLocal" Value="GatewayFeature" Order="12" Condition="InstallGateway" />
+          <Publish Event="Remove" Value="GatewayFeature" Order="13" Condition="NOT InstallGateway" />
           <Publish Event="NewDialog" Value="VerifyReadyDlg" Order="20" />
         </Control>
         <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17" Cancel="yes" Text="!(loc.WixUICancel)">
@@ -692,7 +768,7 @@
                  Text="{\WixUI_Font_Title}Components" />
         <Control Id="Text" Type="Text" X="25" Y="56" Width="320" Height="14" NoPrefix="yes"
                  Text="The manager service is always installed. Tick what to install with it." />
-        <Control Id="FolderText" Type="Text" X="25" Y="175" Width="320" Height="12" NoPrefix="yes" Text="Install folder:" />
+        <Control Id="FolderText" Type="Text" X="25" Y="191" Width="320" Height="12" NoPrefix="yes" Text="Install folder:" />
       </Dialog>
 
       <!--

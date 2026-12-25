@@ -664,6 +664,29 @@ jobs:
           & ./installer/ci/models_folder.ps1 -Python "$env:RUNNER_TEMP\strata-terminal\python" -Logs "$PWD\build\windows"
           if ($LASTEXITCODE -ne 0) { throw "the models folder expectations failed ($LASTEXITCODE)" }
 
+      - name: The gateway, across repairs and an upgrade (GW8g)
+        timeout-minutes: 30
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # The same version built again is another product for Windows Installer
+          # (AllowSameVersionUpgrades), so installing it is an upgrade. The steps
+          # after this one find it in dist\ as the installed one.
+          cargo run -p xtask -- package pai
+          if ($LASTEXITCODE -ne 0) { throw "xtask package failed ($LASTEXITCODE)" }
+          $fw = (Get-ChildItem dist\private-ai-framework-v*-x64.msi | Select-Object -First 1).FullName
+          # A fresh logon, for the manager to read the group pai from its token.
+          $paiUser = 'ci-pai-user'
+          $secret = ConvertTo-SecureString ('Aa1!' + [guid]::NewGuid().ToString('N')) -AsPlainText -Force
+          New-LocalUser -Name $paiUser -Password $secret | Out-Null
+          try {
+            Add-LocalGroupMember -Group pai -Member $paiUser
+            $paiCred = New-Object System.Management.Automation.PSCredential($paiUser, $secret)
+            & ./installer/ci/gateway.ps1 -Upgrade $fw -Logs "$PWD\build\windows" -Member $paiCred
+            if ($LASTEXITCODE -ne 0) { throw "the gateway expectations failed ($LASTEXITCODE)" }
+          } finally {
+            Remove-LocalUser -Name $paiUser -ErrorAction SilentlyContinue
+          }
+
       - name: Repair the engine with the record standing (test plan step 7, the IP8 pair)
         timeout-minutes: 20
         run: |

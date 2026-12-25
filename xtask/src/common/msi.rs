@@ -8,7 +8,18 @@
 /// The cargo workspace's executables that `xtask package` copies from
 /// cargo's release dir into `staging\bin\` on Windows.
 #[cfg_attr(not(windows), allow(dead_code))]
-pub const CARGO_EXES: &[&str] = &["pai-manager.exe", "pai.exe", "pai-bff.exe"];
+pub const CARGO_EXES: &[&str] = &[
+    "pai-manager.exe",
+    "pai.exe",
+    "pai-bff.exe",
+    "pai-gateway.exe",
+];
+
+/// The `gateway.ini` the framework's MSI lays down: the gateway's own defaults,
+/// written out.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub const GATEWAY_INI: &str =
+    "[Gateway]\r\nBind = localhost\r\nPort = 23600\r\nSource = manager\r\n";
 
 use crate::common::util;
 use crate::Product;

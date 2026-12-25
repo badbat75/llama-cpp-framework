@@ -116,11 +116,11 @@ ACLs and the test plan are in [installer\AGENTS.md](../installer/AGENTS.md).
 
 | | llama.cpp's MSI | The framework's MSI |
 | --- | --- | --- |
-| Holds | llama.cpp's executables and DLLs, the ggml backends, the GPU runtimes and OpenSSL, the read-only defaults, the installed versions in `share\versions\` | `pai.exe`, `pai-manager.exe`, `pai-bff.exe`, the benchmark method, the strings |
+| Holds | llama.cpp's executables and DLLs, the ggml backends, the GPU runtimes and OpenSSL, the read-only defaults, the installed versions in `share\versions\` | `pai.exe`, `pai-manager.exe`, `pai-bff.exe`, `pai-gateway.exe`, the benchmark method, the strings |
 | Version | The llama.cpp release | The framework version |
 | Installs to | `%ProgramFiles%\llama.cpp\` (choosable), registered in `HKLM\Software\llama.cpp` | `%ProgramFiles%\private-ai\` (choosable), registered in `HKLM\Software\private-ai` |
-| Machine data | `%ProgramData%\llama.cpp\{config,logs,models,state}` | `%ProgramData%\private-ai\config\` (`bff.ini`: written by a first install, [the ports](../crates/README.md#default-tcp-ports)) |
-| Services | None; stops and restarts the running instances around a repair or upgrade, deletes the instance services on uninstall | `private-ai-manager`, `private-ai-observer`, `private-ai-bff` |
+| Machine data | `%ProgramData%\llama.cpp\{config,logs,models,state}` | `%ProgramData%\private-ai\config\` (`bff.ini`: written by a first install, `gateway.ini`: whenever it is missing; [the ports](../crates/README.md#default-tcp-ports)) |
+| Services | None; stops and restarts the running instances around a repair or upgrade, deletes the instance services on uninstall | `private-ai-manager`, `private-ai-observer`, `private-ai-bff`, `private-ai-gateway` (installed off) |
 | Options | None | PATH entry for `bin\`, Start Menu shortcut |
 
 **`xtask package [llama|framework]` checks WiX first, then stages, builds into `dist/` and validates
@@ -152,10 +152,10 @@ staging took a library from, each holding its version on one line, empty for an 
 layout; the web service reads that folder,
 [crates/bff/README.md](../crates/bff/README.md#the-node)) and `share\architectures.txt`, the llama.cpp
 architectures the build knows (`common/architectures.rs`)). The framework's gets
-`pai.exe`, `pai-manager.exe` and `pai-bff.exe` from cargo's release output
+`pai.exe`, `pai-manager.exe`, `pai-bff.exe` and `pai-gateway.exe` from cargo's release output
 (`msi::CARGO_EXES`) and `share\benchmarks\` and `share\strings\`. Both get `llama.ico` in `bin\`, and
 a missing icon is regenerated here. Filtering happens in staging and not in the `.wxs`, which harvests
-each tree whole, but for `pai-manager.exe` and `pai-bff.exe`, each the key path of the component that
+each tree whole, but for `pai-manager.exe`, `pai-bff.exe` and `pai-gateway.exe`, each the key path of the component that
 installs its service, `pai.exe`, a component three features share, and `share\benchmarks\`, which goes
 with the command line.
 
@@ -165,7 +165,7 @@ Linux and macOS have separate packages:
 | MSI | Always installed | A checkbox each |
 | --- | --- | --- |
 | llama.cpp's | llama.cpp and its CPU backend | AMD ROCm, NVIDIA CUDA, Vulkan |
-| The framework's | The manager service | Command line (`pai`), with the PATH entry; web UI, with the Start Menu shortcut and the desktop icon |
+| The framework's | The manager service | Command line (`pai`), with the PATH entry; web UI, with the Start Menu shortcut and the desktop icon; gateway, installed switched off |
 
 A silent install takes everything, or what `ADDLOCAL` names (`ADDLOCAL=VulkanFeature`; the required part always comes with it). The
 features and the page: [installer/AGENTS.md](../installer/AGENTS.md).
@@ -243,6 +243,12 @@ boot, as the virtual account `NT SERVICE\private-ai-bff`, restarted 5 s after a 
 it before its files are replaced or removed and deletes it on uninstall; the process stopper leaves
 it alone. It reads `%ProgramData%\private-ai\config\bff.ini` through the read `NT SERVICE\ALL
 SERVICES` has on that folder, and writes its log in `%ProgramData%\private-ai\web\`, which no user reads.
+
+**It installs the gateway `private-ai-gateway` switched off:** `pai-gateway.exe service`, on demand, as
+the virtual account `NT SERVICE\private-ai-gateway`, a component with its own checkbox. `pai gateway on|off`
+and the web UI switch it, and an upgrade or a repair keeps the switch as it was. Its settings are
+`%ProgramData%\private-ai\config\gateway.ini`, laid down once and never overwritten; its log is in
+`%ProgramData%\private-ai\gateway\`, which no user reads (`installer/AGENTS.md`).
 
 **It installs the observer `private-ai-observer` with the manager:** `pai-manager.exe observer`, started
 at boot, as the virtual account `NT SERVICE\private-ai-observer`, restarted 5 s after a failure. It keeps

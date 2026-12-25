@@ -917,14 +917,6 @@ fn gw4b_no_macos_package_carries_pai_gateway() {
     }
 }
 
-/// Windows carries no gateway yet: the framework's MSI takes the binaries of
-/// `CARGO_EXES`, which names no pai-gateway.exe (GW8 adds it).
-#[test]
-fn gw4b_no_windows_installer_carries_pai_gateway() {
-    use crate::common::msi::CARGO_EXES;
-    assert!(!CARGO_EXES.contains(&"pai-gateway.exe"), "{CARGO_EXES:?}");
-}
-
 /// LA1: the architecture list is the engine's file, in the engine's shared folder.
 #[test]
 fn la1_the_architecture_list_belongs_to_the_engine() {

@@ -28,12 +28,13 @@ const ENGINE: [Choice; 3] = [
     ("VulkanFeature", "InstallVulkan", None),
 ];
 
-const FRAMEWORK: [Choice; 5] = [
+const FRAMEWORK: [Choice; 6] = [
     ("CliFeature", "InstallCli", None),
     ("SystemPathFeature", "InstallPath", Some("InstallCli")),
     ("WebFeature", "InstallWeb", None),
     ("StartMenuFeature", "InstallStartMenu", Some("InstallWeb")),
     ("DesktopFeature", "InstallDesktop", Some("InstallWeb")),
+    ("GatewayFeature", "InstallGateway", None),
 ];
 
 const PAGE: &str = "ComponentsDlg";
@@ -58,7 +59,7 @@ fn publishes<'a, 'i>(doc: &'a Document<'i>, dialog: &str, control: &str) -> Vec<
 }
 
 /// `has_tag_name` without the WiX namespace.
-trait LocalName {
+pub(super) trait LocalName {
     fn has_tag_name_local(&self, name: &str) -> bool;
 }
 

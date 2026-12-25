@@ -5,7 +5,7 @@
 use super::*;
 
 /// The value of a `pub const <name>: &str = "...";` of a source file.
-fn constant(file: &str, name: &str) -> String {
+pub(super) fn constant(file: &str, name: &str) -> String {
     let src = read(file);
     let head = format!("pub const {name}: &str = ");
     let line = src
@@ -107,16 +107,14 @@ fn ow6b_the_web_s_log_folder_is_written_by_the_web_service_alone() {
     let ids = data_dirs(&doc);
     let d = folder_dacl(&doc, &ids["web"]);
     let observer = constant("crates/core/src/client/timed_pipe.rs", "OBSERVER_SID");
-    let manager = read("crates/manager/src/manager/windows.rs");
-    let web = manager
-        .lines()
-        .find_map(|l| l.strip_prefix("const BFF_SID: &str = \""))
-        .and_then(|l| l.split('"').next())
-        .expect("BFF_SID");
+    let web = constant("crates/core/src/bff_cfg.rs", "SERVICE_SID");
     assert!(d.protected, "web\\ inherits from its parent");
-    assert_eq!(d.granted(web), MODIFY);
+    assert_eq!(d.granted(&web), MODIFY);
     assert_eq!(d.granted(&observer), 0x12_00a9);
-    assert_eq!(d.writers(), [SYSTEM, ADMINISTRATORS, web].map(String::from));
+    assert_eq!(
+        d.writers(),
+        [SYSTEM, ADMINISTRATORS, web.as_str()].map(String::from)
+    );
     for other in [USERS, ALL_SERVICES, "S-1-5-11", "S-1-1-0", "S-1-5-4"] {
         assert!(!d.names(other), "web\\ names {other}");
     }

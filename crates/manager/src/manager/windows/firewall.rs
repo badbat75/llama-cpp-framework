@@ -1,7 +1,9 @@
 //! FW1: the framework's rules of Windows Firewall, kept as the files say by the
 //! manager's own process (LocalSystem), and removed by `uninstall-services`.
 
-use crate::manager::firewall::{remove, Answer, Opening, Ports, Rules, RULES, WEB_RULE};
+use crate::manager::firewall::{
+    remove, Answer, Opening, Ports, Rules, GATEWAY_RULE, RULES, WEB_RULE,
+};
 use crate::manager::service::ActionLog;
 use crate::strings;
 use std::collections::BTreeMap;
@@ -33,15 +35,18 @@ pub fn follow(
     }
 }
 
-/// `ports` for the program behind the rule `name`: the web service's, beside
-/// this one, or llama.cpp's server. One that is not installed opens nothing.
+/// `ports` for the program behind the rule `name`: the web service's or the
+/// gateway's, beside this one, or llama.cpp's server. One that is not installed
+/// opens nothing.
 fn opening(name: &str, ports: Ports) -> Opening {
-    let program = if name == WEB_RULE {
-        std::env::current_exe()
-            .ok()
-            .map(|exe| exe.with_file_name("pai-bff.exe"))
-    } else {
-        crate::paths::llama_server_exe()
+    let ours = |file: &str| {
+        let exe = std::env::current_exe().ok()?.with_file_name(file);
+        exe.is_file().then_some(exe)
+    };
+    let program = match name {
+        WEB_RULE => ours("pai-bff.exe"),
+        GATEWAY_RULE => ours("pai-gateway.exe"),
+        _ => crate::paths::llama_server_exe(),
     };
     match program {
         Some(program) => Opening { ports, program },
