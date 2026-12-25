@@ -1357,7 +1357,10 @@ fn on_wall_clock(r: &Rig) {
 
 /// The package's record, last written at `modified` (seconds since the epoch).
 fn upgrade_record(text: &str, modified: u64) {
-    let path = crate::paths::llama_upgrade_record();
+    record_at(crate::paths::llama_upgrade_record(), text, modified);
+}
+
+fn record_at(path: std::path::PathBuf, text: &str, modified: u64) {
     std::fs::create_dir_all(path.parent().expect("a folder")).expect("the run folder");
     std::fs::write(&path, text).expect("the record");
     std::fs::File::options()
@@ -1542,6 +1545,83 @@ fn gw6e_5_a_record_that_cannot_be_looked_at_holds() {
             "the control: not found, it starts"
         );
     });
+}
+
+// ── S10f10: Strata's MSI replacing its files holds the switches ─────
+
+/// Strata's record, last written `offset` seconds from now.
+fn strata_upgrade(offset: i64) {
+    let path = crate::paths::strata_upgrade_record().expect("a record under the redirect");
+    let modified = real_now().checked_add_signed(offset).expect("a time");
+    record_at(path, "", modified);
+}
+
+/// Strata installed, with the instance `C` serving `THIRD`, marked and in the group `llms`.
+fn seed_strata(root: &std::path::Path) {
+    let config = || crate::paths::engine_config_dir_of(Engine::Strata);
+    write(
+        config(),
+        "instances.ini",
+        &format!("[{C}]\nInstanceProfile = aaaa0003\nPort = 8590\nEngine = strata\n{MARKED}"),
+    );
+    write(
+        config(),
+        "instance-profiles.ini",
+        &format!("[aaaa0003]\nServerProfile = {SERVER}\n[aaaa0003/swift]\nsame-as = {THIRD}\n"),
+    );
+    write(
+        config(),
+        "models.ini",
+        &format!("[{THIRD}]\npack = /models/pack\nnative = /models/n.gguf\n"),
+    );
+    write(
+        config(),
+        &format!("server@{SERVER}.ini"),
+        "[Server]\nBackend = hip\n",
+    );
+    let versions = pai_core::bff_cfg::versions_dir_of(Engine::Strata).expect("a folder");
+    write(versions, "strata", "0.2.44\n");
+    crate::tests::mark_strata_backend(&root.join("opt-strata").join("hip"));
+}
+
+#[test]
+fn s10f10_only_a_fresh_strata_record_holds_the_start_of_a_strata_instance() {
+    isolated(
+        "s10f10_only_a_fresh_strata_record_holds_the_start_of_a_strata_instance",
+        || {
+            for (offset, holds) in [(-30 * 60, false), (600, false), (-29 * 60, true)] {
+                let root = root();
+                seed(&[]);
+                seed_strata(root.path());
+                let r = rig(&[]);
+                strata_upgrade(offset);
+                r.sync(&[THIRD]);
+                r.round();
+                let started = vec![format!("start {C}")];
+                let want = if holds { Vec::new() } else { started };
+                assert_eq!(r.calls(), want, "a record dated now{offset:+} s");
+            }
+        },
+    );
+}
+
+/// A group may hold instances of both engines: the MSI has stopped Strata's and starts it again,
+/// so llama.cpp's started meanwhile would leave both up.
+#[test]
+fn s10f10_a_strata_record_holds_a_llama_cpp_start_in_a_group_with_strata() {
+    isolated(
+        "s10f10_a_strata_record_holds_a_llama_cpp_start_in_a_group_with_strata",
+        || {
+            let root = root();
+            seed(&[(B, MARKED)]);
+            seed_strata(root.path());
+            let r = rig(&[]);
+            strata_upgrade(-60);
+            r.sync(&[BIG]);
+            r.round();
+            assert_eq!(r.calls(), Vec::<String>::new());
+        },
+    );
 }
 
 // ── SW2: the figures of `gateway.ini` ───────────────────────────────

@@ -30,7 +30,7 @@ const RECORD_KEYS: usize = 16;
 const IDLE_PACE: u32 = 5;
 const SLOTS_TIMEOUT: Duration = Duration::from_secs(2);
 const SLOTS_MAX_BYTES: usize = 1024 * 1024;
-/// How long the record of a llama.cpp upgrade counts: an older one was left by a killed install.
+/// How long the record of an engine's upgrade counts: an older one was left by a killed install.
 const UPGRADE_HOLD: Duration = Duration::from_secs(30 * 60);
 
 /// The node's one switcher, in memory only, and its clock.
@@ -283,7 +283,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     }
 
     /// Every instance of both records. One record or unit state that cannot be read fails
-    /// the whole read: a member left out would not be stopped. An upgrade of llama.cpp fails it
+    /// the whole read: a member left out would not be stopped. An upgrade of an engine fails it
     /// too, looked at after the states, so that none its package has stopped is taken as free.
     fn switch_members(&self) -> Result<Vec<Member>, ServiceError> {
         let read = |path: std::path::PathBuf| {
@@ -326,8 +326,12 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                 });
             }
         }
-        let record = crate::paths::llama_upgrade_record();
-        if upgrading(&record) {
+        // Either engine's holds every switch: a group may hold instances of both.
+        let records = [
+            Some(crate::paths::llama_upgrade_record()),
+            crate::paths::strata_upgrade_record(),
+        ];
+        if let Some(record) = records.iter().flatten().find(|record| upgrading(record)) {
             return Err(ServiceError(record.display().to_string()));
         }
         Ok(members)

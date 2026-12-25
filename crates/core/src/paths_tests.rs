@@ -672,6 +672,23 @@ fn s10b_1_strata_s_three_folders_are_in_private_ai_s_tree() {
     assert_eq!(d.state, root.join("state"));
 }
 
+/// The record Strata's MSI scripts keep while they stop and start the instances, by the name the
+/// scripts themselves write; the Windows branch only type-checks on Linux.
+#[test]
+fn s10f10_strata_s_upgrade_record_is_the_file_its_msi_scripts_write() {
+    let pd = Path::new(r"D:\Data");
+    let file = pd
+        .join("private-ai")
+        .join("strata")
+        .join("instances.running");
+    assert_eq!(super::windows_strata_dirs(pd).upgrade_record, file);
+    let script = include_str!("../../../installer/msi-strata-stop-instances.ps1");
+    assert!(script.contains(r"$data = Join-Path $env:ProgramData 'private-ai\strata'"));
+    assert!(script.contains("$record = Join-Path $data 'instances.running'"));
+    let body = body_of("strata_upgrade_record");
+    assert!(body.contains("windows_strata_dirs("), "{body}");
+}
+
 #[test]
 fn s10b_2_no_record_or_an_empty_one_is_no_strata() {
     assert_eq!(super::windows_strata_install(None), None);

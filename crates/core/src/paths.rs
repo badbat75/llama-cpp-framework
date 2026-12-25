@@ -273,6 +273,22 @@ pub fn llama_upgrade_record() -> PathBuf {
     }
 }
 
+/// The record Strata's MSI keeps while it replaces its files; None off Windows, where no Strata
+/// package stops an instance. Under the test override it is `<override>/run/strata.instances`.
+pub fn strata_upgrade_record() -> Option<PathBuf> {
+    if let Some(p) = env_path(DATA_ROOT_VAR) {
+        return Some(p.join("run").join("strata.instances"));
+    }
+    #[cfg(windows)]
+    {
+        Some(windows_strata_dirs(&program_data()).upgrade_record)
+    }
+    #[cfg(not(windows))]
+    {
+        None
+    }
+}
+
 /// The machine-wide directories on Windows under the `%ProgramData%` root
 /// `program_data`: the framework's own config (`bff.ini`) and the engine's
 /// instances' config, logs and default models and state.
@@ -338,6 +354,8 @@ pub struct WindowsStrataDirs {
     pub config: PathBuf,
     pub logs: PathBuf,
     pub state: PathBuf,
+    /// The record Strata's MSI keeps while it upgrades or repairs.
+    pub upgrade_record: PathBuf,
 }
 
 pub fn windows_strata_dirs(program_data: &Path) -> WindowsStrataDirs {
@@ -346,6 +364,7 @@ pub fn windows_strata_dirs(program_data: &Path) -> WindowsStrataDirs {
         config: root.join("config"),
         logs: root.join("logs"),
         state: root.join("state"),
+        upgrade_record: root.join("instances.running"),
     }
 }
 

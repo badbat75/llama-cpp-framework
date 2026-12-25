@@ -1616,21 +1616,28 @@ fn od2_the_restart_flag_is_checked_after_the_install_and_the_repair() {
     }
 }
 
+/// One `cargo test <tests>` line of the workflow has every one of `filters`.
+fn assert_workflow_tests(tests: &str, filters: &[&str]) {
+    let run = workflow().lines().map(str::trim).any(|l| {
+        let words: Vec<_> = l.split_whitespace().collect();
+        l.starts_with(&format!("cargo test {tests} -- "))
+            && filters.iter().all(|f| words.contains(f))
+    });
+    assert!(run, "{WORKFLOW}: no `cargo test {tests}` runs {filters:?}");
+}
+
 /// OD1, OD3, OD4, GW10: how the services end, and what they keep.
 #[test]
 fn od_the_windows_tests_of_the_services_run_in_the_workflow() {
-    let text = workflow();
-    for (tests, filters) in [
-        ("-p pai-manager --lib", vec!["od1", "od3", "od4"]),
-        ("-p pai-gateway --lib --bins", vec!["gw10"]),
-    ] {
-        let run = text.lines().map(str::trim).any(|l| {
-            let words: Vec<_> = l.split_whitespace().collect();
-            l.starts_with(&format!("cargo test {tests} -- "))
-                && filters.iter().all(|f| words.contains(f))
-        });
-        assert!(run, "{WORKFLOW}: no `cargo test {tests}` runs {filters:?}");
-    }
+    assert_workflow_tests("-p pai-manager --lib", &["od1", "od3", "od4"]);
+    assert_workflow_tests("-p pai-gateway --lib --bins", &["gw10"]);
+}
+
+/// S10f10: the record of Strata's MSI, and the switches it holds.
+#[test]
+fn s10f10_the_windows_tests_of_strata_s_upgrade_record_run_in_the_workflow() {
+    assert_workflow_tests("-p pai-core --lib", &["s10f10"]);
+    assert_workflow_tests("-p pai-manager --lib", &["s10f10"]);
 }
 
 const STRATA_SCRIPT: &str = "installer/ci/strata_instance.ps1";
