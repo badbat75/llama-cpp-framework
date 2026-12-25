@@ -202,7 +202,12 @@ one load each, two requests of 11,629 prompt tokens and 300 written per load, te
 
 The four answers were the same text.
 
-**Not known.** Whether the longer load is the patch's (one load each), and a model with layers on the CPU: not run.
+Installed on that machine the same day: the instance's model process held 1.0 GiB, with 46.4 GiB available. The same
+model with 10 layers on one card and the rest on the CPU held 6.2 GiB after the load and 13.6 after two requests, which
+gave the same text twice: the pages the CPU reads come back as it reads them.
+
+**Not known.** Whether the longer load is the patch's (one load each), and what the first requests of a model partly on
+the CPU lose by reading its pages back: not measured against the engine without the patch.
 
 **Drop it** when upstream's `unmap_fragment` releases the pages on Windows.
 
