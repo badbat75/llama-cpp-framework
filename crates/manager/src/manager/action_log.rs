@@ -18,10 +18,6 @@ use super::service::ActionLog;
 /// two halves so the names lint finds no old name in the code.
 pub const MANAGER_LOG_FILE: &str = concat!("private-ai", "-manager.log");
 
-/// The size at which [`FileActionLog`] renames its file aside, before the
-/// record that would grow it past the cap: 10 MiB.
-const DEFAULT_CAP: u64 = 10 * 1024 * 1024;
-
 /// The [`ActionLog`] that writes each record as one line, ending in a
 /// newline, to any [`Write`], flushing after each record. Rust's stderr is
 /// unbuffered, so the journal reads its records at once on its own; the flush
@@ -61,87 +57,13 @@ impl<W: Write> ActionLog for WriterLog<W> {
     }
 }
 
-/// The [`ActionLog`] the Windows service installs: appends each record as one
-/// line to `path`, creating the file and its parent directory when missing
-/// and never truncating what is already there. Once the file holds the cap
-/// (10 MiB by default) it is renamed to `<name>.previous.log`, replacing the
-/// one there, before the record that would grow it is appended. Records
-/// rendered by calls running at once never interleave within a line: one lock
-/// is held from the open to the write, and each record goes out as one append
-/// write.
-pub struct FileActionLog {
-    path: PathBuf,
-    /// The size, in bytes, from which the file is rotated.
-    cap: u64,
-    /// Serializes the records of this process: the open and the write are one
-    /// step, never a window another thread writes into. Shared, so the lock
-    /// travels with the log through an `Arc` clone and every thread recording
-    /// through one log takes the same lock.
-    writing: std::sync::Arc<std::sync::Mutex<()>>,
-}
-
-impl FileActionLog {
-    pub fn new(path: impl Into<PathBuf>) -> Self {
-        Self::with_cap(path, DEFAULT_CAP)
-    }
-
-    /// The log rotating at `cap` bytes instead of the default.
-    pub fn with_cap(path: impl Into<PathBuf>, cap: u64) -> Self {
-        Self {
-            path: path.into(),
-            cap,
-            writing: std::sync::Arc::new(std::sync::Mutex::new(())),
-        }
-    }
-
-    /// The file the records are appended to.
-    pub fn path(&self) -> &Path {
-        &self.path
-    }
-
-    /// Renames the file to its `.previous.log` sibling, replacing it, once it
-    /// holds `cap` bytes or more. A rename that fails (a reader holds the
-    /// file) leaves it in place: the record is appended all the same, and the
-    /// next record tries again.
-    fn rotate_if_full(&self) {
-        let Ok(meta) = std::fs::metadata(&self.path) else {
-            return;
-        };
-        if meta.len() >= self.cap {
-            let _ = std::fs::rename(&self.path, self.path.with_extension("previous.log"));
-        }
-    }
-}
+/// The [`ActionLog`] the Windows service installs: the file log every service
+/// of the framework's shares.
+pub use pai_core::file_log::FileLog as FileActionLog;
 
 impl ActionLog for FileActionLog {
     fn record(&self, line: &str) {
-        // Every step is best effort: a directory that cannot be made, a file
-        // that cannot be opened or written loses this record, the action it
-        // describes stands. A lock taken while a record was written keeps
-        // logging: the poison hands the lock back. The guard lives to the end
-        // of this function, which is the point of taking the lock.
-        let _writing = self
-            .writing
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        // The lock spans the directory, the open and the write: the open and
-        // the write are one step, never a window another thread writes into.
-        if let Some(parent) = self.path.parent() {
-            let _ = std::fs::create_dir_all(parent);
-        }
-        self.rotate_if_full();
-        let Ok(mut file) = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(&self.path)
-        else {
-            return;
-        };
-        // The record with its newline, sent as ONE write. An append-mode file
-        // places a single write whole at its end, so this is what keeps a
-        // line from being split between two writers; `writeln!` would be two
-        // writes and leave that window open.
-        let _ = file.write_all(format!("{line}\n").as_bytes());
+        self.append(line);
     }
 }
 

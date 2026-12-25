@@ -313,6 +313,14 @@ pub fn web_log() -> PathBuf {
     root.join("web").join("private-ai-bff.log")
 }
 
+/// The gateway's log on Windows (GW8c), in a folder of its own as [`web_log`]:
+/// its lines carry client addresses, so users do not read it.
+#[cfg(windows)]
+pub fn gateway_log() -> PathBuf {
+    let root = env_path(DATA_ROOT_VAR).unwrap_or_else(|| program_data().join(APP_DIR));
+    root.join("gateway").join("private-ai-gateway.log")
+}
+
 /// Strata's machine folders on Windows under the `%ProgramData%` root
 /// (`ARCHITECTURE.md`, "Strata on Windows", decision 2).
 #[derive(Debug, Clone, PartialEq, Eq, Default)]

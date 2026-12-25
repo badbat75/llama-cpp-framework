@@ -498,14 +498,15 @@ Waiting for a start, a measurement or upstream:
   in both modes: about 3.5 s before the first token on some requests that switch between a long conversation and another.
 - Conversation-snapshot illegal memory access recurs (2026-12-20): twice on `strata@0f902a3d` (13:51:51 and 14:05:16), Strata v0.2.33 engine 0.1.83-hip, kernel 7.0.0-48, `restoring parked conversation: conversation snapshot copy: an illegal memory access was encountered`, with the amdgpu SDMA0 page fault signature of 2026-11-23 and no hugetlb tunable set, with no stop around it (docs/strata.md updated). While the engine was gone the unit stayed active: after 14:05:16 the engine exited (exit code 1) and the gateway logged no backend down event, listed only the embedding model and answered 503 `model_unavailable` until a direct request at 14:30:05 made the Strata server restart the engine (gateway up 14:30:56); a restart at 14:30:43 cleared it. Find why the gateway's probe kept the backend up with no model listed, and why the engine was restarted only on a request. Open: chase the upstream issues or test a workaround; neither done.
 - NemoChonk on Strata uses one card on AMD: the engine's helper card for experts (`--peer-device`) is CUDA only, a stub in the HIP build
-  (`engine/src/nemochonk/ncx/ncx_peer_hip_stub.cpp`, read in v0.2.41 on 2026-12-24), so the user's trial of it was not run. Look again at each
+  (`engine/src/nemochonk/ncx/ncx_peer_hip_stub.cpp`, read in v0.2.41 on 2026-12-24, the same file in v0.2.43), so the user's trial of it was not run. Look again at each
   Strata release, with upstream issue 10334 (the launcher does not use a second card on CUDA either).
 - hy4 and inkling2 have never been started: which tokenizer serve reads, whether hy4 needs `--engram`, whether the HIP launcher takes
   `auto` for inkling2's `kv` (its page offers it; the launcher's text names fp16 and fp8), and `kv`'s default, read from a usage text.
 - Carried from the strata-framework repo (archived 2026-12-23), what `docs/strata.md` section 5 does not hold already:
   - Upstream issue 8991 (Niko1221/Strata), still open on 2026-12-23: with two sessions on two replicas each turn reads its whole
     prompt again. Look at it at each Strata release; Loop with two replicas waits for it.
-  - Hy4-Flash (SQ-64, 130.5 GB with its Engram shard): the download and a measured window, on hold (user, 2026-11-27).
+  - Hy4-Flash (SQ-64, 130.5 GB with its Engram shard): the download and a measured window, on hold (user, 2026-11-27). v0.2.43 (2026-12-25) replaces that engine
+    with one for the Hy4.1-Flash GGUF files (its release notes): choose the files again before any download.
   - Inkling-2-Mini on Strata: a measured window and the placement to adopt (1 x 262k, 2 x 250k or 4 x 126k), with ten invented
     accounting tasks whose answers are known to the cent; not written. The switch between two models is GW6 and GW7.
   - A smaller prompt chunk for UD-Q4_K_XL (the engine estimates about 40 GB read from the SSD for a 32k-token prompt with 8192).
@@ -666,7 +667,7 @@ live traffic window is available. In this order, unless the user says otherwise:
    beside the bind choice in the web UI that says the port is opened (a refusal is only in the manager's log today).
    - Done when: on the Windows machine another computer opens the web UI by address and by the machine's full name, a change of port
      moves the rule, `localhost` removes it, and an uninstall leaves none.
-3. **The gateway**: slices GW8c to GW8h (`ARCHITECTURE.md`, "The gateway on Windows (GW8)"; GW8a, GW8b and the owner check
+3. **The gateway**: slices GW8d to GW8h (`ARCHITECTURE.md`, "The gateway on Windows (GW8)"; GW8a to GW8c and the owner check
    of GW8d are built): the service, its log, the switch, the synopsis pipe the live traffic window reads, the MSI. The
    design's "nothing of the framework has run on a real Windows machine" no longer holds: check its assumptions against
    step 1's results first. In the MSI the gateway is an optional component with its own checkbox, like the others
@@ -684,7 +685,8 @@ closing a pipe. S10a to S10e are done, green in one Windows CI run
 S10f Windows has no supported way to install Strata.
 
 S10f decided (user, 2026-12-25), after step 54: `xtask build strata` and `xtask package strata` on Windows too, our own build from
-source as on Linux and not upstream's archives, with the libraries it needs inside the package. First the architect's
+source as on Linux and not upstream's archives, with the libraries it needs inside the package, and from Strata's newest
+release at that moment, not the one pinned today (user, the same day). First the architect's
 design, then a trial build with ROCm for the real machine's R9700 cards; the backends and card families follow Linux's. With it
 the rule of Windows Firewall for Strata's instances (step 54 item 2 made the web's and llama.cpp's).
 

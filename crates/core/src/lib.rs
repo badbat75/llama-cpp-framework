@@ -37,6 +37,8 @@ pub mod http;
 // and the display name of an instance (ARCHITECTURE.md, "Amendment: generated
 // ids", UL1a / UR1).
 pub mod ids;
+// The log file of a Windows service, rotated at a cap, and the clock's text.
+pub mod file_log;
 // The instance profiles: `instance-profiles.ini`, its `[<p>]` sections and its
 // `[<p>/<m>]` entries (ARCHITECTURE.md, "Instance profiles").
 pub mod ini;

@@ -4430,8 +4430,8 @@ One JSON line per request when it ends, the refused ones included, written by a 
 - Never the prompt, the reply, a key or a rejected key's text. `user_agent`, `model`, `route` cut at 256 characters; a 401 has no `model`, a 404 `model_not_found` names the requested one (cut). A client gone while its body is read is `client-closed`, 499, not a 400.
 - Tokens from `usage` or `timings`: a JSON answer copied up to 1 MiB, in a stream the last `data:` event holding one, at most 1 MiB. Larger: absent.
 - **Linux**: stderr, the journal, which stamps it (no time field); retention and rate limiting are journald's. **Windows** (GW8): the same line with `time` (UTC, RFC 3339) in
-  `%ProgramData%\private-ai\logs\gateway\requests.log`, 10 MiB, then `requests.previous.log` (SI4's `FileActionLog`, moved to `pai-core`), the MSI's folder for SYSTEM, Administrators, the
-  service's SID and, to read, the bff's only: client addresses are personal data.
+  `%ProgramData%\private-ai\gateway\private-ai-gateway.log`, 10 MiB, then `private-ai-gateway.previous.log` (`pai_core::file_log`), the MSI's folder for SYSTEM, Administrators, the
+  service's SID and, to read, the observer's only: client addresses are personal data.
 - **Client address**: the peer. **Trusted proxies wait until asked** (designed, taken out of GW9 on 2026-12-23): the address is only logged and decides nothing, and no proxy is known in front of this gateway, so today the
   setting would have no value to hold. What brings it back: a reverse proxy in front of the gateway (for TLS, or a name on the LAN), when every line would name the proxy; or a rule that decides by address, which needs it first.
   Then: two keys of `gateway.ini`, in the `gateway` node setting beside the keepalive (which proxy stands before this listener is a fact of this machine, not of the source's `options`). `TrustedProxies` (addresses, CIDRs) and
@@ -5346,10 +5346,11 @@ a real Windows machine: each slice says what the CI runner can show.
 | **The framework's MSI, always installed, off (chosen)** | One product, one upgrade. An unused exe and a stopped service on a node that never asks for it |
 | A third MSI, the twin of the `-gateway` package | A lifecycle, an upgrade code and a CI matrix of its own, for a machine that only balances, which needs the director (step 14). Wait for it |
 
-**(2) The log**: `%ProgramData%\private-ai\logs\gateway\requests.log`, the same JSON lines with `time` (UTC, RFC 3339), 10 MiB, then
-`requests.previous.log` (`FileActionLog`, moved to `pai-core`). Startup and failure lines go there too: a service has no console. The MSI makes the
-folder with a protected DACL: SYSTEM and Administrators full, the gateway's SID modify, the bff's SID read (its log route
-serves signed-in members of `pai`, as on Linux), users nothing: client addresses are personal data.
+**(2) The log**: `%ProgramData%\private-ai\gateway\private-ai-gateway.log`, the same JSON lines with `time` (UTC, RFC 3339) first, 10 MiB, then
+`private-ai-gateway.previous.log` (`pai_core::file_log::FileLog`, the manager's too). A folder of its own beside `web\` and `observer\`, not under the manager's `logs\`
+(amended 2026-12-25, as OW6 put the web's). Startup and failure lines go there too: a service has no console. The MSI makes the
+folder with a protected DACL: SYSTEM and Administrators full, the gateway's SID modify, the observer's SID read (the bff's log route asks the observer
+since OW6, for signed-in members of `pai`, as on Linux), users nothing: client addresses are personal data.
 
 **(3) The files**, in `%ProgramData%\private-ai\config\`: `gateway.ini`, shipped with the defaults (loopback, 23600) by a component of its own,
 never overwritten and permanent, **without** `bff.ini`'s first-install condition, or an upgrade from a version with no gateway would never lay it. It inherits the
@@ -5423,7 +5424,8 @@ So the MSI slice comes after the synopsis and the log route, or the pages would 
 - **GW8a, ready and restarting** (`windows.rs`, `windows/entry.rs`, `windows/scm.rs`). Here: the state from (SCM state, controls, pending restart), the wait as a pure loop over a clock (ready, child ended, 600 s). Done when a loading instance and one between a restart's stop
   and start read `activating`, and a Stop while loading ends it. CI shows it: a port held by a foreign listener stays `activating`, Stop works, a restart never reads `inactive`. It closes the state half of BLs6.
 - **GW8b, the job object** (`windows/job.rs`, `windows/entry.rs`). A job that cannot be created or assigned, or a thread that cannot be resumed, fails the launch: the child is killed, the reason logged. An ended job has 30 s to empty; past that the service ends with a service-specific exit code of its own, so the row reads `failed`, logged. Readiness, the snapshot restore's too, takes any process of the job as the port's listener. A Stop refused with 1061 while the service is stop-pending or stopped counts as done. CI shows: a stand-in tree (a child with a child) is gone when the service reads stopped, and when `pai-manager` is killed. Not shown: that a card's memory is free at that moment.
-- **GW8c, the gateway's service and file log** (`crates/gateway` `service` argument, `FileActionLog` to `pai-core`). Here: the log's lines, the rotation, the bind's retry over a clock, the exit codes. The service itself: type-checked.
+- **GW8c, the gateway's service and file log** (built 2026-12-25, on the Windows machine: `gateway/service.rs`, `windows_main.rs`, `core/file_log.rs`). Tested: the log's lines, the rotation, the wait for an address over a clock. The wait comes before the serve, which
+  then opens the addresses itself: only an address no interface holds is waited for, a busy port fails at once. The service itself has not run: it needs GW8d and the MSI.
 - **GW8d, the manager's side** (`windows.rs` SDDL, `ScmComponents`, `client/pipe.rs` owner check, `paths`, `run_switcher`). Here: the SDDL text, the steps of on and off over a fake, the owner rule, the record's path. The existing CI run shows that `pai` and the bff still reach the
   real manager with the owner check.
 - **GW8e, the synopsis pipe** (`gateway/admin.rs`, `synopsis` out of `cfg(unix)`, `bff/gateway_routes.rs`). Here: the frames and the refusals on the shared half. CI, with GW8g: the bff's route answers 200, a user's connect is denied.

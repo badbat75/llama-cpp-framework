@@ -1115,6 +1115,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "tower",
+ "windows-service",
 ]
 
 [[package]]

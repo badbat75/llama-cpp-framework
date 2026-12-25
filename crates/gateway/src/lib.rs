@@ -30,6 +30,8 @@ mod probe;
 mod relay;
 mod router;
 pub mod run;
+#[cfg(any(windows, test))]
+pub mod service;
 mod speed;
 #[cfg(test)]
 #[path = "speed_tests.rs"]

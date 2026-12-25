@@ -1517,43 +1517,7 @@ fn devices_document(list: &pai_core::client::NodeDevices) -> serde_json::Value {
 /// moment to show, and answers `null` like no probe. The log screen's lines
 /// carry their moments in the same text (`logs.rs`, LV4).
 pub(crate) fn utc_text(secs: u64) -> serde_json::Value {
-    let Ok(secs) = i64::try_from(secs) else {
-        return serde_json::Value::Null;
-    };
-    let (days, seconds) = (secs.div_euclid(86_400), secs.rem_euclid(86_400));
-    let (year, month, day) = civil_from_days(days);
-    serde_json::Value::String(format!(
-        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}Z",
-        seconds / 3600,
-        (seconds % 3600) / 60,
-        seconds % 60
-    ))
-}
-
-/// The year, month and day of a count of days from 1970-01-01, counting
-/// backwards into the negative, on the proleptic Gregorian calendar (the
-/// civil-calendar half of Howard Hinnant's `DaysToCivil` algorithm, the one
-/// every UTC clock of this size writes).
-fn civil_from_days(days: i64) -> (i64, u32, u32) {
-    let shifted = days + 719_468;
-    let era = if shifted >= 0 {
-        shifted
-    } else {
-        shifted - 146_096
-    } / 146_097;
-    let day_of_era = (shifted - era * 146_097) as u64;
-    let year_of_era =
-        (day_of_era - day_of_era / 1460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
-    let year = year_of_era as i64 + era * 400;
-    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
-    let month_of_year = (5 * day_of_year + 2) / 153;
-    let day = day_of_year - (153 * month_of_year + 2) / 5 + 1;
-    let month = if month_of_year < 10 {
-        month_of_year + 3
-    } else {
-        month_of_year - 9
-    };
-    (year + i64::from(month <= 2), month as u32, day as u32)
+    pai_core::file_log::utc_text(secs).into()
 }
 
 #[cfg(test)]
