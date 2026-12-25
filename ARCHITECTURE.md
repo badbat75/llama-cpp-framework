@@ -10304,7 +10304,7 @@ The Terminal step needs a Python 3 on the build machine; without one the build s
 
 | Option | Cost | Verdict |
 | --- | --- | --- |
-| (a) Link LLVM's own `libomp.dll` (Apache 2.0 with the LLVM exception; `licenses.rs` already knows `omp`) in place of Visual Studio's | An external file with a pin in `installer/dist-sources.psd1`; ROCm's Windows dist holds none. That cmake takes it through `FindOpenMP`'s variables is not tried | **Recommended**, tried first in S10f4 |
+| (a) Link LLVM's own `libomp.dll` (Apache 2.0 with the LLVM exception; `licenses.rs` already knows `omp`) in place of Visual Studio's | The pin and the cmake variable of "The Windows packages carry every library they need" (CL2), which must come first; ROCm's Windows dist holds none. The library has every function `strata-inkling.exe` imports; the link was tried with ggml, not with it | **Recommended** |
 | (b) Build without OpenMP (`CMAKE_DISABLE_FIND_PACKAGE_OpenMP`) | Its CPU expert loops run on one thread; the loss is not measured | The fallback, named in the docs when used |
 | (c) Ask the user to install Visual Studio's file | Breaks "the libraries are inside the package" | Rejected |
 
@@ -10344,7 +10344,7 @@ The scripts never create the folder `strata\` (its rights are the manager's to s
 record only, so it learns Strata's (S10f10).
 **Firewall**: nothing in this MSI. The manager's rules for Strata name the backend's `python.exe` and exist only while that file does ("Windows Firewall follows the bind"), so an uninstall that leaves the framework closes them at the manager's next look, and the framework's own removal deletes them.
 
-**10. Licences.** `share\licenses\` by the table of `licenses.rs`, and a library it does not know stops the package. New there: the Microsoft C++ runtime (`msvcp140*`, `vcruntime140*`, `concrt140`; `vcomp140` if an import names it), taken from Visual Studio's redist folder and never from `debug_nonredist`,
+**10. Licences** (the C++ runtime and the check of imports are CL3's and CL1's, shared with the other two MSIs). `share\licenses\` by the table of `licenses.rs`, and a library it does not know stops the package. New there: the Microsoft C++ runtime (`msvcp140*`, `vcruntime140*`, `concrt140`; `vcomp140` if an import names it), taken from Visual Studio's redist folder and never from `debug_nonredist`,
 with a text of its own; Strata's licence and NemoChonk's notice, as on Linux. An import that is in no dist, not in that folder and not Windows' own stops the package by name.
 
 **Trust boundaries added**
@@ -10362,7 +10362,7 @@ with a text of its own; Strata's licence and NemoChonk's notice, as on Linux. An
 | **S10f1 shared build code** | `common/strata_build.rs` (new), `linux/build_strata.rs` | today's tests unchanged, moved with the code | Linux's build is the same; a Linux build is the proof | none |
 | **S10f2 configuration** | `windows/mod.rs`, `windows/configure.rs` | the keys written and read back; hand edits kept; an empty key named | `xtask configure` shows Strata's part | none |
 | **S10f3 a shape's libraries** | `crates/core/src/strata_cfg.rs` | a shape without the key gets the main engine's; with it, its own; `..` still refused; Linux's goldens unchanged | the render of a shape names `engine\rocm\bin` | none |
-| **S10f4 build, hip** | `common/strata_windows.rs` (new), `windows/build_strata.rs` (new), `main.rs`, `dist-sources.psd1` | each command line; the products a build must leave; strata accepted on Windows, the refusal text for macOS alone | `xtask build strata --backend hip` leaves the staged tree and `build-info.sh` | 1, 2 |
+| **S10f4 build, hip** | `common/strata_windows.rs` (new), `windows/build_strata.rs` (new), `main.rs` | each command line; the products a build must leave; strata accepted on Windows, the refusal text for macOS alone | `xtask build strata --backend hip` leaves the staged tree and `build-info.sh` | 1, 2 |
 | **S10f5 build, cuda** | the same two | the same, without shapes and split | `--backend cuda` leaves its tree | 4 |
 | **S10f6 licences** | `common/licenses.rs`, `installer/licenses/` | the C++ runtime has a text; `debug_nonredist` is refused; an unknown library stops | none alone | none |
 | **S10f7 the installer source** | `common/msi.rs`, `installer/strata.wxs`, `installer/msi-strata-*.ps1`, `msi_tests/` | names, versions of three and four numbers, features, conditions; the scripts run against fake services as llama.cpp's are, with no `llama.cpp_*` name touched | none alone | none |
@@ -10800,6 +10800,63 @@ the new key; neutral names on macOS too.
 2. `applied` is re-stamped where the render parses the same (point 8).
 3. The record lives in `/etc/private-ai/model-profiles.ini` (point 1).
 4. A prepare onto a profile that already has a Strata form is refused, `strata-form-exists` (point 9).
+
+## The Windows packages carry every library they need (CL): designed 2026-12-25, not built
+
+**The defect.** `ggml-base.dll` and all fourteen `ggml-cpu-*.dll` import `libomp140.x86_64.dll`, and `xtask package` treats it as a system library. It is not one, so on a PC without Visual
+Studio's own files `llama-server` does not start at all, not only its CPU half. `msvcp140.dll` and `vcruntime140*.dll` are not in either MSI: both name the Visual C++ Redistributable as needed in a dialog, and neither checks it.
+
+| Fact | Source |
+| --- | --- |
+| The "libomp DLLs aren't redistributable" | [Microsoft, `/openmp`](https://learn.microsoft.com/en-us/cpp/build/reference/openmp-enable-openmp-2-0-support?view=msvc-180) |
+| `debug_nonredist` may not be distributed; the rest of `VC\redist` may (the list of Visual Studio 2022: the page for 18 was not found) | [Microsoft, REDIST list](https://learn.microsoft.com/en-us/visualstudio/releases/2022/redistribution) |
+| The runtime's DLLs may sit beside the program; Microsoft prefers the Redistributable, which it can update. The Universal CRT is part of Windows 10 and later | [Microsoft, which DLLs](https://learn.microsoft.com/en-us/cpp/windows/determining-which-dlls-to-redistribute?view=msvc-180) |
+| LLVM publishes `libomp.dll`, `libomp.lib` and `omp.h` for x64 (23.1.7 read). The DLL imports only `KERNEL32` and `PSAPI` and has all 22 functions our DLLs and `strata-inkling.exe` import | [the release](https://github.com/llvm/llvm-project/releases/tag/llvmorg-23.1.7); import and export tables |
+| With the one cmake variable `OpenMP_libomp_LIBRARY` naming that `libomp.lib`, the dist's clang 24 links our patched clone's `ggml-base` and `ggml-cpu` to `libomp.dll`, and to `libomp140` no more; a small OpenMP program built so runs 24 threads | a trial build, 2026-12-25; no model was run |
+| CI cannot see the defect: its image has Visual Studio 2022 and the "2022 Debug Runtime" | [the image's list](https://github.com/actions/runner-images/blob/main/images/windows/Windows2025-Readme.md) |
+
+**1. OpenMP**
+
+| Option | Cost | Verdict |
+| --- | --- | --- |
+| (a) LLVM's `libomp.dll` beside the programs, linked through its own import library | A pinned download on the build machine; the speed must be measured again | **Recommended**, for llama.cpp and `inkling2` alike. Same project as today's library, another version |
+| (b) ggml's own `GGML_OPENMP_FETCH` | It refuses a compiler whose major version is not its LLVM's (22), and ours is 24; it needs 7-Zip | Not usable now. To be looked at again when its version meets our clang's: it would replace (a) |
+| (c) `/openmp` and `vcomp140.dll`, which may be shipped | clang calls LLVM's runtime, not this one, so the CPU half would have to be compiled by `cl` | Rejected: another compiler for the hottest code |
+| (d) `GGML_OPENMP=OFF` | On Flash-Next prefill falls by a third, to 178.6 t/s (`docs/qwen3.8_flash_next.md`) | Rejected; the stopgap if (a) fails |
+| (e) Ship `libomp140`, or rename LLVM's file to that name | The first is forbidden; the second hides whose file it is, and a copy in System32 could be taken for it | Rejected |
+
+The name is settled at link time: `libomp.lib` names `libomp.dll`. The pin is `installer/llvm-openmp.psd1` (version, URL, SHA-256 of the archive), apart from `dist-sources.psd1`, which holds no versions, as `wix-toolset.psd1` is. The prerequisites
+script lays the three files at `<DistRoot>\LLVM-OpenMP\<version>\windows`. Of LLVM's archives it takes the `.tar.xz` (901 MB, once): Windows' own `tar` refused the `.tar.zst`, and that it reads the `.xz` is not tried. Licence: Apache 2.0 with the LLVM exception, `installer/licenses/llvm.txt`, already mapped to `omp`.
+Patch `0010` is about mapped files and does not touch OpenMP, but every Windows CPU figure in bench.db was made with today's runtime.
+
+**2. The Visual C++ runtime**
+
+| Option | Cost | Verdict |
+| --- | --- | --- |
+| (a) The DLLs beside the programs, in each MSI, from Visual Studio's redist folder of the toolset that built them | We update them, with each package. A library from outside (a driver's) that needs a newer one gets ours, already loaded | **Recommended**: nothing to install first, the promise the GPU runtimes already keep |
+| (b) Refuse to install without the Redistributable | One more download for the user; a clear refusal in place of a program that does not start | The fallback |
+| (c) Chain Microsoft's `vc_redist.x64.exe` | An MSI cannot run another one inside it: a WiX bundle around each product, and new upgrade paths | Rejected |
+
+**3. The guard.** After staging, for both products, every import and delay-import of every program and library must be one of: a staged file; a name on a **written list of Windows' own libraries** (and `api-ms-win-*`, `ext-ms-win-*`). Anything else stops the package, naming the file and who imports it. The list is written, never "it is
+in System32": on a build machine Visual Studio's files are there too. `libomp140*` and debug runtimes are never on it. A library opened by name at run time is in no import table: those stay the named cases of `common/dlopened.rs`, and point 4 looks for them.
+
+**4. The proof**
+
+- **In CI**, after the install: the Visual C++ and OpenMP files of System32 are renamed for the length of the step (the runner is thrown away), `llama-server` lists its devices, the framework's services start, and every module those processes loaded is from the install folder or on the list of point 3. The rename needs rights the
+  step must show it has; if it fails, the module check alone still finds a file taken from System32.
+- **By hand, once per release**: [Windows Sandbox](https://learn.microsoft.com/en-us/windows/security/application-security/application-isolation/windows-sandbox/) (Windows Pro has it), "as clean as a brand-new installation": both MSIs, then a small model on the CPU. Turning the feature on is the user's to allow.
+
+**Slices**, each test first
+
+| Slice | Files | Tests | Outcome |
+| --- | --- | --- | --- |
+| **CL1 the guard** | `windows/package.rs`, a pure list and check in `common/` | an unknown import is refused with its importer; `libomp140` and `msvcp140` refused unless staged; every Windows library of today's package passes | today's build **is refused**, which shows the defect; committed with CL2 and CL3 |
+| **CL2 LLVM's OpenMP** | `installer/llvm-openmp.psd1`, `scripts/00-install-prerequisites.ps1`, `windows/{dists,configure,build_llama,package}.rs` | the pin's form; the cmake argument; a missing file stops the build by name; a changed path wipes the cmake cache | `ggml-*.dll` import `libomp.dll`, staged with its licence |
+| **CL3 the C++ runtime** | `windows/package.rs`, `common/licenses.rs`, both `.wxs` (the dialogs' text), `README.md` | the redist folder found; `debug_nonredist` refused; the licence is there | both MSIs hold what they import; nobody is asked for the Redistributable |
+| **CL4 CI** | the workflow, `ci_windows.rs`, a script in `installer/ci/` | the workflow's text | the step of point 4 is green |
+| **CL5 the speed** | none; bench.db on the user's yes | none | the CPU prefill of `flash-next-cpu-prefill-windows-20261021` repeated with old and new runtime, the rest equal. Slower beyond the runs' own spread: back to the coordinator before a release |
+
+CL1, CL2 and CL3 all touch `windows/package.rs`: one after the other. They come **before S10f6 and S10f8**, which use the same pin, C++ runtime and guard. CL4 needs a CI run, CL5 the GPUs: each with the user's go-ahead.
 
 ## One copy of the GPU runtimes for every engine (`PLAN.md` step 43, user 2026-12-22: smaller packages): designed 2026-12-23, GS1 to GS5 built (Linux, ROCm); the `llama.cpp-<sdk>` packages retired by step 50, built and installed the same day (last section)
 
