@@ -651,7 +651,8 @@ live traffic window is available. In this order, unless the user says otherwise:
    readings) and OW3 (the role, its pipe and the bff's client) are built. OW4, the MSI installs the service: installed and
    repaired on the real machine, the history kept (2026-12-25); left are the node page seen with live figures, a restart of the
    machine, the removal and the idle cards' power. OW6, the instances', the manager's and the web service's
-   logs through the observer, is built, to be run as the installed services. Next: OW5, the speeds. Windows gives no temperature of the CPU, the RAM or the VRAM.
+   logs through the observer, is built and installed on the real machine (2026-12-25), to be
+   seen in the log window. Next: OW5, the speeds. Windows gives no temperature of the CPU, the RAM or the VRAM.
 2. **The gateway**: slices GW8c to GW8h (`ARCHITECTURE.md`, "The gateway on Windows (GW8)"; GW8a, GW8b and the owner check
    of GW8d are built): the service, its log, the switch, the synopsis pipe the live traffic window reads, the MSI. The
    design's "nothing of the framework has run on a real Windows machine" no longer holds: check its assumptions against

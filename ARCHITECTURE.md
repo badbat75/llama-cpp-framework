@@ -7500,8 +7500,9 @@ code moves into it; the bff then reads no log file on any system. All four logs:
 - **OW4, the MSI**: the service and the store's folder; install, upgrade, repair, removal. On the real machine (2026-12-25) an upgrade
   installed the service, every reading of (3) reached the store during a generation, and a repair kept the history and went on with it. Left: the removal. Done when the node page shows live figures and
   a history that outlives a restart of the machine; the idle cards' power with and without the 5 s read is measured there.
-- **OW6, the logs**, before OW5: OW6a and OW6b are built (tests over a real pipe and with the real `pai-bff`), not yet run as the
-  installed services: left are the three logs read in the log window and the observer's read of the manager's `logs\`.
+- **OW6, the logs**, before OW5: OW6a and OW6b are built (tests over a real pipe and with the real `pai-bff`) and installed on
+  the real machine (2026-12-25: the services run, `web\` has its rights, both new log files are there). Left: the three logs seen in the
+  log window, the manager's among them, which shows whether the observer's account reads `logs\`.
 - **OW5, the speeds**: designed, then built.
 
 **Trust**: the observer reads counters and its own folder and writes only there; a compromised one can give false figures. The
