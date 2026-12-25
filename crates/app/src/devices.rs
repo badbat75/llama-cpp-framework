@@ -199,7 +199,7 @@ pub fn pci_address(raw: &str) -> Option<String> {
 }
 
 /// One hardware adapter's free memory as the whole system sees it, read on
-/// Windows off the counters Task Manager shows (`hwmon::adapters_free`).
+/// Windows from D3DKMT (`hwmon::adapters_free`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(not(windows), allow(dead_code))]
 pub struct AdapterFree {

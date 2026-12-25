@@ -172,10 +172,9 @@ const SYSFS_VALUE_MAX_BYTES: usize = 128;
 /// gives no such files, or a read failed on a card that has them.
 const MEMORY_NO_SOURCE: &str = "memory-no-source";
 /// The read failed on an amdgpu card: its file is missing, over the cap, not
-/// a number, or reads used above total. Linux only: Windows answers no
-/// reading at all, so it never carries this key.
-#[cfg(unix)]
-const MEMORY_READ_FAILED: &str = "memory-read-failed";
+/// a number, or reads used above total. The rows of this module carry it on
+/// Linux only; on Windows the live sample does (`node_windows`).
+pub(crate) const MEMORY_READ_FAILED: &str = "memory-read-failed";
 
 /// The kernel driver whose cards carry the VRAM files the node page reads
 /// (kernel docs, amdgpu "GPU Memory Usage Information").

@@ -13,13 +13,13 @@ mod tests;
 
 /// The RAM read failed: `/proc/meminfo` missing, a key missing, a number no
 /// parse reads, or available above total.
-const RAM_READ_FAILED: &str = "ram-read-failed";
+pub(crate) const RAM_READ_FAILED: &str = "ram-read-failed";
 /// The CPU read failed: `/proc/stat` missing, no aggregate line, or the line
 /// short or not numeric; also the difference of two reads whose counters did
 /// not move, went backwards, or disagree.
-const CPU_READ_FAILED: &str = "cpu-read-failed";
+pub(crate) const CPU_READ_FAILED: &str = "cpu-read-failed";
 /// No earlier read to difference against: the first sample of a run.
-const CPU_NO_BASELINE: &str = "cpu-no-baseline";
+pub(crate) const CPU_NO_BASELINE: &str = "cpu-no-baseline";
 
 /// One card's reading, or the reason key it has none.
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -62,6 +62,7 @@ pub mod net_ifaces;
 pub mod neutral;
 pub mod node_sample;
 pub mod node_sensors;
+pub mod node_windows;
 // The node's models folder: `manager.ini`'s `[Node]` setting, its per-OS
 // default and the fill UL0's migration writes (ARCHITECTURE.md, amendment (6)).
 pub mod node_config;

@@ -25,7 +25,7 @@
 //! | CPU, its caches and sockets | `GetLogicalProcessorInformationEx`, `/SMBIOS`:PROCESSORINFO |
 //! | RAM, available | `GetPerformanceInfo` |
 //! | The memory modules | `/SMBIOS`:MEMORYDEVICE |
-//! | Each adapter's free memory and name | D3DKMT, the same query `adapters_free` asks |
+//! | Each adapter's free memory and name | D3DKMT, its statistics (`pai_core::node_windows`) |
 //!
 //! Things that are not obvious from the tables:
 //!

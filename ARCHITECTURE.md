@@ -1143,7 +1143,7 @@ central collector.
 
 | Source | amdgpu busy | VRAM | GTT / shared | memory activity | NVIDIA | Windows |
 | --- | --- | --- | --- | --- | --- | --- |
-| Our `hwmon` | yes | yes | yes | yes | NVML: busy, VRAM, memory activity, PCIe | PDH + D3DKMT, every adapter |
+| Our `hwmon` | yes | yes | yes | yes | NVML: busy, VRAM, memory activity, PCIe | D3DKMT, every adapter |
 | OTel Collector `hostmetrics` | no GPU scraper ([README](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/main/receiver/hostmetricsreceiver/README.md)) | | | | | |
 | OTel `windowsperfcounters` | | | | | | any PDH counter, so `GPU Engine` and `GPU Adapter Memory` by configuration; contrib only, beta ([README](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/main/receiver/windowsperfcountersreceiver/README.md)) |
 | node_exporter `drm` (off by default, amdgpu only) | yes | yes | yes | no | no (points to DCGM) | ([README](https://github.com/prometheus/node_exporter), [drm_linux.go](https://github.com/prometheus/node_exporter/blob/master/collector/drm_linux.go)) |
@@ -6603,8 +6603,8 @@ observer (`/api/node/metrics` and its history, "Always running, and the node's m
 - **Per row, a reading or a reason**, each failing closed to "no live value": `memory-no-source` (no such file: NVIDIA, Intel, unbound,
   always on Windows) or `memory-read-failed` (an amdgpu file missing, unreadable, not decimal, or used above total). A failed read never
   fails the rest of the answer.
-- **Windows** (user, 2026-12-09): no live value for now. The PDH counter `\GPU Adapter Memory(*)\Dedicated Usage` with D3DKMT's adapter
-  address is the candidate; DXGI's `QueryVideoMemoryInfo` is no node-wide source (its `CurrentUsage` is "the application's current video
+- **Windows** (user, 2026-12-09): no live value for now; the source is settled in "The observer on Windows" (3). Before it, the PDH counter `\GPU Adapter Memory(*)\Dedicated Usage` with D3DKMT's adapter
+  address was the candidate; DXGI's `QueryVideoMemoryInfo` is no node-wide source (its `CurrentUsage` is "the application's current video
   memory usage", https://learn.microsoft.com/en-us/windows/win32/api/dxgi1_4/ns-dxgi1_4-dxgi_query_video_memory_info). NVIDIA on Linux is
   deferred the same way.
 - **Security.** The reader takes the path from its own walk of `/sys/bus/pci/devices` (a kernel tree no user can write), reads 0444
@@ -7450,23 +7450,23 @@ remote client. Its DACL lets in the bff's service SID alone (`0x12008b`), and th
 observer's SID, as GW8 (4) and (9) do. Served: `Live`, `History`, `Speeds`, `SpeedsList`. `Tail` and `Follow` are refused
 `log-bad-request`: the bff reads the logs' files itself there (LV6). The principal is checked at every request, as on Linux.
 
-**(3) The readings.** "Seen" is a read on the user's machine (2 R9700 and an integrated GPU, AMD's driver, 2026-12-25), as the user, not yet as the service's account.
+**(3) The readings.** "Seen" is a read on the user's machine (2 R9700 and an integrated GPU, AMD's driver, 2026-12-25), from a trial service in session 0 as its virtual account, with no group added (OW1).
 
 | Reading | Source | Seen |
 | --- | --- | --- |
 | The cards | `D3DKMTEnumAdapters2`, hardware adapters with a PCI address, in bus order; the LUID changes at each boot, so the address names the series | yes; the adapter with no bus is software |
-| VRAM used | counter `\GPU Adapter Memory(*)\Dedicated Usage`, by LUID; total from `D3DKMT_SEGMENTSIZEINFO` | yes, with a model loaded on both cards |
-| GPU busy | `\GPU Engine(*)\Utilization Percentage`: summed over the processes per engine of a card, the busiest engine is the card's figure, as Task Manager's | yes: 90% and 79% on the two cards while ROCm generated (engine `compute 0`), under the 0.5% shown when idle |
+| VRAM used | `D3DKMTQueryStatistics`, by LUID: the bytes resident on the segments that are no aperture, and their commit limit as the total | yes, with a model loaded on both cards; equal to the counter `\GPU Adapter Memory(*)\Dedicated Usage` to the MiB |
+| GPU busy | `D3DKMTQueryStatistics`: each engine's running time at two reads 1 s apart; the busiest engine is the card's figure, as Task Manager's | yes: 90% and 79% on the two cards while ROCm generated, 0 when idle; as the counter `\GPU Engine(*)\Utilization Percentage` reads |
 | GPU temperature | `KMTQAITYPE_ADAPTERPERFDATA`, tenths of a degree; 0 is no sensor | yes, 0.3 to 1.2 ms a read |
 | VRAM temperature | none in Windows: `temperature-no-source` | |
 | RAM | `GlobalMemoryStatusEx`: total and available | yes |
 | CPU load | `GetSystemTimes`: the kernel time includes the idle time | yes |
 | CPU and RAM temperature | none without a vendor's kernel driver: `temperature-no-source` | |
 
-The readings move from `pai-app`'s `hwmon/windows.rs`, which the manager cannot link, to `pai-core`, one copy for both. The
-counters are added by their English names and one query stays open: adding them costs far more than collecting them. The 1 s loop
+No performance counter: Windows refused both GPU counters to the service's account (OW1), and a collection took 1.5 s where the
+statistics take about 10 to 25 ms. The readings are `pai-core`'s `node_windows` (OW2), and `pai`'s `hwmon` takes the memory from it. The 1 s loop
 takes memory, RAM and CPU; busy and the temperature go to the sensor threads each 5 s. Windows has no `runtime_status` to ask
-before a read, so whether the 5 s read keeps an idle card awake has to be measured (OW1).
+before a read, so whether the 5 s read keeps an idle card awake has to be measured (OW3).
 
 **(4) The store**: `%ProgramData%\private-ai\observer\metrics.db`, in a folder the MSI makes with a protected DACL (SYSTEM and
 Administrators full, the observer modify, nobody else), kept by upgrades and by an uninstall like `config\`. The store's file identity (`dev`, `ino`) becomes
@@ -7478,11 +7478,11 @@ is kept with the file's identity. The launch line (SH11) that names the configur
 
 **Slices**, each test first; each is run on the real machine, not only in CI:
 
-- **OW1, a trial, before any code is kept**: the readings of (3) taken as a virtual service account in session 0. The performance counters may refuse
-  it (then: the group `Performance Monitor Users`, or the VRAM from `D3DKMTQueryStatistics`); the cost of a read
-  during a generation (as the user, a read every 3 s: none, 70 tokens/s before, during and after); the idle cards' power with and without the 5 s read. It can change (3).
-- **OW2, the readings** in `pai-core`, `hwmon` using them.
-- **OW3, the role on Windows**: the service, the pipe with its owner, the store's identity, and the bff's client over it in place of the 503.
+- **OW1, a trial, done** (2026-12-25): the readings of (3) taken as a virtual service account in session 0, every 1.5 s during a
+  generation, at no cost to it (70 tokens/s before, during and after). The counters were refused, which changed (3).
+- **OW2, the readings** in `pai-core`, `hwmon` using them: built (2026-12-25).
+- **OW3, the role on Windows**: the service, the pipe with its owner, the store's identity, and the bff's client over it in place of the 503;
+  the sampler's sensors ask `is_amdgpu` and `card_pace`, which are Linux's, before a read. The idle cards' power with and without the 5 s read.
 - **OW4, the MSI**: the service and the store's folder; install, upgrade, repair, removal. Done when the node page shows live figures and
   a history that outlives a restart of the machine.
 - **OW5, the speeds**: designed, then built.

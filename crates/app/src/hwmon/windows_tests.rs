@@ -1,20 +1,6 @@
 use super::*;
 
 const R9700: u64 = 0x0001_AA91;
-const IGPU: u64 = 0x0001_6D04;
-
-#[test]
-fn a_counter_instance_names_its_adapter() {
-    let engine = "pid_12340_luid_0x00000000_0x00016D04_phys_0_eng_10_engtype_Video Codec 0";
-    assert_eq!(instance_luid(engine), Some(IGPU));
-    // The high half counts, and PowerShell prints the digits in lower case.
-    assert_eq!(
-        instance_luid("luid_0x00000001_0x0001aa91_phys_0"),
-        Some((1 << 32) | R9700)
-    );
-    assert_eq!(instance_luid("_Total"), None);
-    assert_eq!(instance_luid("luid_0x0000_0x1"), None);
-}
 
 fn facts(vendor: u32, address: Option<(u32, u32, u32)>, name: &str) -> AdapterFacts {
     AdapterFacts {
@@ -36,8 +22,8 @@ fn free_memory_is_the_total_less_the_system_wide_usage() {
         dedicated: 0,
         ..facts(0x1002, Some((0x7d, 0, 0)), "AMD Radeon(TM) Graphics")
     };
-    let used = HashMap::from([(R9700, 31u64 << 30)]);
-    let free = free_per_adapter(&[card.clone(), unlocated, no_memory], &used);
+    let used = |luid| (luid == R9700).then_some(31u64 << 30);
+    let free = free_per_adapter(&[card.clone(), unlocated, no_memory], used);
     assert_eq!(
         free,
         vec![crate::devices::AdapterFree {
@@ -46,11 +32,8 @@ fn free_memory_is_the_total_less_the_system_wide_usage() {
             free_mib: 1024,
         }]
     );
-    // An adapter the counters do not list holds nothing.
-    assert_eq!(
-        free_per_adapter(&[card], &HashMap::new())[0].free_mib,
-        32768
-    );
+    // A use that is not read is not a card with all its memory free.
+    assert_eq!(free_per_adapter(&[card], |_| None), vec![]);
 }
 
 /// The live device tree, on whatever cards this machine has: every card on
@@ -68,7 +51,7 @@ fn the_device_tree_describes_every_located_card() {
     }
 }
 
-/// The live counters, on whatever cards this machine has.
+/// The live reading, on whatever cards this machine has.
 #[test]
 fn the_live_reading_stays_within_the_card() {
     for a in adapters_free() {

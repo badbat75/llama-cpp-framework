@@ -647,8 +647,8 @@ Covers: R11. Asked by the user after signing in to the web UI on the Windows mac
 live traffic window is available. In this order, unless the user says otherwise:
 
 1. **The charts** (the node's CPU, memory and GPUs, their history, the engines' speeds): designed 2026-12-25 in slices OW1
-   to OW5 (`ARCHITECTURE.md`, "The observer on Windows"), not built. Next: OW1, the trial of the readings as a service
-   account, with the user at the machine (UAC); as the user every reading works, GPU busy under ROCm included. Windows gives no temperature of the CPU, the RAM or the VRAM. Today the
+   to OW5 (`ARCHITECTURE.md`, "The observer on Windows"), OW1 (the trial) and OW2 (the readings,
+   `pai-core`'s `node_windows`) done the same day. Next: OW3, the observer's role on Windows. Windows gives no temperature of the CPU, the RAM or the VRAM. Today the
    bff answers 503 `metrics-unavailable` there.
 2. **The gateway**: slices GW8c to GW8h (`ARCHITECTURE.md`, "The gateway on Windows (GW8)"; GW8a, GW8b and the owner check
    of GW8d are built): the service, its log, the switch, the synopsis pipe the live traffic window reads, the MSI. The

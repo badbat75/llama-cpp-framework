@@ -1,25 +1,21 @@
-//! The Windows sources of the machine readings: D3DKMT for the adapters, the
-//! GPU performance counters for what each card holds,
+//! The Windows sources of the machine readings: D3DKMT for the adapters and,
+//! through `pai_core::node_windows`, for what each card holds,
 //! `GetLogicalProcessorInformationEx` and `GetPerformanceInfo` for the CPU and
 //! the memory, `/SMBIOS` for the memory modules. The table of where each
 //! reading comes from is in the parent module's header.
 //!
 //! Win32 and D3DKMT through `windows-sys`. What decided the sources:
 //!
-//! - **The GPU counters are the ones Task Manager shows**, for every vendor:
-//!   no AMD or Intel library is needed, and the memory a card holds is
-//!   counted by the system, not by one vendor's driver. They are added by
-//!   their ENGLISH names (`PdhAddEnglishCounterW`): a counter path is
-//!   localized, and this must work on an Italian Windows too.
-//! - **A counter instance names its adapter by LUID** (`luid_0x..._0x...`),
-//!   which is also what D3DKMT enumerates adapters by; the LUID changes at
-//!   every boot, so a card is told by its PCI address instead.
+//! - **D3DKMT answers for every vendor**: no AMD or Intel library is needed,
+//!   and the memory a card holds is counted by the system, not by one
+//!   vendor's driver.
+//! - **D3DKMT names an adapter by LUID**, which changes at every boot, so a
+//!   card is told by its PCI address instead.
 //! - **An NVIDIA card is paired with its NVML device by PCI address**, which
 //!   is how it gets the name the NVIDIA driver gives it.
 
 use super::*;
 use crate::devices::{Cpu, MemoryModule, PcieLink, PhysicalGpu};
-use std::collections::HashMap;
 use windows_sys::Wdk::Graphics::Direct3D::{
     D3DKMTCloseAdapter, D3DKMTEnumAdapters2, D3DKMTQueryAdapterInfo, D3DKMT_ADAPTERADDRESS,
     D3DKMT_ADAPTERINFO, D3DKMT_ADAPTERREGISTRYINFO, D3DKMT_ADAPTERTYPE, D3DKMT_CLOSEADAPTER,
@@ -37,14 +33,8 @@ use windows_sys::Win32::Devices::Properties::{
     DEVPROP_TYPE_STRING, DEVPROP_TYPE_UINT32,
 };
 use windows_sys::Win32::Foundation::DEVPROPKEY;
-use windows_sys::Win32::Foundation::HANDLE as Handle;
 use windows_sys::Win32::System::LibraryLoader::{
     GetProcAddress, LoadLibraryExA, LOAD_LIBRARY_SEARCH_SYSTEM32,
-};
-use windows_sys::Win32::System::Performance::{
-    PdhAddEnglishCounterW, PdhCloseQuery, PdhCollectQueryData, PdhGetFormattedCounterArrayW,
-    PdhOpenQueryW, PDH_CSTATUS_NEW_DATA, PDH_FMT_COUNTERVALUE_ITEM_W, PDH_FMT_DOUBLE,
-    PDH_MORE_DATA,
 };
 use windows_sys::Win32::System::ProcessStatus::{K32GetPerformanceInfo, PERFORMANCE_INFORMATION};
 use windows_sys::Win32::System::SystemInformation::{
@@ -76,117 +66,6 @@ pub(super) unsafe fn open_library(name: &CStr) -> *mut c_void {
 
 pub(super) unsafe fn library_symbol(lib: *mut c_void, name: &CStr) -> *mut c_void {
     GetProcAddress(lib, name.as_ptr().cast()).map_or(std::ptr::null_mut(), |f| f as *mut c_void)
-}
-
-// ── Performance counters (PDH) ──────────────────────────────────────
-
-// A value's `CStatus` of `PDH_CSTATUS_VALID_DATA` (0) or `PDH_CSTATUS_NEW_DATA`
-// (1) is usable; anything above is a value that cannot be used (a rate with one
-// reading, for one).
-
-/// A PDH query: the counters added to it are read together by `collect` and
-/// die with it.
-struct Query(Handle);
-
-impl Query {
-    fn open() -> Option<Query> {
-        let mut query: Handle = std::ptr::null_mut();
-        // SAFETY: the out-pointer is a live local.
-        (unsafe { PdhOpenQueryW(std::ptr::null(), 0, &mut query) } == 0).then_some(Query(query))
-    }
-
-    fn add(&self, path: &str) -> Option<Handle> {
-        let mut counter: Handle = std::ptr::null_mut();
-        // SAFETY: `path` is NUL-terminated and outlives the call.
-        let status = unsafe { PdhAddEnglishCounterW(self.0, wide(path).as_ptr(), 0, &mut counter) };
-        (status == 0).then_some(counter)
-    }
-
-    fn collect(&self) -> bool {
-        unsafe { PdhCollectQueryData(self.0) == 0 }
-    }
-}
-
-impl Drop for Query {
-    fn drop(&mut self) {
-        unsafe { PdhCloseQuery(self.0) };
-    }
-}
-
-/// Every instance of a wildcard counter as `(instance name, value)`, as of
-/// the last `collect`. `None` when the counter cannot be read at all; an
-/// instance without a usable value is left out.
-fn counter_values(counter: Handle) -> Option<Vec<(String, f64)>> {
-    // The instance list can grow between the sizing call and the read.
-    for _ in 0..3 {
-        let (mut size, mut count) = (0u32, 0u32);
-        // SAFETY: a null buffer with size 0 is the documented sizing call.
-        let status = unsafe {
-            PdhGetFormattedCounterArrayW(
-                counter,
-                PDH_FMT_DOUBLE,
-                &mut size,
-                &mut count,
-                std::ptr::null_mut(),
-            )
-        };
-        if status != PDH_MORE_DATA {
-            return None;
-        }
-        // The items come first and the names they point at behind them, in
-        // the same buffer; u64 storage keeps the items aligned.
-        let mut buf = vec![0u64; (size as usize).div_ceil(8)];
-        let items = buf.as_mut_ptr() as *mut PDH_FMT_COUNTERVALUE_ITEM_W;
-        // SAFETY: `buf` holds at least the `size` bytes the sizing call asked for.
-        let status = unsafe {
-            PdhGetFormattedCounterArrayW(counter, PDH_FMT_DOUBLE, &mut size, &mut count, items)
-        };
-        if status == PDH_MORE_DATA {
-            continue;
-        }
-        if status != 0 {
-            return None;
-        }
-        // SAFETY: PDH wrote `count` items at the head of `buf`, each naming
-        // a NUL-terminated string inside it.
-        let items = unsafe { std::slice::from_raw_parts(items, count as usize) };
-        return Some(
-            items
-                .iter()
-                .filter(|item| item.FmtValue.CStatus <= PDH_CSTATUS_NEW_DATA)
-                .map(|item| {
-                    let len = (0..)
-                        .take_while(|i| unsafe { *item.szName.add(*i) } != 0)
-                        .count();
-                    let name = unsafe { std::slice::from_raw_parts(item.szName, len) };
-                    // SAFETY: PDH_FMT_DOUBLE fills the union's double.
-                    let value = unsafe { item.FmtValue.Anonymous.doubleValue };
-                    (String::from_utf16_lossy(name), value)
-                })
-                .collect(),
-        );
-    }
-    None
-}
-
-/// The adapter a counter instance belongs to: `luid_0x00000000_0x00016D04`
-/// inside its name, as one number.
-fn instance_luid(name: &str) -> Option<u64> {
-    let rest = &name[name.find("luid_0x")? + 7..];
-    let high = u32::from_str_radix(rest.get(..8)?, 16).ok()?;
-    let low = u32::from_str_radix(rest.get(8..)?.strip_prefix("_0x")?.get(..8)?, 16).ok()?;
-    Some(((high as u64) << 32) | low as u64)
-}
-
-/// A per-adapter counter (`GPU Adapter Memory`) summed by adapter, in bytes.
-fn by_adapter(samples: &[(String, f64)]) -> HashMap<u64, u64> {
-    let mut sums: HashMap<u64, u64> = HashMap::new();
-    for (name, value) in samples {
-        if let Some(luid) = instance_luid(name) {
-            *sums.entry(luid).or_default() += value.max(0.0) as u64;
-        }
-    }
-    sums
 }
 
 // ── Adapters (D3DKMT) ───────────────────────────────────────────────
@@ -279,33 +158,22 @@ fn enumerate_adapters() -> Vec<AdapterFacts> {
     list
 }
 
-/// Each located adapter's free memory: its dedicated total less what the
-/// `Dedicated Usage` counter says the whole system holds on it. Empty when the
-/// counters cannot be read; an adapter they do not list holds nothing.
+/// Each located adapter's free memory: its dedicated total less what the whole
+/// system holds on it. An adapter whose use cannot be read is left out.
 pub fn adapters_free() -> Vec<crate::devices::AdapterFree> {
-    let used = Query::open().and_then(|query| {
-        let counter = query.add(r"\GPU Adapter Memory(*)\Dedicated Usage")?;
-        query.collect().then_some(())?;
-        counter_values(counter).map(|v| by_adapter(&v))
-    });
-    let Some(used) = used else {
-        return Vec::new();
-    };
-    free_per_adapter(&enumerate_adapters(), &used)
+    free_per_adapter(&enumerate_adapters(), pai_core::node_windows::memory_used)
 }
 
 fn free_per_adapter(
     adapters: &[AdapterFacts],
-    used: &HashMap<u64, u64>,
+    used: impl Fn(u64) -> Option<u64>,
 ) -> Vec<crate::devices::AdapterFree> {
     adapters
         .iter()
         .filter(|a| a.dedicated > 0)
         .filter_map(|a| {
             let (bus, device, function) = a.address?;
-            let free = a
-                .dedicated
-                .saturating_sub(used.get(&a.luid).copied().unwrap_or(0));
+            let free = a.dedicated.saturating_sub(used(a.luid)?);
             Some(crate::devices::AdapterFree {
                 pci: crate::devices::pci_text(bus, device, function),
                 name: a.name.clone(),
