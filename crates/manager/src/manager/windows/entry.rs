@@ -301,15 +301,7 @@ fn until_stopped(name: &str, run: impl FnOnce() -> std::io::Result<()> + Send + 
         0,
         manager_controls_accepted,
     );
-    std::thread::spawn(move || {
-        let failed = run().err();
-        let code = failed.and_then(|e| e.raw_os_error()).unwrap_or(1) as u32;
-        let _ = tx.send(End::Failed(code));
-    });
-    let exit = match rx.recv() {
-        Ok(End::Failed(code)) => ServiceExitCode::Win32(code),
-        _ => ServiceExitCode::NO_ERROR,
-    };
+    let exit = work_exit(tx, &rx, run);
     set(
         &status,
         ServiceState::Stopped,
@@ -317,6 +309,27 @@ fn until_stopped(name: &str, run: impl FnOnce() -> std::io::Result<()> + Send + 
         0,
         manager_controls_accepted,
     );
+}
+
+/// Runs `run` on a thread until it fails, a panic included, or a stop comes on
+/// `rx`; the service's exit code.
+fn work_exit(
+    tx: mpsc::Sender<End>,
+    rx: &mpsc::Receiver<End>,
+    run: impl FnOnce() -> std::io::Result<()> + Send + 'static,
+) -> ServiceExitCode {
+    std::thread::spawn(move || {
+        // The control handler holds a sender too, so a panic closes no channel:
+        // it is caught and told. The process ends next, whatever it left.
+        let ended = std::panic::catch_unwind(std::panic::AssertUnwindSafe(run));
+        let failed = ended.ok().and_then(Result::err);
+        let code = failed.and_then(|e| e.raw_os_error()).unwrap_or(1) as u32;
+        let _ = tx.send(End::Failed(code));
+    });
+    match rx.recv() {
+        Ok(End::Failed(code)) => ServiceExitCode::Win32(code),
+        _ => ServiceExitCode::NO_ERROR,
+    }
 }
 
 fn instance_main(_arguments: Vec<OsString>) {
@@ -1012,3 +1025,8 @@ fn io_error(e: windows_service::Error) -> std::io::Error {
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
+
+// At the end: the text pins read this file up to its first test module.
+#[cfg(test)]
+#[path = "entry_tests.rs"]
+mod tests;

@@ -251,6 +251,15 @@
              Retry/Cancel under basic UI). Util's custom action opens it with
              SERVICE_CHANGE_CONFIG and SERVICE_START. -->
         <util:ServiceConfig FirstFailureActionType="restart" SecondFailureActionType="restart" ThirdFailureActionType="restart" RestartServiceDelayInSeconds="5" ResetPeriodInDays="1" />
+        <!-- The restarts above also after a failure the service reports itself
+             (stopped with an error code): without this flag
+             (SERVICE_CONFIG_FAILURE_ACTIONS_FLAG) the SCM restarts only a
+             process that dies. By Microsoft's page of that structure it takes
+             effect at the next start of the system, not at once. Util's
+             element has no attribute for it. The flag names no action, so error
+             1939 above is not met. WiX warns of this element whatever it holds (WIX1149, for Util's): expected.
+             OnReinstall, so a repair sets it too; an upgrade is an install. -->
+        <ServiceConfig FailureActionsWhen="failedToStopOrReturnedError" OnInstall="yes" OnReinstall="yes" />
       </ServiceInstall>
       <ServiceControl Id="ManagerService" Name="private-ai-manager" Start="install" Stop="both" Remove="uninstall" />
       <!-- The observer, private-ai-observer: pai-manager observer, as its
@@ -263,7 +272,9 @@
                       Description="Samples this machine's GPUs, memory and CPU and keeps their history for the web UI of Private AI Framework."
                       Type="ownProcess" Start="auto" ErrorControl="normal" Arguments="observer"
                       Account="NT SERVICE\private-ai-observer">
+        <!-- Both elements: see the manager's service above. -->
         <util:ServiceConfig FirstFailureActionType="restart" SecondFailureActionType="restart" ThirdFailureActionType="restart" RestartServiceDelayInSeconds="5" ResetPeriodInDays="1" />
+        <ServiceConfig FailureActionsWhen="failedToStopOrReturnedError" OnInstall="yes" OnReinstall="yes" />
       </ServiceInstall>
       <ServiceControl Id="ObserverService" Name="private-ai-observer" Start="install" Stop="both" Remove="uninstall" />
     </Component>
@@ -284,9 +295,9 @@
                       Description="Serves the web UI of Private AI Framework and the API it calls, on this machine only."
                       Type="ownProcess" Start="auto" ErrorControl="normal" Arguments="service"
                       Account="NT SERVICE\private-ai-bff">
-        <!-- Util's ServiceConfig, not the built-in table: see the manager's
-             service above. -->
+        <!-- Both elements: see the manager's service above. -->
         <util:ServiceConfig FirstFailureActionType="restart" SecondFailureActionType="restart" ThirdFailureActionType="restart" RestartServiceDelayInSeconds="5" ResetPeriodInDays="1" />
+        <ServiceConfig FailureActionsWhen="failedToStopOrReturnedError" OnInstall="yes" OnReinstall="yes" />
       </ServiceInstall>
       <ServiceControl Id="BffService" Name="private-ai-bff" Start="install" Stop="both" Remove="uninstall" />
     </Component>
@@ -305,6 +316,8 @@
                       Description="Offers the models of this machine's instances at one OpenAI-compatible address. Off until it is switched on."
                       Type="ownProcess" Start="demand" ErrorControl="normal" Arguments="service"
                       Account="NT SERVICE\private-ai-gateway">
+        <!-- Without the manager's second element: a failure the gateway
+             reports (a bad gateway.ini) is not retried. -->
         <util:ServiceConfig FirstFailureActionType="restart" SecondFailureActionType="restart" ThirdFailureActionType="restart" RestartServiceDelayInSeconds="5" ResetPeriodInDays="1" />
       </ServiceInstall>
       <ServiceControl Id="GatewayService" Name="private-ai-gateway" Stop="both" Remove="uninstall" />

@@ -150,6 +150,22 @@ fn ow5_a_restart_loses_and_doubles_nothing() {
     assert_eq!(node.read(NOW_S + 1260), 0);
 }
 
+/// A clock set back between two starts makes the new run the older one: its
+/// answers count all the same, and once, however long it is silent.
+#[test]
+fn od3_a_run_started_after_the_clock_was_set_back_is_read_once() {
+    let node = Node::new();
+    node.write(&(launch(LAUNCH_US) + SPAWN + &ended(7, "0.10").concat()));
+    assert_eq!(node.read(NOW_S), 1);
+    node.restart();
+    node.write(&(launch(LAUNCH_US - 50_000_000) + SPAWN + &ended(7, "0.10").concat()));
+    assert_eq!(node.read(NOW_S), 1, "the new run's answer");
+    assert_eq!(node.read(NOW_S + 1200), 0);
+    assert_eq!(node.read(NOW_S + 1260), 0, "the same answer again");
+    node.write(&ended(9, "0.20").concat());
+    assert_eq!(node.read(NOW_S + 1320), 1);
+}
+
 /// The log of an engine launched before this version names no start.
 #[test]
 fn ow5_a_log_with_no_launch_line_gives_nothing() {

@@ -396,12 +396,6 @@ impl Runs {
         }
     }
 
-    /// When the newest run of the llama.cpp instance started.
-    #[cfg_attr(not(any(windows, test)), allow(dead_code))]
-    pub(super) fn newest_since(&self, instance: &str) -> Option<u64> {
-        self.newest().get(&("llama.cpp", instance)).copied()
-    }
-
     /// Makes room for one run: a superseded one goes before the newest of an
     /// instance, the most silent first.
     fn evict(&mut self) {

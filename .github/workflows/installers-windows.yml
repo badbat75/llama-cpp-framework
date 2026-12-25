@@ -106,13 +106,15 @@ jobs:
           cargo test -p pai-manager --lib -- remove_by_handle cm3b_10 ns6w1 ns6w2 --skip ns6w1_a_real_service_token_holds_the_five_sids
           if ($LASTEXITCODE -ne 0) { throw "cargo test failed ($LASTEXITCODE)" }
 
-      - name: Strata's paths, render, backend marker, services, folders and launch (S10b, S10c, S10d), and the firewall's rules (FW1, FW2, FW3)
+      - name: Strata's paths, render, backend marker, services, folders and launch (S10b, S10c, S10d), the firewall's rules (FW1, FW2, FW3), and how the services end (OD1, OD3, OD4, GW10)
         timeout-minutes: 30
         run: |
           $ErrorActionPreference = 'Stop'
           cargo test -p pai-core --lib -- s10b s10c s10d gw8d
           if ($LASTEXITCODE -ne 0) { throw "cargo test failed ($LASTEXITCODE)" }
-          cargo test -p pai-manager --lib -- s10b s10c s10d fw1 fw2 fw3
+          cargo test -p pai-manager --lib -- s10b s10c s10d fw1 fw2 fw3 od1 od3 od4
+          if ($LASTEXITCODE -ne 0) { throw "cargo test failed ($LASTEXITCODE)" }
+          cargo test -p pai-gateway --lib --bins -- gw10
           if ($LASTEXITCODE -ne 0) { throw "cargo test failed ($LASTEXITCODE)" }
           cargo test -p pai-bff --lib -- s10d
           if ($LASTEXITCODE -ne 0) { throw "cargo test failed ($LASTEXITCODE)" }
@@ -171,6 +173,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "llama-server.exe --version exited $LASTEXITCODE" }
           foreach ($svc in 'private-ai-manager', 'private-ai-bff', 'private-ai-observer') {
             (Get-Service $svc).WaitForStatus('Running', '00:00:30')
+            # Restarted after a failure it reports too (OD2). The SCM's own value: the
+            # words of `sc.exe qfailureflag` may follow Windows' language.
+            $scm = Get-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Services\$svc"
+            if ($scm.FailureActionsOnNonCrashFailures -ne 1) { throw "$svc has no failure flag: $(sc.exe qfailureflag $svc)" }
           }
           # As installer/private-ai-framework.wxs ServiceInstall declares them.
           $expected = @{
@@ -417,6 +423,8 @@ jobs:
           if ($p.ExitCode -ne 0) { throw "the repair of the framework exited $($p.ExitCode)" }
           foreach ($svc in 'private-ai-manager', 'private-ai-bff', 'private-ai-observer') {
             (Get-Service $svc).WaitForStatus('Running', '00:00:30')
+            $scm = Get-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Services\$svc"
+            if ($scm.FailureActionsOnNonCrashFailures -ne 1) { throw "$svc has no failure flag after the repair: $(sc.exe qfailureflag $svc)" }
           }
           if (-not (Test-Path "$config\models.ini")) { throw 'the repair did not restore the deleted models.ini' }
           if (-not (Test-Path "$config\instance-profiles.ini")) { throw 'the repair did not restore the deleted instance-profiles.ini' }

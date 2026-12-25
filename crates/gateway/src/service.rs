@@ -39,9 +39,10 @@ fn stamped(line: &str, secs: u64) -> String {
     }
 }
 
-/// Waits until the addresses of the `gateway.ini` at `path` can be opened. A
-/// file that cannot be read or is refused waits for nothing: the serve tells it.
-pub fn await_addresses(path: &std::path::Path) {
+/// Waits until the addresses of the `gateway.ini` at `path` can be opened, or
+/// `stopped` answers true. A file that cannot be read or is refused waits for
+/// nothing: the serve tells it.
+pub fn await_addresses(path: &std::path::Path, stopped: impl FnMut() -> bool) {
     let text = std::fs::read_to_string(path).unwrap_or_default();
     let open = || {
         let interfaces = pai_core::bind::machine_interfaces();
@@ -49,15 +50,20 @@ pub fn await_addresses(path: &std::path::Path) {
         set.iter()
             .try_for_each(|at| pai_core::bind::open_listeners(&[at.ip()], at.port()).map(drop))
     };
-    await_address(open, std::thread::sleep);
+    await_address(open, std::thread::sleep, stopped);
 }
 
 /// Asks `open` until the address is there: while its error says that no
-/// interface holds it, for [`ADDRESS_WAIT`] at most. What the last try found is
-/// for the serve to tell.
-fn await_address(mut open: impl FnMut() -> io::Result<()>, mut pause: impl FnMut(Duration)) {
+/// interface holds it, for [`ADDRESS_WAIT`] at most and until `stopped`. What
+/// the last try found is for the serve to tell.
+fn await_address(
+    mut open: impl FnMut() -> io::Result<()>,
+    mut pause: impl FnMut(Duration),
+    mut stopped: impl FnMut() -> bool,
+) {
     let mut waited = Duration::ZERO;
     while waited < ADDRESS_WAIT
+        && !stopped()
         && open().is_err_and(|e| e.kind() == io::ErrorKind::AddrNotAvailable)
     {
         pause(ADDRESS_LOOK);
@@ -104,8 +110,19 @@ mod tests {
             tries += 1;
             answer.map_or(Ok(()), |kind| Err(kind.into()))
         };
-        await_address(open, |pause| slept += pause);
+        await_address(open, |pause| slept += pause, || false);
         (tries, slept)
+    }
+
+    #[test]
+    fn gw10_a_stop_ends_the_wait() {
+        let slept = std::cell::Cell::new(Duration::ZERO);
+        await_address(
+            || Err(io::ErrorKind::AddrNotAvailable.into()),
+            |pause| slept.set(slept.get() + pause),
+            || slept.get() >= ADDRESS_LOOK * 3,
+        );
+        assert_eq!(slept.get(), ADDRESS_LOOK * 3);
     }
 
     #[test]

@@ -1591,6 +1591,48 @@ fn gw8d_the_windows_test_of_the_pipe_owner_runs_in_the_workflow() {
     );
 }
 
+/// OD2: the flag that restarts a service after a failure it reports, read on
+/// the three services that have it, after the install and after the repair.
+#[test]
+fn od2_the_restart_flag_is_checked_after_the_install_and_the_repair() {
+    let text = workflow();
+    let install = after(&text, 0, "xtask -- install", "xtask install");
+    let repair = after(&text, install, "ci-repair-framework.log", "the repair");
+    let uninstall = after(&text, repair, "/x", "the uninstall");
+    for (when, part) in [
+        ("install", &text[install..repair]),
+        ("repair", &text[repair..uninstall]),
+    ] {
+        let checked = part.split("foreach ($svc in ").skip(1).any(|rest| {
+            let (services, body) = rest.split_once(") {").expect("a loop");
+            let body = body.split("\n          }").next().unwrap_or_default();
+            ["manager", "bff", "observer"]
+                .iter()
+                .all(|s| services.contains(&format!("'private-ai-{s}'")))
+                && body.contains(".FailureActionsOnNonCrashFailures -ne 1) {")
+                && body.contains("throw")
+        });
+        assert!(checked, "{WORKFLOW}: no check of the flag after the {when}");
+    }
+}
+
+/// OD1, OD3, OD4, GW10: how the services end, and what they keep.
+#[test]
+fn od_the_windows_tests_of_the_services_run_in_the_workflow() {
+    let text = workflow();
+    for (tests, filters) in [
+        ("-p pai-manager --lib", vec!["od1", "od3", "od4"]),
+        ("-p pai-gateway --lib --bins", vec!["gw10"]),
+    ] {
+        let run = text.lines().map(str::trim).any(|l| {
+            let words: Vec<_> = l.split_whitespace().collect();
+            l.starts_with(&format!("cargo test {tests} -- "))
+                && filters.iter().all(|f| words.contains(f))
+        });
+        assert!(run, "{WORKFLOW}: no `cargo test {tests}` runs {filters:?}");
+    }
+}
+
 const STRATA_SCRIPT: &str = "installer/ci/strata_instance.ps1";
 const STRATA_FAKE: &str = "installer/ci/strata_fake_server.py";
 

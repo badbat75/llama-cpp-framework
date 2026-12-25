@@ -679,11 +679,12 @@ live traffic window is available. In this order, unless the user says otherwise:
      `llama-server` would not start. The C++ runtime is not carried either. Designed (`ARCHITECTURE.md`, "The Windows packages
      carry every library they need (CL)"): LLVM's `libomp.dll` and the C++ runtime in the packages, and a check that stops a package
      on an import nobody provides. CL1 to CL3 together, before S10f4, S10f6 and S10f8; then CL4 (CI) and CL5 (the speed, old against new);
-   - a service that reports a failure is not restarted: the SCM's flag for failures that are not crashes is not set for the
-     manager and the observer; an observer whose thread panics stays Running with no pipe (`windows/entry.rs`, `until_stopped`);
-   - a clock set back between two starts of an instance loses the new run's speeds (`observer/engine_files.rs`, `Run::open`);
-   - the record of the start at boot can go stale, or be lost whole when one service's query fails (`remember_boot`);
-   - the gateway takes no stop while it waits for its address, and `pai gateway off` then leaves it automatic;
+   - to be seen on the real machine: the manager, the observer or the web service started again after a failure it reports, which by
+     Microsoft's page needs a restart of the machine after the install. The gateway does not do it yet (`ARCHITECTURE.md`, GW8 (1),
+     "to change"): first a test that `off` wins over a restart already due;
+   - small, in the observer: after a clock set back the live charts go on showing the old run's name and configuration until a start
+     passes the old time; one log that cannot be read stops the cleaning of old runs for every instance; a panic in a thread
+     apart (`every_minute`) stops the speeds in silence;
    - the changed scripts have not run yet in CI: `installer/ci/gateway.ps1` (its cleanup puts the bind back on localhost), the
      check that the uninstall leaves no firewall rule, the tests of the instance scripts;
    - without a test: the web's and the gateway's programs in their rules, `unmap_fragment` of llama.cpp's patch 0010, the

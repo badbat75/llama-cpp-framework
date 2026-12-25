@@ -1425,7 +1425,7 @@ fn run(args: &[String]) -> Result<i32, (i32, String)> {
             let exe = std::env::current_exe()
                 .map_err(|e| (1, strings::fill("manager-uninstall-services-failed", &[&e])))?;
             let scm = windows::scm::ScmService::new(exe);
-            if let Err(e) = scm.remember_boot() {
+            for e in scm.remember_boot().err().into_iter().flatten() {
                 let detail = service::error_reply(&service::ManagerError::Service(e)).1;
                 eprintln!(
                     "{}",

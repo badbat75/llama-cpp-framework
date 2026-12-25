@@ -5342,10 +5342,10 @@ a real Windows machine: each slice says what the CI runner can show.
 | Name, command, account | `private-ai-gateway`, `pai-gateway.exe service`, `NT SERVICE\private-ai-gateway`, its own process, as `private-ai-bff` |
 | As installed | start type **demand**, not started: Linux's "disabled". `on` sets automatic and starts it, `off` stops it and sets demand. The SCM is the only state: no key mirrors it |
 | Crash (the process ends without reporting `SERVICE_STOPPED`) | restarted after 5 s (`util:ServiceConfig`, as its siblings) |
-| Reported failure (bad `gateway.ini`) | `SERVICE_STOPPED` with a code, read as `failed`, not retried: with `fFailureActionsOnNonCrashFailures` unset the failure actions run "only if the service terminates without reporting a status of SERVICE_STOPPED" ([Microsoft](https://learn.microsoft.com/en-us/windows/win32/api/winsvc/ns-winsvc-service_failure_actions_flag)) |
+| Reported failure (bad `gateway.ini`) | `SERVICE_STOPPED` with a code, read as `failed`, not retried (its siblings are, by that flag in the MSI, from the machine's next start: Microsoft's page): with `fFailureActionsOnNonCrashFailures` unset the failure actions run "only if the service terminates without reporting a status of SERVICE_STOPPED" ([Microsoft](https://learn.microsoft.com/en-us/windows/win32/api/winsvc/ns-winsvc-service_failure_actions_flag)) |
 | The same, to change (architect, 2026-12-25; not built) | restarted after 5 s too, with the failure-actions flag, for parity with Linux (R15), where the unit is tried 12 times in 120 s: a port still held by a program that is ending is a reported failure and mends itself. Cost: the SCM has no limit like systemd's, so a wrong `gateway.ini` is tried every 5 s until it is mended or the gateway is switched off, a line in the capped log each time. Before it is built, a test must show that `off` beats a restart already due |
 | An address not there yet at boot | the bind is retried inside the service for 60 s, reported `SERVICE_START_PENDING`, then the failure above |
-| Stop | the 5 s grace of the Unix signal, from the stop control |
+| Stop | the 5 s grace of the Unix signal, from the stop control; taken during the wait for an address too, which it ends with a clean `SERVICE_STOPPED` |
 
 | Where it is packaged | Verdict |
 | --- | --- |
@@ -5660,7 +5660,7 @@ UI that fails to bind has no page left to show it on.
 | Option for the restart | For | Against |
 | --- | --- | --- |
 | **A. The manager restarts the bff after a grace (chosen)** | One call; the same on systemd and the SCM; the CLI's `pai node set web-listen` uses it as is | A fixed 2 s wait in production code; the manager restarts one more fixed unit, which it already may as root |
-| B. The bff exits on its own after the answer drains, the unit restarting it (`RestartForceExitStatus=`, systemd.service(5)) | No timer: the drain decides | On Windows the SCM runs failure actions on a clean stop only with `FailureActionsOnNonCrashFailures`, so it needs a crash or a new MSI flag; the CLI's change would still need a restart from someone |
+| B. The bff exits on its own after the answer drains, the unit restarting it (`RestartForceExitStatus=`, systemd.service(5)) | No timer: the drain decides | On Windows the SCM restarts a service that stops only when it reports an error code (the MSI sets the failure-actions flag), so a wanted restart would have to be told as a failure; the CLI's change would still need a restart from someone |
 | C. The fe asks for the restart in a second call | Explicit | The second call can be lost (tab closed): the file says one address and the service listens at another until a reboot |
 
 The order, each step's failure leaving the earlier ones as they were: the fe's confirmation names the new address; the bff calls
@@ -5714,7 +5714,7 @@ stop is graceful, but `with_graceful_shutdown` is documented only as "prepares a
 | --- | --- | --- | --- |
 | A refusal (the address rules, `Changed`) | 422 / 409 under the field | Nothing written, nothing restarted | Edit the value |
 | The write fails (`Io`) | 502 / 503 | Old file (the rename is atomic), no restart | Retry |
-| The address went away between the probe and the bind | The link does not answer | Linux: `Restart=on-failure` retries, then the start limit leaves the unit `failed`. Windows: the bff reports `Stopped` with the bind error | `pai node set web-listen <addr>` on the machine (the manager does not depend on the bff) |
+| The address went away between the probe and the bind | The link does not answer | Linux: `Restart=on-failure` retries, then the start limit leaves the unit `failed`. Windows: the bff reports `Stopped` with the bind error, and the SCM starts it again every 5 s, with no limit | `pai node set web-listen <addr>` on the machine (the manager does not depend on the bff) |
 | The restart fails (D-Bus or SCM error, stop past 30 s) or the manager dies within the grace | The link does not answer; on Windows after a slow stop the old address still does | New file, old process; `restart_component` failed in the journal | `systemctl restart private-ai-bff` / `Restart-Service private-ai-bff`, or the next boot |
 | The new address is not reachable from this browser (a loopback address from a remote browser, a LAN IP the browser cannot route to) | The link does not answer from here | The bff runs where it was told | From a browser that can reach it, or `pai node set web-listen` on the machine |
 
@@ -7465,7 +7465,7 @@ The observer has on Windows the role it has on Linux (user, 2026-12-25): the log
 readings, the channel and the service.
 
 **(1) The service**: `private-ai-observer`, `pai-manager.exe observer`, account `NT SERVICE\private-ai-observer`, automatic
-start, restarted after a crash like its siblings, installed with the manager's feature. Its own process and not a thread of the manager, for Linux's
+start, restarted 5 s after a crash or a failure it reports, like the manager and the web service (a panic in its work is caught and reported as a failure), installed with the manager's feature. Its own process and not a thread of the manager, for Linux's
 reason: the history has no hole when the manager restarts, and a GPU driver that hangs a read does not hold LocalSystem's service.
 
 **(2) The channel**: the pipe `\\.\pipe\private-ai-observer`, the frames and bounds of the Unix socket, first instance only, no
@@ -7503,7 +7503,9 @@ the volume's serial and the file's index. The line of a store that cannot be wri
   The journal's line does not have it. A file that does not begin with such a line (one written before this) is not read.
 - *A file is a run*, named by its instance and `at`, not by its path: the rename to `.previous.log` changes nothing. The place reached in it is kept with the run in
   `speed_runs`, in the same commit as the sums, so a restart of the observer loses and doubles nothing. Each minute the previous file is read
-  first, then the current one, 64 MiB in all; what is left waits for the next minute. A run older than the newest known of its instance, and no longer known, was read whole.
+  first, then the current one, 64 MiB in all; what is left waits for the next minute. A previous file whose run is not known while
+  the current file's is was read whole. The launches' times are not compared for this, since the clock may have been set back between two of them; for the same reason a run
+  stays known for as long as its file is there, and a minute in which a file was not read to its end drops no run.
 - *The time of a line*: an engine's line begins with the time since its process started (`minutes.seconds.ms.us`). A line of the router is at `at` plus its stamp; a child's
   (`[port] ...`) at the time of the router's line that started it plus its own, never later than now. Measured on the real machine: an
   answer's end 23 ms from the wall clock, a child's start 77 ms. A line with no stamp is skipped.

@@ -144,20 +144,19 @@ impl ScmService {
     }
 
     /// Record the instance services that start with the system, for the
-    /// manager that creates them again ([`boot_record`]).
-    pub fn remember_boot(&self) -> Result<(), ServiceError> {
+    /// manager that creates them again ([`boot_record`]); every failure.
+    pub fn remember_boot(&self) -> Result<(), Vec<ServiceError>> {
         let services = open_scm(SC_MANAGER_CONNECT | SC_MANAGER_ENUMERATE_SERVICE)
             .and_then(|scm| service_names(&scm))
-            .map_err(scm_wide_error)?;
-        let mut names = Vec::new();
+            .map_err(|code| vec![scm_wide_error(code)])?;
+        let mut instances = Vec::new();
         for engine in [Engine::LlamaCpp, Engine::Strata] {
-            for id in service_plan(engine, &[], &services).delete {
-                if self.boot_enabled(engine, &id)? {
-                    names.extend(service_name(engine, &id));
-                }
-            }
+            let ours = service_plan(engine, &[], &services).delete;
+            instances.extend(ours.into_iter().map(|id| (engine, id)));
         }
-        super::remember_boot(&boot_record(), &names).map_err(|e| ServiceError(e.to_string()))
+        super::remember_boot(&boot_record(), &instances, |engine, id| {
+            self.boot_enabled(engine, id)
+        })
     }
 
     /// Ask the SCM to stop the instance's service.

@@ -46,6 +46,34 @@ fn ow4_the_observer_runs_as_its_virtual_account_at_boot() {
     assert_restarts_through_util_service_config(s, &service());
 }
 
+/// These services report their failures: `SERVICE_STOPPED` with an error code,
+/// which the SCM restarts only with `SERVICE_CONFIG_FAILURE_ACTIONS_FLAG` set.
+/// Util's `ServiceConfig` has no attribute for it, WiX's own has.
+#[test]
+fn od2_a_reported_failure_restarts_the_service_too() {
+    let text = read(WXS);
+    let doc = Document::parse(&text).expect("the .wxs is XML");
+    let services = [
+        manager_service_install(&doc),
+        service_install(&doc),
+        bff_service_install(&doc),
+    ];
+    let without: Vec<_> = services
+        .into_iter()
+        .filter(|s| {
+            !s.children().any(|c| {
+                c.tag_name().name() == "ServiceConfig"
+                    && c.tag_name().namespace() == s.tag_name().namespace()
+                    && c.attribute("FailureActionsWhen") == Some("failedToStopOrReturnedError")
+                    && c.attribute("OnInstall") == Some("yes")
+                    && c.attribute("OnReinstall") == Some("yes")
+            })
+        })
+        .filter_map(|s| s.attribute("Name"))
+        .collect();
+    assert!(without.is_empty(), "not restarted: {without:?}");
+}
+
 /// Its executable is the manager's, the key path of the manager's component:
 /// Windows Installer runs a service from its component's key path, so both
 /// services are in that one component, and the observer is always installed.

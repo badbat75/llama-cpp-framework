@@ -1122,19 +1122,47 @@ fn boot_recorded(record: &Path) -> Vec<String> {
     text.lines().map(str::to_string).collect()
 }
 
-/// Add the services `names` to the record. None to add leaves it as it is: a
-/// second removal, with the services gone, forgets nothing.
-pub fn remember_boot(record: &Path, names: &[String]) -> std::io::Result<()> {
-    if names.is_empty() {
-        return Ok(());
-    }
-    let mut kept = boot_recorded(record);
-    for name in names {
-        if !kept.contains(name) {
-            kept.push(name.clone());
-        }
+/// Write the names `kept` as the record; none takes the file away.
+fn write_boot(record: &Path, kept: &[String]) -> std::io::Result<()> {
+    if kept.is_empty() {
+        return std::fs::remove_file(record);
     }
     std::fs::write(record, kept.join("\n"))
+}
+
+/// Record whether each service of `instances` starts with the system, as
+/// `enabled` answers. One that does not answer keeps what the record said of
+/// it, and so does one not in `instances`: a second removal, with the services
+/// gone, forgets nothing. Every failure is in the answer.
+pub fn remember_boot(
+    record: &Path,
+    instances: &[(Engine, String)],
+    mut enabled: impl FnMut(Engine, &str) -> Result<bool, ServiceError>,
+) -> Result<(), Vec<ServiceError>> {
+    let before = boot_recorded(record);
+    let mut kept = before.clone();
+    let mut failures = Vec::new();
+    for (engine, id) in instances {
+        let Some(name) = service_name(*engine, id) else {
+            continue;
+        };
+        match enabled(*engine, id) {
+            Ok(true) if !kept.contains(&name) => kept.push(name),
+            Ok(true) => {}
+            Ok(false) => kept.retain(|other| *other != name),
+            Err(e) => failures.push(e),
+        }
+    }
+    if kept != before {
+        if let Err(e) = write_boot(record, &kept) {
+            failures.push(ServiceError(e.to_string()));
+        }
+    }
+    if failures.is_empty() {
+        Ok(())
+    } else {
+        Err(failures)
+    }
 }
 
 /// Whether the service `name` is recorded: it is created automatic.
@@ -1151,10 +1179,7 @@ pub fn forget_boot(record: &Path, name: &str) -> std::io::Result<()> {
     if kept.len() == before {
         return Ok(());
     }
-    if kept.is_empty() {
-        return std::fs::remove_file(record);
-    }
-    std::fs::write(record, kept.join("\n"))
+    write_boot(record, &kept)
 }
 
 /// Whether a service of start type `start_type` starts when the system

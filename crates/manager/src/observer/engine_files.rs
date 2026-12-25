@@ -13,7 +13,7 @@ use super::engine_lines::{Place, Runs, Said};
 use super::speeds::{ended, Batch, Feed, Position, Saved};
 use pai_core::speeds::{LLAMA_SPAWN, LLAMA_SPAWN_PORT};
 use serde_json::Value;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::{self, BufRead, BufReader, ErrorKind, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -50,12 +50,16 @@ pub(super) fn read(logs: &[EngineLog], feed: &Feed, now_s: u64) -> io::Result<()
     let mut series = HashMap::new();
     let mut left = READ_MAX;
     let mut failed = Ok(());
+    // The runs whose files are still there, and whether every file was opened.
+    let mut there = HashSet::new();
+    let mut all_opened = true;
     for log in logs {
         for file in [previous(&log.file), log.file.clone()] {
-            let read = Run::open(&file, &log.instance, &runs, now_s).and_then(|run| {
+            let read = Run::open(&file, log, &runs, now_s).and_then(|run| {
                 let Some(mut run) = run else {
                     return Ok(true);
                 };
+                there.insert(run.id.clone());
                 let whole = run.read(&mut runs, &mut left, |_, _, said| {
                     if let Said::Ended(e) = said {
                         ended(&mut series, e, now_s);
@@ -67,15 +71,27 @@ pub(super) fn read(logs: &[EngineLog], feed: &Feed, now_s: u64) -> io::Result<()
             match read {
                 Ok(true) => {}
                 // The current file waits until the one before it is read.
-                Ok(false) => break,
+                Ok(false) => {
+                    all_opened = false;
+                    break;
+                }
                 Err(e) => {
                     failed = failed.and(Err(e));
+                    all_opened = false;
                     break;
                 }
             }
         }
     }
-    runs.prune(now_s);
+    // A run is known for as long as its file is there, or the file would be
+    // read again from its start: `prune` goes by the launches' times, and the
+    // clock may have been set back between two of them.
+    if all_opened {
+        let mut held = runs.clone();
+        runs.prune(now_s);
+        held.0.retain(|id, _| there.contains(id));
+        runs.0.append(&mut held.0);
+    }
     if runs != before {
         feed.put(Some(Batch {
             from: position,
@@ -100,7 +116,7 @@ pub(super) fn replay(
 ) -> io::Result<()> {
     for log in logs {
         for file in [previous(&log.file), log.file.clone()] {
-            let Some(mut run) = Run::open(&file, &log.instance, runs, now_s)? else {
+            let Some(mut run) = Run::open(&file, log, runs, now_s)? else {
                 continue;
             };
             let len = run.lines.get_ref().metadata()?.len();
@@ -128,11 +144,19 @@ struct Run {
     lines: BufReader<File>,
 }
 
-impl Run {
-    /// The run of `file`; None when there is no file, when it does not begin
-    /// with a launch that says its time, and for a run older than the newest
-    /// known of its instance that is no longer known: it was read whole.
-    fn open(file: &Path, instance: &str, runs: &Runs, now_s: u64) -> io::Result<Option<Run>> {
+/// What the first line of a run's file says.
+struct Launched {
+    id: String,
+    launch_us: u64,
+    /// The launch line.
+    launch: String,
+    lines: BufReader<File>,
+}
+
+impl Launched {
+    /// None when there is no file, and when it does not begin with a launch
+    /// that says its time.
+    fn open(file: &Path, instance: &str) -> io::Result<Option<Launched>> {
         let file = match File::open(file) {
             Ok(file) => file,
             Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
@@ -154,18 +178,38 @@ impl Run {
         };
         // An invocation id is letters and digits alone.
         let id = format!("{}{launch_us:x}", instance.replace('-', ""));
-        let known = runs.place(&id);
-        if known.is_none() && runs.newest_since(instance).is_some_and(|s| s > launch_us) {
-            return Ok(None);
-        }
-        Ok(Some(Run {
-            instance: instance.to_string(),
+        Ok(Some(Launched {
             id,
             launch_us,
             launch,
+            lines,
+        }))
+    }
+}
+
+impl Run {
+    /// The run of `file`, one of the two of `log`; None when it names no run,
+    /// and for a previous one not known while the current one is: it was read
+    /// whole, the current file being read only after it.
+    fn open(file: &Path, log: &EngineLog, runs: &Runs, now_s: u64) -> io::Result<Option<Run>> {
+        let Some(launched) = Launched::open(file, &log.instance)? else {
+            return Ok(None);
+        };
+        let known = runs.place(&launched.id);
+        if known.is_none() && file != log.file {
+            let current = Launched::open(&log.file, &log.instance)?;
+            if current.is_some_and(|current| runs.place(&current.id).is_some()) {
+                return Ok(None);
+            }
+        }
+        Ok(Some(Run {
+            instance: log.instance.clone(),
+            id: launched.id,
+            launch_us: launched.launch_us,
+            launch: launched.launch,
             place: known.unwrap_or_default(),
             now_us: now_s.saturating_mul(1_000_000),
-            lines,
+            lines: launched.lines,
         }))
     }
 

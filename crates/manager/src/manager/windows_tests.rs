@@ -65,10 +65,9 @@ fn the_scm_backend_reads_and_changes_the_start_type_and_sync_keeps_it() {
 fn the_start_at_boot_is_remembered_until_its_service_is_back() {
     let dir = tempfile::tempdir().expect("tempdir");
     let record = dir.path().join("instances.boot");
-    let names = ids(&["llama.cpp_a", "strata_b"]);
-    remember_boot(&record, &names).expect("remember");
+    remember_boot(&record, &a_and_b(), |_, _| Ok(true)).expect("remember");
     // A second removal finds no service.
-    remember_boot(&record, &[]).expect("nothing to add");
+    remember_boot(&record, &[], |_, _| Ok(true)).expect("nothing to add");
     assert!(boot_remembered(&record, "llama.cpp_a"));
     assert!(boot_remembered(&record, "strata_b"));
     assert!(!boot_remembered(&record, "llama.cpp_other"));
@@ -79,6 +78,49 @@ fn the_start_at_boot_is_remembered_until_its_service_is_back() {
     forget_boot(&record, "strata_b").expect("forget");
     assert!(!record.exists(), "an empty record goes");
     forget_boot(&record, "strata_b").expect("no record, nothing to forget");
+}
+
+fn a_and_b() -> [(Engine, String); 2] {
+    [(Engine::LlamaCpp, "a".into()), (Engine::Strata, "b".into())]
+}
+
+/// A service that does not answer costs no other its record. Whether the
+/// failure is told is not pinned here.
+#[test]
+fn od4_a_service_that_does_not_answer_is_skipped_alone() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let record = dir.path().join("instances.boot");
+    let _ = remember_boot(&record, &a_and_b(), |engine, _| match engine {
+        Engine::LlamaCpp => Err(ServiceError("no answer".into())),
+        Engine::Strata => Ok(true),
+    });
+    assert!(boot_remembered(&record, "strata_b"), "the other is lost");
+    assert!(!boot_remembered(&record, "llama.cpp_a"));
+}
+
+#[test]
+fn od4_a_service_that_does_not_answer_keeps_its_record() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let record = dir.path().join("instances.boot");
+    remember_boot(&record, &a_and_b(), |_, _| Ok(true)).expect("remember");
+    let _ = remember_boot(&record, &a_and_b(), |engine, _| match engine {
+        Engine::LlamaCpp => Err(ServiceError("no answer".into())),
+        Engine::Strata => Ok(false),
+    });
+    assert!(boot_remembered(&record, "llama.cpp_a"), "lost");
+    assert!(!boot_remembered(&record, "strata_b"), "nothing was written");
+}
+
+/// The record of an earlier removal does not outlive the user's change.
+#[test]
+fn od4_a_service_no_longer_automatic_leaves_the_record() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let record = dir.path().join("instances.boot");
+    remember_boot(&record, &a_and_b(), |_, _| Ok(true)).expect("remember");
+    let strata_alone = |engine, _: &str| Ok(engine == Engine::Strata);
+    remember_boot(&record, &a_and_b(), strata_alone).expect("remember");
+    assert!(!boot_remembered(&record, "llama.cpp_a"), "a stale record");
+    assert!(boot_remembered(&record, "strata_b"));
 }
 
 /// The SCM's half, which only an elevated run on Windows drives: the removal

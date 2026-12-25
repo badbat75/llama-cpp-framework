@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use pai_gateway::service::{await_addresses, FileSink};
+use tokio::sync::oneshot::error::TryRecvError;
 use windows_service::service::{
     ServiceControl, ServiceControlAccept, ServiceExitCode, ServiceState, ServiceStatus, ServiceType,
 };
@@ -31,7 +32,7 @@ pub fn run() -> i32 {
 }
 
 fn service_main(_arguments: Vec<OsString>) {
-    let (tx, rx) = tokio::sync::oneshot::channel::<()>();
+    let (tx, mut rx) = tokio::sync::oneshot::channel::<()>();
     let mut tx = Some(tx);
     let registered = service_control_handler::register(SERVICE, move |control| match control {
         ServiceControl::Stop => {
@@ -51,7 +52,13 @@ fn service_main(_arguments: Vec<OsString>) {
         ServiceState::StartPending,
         ServiceExitCode::NO_ERROR,
     );
-    await_addresses(&crate::config_path());
+    // Once the stop came it stays true: the channel then reads closed.
+    let mut stopped = || !matches!(rx.try_recv(), Err(TryRecvError::Empty));
+    await_addresses(&crate::config_path(), &mut stopped);
+    if stopped() {
+        set(&status, ServiceState::Stopped, ServiceExitCode::NO_ERROR);
+        return;
+    }
     set(&status, ServiceState::Running, ServiceExitCode::NO_ERROR);
     let log = Arc::new(FileSink::new(pai_core::paths::gateway_log()));
     let stop = async {
@@ -65,22 +72,43 @@ fn service_main(_arguments: Vec<OsString>) {
     set(&status, ServiceState::Stopped, exit);
 }
 
-/// Reports `state` to the SCM; only a running service takes a stop.
+/// The controls the service takes in `state`: a stop while it runs, and while
+/// it waits for its addresses.
+fn accepted(state: ServiceState) -> ServiceControlAccept {
+    if matches!(state, ServiceState::StartPending | ServiceState::Running) {
+        ServiceControlAccept::STOP
+    } else {
+        ServiceControlAccept::empty()
+    }
+}
+
+/// Reports `state` to the SCM.
 fn set(status: &ServiceStatusHandle, state: ServiceState, exit_code: ServiceExitCode) {
-    let running = state == ServiceState::Running;
     let pending = state == ServiceState::StartPending;
     let _ = status.set_service_status(ServiceStatus {
         service_type: ServiceType::OWN_PROCESS,
         current_state: state,
-        controls_accepted: if running {
-            ServiceControlAccept::STOP
-        } else {
-            ServiceControlAccept::empty()
-        },
+        controls_accepted: accepted(state),
         exit_code,
         checkpoint: 0,
         // The wait for an address, with a margin.
         wait_hint: Duration::from_secs(if pending { 90 } else { 0 }),
         process_id: None,
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The SCM sends a stop to a starting service that accepts it
+    /// (`ControlService`, the table of its remarks).
+    #[test]
+    fn gw10_a_starting_service_takes_a_stop() {
+        for state in [ServiceState::StartPending, ServiceState::Running] {
+            assert_eq!(accepted(state), ServiceControlAccept::STOP, "{state:?}");
+        }
+        let stopped = accepted(ServiceState::Stopped);
+        assert_eq!(stopped, ServiceControlAccept::empty());
+    }
 }
