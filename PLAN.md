@@ -667,8 +667,8 @@ live traffic window is available. In this order, unless the user says otherwise:
    beside the bind choice in the web UI that says the port is opened (a refusal is only in the manager's log today).
    - Done when: on the Windows machine another computer opens the web UI by address and by the machine's full name, a change of port
      moves the rule, `localhost` removes it, and an uninstall leaves none.
-3. **The gateway**: slices GW8d to GW8h (`ARCHITECTURE.md`, "The gateway on Windows (GW8)"; GW8a to GW8c and the owner check
-   of GW8d are built): the service, its log, the switch, the synopsis pipe the live traffic window reads, the MSI. The
+3. **The gateway**: slices GW8e to GW8h (`ARCHITECTURE.md`, "The gateway on Windows (GW8)"; GW8a to GW8d are
+   built): the service, its log, the switch, the synopsis pipe the live traffic window reads, the MSI. The
    design's "nothing of the framework has run on a real Windows machine" no longer holds: check its assumptions against
    step 1's results first. In the MSI the gateway is an optional component with its own checkbox, like the others
    (user, 2026-12-24).

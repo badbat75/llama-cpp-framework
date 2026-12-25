@@ -124,14 +124,15 @@ fn aces(sddl: &str) -> Vec<(String, String, String, String)> {
 
 /// The owner is named, so no default decides it: the client takes a pipe of
 /// LocalSystem's only (`pai_core::client::pipe::check_pipe_owner`). The
-/// grants are the ones the pipe had without it.
+/// whole of the grants, the bff's and the gateway's last.
 #[test]
 fn gw8d_the_pipe_sddl_names_local_system_as_owner() {
     assert_eq!(
         PIPE_SDDL.strip_prefix("O:SY"),
         Some(
             "D:P(D;;GA;;;NU)(A;;GA;;;SY)(A;;GA;;;BA)(A;;0x12008b;;;IU)\
-             (A;;0x12008b;;;S-1-5-80-4088784262-1422927641-1363593751-33154763-2531830098)"
+             (A;;0x12008b;;;S-1-5-80-4088784262-1422927641-1363593751-33154763-2531830098)\
+             (A;;0x12008b;;;S-1-5-80-2204959170-1039471563-1536988270-1261409399-75162194)"
         )
     );
     assert!(pipe_sddl(Some(AUTOMATION)).starts_with("O:SYD:P("));
@@ -179,11 +180,23 @@ fn interactive_users_get_exactly_the_client_s_rights() {
 fn nobody_else_is_on_the_pipe() {
     let trustees: Vec<String> = aces(PIPE_SDDL).into_iter().map(|a| a.3).collect();
     let bff = service_sid(BFF_SERVICE);
+    let gateway = service_sid("private-ai-gateway");
     assert_eq!(
         trustees,
-        ["NU", "SY", "BA", "IU", bff.as_str()],
+        ["NU", "SY", "BA", "IU", bff.as_str(), gateway.as_str()],
         "{PIPE_SDDL:?}"
     );
+}
+
+/// GW8d: the gateway's virtual account is not interactive either: it gets the
+/// client's rights by its SID, as the bff does.
+#[test]
+fn gw8d_the_gateway_s_account_gets_exactly_the_client_s_rights() {
+    let ace = format!(
+        "(A;;{CLIENT_ACCESS:#x};;;{})",
+        service_sid("private-ai-gateway")
+    );
+    assert_eq!(PIPE_SDDL.matches(&ace).count(), 1, "{PIPE_SDDL:?}");
 }
 
 /// The bff's Windows service, as the MSI installs it and `pai-bff
@@ -4920,4 +4933,48 @@ fn gw8b_the_engine_is_spawned_suspended_assigned_then_resumed() {
     let resumed = at("resume(child.id())?;");
     assert!(limited < assigned && assigned < resumed);
     at("ResumeThread(");
+}
+
+// ── GW8d: the gateway's switch and the engine switcher ────
+// ARCHITECTURE.md, "The gateway on Windows (GW8)", 5 and 8. The names are of
+// services no machine has, so nothing real is started, stopped or changed.
+
+/// Every step on a service the SCM does not have fails naming it: none answers
+/// for a gateway that is not there. Its state alone reads "not there".
+#[cfg(windows)]
+#[test]
+fn gw8d_the_switch_s_steps_reach_the_scm_and_name_the_service() {
+    use super::scm::ScmComponents;
+    let name = "private-ai-no-such-service";
+    let scm = ScmComponents;
+    assert_eq!(scm.state_of(name).expect("a state"), None);
+    for (step, answer) in [
+        ("on", scm.set_start_type(name, true)),
+        ("off", scm.set_start_type(name, false)),
+        ("start", scm.start(name)),
+        ("stop", scm.stop(name)),
+    ] {
+        let said = answer.expect_err(step).0;
+        assert!(said.contains(name), "{step}: {said}");
+    }
+}
+
+/// The SCM keeps no failed mark to reset and reads no unit files again: both
+/// steps succeed, or the switch would end there.
+#[cfg(windows)]
+#[test]
+fn gw8d_the_steps_the_scm_has_not_succeed() {
+    use crate::manager::service::{Component, ComponentControl};
+    let scm = super::scm::ScmComponents;
+    assert!(scm.reset_failed(Component::Gateway).is_ok());
+    assert!(ComponentControl::reload(&scm).is_ok());
+}
+
+/// The engine switcher runs beside the pipe, as beside the bus on Linux.
+#[test]
+fn gw8d_run_manager_starts_the_engine_switcher() {
+    let body = entry_fn("run_manager");
+    let switcher = body.find(".run_switcher()").expect("the switcher");
+    assert!(body.find("start_up()").expect("start_up") < switcher);
+    assert!(switcher < body.find("pipe_server::serve").expect("the serve"));
 }

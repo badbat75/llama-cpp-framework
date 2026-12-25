@@ -257,13 +257,20 @@ pub fn strata_scan_parent() -> PathBuf {
     PathBuf::from("/run/private-ai-strata-scan")
 }
 
-/// The record the llama.cpp package keeps while it upgrades. Under the test override it is
-/// `<override>/run/llama.cpp.instances`.
+/// The record the llama.cpp package keeps while it upgrades: on Windows the one its MSI's
+/// scripts write. Under the test override it is `<override>/run/llama.cpp.instances`.
 pub fn llama_upgrade_record() -> PathBuf {
     if let Some(p) = env_path(DATA_ROOT_VAR) {
         return p.join("run").join("llama.cpp.instances");
     }
-    PathBuf::from("/run/llama.cpp.instances")
+    #[cfg(windows)]
+    {
+        windows_machine_dirs(&program_data()).upgrade_record
+    }
+    #[cfg(not(windows))]
+    {
+        PathBuf::from("/run/llama.cpp.instances")
+    }
 }
 
 /// The machine-wide directories on Windows under the `%ProgramData%` root
@@ -279,6 +286,8 @@ pub struct WindowsMachineDirs {
     pub instance_state: PathBuf,
     /// The observer's store.
     pub observer: PathBuf,
+    /// The record llama.cpp's MSI keeps while it upgrades or repairs.
+    pub upgrade_record: PathBuf,
 }
 
 pub fn windows_machine_dirs(program_data: &Path) -> WindowsMachineDirs {
@@ -290,6 +299,7 @@ pub fn windows_machine_dirs(program_data: &Path) -> WindowsMachineDirs {
         instance_models: engine.join("models"),
         instance_state: engine.join("state"),
         observer: program_data.join(APP_DIR).join("observer"),
+        upgrade_record: engine.join("instances.running"),
     }
 }
 

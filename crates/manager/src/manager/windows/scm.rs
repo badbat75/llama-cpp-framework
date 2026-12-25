@@ -420,24 +420,28 @@ impl ServiceControl for ScmService {
             opened => opened,
         }
         .map_err(|c| engine_scm_error(engine, id, c))?;
-        // SAFETY: a valid service handle; every other setting unchanged.
-        ok(unsafe {
-            ChangeServiceConfigW(
-                service.0,
-                SERVICE_NO_CHANGE,
-                boot_start_type(enabled),
-                SERVICE_NO_CHANGE,
-                null(),
-                null(),
-                null_mut(),
-                null(),
-                null(),
-                null(),
-                null(),
-            )
-        })
-        .map_err(|c| engine_scm_error(engine, id, c))
+        change_start_type(&service, enabled).map_err(|c| engine_scm_error(engine, id, c))
     }
+}
+
+/// The service's start type, automatic or on demand, and nothing else of it.
+fn change_start_type(service: &Handle, automatic: bool) -> Result<(), u32> {
+    // SAFETY: a valid service handle; every other setting unchanged.
+    ok(unsafe {
+        ChangeServiceConfigW(
+            service.0,
+            SERVICE_NO_CHANGE,
+            boot_start_type(automatic),
+            SERVICE_NO_CHANGE,
+            null(),
+            null(),
+            null_mut(),
+            null(),
+            null(),
+            null(),
+            null(),
+        )
+    })
 }
 
 /// An SCM handle, closed when dropped.
@@ -471,7 +475,7 @@ impl ScmComponents {
     /// the SCM has accepted the stop, not once the service has stopped. A
     /// service not running has nothing to stop; one the SCM does not have
     /// is the failure, there being no create path here.
-    fn stop(&self, name: &str) -> Result<(), ServiceError> {
+    pub(super) fn stop(&self, name: &str) -> Result<(), ServiceError> {
         let stopped = open_scm(SC_MANAGER_CONNECT)
             .and_then(|scm| open_service(&scm, name, SERVICE_STOP))
             .and_then(|service| {
@@ -516,9 +520,37 @@ impl ScmComponents {
         Ok(())
     }
 
+    /// The state of the service `name`, `None` for one the SCM does not have.
+    pub(super) fn state_of(&self, name: &str) -> Result<Option<UnitState>, ServiceError> {
+        let queried = open_scm(SC_MANAGER_CONNECT)
+            .and_then(|scm| open_service(&scm, name, SERVICE_QUERY_STATUS))
+            .and_then(|service| {
+                let mut status = SERVICE_STATUS::default();
+                // SAFETY: a valid service handle and status out-parameter.
+                ok(unsafe { QueryServiceStatus(service.0, &mut status) }).map(|()| status)
+            });
+        match queried {
+            Ok(s) => Ok(Some(unit_state(
+                s.dwCurrentState,
+                s.dwWin32ExitCode,
+                s.dwServiceSpecificExitCode,
+            ))),
+            Err(NO_SERVICE) => Ok(None),
+            Err(code) => Err(component_error(name, code)),
+        }
+    }
+
+    /// The start type of `name` alone: automatic, or on demand.
+    pub(super) fn set_start_type(&self, name: &str, on: bool) -> Result<(), ServiceError> {
+        open_scm(SC_MANAGER_CONNECT)
+            .and_then(|scm| open_service(&scm, name, SERVICE_CHANGE_CONFIG))
+            .and_then(|service| change_start_type(&service, on))
+            .map_err(|code| component_error(name, code))
+    }
+
     /// `StartServiceW` on `name`, as [`ScmService::start`] asks it of an
     /// instance: already running is the ask fulfilled.
-    fn start(&self, name: &str) -> Result<(), ServiceError> {
+    pub(super) fn start(&self, name: &str) -> Result<(), ServiceError> {
         let started = open_scm(SC_MANAGER_CONNECT)
             .and_then(|scm| open_service(&scm, name, SERVICE_START))
             .and_then(|service| {
@@ -558,33 +590,13 @@ impl crate::manager::service::ComponentControl for ScmComponents {
         }
     }
 
-    /// `None` for a service the SCM does not have. The gateway has no Windows
-    /// service yet (GW8), so it reads not-found whatever the SCM holds and the
-    /// gateway's switch ends at `gateway-not-installed`.
+    /// `None` for a service the SCM does not have: the gateway's switch then
+    /// ends at `gateway-not-installed`.
     fn state(
         &self,
         component: crate::manager::service::Component,
     ) -> Result<Option<UnitState>, ServiceError> {
-        if matches!(component, crate::manager::service::Component::Gateway) {
-            return Ok(None);
-        }
-        let name = component_service(component);
-        let queried = open_scm(SC_MANAGER_CONNECT)
-            .and_then(|scm| open_service(&scm, name, SERVICE_QUERY_STATUS))
-            .and_then(|service| {
-                let mut status = SERVICE_STATUS::default();
-                // SAFETY: a valid service handle and status out-parameter.
-                ok(unsafe { QueryServiceStatus(service.0, &mut status) }).map(|()| status)
-            });
-        match queried {
-            Ok(s) => Ok(Some(unit_state(
-                s.dwCurrentState,
-                s.dwWin32ExitCode,
-                s.dwServiceSpecificExitCode,
-            ))),
-            Err(NO_SERVICE) => Ok(None),
-            Err(code) => Err(component_error(name, code)),
-        }
+        self.state_of(component_service(component))
     }
 
     fn enabled(&self, component: crate::manager::service::Component) -> Result<bool, ServiceError> {
@@ -607,26 +619,31 @@ impl crate::manager::service::ComponentControl for ScmComponents {
         Err(ServiceError("not implemented".into()))
     }
 
-    // NS7a: the gateway's switch steps. The gateway has no Windows service yet
-    // (GW8), so `state` answers not-found for it and `set_gateway_enabled`
-    // ends at `gateway-not-installed` before any step runs; these never do.
+    // The gateway's switch steps (GW8d).
+
+    /// The SCM keeps no failed mark that a start would trip on.
     fn reset_failed(&self, _: crate::manager::service::Component) -> Result<(), ServiceError> {
-        Err(ServiceError("the gateway has no Windows service".into()))
+        Ok(())
     }
-    fn enable(&self, _: crate::manager::service::Component) -> Result<(), ServiceError> {
-        Err(ServiceError("the gateway has no Windows service".into()))
+    fn enable(&self, component: crate::manager::service::Component) -> Result<(), ServiceError> {
+        self.set_start_type(component_service(component), true)
     }
-    fn disable(&self, _: crate::manager::service::Component) -> Result<(), ServiceError> {
-        Err(ServiceError("the gateway has no Windows service".into()))
+    fn disable(&self, component: crate::manager::service::Component) -> Result<(), ServiceError> {
+        self.set_start_type(component_service(component), false)
     }
-    fn start(&self, _: crate::manager::service::Component) -> Result<(), ServiceError> {
-        Err(ServiceError("the gateway has no Windows service".into()))
+    fn start(&self, component: crate::manager::service::Component) -> Result<(), ServiceError> {
+        self.start(component_service(component))
     }
-    fn stop(&self, _: crate::manager::service::Component) -> Result<(), ServiceError> {
-        Err(ServiceError("the gateway has no Windows service".into()))
+    /// Answers once the service has stopped, so a switch on right after finds
+    /// it ready to start.
+    fn stop(&self, component: crate::manager::service::Component) -> Result<(), ServiceError> {
+        let name = component_service(component);
+        self.stop(name)?;
+        self.wait_stopped(name)
     }
+    /// The SCM reads no unit files.
     fn reload(&self) -> Result<(), ServiceError> {
-        Err(ServiceError("the gateway has no Windows service".into()))
+        Ok(())
     }
 }
 

@@ -46,6 +46,17 @@ fn windows_framework_config_stays_in_private_ai() {
     assert_ne!(d.framework_config, d.engine_config, "not the engine's");
 }
 
+/// GW8d: the record llama.cpp's MSI scripts keep while they stop and start the
+/// instances, by the name the scripts themselves write.
+#[test]
+fn gw8d_the_upgrade_record_is_the_file_the_msi_scripts_write() {
+    let pd = Path::new(r"C:\ProgramData");
+    let d = windows_machine_dirs(pd);
+    assert_eq!(d.upgrade_record, pd.join(ENGINE).join("instances.running"));
+    let script = include_str!("../../../installer/msi-stop-instances.ps1");
+    assert!(script.contains(r"Join-Path $env:ProgramData 'llama.cpp\instances.running'"));
+}
+
 /// OW3: the observer is the framework's, and so is its store.
 #[test]
 fn ow3_the_observer_s_store_is_in_private_ai() {
@@ -147,6 +158,7 @@ fn the_windows_branches_use_windows_machine_dirs() {
         "instance_models_dir",
         "instance_state_dir",
         "observer_dir",
+        "llama_upgrade_record",
     ] {
         let body = body_of(name);
         assert!(

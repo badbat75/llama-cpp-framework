@@ -243,6 +243,9 @@ fn run_manager(report: Report) -> std::io::Result<()> {
     // converted (FW1).
     let watched = manager.clone();
     std::thread::spawn(move || super::firewall::follow(|| watched.open_ports(), &*log));
+    // The engine switcher, which nothing joins: what it holds is in memory only.
+    let switching = manager.clone();
+    std::thread::spawn(move || switching.run_switcher());
     // M8: the re-key of the instances, in a thread nothing joins: a stop's wait
     // of up to 620 s never holds the service's exit. A stop mid-way ends the
     // thread with the process; the next start resumes from the record's keys.
