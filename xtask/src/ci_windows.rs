@@ -1656,6 +1656,37 @@ fn s10e_the_strata_script_drives_the_whole_life_and_cleans_up() {
     }
 }
 
+/// GW8h: a request through the gateway stops one engine and starts the other,
+/// both ways, and what it needed is taken back however it ends.
+#[test]
+fn gw8h_the_strata_script_switches_engines_through_the_gateway() {
+    let code = code_lines(&read(STRATA_SCRIPT)).join("\n");
+    let at = code
+        .find("SwitchStay")
+        .expect("the switch does not wait for the default stay");
+    for needle in [
+        "'a request for Strata stops llama.cpp and is answered'",
+        "'a request for llama.cpp brings it back'",
+        "'the two engines are never up together'",
+    ] {
+        assert!(code[at..].contains(needle), "the script lacks `{needle}`");
+    }
+    let undo = &code[at + code[at..].find("finally {").expect("the switch's undo")..];
+    for needle in [
+        "'gateway', 'off'",
+        "'gateway-start', $llamaId, 'off'",
+        "'instance', 'group', $llamaId",
+        "'instance-profile', 'remove'",
+        "'model-profile', 'delete'",
+    ] {
+        assert!(undo.contains(needle), "the undo lacks `{needle}`");
+    }
+    let fake = read(STRATA_FAKE);
+    for needle in ["/v1/models", "/v1/chat/completions"] {
+        assert!(fake.contains(needle), "the fake server lacks `{needle}`");
+    }
+}
+
 /// GW8a, what only Windows shows: a port held by a foreign listener stays `activating`, a Stop
 /// ends that load, and a restart is never read `inactive`.
 #[test]

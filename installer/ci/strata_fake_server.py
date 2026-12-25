@@ -76,16 +76,30 @@ def main():
     )
 
     class Health(BaseHTTPRequestHandler):
-        def do_GET(self):
-            if self.path != "/health":
-                self.send_error(404)
-                return
-            body = json.dumps({"loaded": True, "model": config["model_name"], "pid": os.getpid(), "straggler": straggler.pid}).encode()
+        def answer(self, value):
+            body = json.dumps(value).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
+
+        def do_GET(self):
+            if self.path == "/health":
+                self.answer({"loaded": True, "model": config["model_name"], "pid": os.getpid(), "straggler": straggler.pid})
+            elif self.path == "/v1/models":
+                self.answer({"object": "list", "data": [{"id": config["model_name"], "object": "model"}]})
+            else:
+                self.send_error(404)
+
+        # GW8h: what a client asks through the gateway.
+        def do_POST(self):
+            self.rfile.read(int(self.headers.get("Content-Length", 0)))
+            if self.path == "/v1/chat/completions":
+                message = {"role": "assistant", "content": "ci-fake says hello"}
+                self.answer({"object": "chat.completion", "model": config["model_name"], "choices": [{"index": 0, "message": message, "finish_reason": "stop"}]})
+            else:
+                self.send_error(404)
 
         def log_message(self, *_):
             pass

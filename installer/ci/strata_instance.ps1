@@ -292,6 +292,96 @@ try {
   $now = Get-State
   Expect 'the manager says inactive' ($now -eq 'inactive') "Status '$now'"
 
+  # GW8h: one group, both marked: a request through the gateway stops one engine and starts the
+  # other, and back. llama.cpp's model is no model: its engine answers the request with its error.
+  $row = @((Get-Accepted 'the instances are listed' @{ method = 'ListInstances' }) | Where-Object { $_.engine -eq 'llama.cpp' })[0]
+  $llamaId = $row.id
+  $llamaRan = (Get-Service "llama.cpp_$llamaId").Status -eq 'Running'
+  $ini = "$env:ProgramData\private-ai\config\gateway.ini"
+  $iniBytes = [IO.File]::ReadAllBytes($ini)
+  $gguf = "$models\ci-switch\ci.gguf"
+  $original = $null
+  $shared = [hashtable]::Synchronized(@{ End = $false })
+  $sampler = $null
+  function Send-Chat([string]$Model) {
+    $body = "$work\chat.json"
+    Set-Content -LiteralPath $body -NoNewline (@{ model = $Model; messages = @(@{ role = 'user'; content = 'hello' }) } | ConvertTo-Json -Compress -Depth 5)
+    $answer = @(curl.exe -s -m 180 -w "`n%{http_code}" -H 'Content-Type: application/json' --data-binary "@$body" http://127.0.0.1:23600/v1/chat/completions)
+    @{ Code = $answer[-1]; Body = $answer[0..($answer.Count - 2)] -join "`n" }
+  }
+  function Get-Engines { "llama.cpp $((Get-Service "llama.cpp_$llamaId").Status), Strata $((Get-Service "strata_$id").Status)" }
+  try {
+    # The manager reads the stay live: seconds, not its default.
+    Add-Content -LiteralPath $ini 'SwitchStay = 5'
+    New-Item -ItemType Directory -Force (Split-Path $gguf) | Out-Null
+    Set-Content -LiteralPath $gguf 'not a model' -NoNewline
+    $original = Get-Accepted 'llama.cpp''s model profile created' @{ method = 'CreateModelProfileInEngine'; engine = 'llama.cpp'; name = 'ci-switch'; from = ''; values = @{ model = $gguf } }
+    $null = Get-Accepted 'llama.cpp''s instance profile takes it' @{ method = 'AddInstanceProfileShadow'; profile = $row.instance_profile; original = $original; name = 'ci-switch'; from_profile = ''; from_entry = '' }
+    foreach ($member in $llamaId, $id) {
+      $null = Invoke-Pai "$member joins the group" 'instance', 'group', $member, 'ci-turns'
+      $null = Invoke-Pai "a request may start $member" 'instance', 'gateway-start', $member, 'on'
+    }
+    # Started on the profile as it is now, whether it ran before or not.
+    $null = Invoke-Pai 'pai restarts llama.cpp' 'control', $(if ($llamaRan) { 'restart' } else { 'start' }), '--instance', $llamaId
+    $active = Wait-For { (Invoke-Manager @{ method = 'Status'; id = $llamaId }).ok -eq 'active' } 90
+    Expect 'llama.cpp is up before the switch' ([bool]$active) (Get-Engines) -Fatal
+    $null = Invoke-Pai 'the gateway is switched on' 'gateway', 'on'
+
+    # Both engines' processes, five times a second, until told to end.
+    $sampler = Start-ThreadJob -ArgumentList $shared, $tree {
+      param($shared, $tree)
+      $seen = @{ Samples = 0; Both = 0; Llama = 0; Strata = 0 }
+      while (-not $shared.End) {
+        $llama = [bool](Get-Process llama-server -ErrorAction Ignore)
+        $strata = [bool](Get-Process python -ErrorAction Ignore | Where-Object { "$($_.Path)".StartsWith("$tree\", [StringComparison]::OrdinalIgnoreCase) })
+        $seen.Samples++
+        if ($llama) { $seen.Llama++ }
+        if ($strata) { $seen.Strata++ }
+        if ($llama -and $strata) { $seen.Both++ }
+        Start-Sleep -Milliseconds 200
+      }
+      $seen
+    }
+    $chat = Send-Chat 'ci-mock'
+    $engines = Get-Engines
+    Expect 'a request for Strata stops llama.cpp and is answered' ($chat.Code -eq '200' -and $chat.Body.Contains('ci-fake says hello') -and $engines -eq 'llama.cpp Stopped, Strata Running') "$engines, HTTP $($chat.Code): $($chat.Body)"
+    $chat = Send-Chat 'ci-switch'
+    $engines = Get-Engines
+    # The engine's own refusal of the file, never one of the gateway's.
+    $relayed = $chat.Code -ne '000' -and $chat.Body -notmatch '"(model_unavailable|model_not_found|engine_\w+)"'
+    Expect 'a request for llama.cpp brings it back' ($relayed -and $engines -eq 'llama.cpp Running, Strata Stopped') "$engines, HTTP $($chat.Code): $($chat.Body)"
+    $shared.End = $true
+    $seen = $sampler | Receive-Job -Wait
+    Expect 'the two engines are never up together' ($seen.Both -eq 0 -and $seen.Llama -gt 0 -and $seen.Strata -gt 0) "$($seen.Samples) samples: llama.cpp in $($seen.Llama), Strata in $($seen.Strata), both in $($seen.Both)"
+  } finally {
+    # The gateway off first, so no request starts an engine meanwhile. Each step runs whatever the
+    # one before did: a failure is told, and the engines' own checks below find what is left.
+    $shared.End = $true
+    if ($sampler) { $sampler | Remove-Job -Force }
+    $undo = @(
+      , @('gateway', 'off')
+      , @('control', 'stop', '--instance', $id)
+      , @('instance', 'gateway-start', $llamaId, 'off')
+      , @('instance', 'group', $llamaId)
+      , @('instance', 'gateway-start', $id, 'off')
+      , @('instance', 'group', $id)
+    )
+    if ($original) {
+      $undo += , @('instance-profile', 'remove', $row.instance_profile, 'ci-switch')
+      $undo += , @('model-profile', 'delete', $original)
+    }
+    $undo += , @('control', $(if ($llamaRan) { 'restart' } else { 'stop' }), '--instance', $llamaId)
+    foreach ($arguments in $undo) {
+      try {
+        $r = Invoke-AsUser $pai $arguments
+        Expect "undone: pai $arguments" ($r.Code -eq 0) "exit $($r.Code) $($r.Err.Trim())"
+      } catch { Expect "undone: pai $arguments" $false "$_" }
+    }
+    [IO.File]::WriteAllBytes($ini, $iniBytes)
+    Remove-Item -Recurse -Force -LiteralPath (Split-Path $gguf) -ErrorAction Continue
+  }
+  Expect 'Strata is stopped again' ([bool](Wait-For { (Get-State) -eq 'inactive' } 60)) (Get-Engines)
+
   # GW8b: a killed pai-manager takes the whole tree with it, the straggler too.
   $null = Invoke-Pai 'pai starts it to be killed' 'control', 'start', '--instance', $id
   $active = Wait-For { (Get-State) -eq 'active' } 90
