@@ -113,7 +113,8 @@ function Remove-Data([string]$Path) {
     }
 }
 
-# Why the folder is refused; nothing when it is good, or missing and not wanted.
+# Why the folder is refused; nothing when it is good, or missing and not wanted
+# ($missing then says so of a root).
 function Get-Fault([string]$Path, [bool]$IsRoot) {
     try {
         $found = Read-Folder $Path
@@ -125,6 +126,7 @@ function Get-Fault([string]$Path, [bool]$IsRoot) {
     if ($null -eq $found) {
         # Somebody took it away for this moment, and can put it back.
         if ($IsRoot -and $system -and -not $delete) { return 'is missing, though it was just made' }
+        if ($IsRoot) { $script:missing = $true }
         return
     }
     if (-not ($found.Attributes -band [IO.FileAttributes]::Directory) -or ($found.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
@@ -148,6 +150,7 @@ function Get-Fault([string]$Path, [bool]$IsRoot) {
 }
 
 $refused = $false
+$missing = $false
 $data = Get-MachineData
 foreach ($root in $roots) {
     if (-not $fixed[$root]) { throw "not a root of ours: $root" }
@@ -156,6 +159,7 @@ foreach ($root in $roots) {
     $folders = @($path) + @($fixed[$root] | ForEach-Object { Join-Path $path $_ })
     foreach ($folder in $folders) {
         $fault = Get-Fault $folder ($folder -eq $path)
+        if ($delete -and $missing) { break }   # nothing was judged, so nothing is deleted
         if (-not $fault) { continue }
         $refused = $true
         if ($delete) {
@@ -167,7 +171,7 @@ foreach ($root in $roots) {
     }
 }
 if ($delete) {
-    if (-not $refused) { Remove-Data (Join-Path $data $delete) }
+    if (-not $refused -and -not $missing) { Remove-Data (Join-Path $data $delete) }
     exit 0
 }
 if ($refused) { exit 1 }

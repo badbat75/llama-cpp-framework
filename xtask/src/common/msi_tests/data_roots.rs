@@ -72,7 +72,9 @@ mod run {
     ///   the link itself where there is one; throws when it cannot read them. A
     ///   path not named is SYSTEM's, with the rights of a root; `<path>=real` is
     ///   what the script's own function says, `<path>=unreadable` throws,
-    ///   `<path>=unknown entry` has one that `GetAccessRules` leaves out.
+    ///   `<path>=unknown entry` has one that `GetAccessRules` leaves out,
+    ///   `<path>=not yet there` is made right after the read, `<path>=vanishes`
+    ///   is deleted right after it.
     ///
     /// `Remove-Data <path>`, which deletes a folder, is the script's own, really
     /// run, but only on a path of the case's.
@@ -163,11 +165,13 @@ function Read-Folder([string]$Path) {
   $global:fakeRead += $relative
   $sddl = $global:fakeAcl[$relative]
   if ($sddl -eq 'real') { return Read-FolderReal $Path }
+  if ($sddl -eq 'not yet there') { return }
   try { $attributes = [int][IO.File]::GetAttributes($Path) }
   catch [IO.FileNotFoundException], [IO.DirectoryNotFoundException] { return }
   if ($sddl -eq 'unreadable') { throw (New-Object System.UnauthorizedAccessException 'Attempted to perform an unauthorized operation.') }
   $ours = 'O:SYG:SYD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)'
-  if (-not $sddl) { $sddl = $ours }
+  $vanishes = $sddl -eq 'vanishes'
+  if (-not $sddl -or $vanishes) { $sddl = $ours }
   if ($sddl -eq 'unknown entry') {
     # No SDDL can hold it: full access for Users, of a type .NET has no class for.
     $raw = New-Object System.Security.AccessControl.RawSecurityDescriptor $ours
@@ -177,6 +181,7 @@ function Read-Folder([string]$Path) {
   } else { $raw = New-Object System.Security.AccessControl.RawSecurityDescriptor $sddl }
   $bytes = New-Object byte[] $raw.BinaryLength
   $raw.GetBinaryForm($bytes, 0)
+  if ($vanishes) { [IO.Directory]::Delete($Path, $true) }
   [pscustomobject]@{ Attributes = $attributes; Descriptor = $bytes }
 }
 $modules = $env:PSModulePath
@@ -562,6 +567,25 @@ if ($global:faults) { throw ($global:faults | Select-Object -Unique | Out-String
             assert_eq!(kept, root != folder, "{wxs}: {fixed}");
             let made = std::fs::read_dir(missing).unwrap().count();
             assert_eq!(made, 0, "{wxs}: a missing root made by an uninstall");
+        }
+    }
+
+    /// A root missing when it is read is not judged: what is there afterwards is
+    /// left alone. One that goes after the read leaves nothing to delete.
+    #[test]
+    fn dg2_the_deletion_script_run_deletes_only_a_root_it_has_read() {
+        for (wxs, root, folder, _) in DELETIONS {
+            let mut cases = Cases::new(&format!("unread-{root}"));
+            let data = cases.add(&[root, folder], true, &[format!("{root}=not yet there")]);
+            let file = data.join(folder).join("theirs.txt");
+            std::fs::write(&file, "theirs").unwrap();
+            cases.add(&[root, folder], true, &[format!("{root}=vanishes")]);
+
+            let ran = cases.run_text(&var(wxs, DELETE));
+            assert!(file.is_file(), "{wxs}: deleted unread: {ran:#?}");
+            for (code, said) in &ran {
+                assert_eq!((*code, said.as_str()), (0, ""), "{wxs}");
+            }
         }
     }
 
