@@ -5,14 +5,16 @@ use std::path::{Path, PathBuf};
 /// What the files of both MSIs import and neither holds, Windows' own part of
 /// it: the import tables of the installed llama.cpp v1.2.0 (ROCm, CUDA, Vulkan)
 /// and framework 2.99.9, read on 2026-12-25 (of the `api-ms-win-*` two), with `psapi`, which
-/// LLVM's `libomp.dll` imports, and an `ext-ms-win-*`.
-const WINDOWS_TODAY: [&str; 23] = [
+/// LLVM's `libomp.dll` imports, an `ext-ms-win-*`, and `combase`, which
+/// `pai-manager.exe` imports since for `CoTaskMemFree`.
+const WINDOWS_TODAY: [&str; 24] = [
     "ADVAPI32.dll",
     "api-ms-win-core-synch-l1-2-0.dll",
     "api-ms-win-crt-runtime-l1-1-0.dll",
     "authz.dll",
     "bcryptprimitives.dll",
     "CFGMGR32.dll",
+    "combase.dll",
     "CRYPT32.dll",
     "ext-ms-win-ntuser-window-l1-1-0.dll",
     "GDI32.dll",

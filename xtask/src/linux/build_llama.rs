@@ -9,7 +9,7 @@ use crate::common::cmake_options::cmake_options;
 use crate::common::dists::Dists;
 use crate::common::llama::{
     cache_get, check_web_ui, checkout, print_version, reset_cuda_detection, sccache_caches_nvcc,
-    SccacheDaemon,
+    sccache_version, SccacheDaemon,
 };
 use crate::common::ui;
 use crate::common::util::{self, cmd, run as run_cmd};
@@ -358,14 +358,6 @@ pub fn run(revision: Option<&str>) -> Result<()> {
         .context("the freshly built llama-server does not start")?;
     ui::say("");
     Ok(())
-}
-
-/// `sccache --version`'s first line, as printed; empty when it does not
-/// answer.
-fn sccache_version(sc: &Path) -> String {
-    util::output(cmd(sc).arg("--version"))
-        .map(|out| out.lines().next().unwrap_or_default().to_string())
-        .unwrap_or_default()
 }
 
 /// The launcher args of the Linux configure line, for the sccache that was

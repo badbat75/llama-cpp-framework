@@ -127,15 +127,29 @@ pub fn wix_defines(defines: &[(&str, String)]) -> anyhow::Result<String> {
     Ok(text)
 }
 
+/// Refuses an MSI of 2 GiB or more, which GitHub takes in no release;
+/// `options` is what to do about it.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn check_size(file: &str, bytes: u64, options: &str) -> anyhow::Result<()> {
+    const GIB: u64 = 1 << 30;
+    if bytes >= 2 * GIB {
+        bail!(
+            "{file} is {:.2} GiB, over GitHub's 2 GiB release-asset limit. Options: {options}.",
+            bytes as f64 / GIB as f64
+        );
+    }
+    Ok(())
+}
+
 /// Strata's MSI source, relative to the repo root.
-#[allow(dead_code)]
+#[cfg_attr(not(windows), allow(dead_code))]
 pub const STRATA_WXS: &str = "installer/strata.wxs";
 
 /// Strata's MSI ProductVersion, from its release tag: Windows Installer
 /// compares three fields, so a tag's fourth number goes into the third,
 /// `X.Y.(Z*100+W)` (`v0.2.36.1` -> `0.2.3601`). Refuses a tag that is not a
 /// release or does not fit.
-#[allow(dead_code)]
+#[cfg_attr(not(windows), allow(dead_code))]
 pub fn strata_product_version(tag: &str) -> anyhow::Result<String> {
     let version = tag
         .strip_prefix('v')
@@ -158,7 +172,7 @@ pub fn strata_product_version(tag: &str) -> anyhow::Result<String> {
 
 /// The file name of Strata's MSI at the package version `version`
 /// (`0.2.44+pai1`); `backend` is the one a package for tests holds alone.
-#[allow(dead_code)]
+#[cfg_attr(not(windows), allow(dead_code))]
 pub fn strata_file_name(version: &str, backend: Option<Backend>, arch: &str) -> String {
     let product = match backend {
         None => "strata",

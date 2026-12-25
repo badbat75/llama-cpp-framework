@@ -21,7 +21,7 @@ Windows it needs nothing else: the MSIs carry the Microsoft C++ runtime too. Eac
 the runtime of a GPU it does not have (Linux).** On Linux and Windows
 the engine, llama.cpp, is packaged apart from the framework, under its own name and version
 (R12 in `PLAN.md`): on Windows llama.cpp's own MSI holds the engine and all its GPU runtimes,
-and the framework's MSI requires it. Strata's packages (Linux) come from their own phase, [below](#the-strata-packages-linux). On macOS too (only the minimal build has run, in CI: [Building on macOS](build-macos.md)) the engine and
+and the framework's MSI requires it. Strata's packages come from their own phase, below ([Linux](#the-strata-packages-linux), [Windows](#stratas-msi-windows)). On macOS too (only the minimal build has run, in CI: [Building on macOS](build-macos.md)) the engine and
 its Vulkan runtime install into `/opt/llama.cpp`, the framework into `/opt/private-ai`. On Linux and macOS
 `xtask/src/common/components.rs` splits the staged tree by path, so no file lands in two packages or
 in none; on Windows each product has its own staging tree. The engine's configuration follows: the
@@ -107,7 +107,7 @@ named by the component: `llama/` for the `llama.cpp` package). `licenses.rs` (`x
 
 ### The MSIs (Windows)
 
-**Windows ships two installers: llama.cpp's own MSI and the framework's, which requires it.** Both
+**Windows ships two installers: llama.cpp's own MSI and the framework's, which requires it** (Strata's, not released yet, is [below](#stratas-msi-windows))**.** Both
 went green in CI run 43651545466 (2026-11-14): built with the minimal engine, installed by `xtask
 install`, their services and web service checked, repaired and uninstalled, every msiexec silent. The latest green run, 47098350644 on af830ae6, also ran the re-key of the profile ids and instances (M7, M8) and the models folder's rights, through both repairs and the uninstall. CI
 does not cover the GPU runtimes and backends, a desktop session or any dialog, a model run or
@@ -694,7 +694,7 @@ and the packaging's number, `strata_package.rs` `REVISION`: 4 since `patches/str
 | --- | --- | --- |
 | `strata` | The core: `strata@.service` (`ExecStart=pai-manager run-instance strata %i`, `ManagedOOMPreference=avoid`, `Restart=on-abnormal`), `strata.target` with its `multi-user.target.wants/` link, the tmpfiles line that creates `/etc/strata` (0755 root), the version file `/usr/share/private-ai/strata/versions/strata` | No dependency. `Breaks: private-ai-framework-core (<< <framework version>)` (the `.rpm` `Conflicts`): the version being packaged, 2.99.7 in the 0.2.40 `.deb`, not the first release that runs Strata (open in `PLAN.md`) |
 | `strata-hip` | `/opt/strata/hip/`: `engine/` (the engine and its licences, `engine/licenses/`), `shapes/` (`hy4`, `inkling2`, `q4_lite`, `nemochonk`), `.kpack/`, `terminal/<version>` with a `current` link, `bin/strata` (a link into the Terminal), the version file `strata-hip`, the licences under `/usr/share/private-ai/licenses/strata-hip/` | `strata (= same version)` (`.rpm`: `Requires strata = <version>-pai<N>`), `private-ai-rocm-<dist> (>= <n>)`, then the libraries of the ELF files |
-| `strata-cuda` | `/opt/strata/cuda/`: the engine (cuBLAS), `terminal/`, `bin/strata`, its version file and licences | As `strata-hip`. **Not built**: `--backend cuda` has not run |
+| `strata-cuda` | `/opt/strata/cuda/`: the engine (cuBLAS), `terminal/`, `bin/strata`, its version file and licences | As `strata-hip`. **Not built**: `--backend cuda` has not run on Linux |
 
 **`strata-hip`'s ROCm libraries, kernel files and `.kpack` archives are links into
 [the ROCm runtime](#the-gpu-runtime-packages)** (7885 in the 0.2.40+pai3 `.deb`); of the engine's libraries
@@ -764,6 +764,26 @@ this slice ([PLAN.md](../PLAN.md), 13c).
 cargo run -p xtask -- package strata --backend hip        # both formats
 cargo run -p xtask -- install strata --backend hip --dry-run
 ```
+
+### Strata's MSI (Windows)
+
+**`xtask package strata` makes one MSI of the last hip and cuda builds, `strata-v<tag>+pai<N>-x64.msi`.** None has been
+made from real builds yet, none has been installed, and the CUDA engine has never run on Windows. `xtask install` does not
+take it yet ([PLAN.md](../PLAN.md) step 38). What it installs and how: [installer\AGENTS.md](../installer/AGENTS.md#stratas-msi).
+
+- **One backend alone**: `--backend hip|cuda` writes `strata-hip-v...` or `strata-cuda-v...`, for tests. It is the same
+  product, so installing it over the full one removes the other backend.
+- **Version**: Windows Installer compares three numbers, so the tag's fourth goes into the third: `v0.2.44` is `0.2.4400`,
+  `v0.2.36.1` is `0.2.3601`. The Apps entry shows `0.2.44+pai1`.
+- **Libraries**: the ROCm or CUDA libraries and kernels, the C++ runtime and LLVM's OpenMP runtime are inside. ROCm is
+  there once, in `hip\engine\rocm\`; the HIP runtime sits beside the programs of every folder, so the driver's is not taken.
+- **It refuses** a missing or incomplete build, two builds of different Strata commits, a Strata clone not at the
+  build's commit, a dist of another version than the build's, a program that imports a library neither the package nor
+  Windows has, a program too large for Windows to load, and an MSI of 2 GiB or more.
+
+**Licences, on both OSes**: the packages carry the licence and notice files of every folder of Strata's
+`engine/third_party/`, whose code is compiled into the engines (`licenses.rs` `stage_third_party`). A folder with neither
+file, or with a notice that holds no licence text and does not name the MIT licence, stops the package.
 
 ## Install
 

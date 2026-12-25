@@ -139,7 +139,7 @@ enum Phase {
         minimal: bool,
     },
     /// Build llama.cpp and/or pai (default: both, in that order); strata (on
-    /// Linux, with its --backend) is built on its own.
+    /// Linux and Windows, with its --backend) is built on its own.
     Build {
         #[arg(value_enum)]
         module: Option<Module>,
@@ -159,8 +159,9 @@ enum Phase {
         /// packages of the other one in ./dist/ are left as they are.
         #[arg(value_enum)]
         product: Option<Module>,
-        /// The GPU backend strata is built for (required with strata, refused
-        /// with anything else).
+        /// The GPU backend strata is built for (required with strata on Linux;
+        /// on Windows its MSI holds both unless one is named; refused with
+        /// anything else).
         #[arg(long, value_enum)]
         backend: Option<Backend>,
         /// Build the .deb (Linux; default: both formats).
@@ -234,7 +235,7 @@ pub enum Module {
     /// llama.cpp: the engine, with its package and its runtimes
     #[value(name = "llama.cpp", alias = "llama")]
     LlamaCpp,
-    /// Strata, the second engine: built on Linux
+    /// Strata, the second engine: built and packaged on Linux and Windows
     Strata,
     /// pai, pai-manager, pai-bff, pai-gateway and the web UI: the framework
     #[value(alias = "framework")]
@@ -249,9 +250,13 @@ pub enum Backend {
     Cuda,
 }
 
-/// The message for strata on an OS that does not build it yet (S10 for Windows and macOS).
-const STRATA_NOT_BUILT: &str =
-    "strata is built on Linux only for now (PLAN.md step 13c); llama.cpp and pai build on every OS";
+/// The refusal of strata where a phase does not take it.
+#[cfg(any(not(windows), test))]
+const STRATA_NOT_BUILT: &str = "strata is not built on macOS; llama.cpp and pai build on every OS";
+/// On Windows only its install is missing (PLAN.md step 38, S10f9).
+#[cfg(windows)]
+const STRATA_NOT_INSTALLED: &str =
+    "on Windows strata is built and packaged, but xtask does not install it yet (PLAN.md step 38)";
 
 /// The phase a product and backend are checked for: `build`, `package` or
 /// `install`.
@@ -263,14 +268,15 @@ pub enum Verb {
 }
 
 /// Refuses the product and backend combinations the command line cannot
-/// take: strata needs a backend, and a backend is strata's only. The phase
-/// (`verb`) takes no part: each of the three phases takes strata alike.
+/// take: strata needs a backend, and a backend is strata's only. On Windows
+/// the package needs none: its one MSI holds both.
 fn check_product(
-    _verb: Verb,
+    verb: Verb,
     product: Option<Module>,
     backend: Option<Backend>,
 ) -> anyhow::Result<()> {
     match (product, backend) {
+        (Some(Module::Strata), None) if cfg!(windows) && verb == Verb::Package => Ok(()),
         (Some(Module::Strata), None) => anyhow::bail!(
             "strata needs --backend hip or --backend cuda (the GPU backend it is built for)"
         ),
@@ -288,7 +294,10 @@ fn products_of(module: Option<Module>) -> anyhow::Result<Option<Product>> {
         None => None,
         Some(Module::LlamaCpp) => Some(Product::Llama),
         Some(Module::Pai) => Some(Product::Framework),
+        #[cfg(not(windows))]
         Some(Module::Strata) => anyhow::bail!(STRATA_NOT_BUILT),
+        #[cfg(windows)]
+        Some(Module::Strata) => anyhow::bail!(STRATA_NOT_INSTALLED),
     })
 }
 
@@ -425,6 +434,11 @@ fn run(cli: Cli) -> anyhow::Result<()> {
             build_dir,
         } => windows::configure::run(llama_cpp_dir, dist_root, minimal, build_dir),
         Phase::Build {
+            module: Some(Module::Strata),
+            backend: Some(backend),
+            ..
+        } => windows::build_strata::run(backend),
+        Phase::Build {
             module, revision, ..
         } => {
             let product = products_of(module)?;
@@ -438,16 +452,19 @@ fn run(cli: Cli) -> anyhow::Result<()> {
         }
         Phase::Package {
             product,
+            backend,
             deb,
             rpm,
             keep_staging,
             wix,
-            ..
         } => {
             if deb || rpm {
                 anyhow::bail!(
                     "--deb and --rpm are Linux packages; on Windows the package is the MSI"
                 );
+            }
+            if product == Some(Module::Strata) {
+                return windows::package_strata::run(backend, keep_staging, wix);
             }
             let product = products_of(product)?;
             windows::package::run(product, keep_staging, wix)
@@ -680,6 +697,22 @@ mod cli_tests {
         }
     }
 
+    /// S10f4: only macOS builds no Strata, and the refusal says so.
+    #[test]
+    fn s10f4_the_refusal_of_strata_names_macos_alone() {
+        let text = super::STRATA_NOT_BUILT;
+        assert!(text.contains("not built on macOS"), "{text}");
+    }
+
+    /// S10f4: Windows runs the build. Its `run` compiles there alone and would start one, so the
+    /// arm is read as text.
+    #[test]
+    fn s10f4_windows_runs_strata_s_build() {
+        let code = include_str!("main.rs");
+        let call = concat!("windows::build_", "strata::run(backend)");
+        assert!(code.contains(call), "no arm calls {call}");
+    }
+
     /// With no product, `xtask build` builds both (the run builds llama.cpp
     /// first).
     #[test]
@@ -795,8 +828,27 @@ mod cli_tests {
         assert!(matches!(cli.phase, Phase::Package { .. }));
     }
 
+    /// S10f8: one MSI holds both backends, so on Windows `xtask package strata`
+    /// needs no `--backend`.
+    #[cfg(windows)]
+    #[test]
+    fn s10f8_windows_packages_strata_without_a_backend() {
+        super::check_product(super::Verb::Package, Some(Module::Strata), None)
+            .expect("both backends are packaged");
+    }
+
+    /// S10f8: the arm is read as text: its `run` compiles on Windows alone and
+    /// would build an MSI.
+    #[test]
+    fn s10f8_windows_runs_strata_s_package() {
+        let code = include_str!("main.rs");
+        let call = concat!("windows::package_", "strata::run(");
+        assert!(code.contains(call), "no arm calls {call}");
+    }
+
     /// S1: `xtask package strata` without `--backend` is refused, naming
     /// both backends.
+    #[cfg(not(windows))]
     #[test]
     fn s1_package_strata_without_a_backend_names_hip_and_cuda() {
         let text = refusal_of(&["package", "strata"]);

@@ -161,12 +161,16 @@ fn patched_checkout(clone: &Path, tag: &str, patches: &Path) -> Result<()> {
     Ok(())
 }
 
-/// llama.cpp at the commit Strata pins, in its own checkout (never the framework's clone).
+/// llama.cpp at the commit Strata pins, in its own checkout (never the framework's clone). Linux
+/// alone gives it to upstream's scripts: Strata's release engine compiles nothing of it.
+#[cfg_attr(windows, allow(dead_code))]
 pub fn llama_checkout(layout: &StrataLayout, pin: &str) -> Result<()> {
     let dir = &layout.llama_clone;
     if !dir.join(".git").is_dir() {
         fs::create_dir_all(dir)?;
         run_cmd(git(dir).arg("init").arg("--quiet"))?;
+        // LF, as in the Strata clone.
+        run_cmd(git(dir).args(["config", "core.autocrlf", "false"]))?;
         run_cmd(git(dir).args(["remote", "add", "origin", LLAMA_CPP_REPO]))?;
     }
     if util::output(git(dir).args(["rev-parse", "--verify", "--quiet", "HEAD"])).as_deref()

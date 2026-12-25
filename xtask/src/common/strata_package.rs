@@ -4,6 +4,7 @@
 
 use crate::common::licenses;
 use crate::common::rocm_package;
+use crate::common::util;
 use crate::Backend;
 use anyhow::{bail, ensure, Context, Result};
 use std::path::{Path, PathBuf};
@@ -62,8 +63,40 @@ pub fn package_version(tag: &str) -> Result<String> {
     Ok(format!("{numbers}+pai{REVISION}"))
 }
 
-/// Reads one backend's build-info.sh, refusing a missing file, a missing key and a file of another backend.
+/// Refuses a Strata clone that is not at the build's commit: the package takes its licences from there.
+pub fn check_clone(clone: &Path, info: &BuildInfo) -> Result<()> {
+    let head = util::output(
+        util::cmd("git")
+            .arg("-C")
+            .arg(clone)
+            .args(["rev-parse", "HEAD"]),
+    )
+    .with_context(|| format!("the Strata clone {} names no commit", clone.display()))?;
+    ensure!(
+        head.trim() == info.commit,
+        "the {backend} build is of Strata's commit {}, and the clone {}, which both backends share, is at {}: run xtask build strata --backend {backend} again",
+        info.commit,
+        clone.display(),
+        head.trim(),
+        backend = info.backend
+    );
+    Ok(())
+}
+
+/// [`read_any_build_info`] for Linux, where a hip build carries the RCCL kernel archives.
 pub fn read_build_info(path: &Path, backend: Backend) -> Result<BuildInfo> {
+    let info = read_any_build_info(path, backend)?;
+    ensure!(
+        backend != Backend::Hip || info.kpack_dir.is_some(),
+        "{} holds no BUILD_KPACK_DIR: run xtask build strata again",
+        path.display()
+    );
+    Ok(info)
+}
+
+/// Reads one backend's build-info.sh, refusing a missing file, a missing key and a file of another backend.
+/// The kernel archives may be missing: ROCm's Windows dist has no RCCL.
+pub fn read_any_build_info(path: &Path, backend: Backend) -> Result<BuildInfo> {
     let text = std::fs::read_to_string(path).with_context(|| {
         format!(
             "no build-info.sh at {}: run xtask build strata --backend {} first",
@@ -95,12 +128,11 @@ pub fn read_build_info(path: &Path, backend: Backend) -> Result<BuildInfo> {
         path.display(),
         backend_name(backend)
     );
-    // A hip build carries the shape engines and the RCCL kernel archives; a cuda build carries neither.
-    let optional = |key: &str| -> Result<Option<PathBuf>> {
-        if backend == Backend::Hip {
-            return Ok(Some(PathBuf::from(required(key)?)));
-        }
-        Ok(value(key).filter(|v| !v.is_empty()).map(PathBuf::from))
+    let optional = |key: &str| value(key).filter(|v| !v.is_empty()).map(PathBuf::from);
+    // A hip build carries the shape engines; a cuda build carries none.
+    let shapes_dir = match backend {
+        Backend::Hip => Some(PathBuf::from(required("BUILD_SHAPES_DIR")?)),
+        Backend::Cuda => optional("BUILD_SHAPES_DIR"),
     };
     Ok(BuildInfo {
         backend: built,
@@ -111,8 +143,8 @@ pub fn read_build_info(path: &Path, backend: Backend) -> Result<BuildInfo> {
         targets: required("BUILD_TARGETS")?,
         dist: required("BUILD_DIST")?,
         engine_dir: PathBuf::from(required("BUILD_ENGINE_DIR")?),
-        shapes_dir: optional("BUILD_SHAPES_DIR")?,
-        kpack_dir: optional("BUILD_KPACK_DIR")?,
+        shapes_dir,
+        kpack_dir: optional("BUILD_KPACK_DIR"),
         terminal_archive: PathBuf::from(required("BUILD_TERMINAL_ARCHIVE")?),
     })
 }

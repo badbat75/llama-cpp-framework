@@ -7,7 +7,8 @@ use super::WinConfig;
 use crate::common::cmake_options::cmake_options;
 use crate::common::dists::Dists;
 use crate::common::llama::{
-    cache_get, check_web_ui, checkout, reset_cuda_detection, SccacheDaemon,
+    cache_get, check_web_ui, checkout, reset_cuda_detection, sccache_caches_nvcc, sccache_version,
+    SccacheDaemon,
 };
 use crate::common::llvm_openmp;
 use crate::common::ui;
@@ -208,8 +209,18 @@ pub fn run(revision: Option<&str>) -> Result<()> {
 
     // ── sccache ────────────────────────────────────────────────────────
     let sccache = find_sccache();
+    let mut nvcc_ok = false;
     let daemon = match &sccache {
-        Some(sc) => Some(SccacheDaemon::start(sc)?),
+        Some(sc) => {
+            let daemon = SccacheDaemon::start(sc)?;
+            let version = sccache_version(sc);
+            nvcc_ok = sccache_caches_nvcc(&version);
+            ui::dim(format!(
+                "nvcc: {} (sccache --version: {version})",
+                if nvcc_ok { "cached" } else { "not cached" }
+            ));
+            Some(daemon)
+        }
         None => {
             ui::dim("sccache not found, building without compiler cache");
             None
@@ -306,29 +317,7 @@ pub fn run(revision: Option<&str>) -> Result<()> {
         .map(String::from),
     );
 
-    match &sccache {
-        Some(sc) => {
-            // HIP is wrapped by the CXX launcher (compiled as CXX here, clang
-            // with `-x hip`). nvcc stays unwrapped on Windows: no Windows
-            // build has checked the wrapper here. Why nvcc is gated at all is
-            // in docs/build-compiling.md, "sccache". -U clears a stale CUDA
-            // launcher an earlier run left in the cache.
-            args.extend([
-                format!("-DCMAKE_C_COMPILER_LAUNCHER={}", sc.display()),
-                format!("-DCMAKE_CXX_COMPILER_LAUNCHER={}", sc.display()),
-                "-UCMAKE_CUDA_COMPILER_LAUNCHER".into(),
-            ]);
-        }
-        None => args.extend(
-            [
-                "-UCMAKE_C_COMPILER_LAUNCHER",
-                "-UCMAKE_CXX_COMPILER_LAUNCHER",
-                "-UCMAKE_HIP_COMPILER_LAUNCHER",
-                "-UCMAKE_CUDA_COMPILER_LAUNCHER",
-            ]
-            .map(String::from),
-        ),
-    }
+    args.extend(sccache_launcher_args(sccache.as_deref(), nvcc_ok));
 
     ui::head("Configuring...");
     run_cmd(cmd("cmake").args(&args))?;
@@ -349,4 +338,77 @@ pub fn run(revision: Option<&str>) -> Result<()> {
         build_dir.join("bin").display()
     ));
     Ok(())
+}
+
+/// The launcher args of the Windows configure line, for the sccache that was
+/// found (`None` for none) and whether it may wrap nvcc (`sccache_caches_nvcc`).
+fn sccache_launcher_args(sccache: Option<&Path>, nvcc_ok: bool) -> Vec<String> {
+    match sccache {
+        // HIP is wrapped by the CXX launcher (compiled as CXX here, clang
+        // with `-x hip`). Why nvcc is gated is in docs/build-compiling.md,
+        // "sccache". -U clears a stale CUDA launcher an earlier run left in
+        // the cache.
+        Some(sc) => vec![
+            format!("-DCMAKE_C_COMPILER_LAUNCHER={}", sc.display()),
+            format!("-DCMAKE_CXX_COMPILER_LAUNCHER={}", sc.display()),
+            if nvcc_ok {
+                format!("-DCMAKE_CUDA_COMPILER_LAUNCHER={}", sc.display())
+            } else {
+                "-UCMAKE_CUDA_COMPILER_LAUNCHER".into()
+            },
+        ],
+        None => [
+            "-UCMAKE_C_COMPILER_LAUNCHER",
+            "-UCMAKE_CXX_COMPILER_LAUNCHER",
+            "-UCMAKE_HIP_COMPILER_LAUNCHER",
+            "-UCMAKE_CUDA_COMPILER_LAUNCHER",
+        ]
+        .map(String::from)
+        .to_vec(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SC: &str = "C:/tools/sccache.exe";
+
+    /// HIP has no launcher of its own here: it is compiled as CXX.
+    #[test]
+    fn sc1_a_new_sccache_wraps_nvcc_on_windows() {
+        assert_eq!(
+            sccache_launcher_args(Some(Path::new(SC)), true),
+            [
+                "-DCMAKE_C_COMPILER_LAUNCHER=C:/tools/sccache.exe",
+                "-DCMAKE_CXX_COMPILER_LAUNCHER=C:/tools/sccache.exe",
+                "-DCMAKE_CUDA_COMPILER_LAUNCHER=C:/tools/sccache.exe",
+            ]
+        );
+    }
+
+    #[test]
+    fn sc1_an_old_sccache_keeps_nvcc_unwrapped_on_windows() {
+        assert_eq!(
+            sccache_launcher_args(Some(Path::new(SC)), false),
+            [
+                "-DCMAKE_C_COMPILER_LAUNCHER=C:/tools/sccache.exe",
+                "-DCMAKE_CXX_COMPILER_LAUNCHER=C:/tools/sccache.exe",
+                "-UCMAKE_CUDA_COMPILER_LAUNCHER",
+            ]
+        );
+    }
+
+    /// The phase cannot run in a test: its code must ask the gate and print the answer, as on Linux.
+    #[test]
+    fn sc1_the_windows_build_asks_the_gate_and_prints_its_answer() {
+        let code = include_str!("build_llama.rs");
+        let code = code.split("#[cfg(test)]").next().unwrap();
+        for wanted in [
+            "= sccache_caches_nvcc(",
+            "nvcc: {} (sccache --version: {version})",
+        ] {
+            assert!(code.contains(wanted), "no `{wanted}` in the phase");
+        }
+    }
 }

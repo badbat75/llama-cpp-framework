@@ -10,10 +10,12 @@
 //! Import-PowerShellDataFile. This module writes it and reads it back.
 
 pub mod build_llama;
+pub mod build_strata;
 pub mod configure;
 pub mod dists;
 pub mod install;
 pub mod package;
+pub mod package_strata;
 
 use crate::common::strata::{default_jobs, missing_key, StrataSection};
 use crate::common::{ui, util};

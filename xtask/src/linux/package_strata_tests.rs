@@ -172,6 +172,8 @@ fn staged(name: &str) -> (PathBuf, PathBuf) {
     .expect("tar packs the scratch Terminal");
     let layout = layout(&base.join("layout"), Backend::Hip);
     put(&layout.llama_clone.join("LICENSE"), "MIT\n", 0o644);
+    let sfnx = layout.clone.join("engine/third_party/sfnx");
+    put(&sfnx.join("LICENSE"), "sFNX's MIT", 0o644);
     let info = BuildInfo {
         backend: "hip".into(),
         tag: "v0.2.31".into(),
@@ -197,6 +199,20 @@ fn staged(name: &str) -> (PathBuf, PathBuf) {
     )
     .expect("stage_backend stages the scratch build");
     (base, root)
+}
+
+/// The engines come with Strata's own list only, which does not name every folder of its third_party.
+#[test]
+fn s10f8_the_backend_package_carries_the_texts_of_the_third_party_code() {
+    let (base, root) = staged("third-party");
+    let texts: Vec<String> = fs::read_dir(root.join("usr/share/private-ai/licenses/strata-hip"))
+        .expect("the package's licences")
+        .map(|e| fs::read_to_string(e.unwrap().path()).unwrap())
+        .collect();
+    fs::remove_dir_all(&base).unwrap();
+    assert!(texts.iter().any(|t| t == "sFNX's MIT"), "{texts:?}");
+    let readme = |t: &&String| t.contains("llama.cpp.txt:") && t.contains("sfnx");
+    assert!(texts.iter().any(|t| readme(&t)), "{texts:?}");
 }
 
 /// The inode of a path under /opt/strata/hip of `root`, a symlink not followed.

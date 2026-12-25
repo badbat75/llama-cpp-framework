@@ -7,6 +7,7 @@
 //! each MSI does with its tree.
 
 use super::build_llama::load_build_env;
+use super::WinConfig;
 use crate::common::dlopened;
 use crate::common::licenses;
 use crate::common::llvm_openmp;
@@ -213,7 +214,7 @@ fn openssl_name_at(s: &[u8], prefix_len: usize) -> Option<String> {
 
 /// `SizeOfImage` of a PE image: what the Windows loader maps, not the file's
 /// size.
-fn pe_image_size(path: &Path) -> Result<u32> {
+pub(super) fn pe_image_size(path: &Path) -> Result<u32> {
     let mut f = std::fs::File::open(path)?;
     let mut read_u32 = |off: u64| -> Result<u32> {
         let mut b = [0u8; 4];
@@ -227,7 +228,7 @@ fn pe_image_size(path: &Path) -> Result<u32> {
 
 /// The DLL names a PE32+ image imports, normal and delay-load. A table that
 /// cannot be read is an error naming the file, never "imports nothing".
-fn pe_imports(path: &Path) -> Result<Vec<String>> {
+pub(super) fn pe_imports(path: &Path) -> Result<Vec<String>> {
     read_pe_imports(path).with_context(|| format!("reading what {} imports", path.display()))
 }
 
@@ -338,7 +339,7 @@ fn script_command(path: &Path) -> Result<String> {
 
 /// The same for a script's text. Comment-only and blank lines are dropped to
 /// keep the command line short.
-fn text_command(text: &str) -> String {
+pub(super) fn text_command(text: &str) -> String {
     let body: Vec<&str> = text
         .trim_start_matches('\u{feff}')
         .lines()
@@ -348,6 +349,129 @@ fn text_command(text: &str) -> String {
         })
         .collect();
     encoded_command(&body.join("\n"))
+}
+
+/// The WiX Toolset that builds the MSIs.
+pub(super) struct Wix {
+    exe: PathBuf,
+    /// The extensions as wix takes them, `<name>/<version>`.
+    extensions: Vec<String>,
+}
+
+/// WiX, checked BEFORE staging: a missing tool or an unaccepted EULA costs
+/// seconds, not a staging run. Resolution: --wix, then the configured one,
+/// then PATH and the dotnet tools directory. Adds an extension it lacks.
+pub(super) fn ready_wix(cfg: &WinConfig, wix_arg: Option<PathBuf>) -> Result<Wix> {
+    let pin = super::wix_pin()?;
+    let exe = [wix_arg, Some(PathBuf::from(&cfg.wix_exe)).filter(|p| !p.as_os_str().is_empty()), super::find_wix()]
+        .into_iter()
+        .flatten()
+        .find(|p| p.is_file())
+        .with_context(|| {
+            format!(
+                "WiX Toolset not found. Run scripts\\00-install-prerequisites.ps1 (it installs WiX {} as a dotnet tool), then cargo run -p xtask -- configure.",
+                pin.version
+            )
+        })?;
+    let version =
+        super::wix_version(&exe).with_context(|| format!("{} --version failed", exe.display()))?;
+    if version != pin.version {
+        ui::warn(format!(
+            "WiX {version} at {} is not the pinned {} (installer\\wix-toolset.psd1)",
+            exe.display(),
+            pin.version
+        ));
+    }
+    // Any command but --version doubles as the EULA check (v7+: WIX7015 until
+    // `wix eula accept wix7`); this never accepts it on the user's behalf.
+    let list = cmd(&exe).args(["extension", "list", "-g"]).output()?;
+    let list_text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&list.stdout),
+        String::from_utf8_lossy(&list.stderr)
+    );
+    let list_text = match msi::wix_extension_list(list.status.success(), &list_text) {
+        msi::WixExtensionList::Listed(text) => text,
+        msi::WixExtensionList::EulaNeeded => bail!(
+            "WiX {version} needs its EULA accepted once per user before it builds anything. Read it (https://opensourcemaintenancefee.org), then run: wix eula accept {}",
+            pin.eula_id
+        ),
+        msi::WixExtensionList::Failed(text) => {
+            bail!("wix extension list failed: {}", text.trim())
+        }
+    };
+    let mut extensions = Vec::new();
+    for ext in &pin.extensions {
+        let want = format!("{ext} {version}");
+        let present = list_text.lines().any(|l| {
+            l.starts_with(&want)
+                && !l[want.len()..]
+                    .chars()
+                    .next()
+                    .map(|c| c.is_alphanumeric() || c == '_')
+                    .unwrap_or(false)
+        });
+        let extension = format!("{ext}/{version}");
+        if !present {
+            ui::warn(format!("Adding WiX extension {extension}..."));
+            run_cmd(cmd(&exe).args(["extension", "add", "-g", &extension]))?;
+        }
+        extensions.push(extension);
+    }
+    ui::head(format!("WiX:               {version} ({})", exe.display()));
+    Ok(Wix { exe, extensions })
+}
+
+/// Builds `out_file` from `wxs` and validates it; `obj` is the folder of the
+/// intermediates, removed at the end. `check_size` refuses, by the MSI's name
+/// and bytes, one that is too large. Returns the bytes.
+pub(super) fn build_msi(
+    wix: &Wix,
+    wxs: &Path,
+    obj: &Path,
+    defines: &[(&str, String)],
+    out_file: &Path,
+    check_size: impl Fn(&str, u64) -> Result<()>,
+) -> Result<u64> {
+    // The .wixpdb (debug symbols of the package) goes with the
+    // intermediates, not beside the .msi in dist\.
+    let mut c = cmd(&wix.exe);
+    c.args(["build", "-arch", "x64", "-intermediatefolder"])
+        .arg(obj)
+        .arg("-pdb")
+        .arg(obj.join("package.wixpdb"))
+        .arg("-o")
+        .arg(out_file);
+    for ext in &wix.extensions {
+        c.arg("-ext").arg(ext);
+    }
+    // In a response file: the scripts together are longer than a command
+    // line may be.
+    std::fs::create_dir_all(obj)?;
+    let response = obj.join("defines.rsp");
+    std::fs::write(&response, msi::wix_defines(defines)?)?;
+    c.arg(format!("@{}", response.display())).arg(wxs);
+
+    util::remove_all(out_file)?;
+    let t = Instant::now();
+    run_cmd(&mut c)?;
+    let secs = t.elapsed().as_secs();
+    ui::dim(format!("wix build: {:02}:{:02}", secs / 60, secs % 60));
+
+    // The package must stay ONE file (embedded cabinets): fail rather than
+    // publish what cannot upload.
+    let bytes = std::fs::metadata(out_file)?.len();
+    check_size(&name_of(out_file), bytes)?;
+
+    // ICE validation; the suppressed ICEs, and why, are in installer\AGENTS.md.
+    ui::head("Validating the MSI (ICE)...");
+    run_cmd(
+        cmd(&wix.exe)
+            .args(["msi", "validate", "-sice", "ICE61"])
+            .arg(out_file),
+    )?;
+    let _ = util::remove_all(obj);
+    Ok(bytes)
 }
 
 pub fn run(product: Option<Product>, keep_staging: bool, wix_arg: Option<PathBuf>) -> Result<()> {
@@ -379,67 +503,7 @@ pub fn run(product: Option<Product>, keep_staging: bool, wix_arg: Option<PathBuf
     ui::head(format!("llama.cpp release: {llama_build}"));
     ui::head(format!("Architecture:      {arch}"));
 
-    // ── WiX, checked BEFORE staging ─────────────────────────────────────
-    // A missing tool or an unaccepted EULA costs seconds, not a staging run.
-    // Resolution: --wix, then the configured one, then PATH and the dotnet
-    // tools directory.
-    let pin = super::wix_pin()?;
-    let wix = [wix_arg, Some(PathBuf::from(&cfg.wix_exe)).filter(|p| !p.as_os_str().is_empty()), super::find_wix()]
-        .into_iter()
-        .flatten()
-        .find(|p| p.is_file())
-        .with_context(|| {
-            format!(
-                "WiX Toolset not found. Run scripts\\00-install-prerequisites.ps1 (it installs WiX {} as a dotnet tool), then cargo run -p xtask -- configure.",
-                pin.version
-            )
-        })?;
-    let wix_version =
-        super::wix_version(&wix).with_context(|| format!("{} --version failed", wix.display()))?;
-    if wix_version != pin.version {
-        ui::warn(format!(
-            "WiX {wix_version} at {} is not the pinned {} (installer\\wix-toolset.psd1)",
-            wix.display(),
-            pin.version
-        ));
-    }
-    // Any command but --version doubles as the EULA check (v7+: WIX7015 until
-    // `wix eula accept wix7`); this never accepts it on the user's behalf.
-    let list = cmd(&wix).args(["extension", "list", "-g"]).output()?;
-    let list_text = format!(
-        "{}{}",
-        String::from_utf8_lossy(&list.stdout),
-        String::from_utf8_lossy(&list.stderr)
-    );
-    let list_text = match msi::wix_extension_list(list.status.success(), &list_text) {
-        msi::WixExtensionList::Listed(text) => text,
-        msi::WixExtensionList::EulaNeeded => bail!(
-            "WiX {wix_version} needs its EULA accepted once per user before it builds anything. Read it (https://opensourcemaintenancefee.org), then run: wix eula accept {}",
-            pin.eula_id
-        ),
-        msi::WixExtensionList::Failed(text) => {
-            bail!("wix extension list failed: {}", text.trim())
-        }
-    };
-    for ext in &pin.extensions {
-        let want = format!("{ext} {wix_version}");
-        let present = list_text.lines().any(|l| {
-            l.starts_with(&want)
-                && !l[want.len()..]
-                    .chars()
-                    .next()
-                    .map(|c| c.is_alphanumeric() || c == '_')
-                    .unwrap_or(false)
-        });
-        if !present {
-            ui::warn(format!("Adding WiX extension {ext}/{wix_version}..."));
-            run_cmd(cmd(&wix).args(["extension", "add", "-g", &format!("{ext}/{wix_version}")]))?;
-        }
-    }
-    ui::head(format!(
-        "WiX:               {wix_version} ({})",
-        wix.display()
-    ));
+    let wix = ready_wix(&cfg, wix_arg)?;
 
     let build_root = util::build_root();
     let out_dir = repo.join("dist");
@@ -926,56 +990,16 @@ pub fn run(product: Option<Product>, keep_staging: bool, wix_arg: Option<PathBuf
             // to a tree of its own, the one its feature installs.
             defines.extend(split_backends(&stage, &files, &bundled)?);
         }
-        // The .wixpdb (debug symbols of the package) goes with the
-        // intermediates, not beside the .msi in dist\.
-        let mut c = cmd(&wix);
-        c.args(["build", "-arch", "x64", "-intermediatefolder"])
-            .arg(&obj)
-            .arg("-pdb")
-            .arg(obj.join("package.wixpdb"))
-            .arg("-o")
-            .arg(&out_file);
-        for ext in &pin.extensions {
-            c.arg("-ext").arg(format!("{ext}/{wix_version}"));
-        }
-        // In a response file: the scripts together are longer than a command
-        // line may be.
-        std::fs::create_dir_all(&obj)?;
-        let response = obj.join("defines.rsp");
-        std::fs::write(&response, msi::wix_defines(&defines)?)?;
-        c.arg(format!("@{}", response.display())).arg(&wxs);
-
         ui::head(format!(
             "Building {installer} ({:.2} GB of payload, {} files)...",
             payload as f64 / GIB as f64,
             files.len()
         ));
-        util::remove_all(&out_file)?;
         let t = Instant::now();
-        run_cmd(&mut c)?;
-        let secs = t.elapsed().as_secs();
-        ui::dim(format!("wix build: {:02}:{:02}", secs / 60, secs % 60));
-
-        // GitHub refuses release assets of 2 GiB or more, and the package must
-        // stay ONE file (embedded cabinets): fail rather than publish what
-        // cannot upload.
-        let msi_bytes = std::fs::metadata(&out_file)?.len();
-        if msi_bytes >= 2 * GIB {
-            bail!(
-                "{installer} is {:.2} GiB, over GitHub's 2 GiB release-asset limit. Options: fewer HIP targets (GpuTargets), a higher compression level, or splitting the ROCm kernel stores into a separate package.",
-                msi_bytes as f64 / GIB as f64
-            );
-        }
-
-        // ICE validation; the suppressed ICEs, and why, are in installer\AGENTS.md.
-        ui::head("Validating the MSI (ICE)...");
-        run_cmd(
-            cmd(&wix)
-                .args(["msi", "validate", "-sice", "ICE61"])
-                .arg(&out_file),
-        )?;
-
-        let _ = util::remove_all(&obj);
+        let msi_bytes = build_msi(&wix, &wxs, &obj, &defines, &out_file, |file, bytes| {
+            let options = "fewer HIP targets (GpuTargets), a higher compression level, or splitting the ROCm kernel stores into a separate package";
+            msi::check_size(file, bytes, options)
+        })?;
         if !keep_staging {
             util::remove_all(&stage)?;
             for (sdk, ..) in msi::BACKENDS {

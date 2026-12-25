@@ -658,6 +658,10 @@ impl StrataTree {
             ("llama/LICENSE", "llama.cpp's MIT"),
             ("strata/LICENSE", "Strata's own licence"),
             (NEMOCHONK_NOTICE, "NemoChonk's notice"),
+            (STATIC_NOTICE, "Zstandard's and stb's"),
+            ("strata/engine/third_party/sfnx/LICENSE", "sFNX's MIT"),
+            ("strata/engine/third_party/sfnx/NOTICE.md", "sFNX's notice"),
+            ("strata/engine/third_party/gufo/NOTICE.md", GUFO_NOTICE),
         ] {
             let path = tree.0.join(file);
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -688,6 +692,123 @@ impl StrataTree {
 }
 
 const NEMOCHONK_NOTICE: &str = "strata/tools/packaging/nemochonk/NOTICE-nemochonk.txt";
+const STATIC_NOTICE: &str = "strata/tools/packaging/notices/strata-static-components.txt";
+/// The text of a notice that names its licence and leaves the licence's text upstream.
+const GUFO_NOTICE: &str = "gufo, MIT License. Copyright (c) 2026 gufo contributors.";
+
+/// Zstandard and stb are compiled into the programs: no library's name would ask for their texts.
+#[test]
+fn s10f8_strata_s_package_carries_the_notices_of_the_code_compiled_in() {
+    let tree = StrataTree::new("static");
+    tree.stage(&[], false).unwrap();
+    let file = "strata-static-components.txt";
+    assert_eq!(tree.text(file), "Zstandard's and stb's");
+    assert!(tree.text("README.txt").contains(file));
+
+    std::fs::remove_file(tree.0.join(STATIC_NOTICE)).unwrap();
+    let err = tree.stage(&[], false).expect_err("no notice").to_string();
+    assert!(err.contains(file), "{err}");
+}
+
+/// Strata's own list of the code compiled in names two of the folders it takes that code from.
+#[test]
+fn s10f8_strata_s_package_carries_the_texts_of_every_third_party_folder() {
+    let tree = StrataTree::new("third-party");
+    tree.stage(&[], false).unwrap();
+    let texts: Vec<String> = std::fs::read_dir(tree.0.join("licenses"))
+        .unwrap()
+        .map(|e| std::fs::read_to_string(e.unwrap().path()).unwrap())
+        .collect();
+    for text in ["sFNX's MIT", "sFNX's notice", GUFO_NOTICE] {
+        assert!(texts.iter().any(|t| t == text), "no file is {text:?}");
+    }
+    let readme = tree.text("README.txt");
+    for folder in ["sfnx", "gufo"] {
+        assert!(readme.contains(folder), "{folder}: {readme}");
+    }
+}
+
+#[test]
+fn s10f8_third_party_code_with_no_notice_stops_strata_s_package() {
+    let tree = StrataTree::new("newcomer");
+    let third_party = tree.0.join("strata/engine/third_party");
+    let refusal = || {
+        let staged = tree.stage(&[], false);
+        format!("{:#}", staged.expect_err("staged without a notice"))
+    };
+    std::fs::create_dir_all(third_party.join("newcomer")).unwrap();
+    std::fs::write(third_party.join("newcomer/code.h"), "").unwrap();
+    let said = refusal();
+    assert!(said.contains("newcomer"), "{said}");
+
+    // Moved by Strata, the folder would take every text with it.
+    std::fs::remove_dir_all(&third_party).unwrap();
+    let said = refusal();
+    assert!(said.contains("third_party"), "{said}");
+}
+
+/// The MIT licence asks for its own text beside the copyright line, and these notices leave it upstream.
+#[test]
+fn s10f8_the_mit_text_goes_once_with_the_notices_that_only_name_it() {
+    let words = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let react = std::fs::read_to_string(util::repo_root().join("installer/licenses/react.txt"));
+    let react = react.unwrap();
+    let mit = words(&react[react.find("Permission is hereby granted").unwrap()..]);
+
+    let tree = StrataTree::new("mit");
+    let libstrix = tree.0.join("strata/engine/third_party/libstrix");
+    std::fs::create_dir_all(&libstrix).unwrap();
+    std::fs::write(libstrix.join("NOTICE.md"), "libstrix (asf0), MIT").unwrap();
+    tree.stage(&[], false).unwrap();
+    let with_it: Vec<String> = std::fs::read_dir(tree.0.join("licenses"))
+        .unwrap()
+        .map(|e| words(&std::fs::read_to_string(e.unwrap().path()).unwrap()))
+        .filter(|text| text.contains(&mit))
+        .collect();
+    let [text] = &with_it[..] else {
+        panic!("{} files have the MIT text", with_it.len());
+    };
+    assert_eq!(text.matches(&mit).count(), 1);
+    let heading = &text[..text.find(&mit).unwrap()];
+    for folder in ["gufo", "libstrix"] {
+        assert!(heading.contains(folder), "{folder}: {heading}");
+    }
+    assert!(!heading.contains("sfnx"), "it has its own: {heading}");
+}
+
+#[test]
+fn s10f8_a_notice_of_another_licence_without_its_text_stops_strata_s_package() {
+    let tree = StrataTree::new("apache");
+    let folder = tree.0.join("strata/engine/third_party/newcomer");
+    std::fs::create_dir_all(&folder).unwrap();
+    // "MIT" is in LIMITATION too.
+    let notice = "newcomer, Apache License 2.0, WITHOUT LIMITATION";
+    std::fs::write(folder.join("NOTICE.md"), notice).unwrap();
+    let staged = tree.stage(&[], false);
+    let said = format!("{:#}", staged.expect_err("no Apache text is there"));
+    assert!(said.contains("newcomer"), "{said}");
+}
+
+/// NVIDIA's terms are to be accepted only where its libraries are installed.
+#[test]
+fn s10f8_strata_s_licence_page_has_nvidia_s_terms_only_with_its_libraries() {
+    let tree = StrataTree::new("page");
+    let mut entries = tree.stage(&["amdhip64_7.dll"], true).unwrap();
+    let dir = tree.0.join("licenses");
+    std::fs::write(dir.join(CUDA_EULA_FILE), "the EULA's text").unwrap();
+    let page = strata_installer_page(&dir, &entries).unwrap();
+    for shown in ["Strata's own licence", "amdhip64_7.dll"] {
+        assert!(page.contains(shown), "no {shown}: {page}");
+    }
+    assert!(!page.contains("the EULA's text"), "{page}");
+
+    entries.push(Entry {
+        file: CUDA_EULA_FILE.to_string(),
+        libraries: vec!["cublas64_13.dll".to_string()],
+    });
+    let page = strata_installer_page(&dir, &entries).unwrap();
+    assert!(page.contains("the EULA's text"), "{page}");
+}
 
 #[test]
 fn s10f6_strata_s_package_carries_its_licence_and_nemochonk_s_notice() {

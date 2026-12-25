@@ -297,6 +297,15 @@ impl Drop for SccacheDaemon {
     }
 }
 
+/// `sccache --version`'s first line, as printed; empty when it does not
+/// answer.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+pub fn sccache_version(sc: &Path) -> String {
+    util::output(cmd(sc).arg("--version"))
+        .map(|out| out.lines().next().unwrap_or_default().to_string())
+        .unwrap_or_default()
+}
+
 /// The oldest sccache release that may wrap nvcc: the one that carries
 /// sccache PR #2809. Why nvcc is gated at all, and which release that is, is
 /// in docs/build-compiling.md, "sccache".
@@ -306,7 +315,7 @@ const SCCACHE_NVCC_MIN: &str = "0.20.0";
 /// first line as printed ("sccache 0.20.0"). A release at or above
 /// `SCCACHE_NVCC_MIN` is the gate; an older one, and a line with no readable
 /// dotted version in it, keep nvcc unwrapped.
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 pub fn sccache_caches_nvcc(version_line: &str) -> bool {
     version_line
         .split_whitespace()

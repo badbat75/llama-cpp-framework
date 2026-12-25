@@ -79,6 +79,53 @@ fn write_info(name: &str, text: &str) -> (Scratch, PathBuf) {
     (Scratch(dir), path)
 }
 
+/// A later build of the other backend, or a checkout by hand, moves the clone both backends share.
+#[test]
+fn s10f8_a_clone_at_another_commit_than_the_build_s_is_refused_naming_both() {
+    let (scratch, _) = write_info("clone", "");
+    let git = |args: &[&str]| -> String {
+        let out = std::process::Command::new("git")
+            .arg("-C")
+            .arg(&scratch.0)
+            .args(["-c", "user.name=t", "-c", "user.email=t@localhost"])
+            .args(["-c", "commit.gpgsign=false"])
+            .args(args)
+            .output()
+            .expect("git runs");
+        assert!(out.status.success(), "git {args:?}");
+        String::from_utf8_lossy(&out.stdout).trim().to_string()
+    };
+    let commit = || {
+        git(&["commit", "--quiet", "--allow-empty", "-m", "a release"]);
+        git(&["rev-parse", "HEAD"])
+    };
+    git(&["init", "--quiet"]);
+    let info = BuildInfo {
+        commit: commit(),
+        ..hip_info()
+    };
+    check_clone(&scratch.0, &info).expect("the build's commit");
+
+    git(&["commit", "--quiet", "--allow-empty", "-m", "the next one"]);
+    let head = git(&["rev-parse", "HEAD"]);
+    let said = check_clone(&scratch.0, &info).expect_err("moved on");
+    let said = format!("{said:#}");
+    for named in [&info.commit[..], &head, "build strata"] {
+        assert!(said.contains(named), "no {named}: {said}");
+    }
+}
+
+/// Read as text: each package phase runs on its own OS alone.
+#[test]
+fn s10f8_both_package_phases_check_the_clone() {
+    for (os, code) in [
+        ("linux", include_str!("../linux/package_strata.rs")),
+        ("windows", include_str!("../windows/package_strata.rs")),
+    ] {
+        assert!(code.contains("check_clone("), "{os} never calls it");
+    }
+}
+
 /// The text of one file of a package's texts; empty when the package has no such file.
 fn text_of(texts: &[(String, String)], dest: &str) -> String {
     texts

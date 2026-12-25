@@ -678,6 +678,7 @@ live traffic window is available. In this order, unless the user says otherwise:
      the installed one still lacks LLVM's `libomp.dll` and the C++ runtime). Left: a full `xtask build llama.cpp` and `xtask package`
      with them; CL4, in CI, the engine started on a machine without Visual Studio's files, and whether anything opens the three
      libraries named there; CL5, on the GPUs with the user's yes, the speed with the old OpenMP runtime against the new;
+   - Rust 1.101's clippy reports 69 errors in `pai-core` (seen on Linux, 2026-12-25; 1.100.1 none): to fix before the toolchain goes up;
    - the check on the machine folders (`ARCHITECTURE.md`, "Machine folders made before ours") is built and tested without an administrator;
      left: its proof in CI (point 5 there), and README's note that CI has not shown it goes with a green run;
    - before the next release: an upgrade whose package holds a library of an older version than the installed one may leave neither
@@ -725,9 +726,9 @@ given `CUDAFLAGS=-Xcompiler=/Zc:preprocessor`. Of these only `--version`, `--geo
 
 Designed 2026-12-25 (`ARCHITECTURE.md` (12), "S10f: our MSI"): one MSI, a checkbox per backend, every compilation Linux makes. The
 slices S10f1 to S10f12 and what each needs are in its table: 1, 2, 3, 6 and 7 at the same time, then 4, 5, 8, 9, then CI (11) and
-the real machine (12). S10f1, S10f3, S10f7 (the installer's source; never installed) and S10f10 are built (2026-12-25); a real Strata build on Linux must still show that S10f1 changed nothing there. CUDA is built and installed but cannot be run here (no NVIDIA card).
-Before the MSI is given to anybody (S10f8): the licence notices of Zstandard and stb, compiled into the programs, are missing from
-`stage_strata`.
+the real machine (12). S10f1 to S10f8 and S10f10 are built (2026-12-25), the package never yet from real builds nor installed; left: S10f9, S10f11, S10f12; a real Strata build on Linux must still show that S10f1 changed nothing there. CUDA is built and installed but cannot be run here (no NVIDIA card).
+Before the MSI is given to anybody: raise the framework's version. The MSI's `FrameworkMin` is the tree's version, 2.99.9, and the tag
+of that name lacks S10f3 (4c9d5424), so an installed 2.99.9 would be accepted and NemoChonk would not find `hipblas.dll`.
 
 **S13, one build of Strata for both OSes** (user, 2026-12-25: what Windows builds without upstream's scripts, Linux builds without them
 too; designed in `ARCHITECTURE.md` (12), "S13", slices S13a to S13h). Windows gives cmake its own command lines; Linux still runs upstream's `build_hip_linux.sh`, `build_split_hip.sh` and

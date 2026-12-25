@@ -342,28 +342,57 @@ fn sh11d_an_empty_or_missing_patch_folder_changes_nothing() {
     assert_eq!(repos.read(SERVER), BASE);
 }
 
+const CLONE_ROOT: &str = "XTASK_TEST_STRATA_CLONE_ROOT";
+
+/// The layout of a first build under the fixture's `root`: no clone is there.
+fn fresh(root: &Path) -> StrataLayout {
+    layout(&root.join("fresh"), Backend::Hip)
+}
+
 /// The first build's own clone, run in a child of this test whose git configuration asks for CRLF
 /// and takes the upstream fixture for Strata's repository.
 #[test]
 fn s10f1_the_clone_keeps_lf_whatever_the_users_git_configuration_says() {
     const NAME: &str = "common::strata_build::patch_tests::s10f1_the_clone_keeps_lf_whatever_the_users_git_configuration_says";
-    const ROOT: &str = "XTASK_TEST_STRATA_CLONE_ROOT";
-    let fresh = |root: &Path| layout(&root.join("fresh"), Backend::Hip);
-    if let Some(root) = std::env::var_os(ROOT) {
+    if let Some(root) = std::env::var_os(CLONE_ROOT) {
         let root = PathBuf::from(root);
         source(&fresh(&root), &root.join("patches")).expect("the first build");
         return;
     }
     let repos = Repos::new("autocrlf");
+    run_under_autocrlf(&repos, NAME, STRATA_REPO);
+    let file = fresh(&repos.root).clone.join(SERVER);
+    assert_eq!(fs::read_to_string(file).expect("the clone's file"), BASE);
+}
+
+/// The same for llama.cpp's checkout, which is made without a `git clone`.
+#[test]
+fn s10f4_llama_cpp_s_checkout_keeps_lf_whatever_the_users_git_configuration_says() {
+    const NAME: &str = "common::strata_build::patch_tests::s10f4_llama_cpp_s_checkout_keeps_lf_whatever_the_users_git_configuration_says";
+    if let Some(root) = std::env::var_os(CLONE_ROOT) {
+        let root = PathBuf::from(root);
+        let pin = run_git(&root.join("upstream"), &["rev-parse", "HEAD"]);
+        llama_checkout(&fresh(&root), pin.trim()).expect("the first checkout");
+        return;
+    }
+    let repos = Repos::new("autocrlf-llama");
+    run_under_autocrlf(&repos, NAME, LLAMA_CPP_REPO);
+    let file = fresh(&repos.root).llama_clone.join(SERVER);
+    assert_eq!(fs::read_to_string(file).expect("the clone's file"), BASE);
+}
+
+/// Runs the test `name` again in a child with [`CLONE_ROOT`] set, where git asks for CRLF and takes
+/// the upstream fixture for `repository`.
+fn run_under_autocrlf(repos: &Repos, name: &str, repository: &str) {
     let upstream = repos.upstream().to_str().unwrap().replace('\\', "/");
     let config = repos.root.join("gitconfig");
     let text =
-        format!("[core]\n\tautocrlf = true\n[url \"{upstream}\"]\n\tinsteadOf = {STRATA_REPO}\n");
+        format!("[core]\n\tautocrlf = true\n[url \"{upstream}\"]\n\tinsteadOf = {repository}\n");
     fs::write(&config, text).unwrap();
 
     let out = Command::new(std::env::current_exe().unwrap())
-        .args([NAME, "--exact", "--nocapture"])
-        .env(ROOT, &repos.root)
+        .args([name, "--exact", "--nocapture"])
+        .env(CLONE_ROOT, &repos.root)
         .env("GIT_CONFIG_GLOBAL", &config)
         // Never the network, should the substitution not hold.
         .env("GIT_ALLOW_PROTOCOL", "file")
@@ -372,6 +401,4 @@ fn s10f1_the_clone_keeps_lf_whatever_the_users_git_configuration_says() {
 
     let printed = String::from_utf8_lossy(&out.stderr);
     assert!(out.status.success(), "{printed}");
-    let file = fresh(&repos.root).clone.join(SERVER);
-    assert_eq!(fs::read_to_string(file).expect("the clone's file"), BASE);
 }

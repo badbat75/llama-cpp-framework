@@ -191,7 +191,7 @@ making `CreateInstance` take the INSTANCE profile and answer the port it propose
 
 ### Strata on Windows
 
-Built (S10b to S10e; the design in [ARCHITECTURE.md](../ARCHITECTURE.md) "Strata on Windows"), **never run on a real machine, with no engine, model or GPU, and with no supported installer**: the manager only finds a tree an administrator laid by hand (our MSI, S10f, is planned).
+Built (S10b to S10e; the design in [ARCHITECTURE.md](../ARCHITECTURE.md) "Strata on Windows"), **never run on a real machine, with no engine, model or GPU**. `xtask` builds Strata and packages it as our own MSI ([docs/build-packaging.md](../docs/build-packaging.md#stratas-msi-windows)), but no MSI has been made from real builds or installed: until then the manager only finds a tree an administrator laid by hand.
 
 - **Install**: `HKLM\Software\strata` `InstallDir`, a drive-letter path with no `..`; without it there is no Strata on the node. The tree is `<InstallDir>\<hip|cuda>\{engine,shapes,terminal\current}` and `<InstallDir>\share\versions`; a backend is installed when `<backend>\terminal\current\python\python.exe` is a file.
 - **Folders**: `%ProgramData%\private-ai\strata\{config,logs,state}`, their protected rights set at every manager start and before a save writes there; `state\<id>\` is for SYSTEM, Administrators and that instance's account alone.

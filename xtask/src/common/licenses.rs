@@ -347,11 +347,116 @@ fn stage_bundled(dir: &Path, libraries: &[String], sources: &Sources) -> Result<
     Ok(group(pairs))
 }
 
+/// Copies into `dir` the licence and notice files of every folder of code by
+/// others in the Strata clone `strata`, and returns each file with the folders
+/// it covers. Strata's own list of that code is not complete, so the folders
+/// are read. The notices that only name the MIT licence share one copy of its
+/// text; a folder whose licence text is nowhere stops the package.
+#[cfg(any(windows, target_os = "linux", test))]
+pub fn stage_third_party(dir: &Path, strata: &Path) -> Result<Vec<(String, String)>> {
+    let third_party = strata.join("engine").join("third_party");
+    let names = |dir: &Path, folders: bool| -> Result<Vec<String>> {
+        let mut names = Vec::new();
+        for entry in std::fs::read_dir(dir).with_context(|| format!("reading {}", dir.display()))? {
+            let entry = entry?;
+            if entry.file_type()?.is_dir() == folders {
+                names.push(entry.file_name().to_string_lossy().into_owned());
+            }
+        }
+        names.sort();
+        Ok(names)
+    };
+    let mut staged = Vec::new();
+    let mut only_named = Vec::new();
+    for folder in names(&third_party, true)? {
+        let from = third_party.join(&folder);
+        let texts: Vec<String> = names(&from, false)?
+            .into_iter()
+            .filter(|name| name.starts_with("LICENSE") || name.starts_with("NOTICE"))
+            .collect();
+        if texts.is_empty() {
+            bail!(
+                "{} holds neither a LICENSE nor a NOTICE file, and Strata's engines are built with its code: read its licence before packaging it",
+                from.display()
+            );
+        }
+        if !texts.iter().any(|name| name.starts_with("LICENSE")) {
+            let mut notice = String::new();
+            for text in &texts {
+                let path = from.join(text);
+                let bytes =
+                    std::fs::read(&path).with_context(|| format!("reading {}", path.display()))?;
+                notice.push_str(&String::from_utf8_lossy(&bytes));
+                notice.push('\n');
+            }
+            if !holds_a_licence(&notice) {
+                if !notice
+                    .split(|c: char| !c.is_alphanumeric())
+                    .any(|word| word == "MIT")
+                {
+                    bail!(
+                        "the notice in {} holds no licence text and does not name the MIT licence: Strata's engines are built with its code, so read its licence and add its text before packaging it",
+                        from.display()
+                    );
+                }
+                only_named.push(folder.clone());
+            }
+        }
+        for text in texts {
+            let mut file = format!("third-party-{folder}-{text}");
+            if !text.contains('.') {
+                file.push_str(".txt");
+            }
+            copy(&from.join(&text), &dir.join(&file))?;
+            staged.push((file, folder.clone()));
+        }
+    }
+    if !only_named.is_empty() {
+        let folders = only_named.join(", ");
+        let file = "third-party-MIT.txt";
+        let text = format!(
+            "The MIT licence of {folders}, whose copyright lines are in their notices beside this file.\n\n{}",
+            mit_text()?
+        );
+        std::fs::write(dir.join(file), text).with_context(|| format!("writing {file}"))?;
+        staged.push((file.to_string(), folders));
+    }
+    Ok(staged)
+}
+
+/// Does a notice hold a licence's text, not its name alone? Told by the opening
+/// words of the MIT, BSD and Apache texts.
+#[cfg(any(windows, target_os = "linux", test))]
+fn holds_a_licence(notice: &str) -> bool {
+    let words = notice.split_whitespace().collect::<Vec<_>>().join(" ");
+    [
+        "Permission is hereby granted, free of charge",
+        "Redistribution and use in source and binary forms",
+        "TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION",
+    ]
+    .iter()
+    .any(|opening| words.contains(opening))
+}
+
+/// The MIT licence without a copyright line, from React's copy of it.
+#[cfg(any(windows, target_os = "linux", test))]
+fn mit_text() -> Result<String> {
+    let path = util::repo_root()
+        .join("installer")
+        .join("licenses")
+        .join("react.txt");
+    let text =
+        std::fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?;
+    let start = text
+        .find("Permission is hereby granted")
+        .with_context(|| format!("{} holds no MIT licence", path.display()))?;
+    Ok(text[start..].to_string())
+}
+
 /// [`stage_in`] for Strata's MSI: Strata's licence from its clone `strata`,
-/// NemoChonk's notice when the package holds that engine, llama.cpp's licence
-/// and a text for every library.
-// Called by the package of Strata's MSI (S10f8); until then by the tests alone.
-#[allow(dead_code)]
+/// the notices of the code compiled into its programs, NemoChonk's when the
+/// package holds that engine, llama.cpp's licence and a text for every library.
+#[cfg(any(windows, test))]
 pub fn stage_strata(
     dir: &Path,
     libraries: &[String],
@@ -361,7 +466,18 @@ pub fn stage_strata(
 ) -> Result<Vec<Entry>> {
     std::fs::create_dir_all(dir)?;
     copy(&strata.join("LICENSE"), &dir.join("LICENSE-strata.txt"))?;
-    let mut text = String::from("Strata is under the MIT licence (LICENSE-strata.txt).\n");
+    let compiled_in = "strata-static-components.txt";
+    copy(
+        &strata.join("tools/packaging/notices").join(compiled_in),
+        &dir.join(compiled_in),
+    )?;
+    let mut text = format!(
+        "Strata is under the MIT licence (LICENSE-strata.txt). The code of others compiled\n\
+         into its programs comes with {compiled_in} and with:\n"
+    );
+    for (file, folder) in stage_third_party(dir, strata)? {
+        text.push_str(&format!("{file}: {folder}\n"));
+    }
     if nemochonk {
         let notice = "NOTICE-nemochonk.txt";
         copy(
@@ -472,7 +588,8 @@ pub(crate) fn spdx(file: &str) -> Option<&'static str> {
         "rocm-rocsolver.txt" => "BSD-2-Clause AND BSD-3-Clause",
         "rocm-amd_comgr.txt" | "llvm.txt" => "Apache-2.0 WITH LLVM-exception",
         "rocm-rocr-runtime.txt" => "NCSA",
-        "rocm-rccl.txt" | "zstd.txt" => "BSD-3-Clause",
+        // The other folders of Strata's third_party are under the MIT licence.
+        "rocm-rccl.txt" | "zstd.txt" | "third-party-zstd-dec-LICENSE.txt" => "BSD-3-Clause",
         "nccl.txt" => "Apache-2.0 AND BSD-3-Clause",
         "vulkan-loader.txt" => "Apache-2.0",
         "bzip2.txt" => "bzip2-1.0.6",
@@ -565,6 +682,13 @@ pub fn installer_page(
         text.push_str("---- Private AI Framework: GNU AGPL v3 or later ----\n\n");
     }
     text.push_str(own);
+    rtf_page(text, eula)
+}
+
+/// The Rich Text page of `text`, with NVIDIA's terms after it when the package
+/// carries their libraries.
+#[cfg(any(windows, test))]
+fn rtf_page(mut text: String, eula: Option<&str>) -> String {
     if let Some(eula) = eula {
         text.push_str("\n\n---- The NVIDIA libraries: NVIDIA's terms ----\n\n");
         text.push_str(eula);
@@ -573,6 +697,26 @@ pub fn installer_page(
         "{{\\rtf1\\ansi\\ansicpg1252\\deff0{{\\fonttbl{{\\f0\\fnil\\fcharset0 Tahoma;}}}}\\uc1\\pard\\fs16\n{}}}\n",
         rtf_paragraphs(&text)
     )
+}
+
+/// [`installer_page`] of Strata's MSI, from the texts [`stage_strata`] laid in
+/// `dir`, `entries` being its answer.
+#[cfg(any(windows, test))]
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn strata_installer_page(dir: &Path, entries: &[Entry]) -> Result<String> {
+    let read = |file: &str| -> Result<String> {
+        let path = dir.join(file);
+        let bytes = std::fs::read(&path).with_context(|| format!("reading {}", path.display()))?;
+        Ok(String::from_utf8_lossy(&bytes).into_owned())
+    };
+    let mut text = read("README.txt")?;
+    text.push_str(
+        "\nThe full texts are installed in share\\licenses.\n\n---- Strata: MIT ----\n\n",
+    );
+    text.push_str(&read("LICENSE-strata.txt")?);
+    let bundles_cuda = entries.iter().any(|e| e.file == CUDA_EULA_FILE);
+    let eula = bundles_cuda.then(|| read(CUDA_EULA_FILE)).transpose()?;
+    Ok(rtf_page(text, eula.as_deref()))
 }
 
 #[cfg(test)]

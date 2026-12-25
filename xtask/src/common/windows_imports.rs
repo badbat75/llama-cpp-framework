@@ -12,22 +12,33 @@ use std::path::{Path, PathBuf};
 const WINDOWS: &[&str] = &[
     "advapi32.dll",
     "authz.dll",
+    "bcrypt.dll",
     "bcryptprimitives.dll",
+    "cabinet.dll",
     "cfgmgr32.dll",
+    "combase.dll",
     "crypt32.dll",
     "gdi32.dll",
     "iphlpapi.dll",
     "kernel32.dll",
+    "msi.dll",
+    // The C library of Windows itself, not one of Visual Studio's.
+    "msvcrt.dll",
     "netapi32.dll",
     "ntdll.dll",
     "ole32.dll",
     "oleaut32.dll",
+    "pdh.dll",
+    "powrprof.dll",
+    "propsys.dll",
     "psapi.dll",
+    "rpcrt4.dll",
     "setupapi.dll",
     "shell32.dll",
     "shlwapi.dll",
     "user32.dll",
     "version.dll",
+    "winmm.dll",
     "ws2_32.dll",
     // The prefixes of Windows' API sets, the Universal CRT's among them.
     "api-ms-win-",
@@ -41,10 +52,13 @@ fn is_windows(name: &str) -> bool {
         .any(|w| name == *w || (w.ends_with('-') && name.starts_with(w)))
 }
 
-/// A program or a library, by its extension.
+/// A program or a library, by its extension; `.pyd` is a Python module's.
 pub fn is_pe(path: &Path) -> bool {
-    path.extension()
-        .is_some_and(|e| e.eq_ignore_ascii_case("exe") || e.eq_ignore_ascii_case("dll"))
+    path.extension().is_some_and(|e| {
+        ["exe", "dll", "pyd"]
+            .iter()
+            .any(|pe| e.eq_ignore_ascii_case(pe))
+    })
 }
 
 fn lower_name(path: &Path) -> String {

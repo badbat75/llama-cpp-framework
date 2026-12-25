@@ -400,7 +400,7 @@ pub fn sha256_matches(p: &Path, want: &str) -> bool {
 }
 
 /// The first `gfx<alnum>+` in a file name.
-#[cfg(not(target_os = "macos"))]
+#[cfg(any(not(target_os = "macos"), test))]
 pub fn gfx_arch(name: &str) -> Option<&str> {
     let mut from = 0;
     while let Some(i) = name[from..].find("gfx") {

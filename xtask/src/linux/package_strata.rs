@@ -10,9 +10,10 @@ use crate::common::licenses::{self, Sources};
 use crate::common::rocm_runtime::{self, link_engine, targets_cover};
 use crate::common::strata::{layout, StrataLayout, StrataSection};
 use crate::common::strata_package::{
-    backend_name, backend_texts, core_breaks, core_links, core_texts, deb_runtime_depends,
-    licence_scan_dirs, links, package_name, package_version, payload, postinst, read_build_info,
-    rpm_relations, rpm_runtime_relations, terminal_version, unlicensed, BuildInfo, CORE,
+    backend_name, backend_texts, check_clone, core_breaks, core_links, core_texts,
+    deb_runtime_depends, licence_scan_dirs, links, package_name, package_version, payload,
+    postinst, read_build_info, rpm_relations, rpm_runtime_relations, terminal_version, unlicensed,
+    BuildInfo, CORE,
 };
 use crate::common::ui;
 use crate::common::util::{self, cmd, output, run as run_cmd, which};
@@ -38,6 +39,7 @@ const RUNTIME: &str = "runtime";
 pub fn run(backend: Backend, deb: bool, rpm: bool, keep_staging: bool) -> Result<()> {
     let layout = layout(&util::build_root(), backend);
     let info = read_build_info(&layout.build_info(), backend)?;
+    check_clone(&layout.clone, &info)?;
     let version = package_version(&info.tag)?;
     let section = config::load()?.strata.context(
         "no [strata] part in build/linux/config-build.toml: run cargo run -p xtask -- configure first",
@@ -383,6 +385,9 @@ fn stage_licences(
             })?;
         fs::copy(&from, dir.join(&file)).with_context(|| format!("copying {}", from.display()))?;
         lines.push(format!("{file}: {lib}"));
+    }
+    for (file, folders) in licenses::stage_third_party(&dir, &layout.clone)? {
+        lines.push(format!("{file}: {folders}, compiled into the engines"));
     }
     lines.sort();
     fs::write(dir.join("README.txt"), lines.join("\n") + "\n")?;

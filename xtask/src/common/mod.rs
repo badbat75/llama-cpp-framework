@@ -34,10 +34,16 @@ pub mod rocm_runtime;
 mod sh11c_tests;
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub mod strata;
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 pub mod strata_build;
+#[cfg(any(windows, test))]
+#[cfg_attr(not(windows), allow(dead_code))]
+pub mod strata_msi;
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub mod strata_package;
+#[cfg(any(windows, test))]
+#[cfg_attr(not(windows), allow(dead_code))]
+pub mod strata_windows;
 pub mod strings_share;
 pub mod test_phase;
 pub mod ui;

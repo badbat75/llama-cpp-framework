@@ -245,7 +245,7 @@ links none of it.
 
 ## sccache
 
-**sccache caches the C, C++ and HIP compiles, and nvcc on Linux from sccache 0.20.0.** `xtask build`
+**sccache caches the C, C++ and HIP compiles, and nvcc from sccache 0.20.0 (Linux and Windows).** `xtask build`
 looks for it at the fixed install path first, then on PATH, so a console with a stale PATH still
 finds the right copy. The launcher path is part of every compile command, so it must not move.
 
@@ -271,8 +271,8 @@ that, and the release that carries it is 0.20.0 (the repository's compare of `f7
 `v0.20.0` is ahead of the merge). So `xtask build` reads `sccache --version` and passes
 `CMAKE_CUDA_COMPILER_LAUNCHER` only at 0.20.0 or newer (`SCCACHE_NVCC_MIN` in
 `xtask/src/common/llama.rs`), and prints `nvcc: cached` or `nvcc: not cached` with the line it read.
-An older sccache, and a version line with no readable version in it, keep nvcc unwrapped. Windows
-keeps it unwrapped for now: the gate has not been checked in a Windows build. Do not drop
+An older sccache, and a version line with no readable version in it, keep nvcc unwrapped. Strata's
+CUDA build on Windows asks the same gate about the sccache its CMake arguments name. Do not drop
 `90-virtual` to dodge the old failure, because that changes what the shipped `ggml-cuda.dll` covers.
 
 **CUDA compiles hit the cache through the wrapper.** Measured on 2026-12-23 with sccache 0.20.1,
@@ -280,7 +280,8 @@ not in bench.db: three CUDA files compiled twice with an empty cache of their ow
 the second time, also from another output directory (72, 225 and 5.5 s cold, then 9, 20 and 2 s).
 Full builds on the build machine ran through it, and their durations suggest hits (inferred, their
 statistics were not kept); a hit of nvcc is not instant, so check `sccache --show-stats`, not a step's
-duration.
+duration. On Windows it was tried on 2026-12-25 with sccache 0.23.0 on two small files: compiled again, 36 of
+36 cacheable steps hit and the objects were identical.
 
 **HIP is cached on Windows and Linux, by different launchers.**
 
@@ -626,7 +627,8 @@ which `std::path` does not split on Linux. The code under test is not at fault.
 
 ## Strata engine build
 
-`xtask build strata --backend hip|cuda` builds [Strata](strata.md) on Linux. `--backend` is required: each backend is a full
+`xtask build strata --backend hip|cuda` builds [Strata](strata.md) on Linux and Windows; the steps told first are Linux's,
+Windows' own are after the table of keys. `--backend` is required: each backend is a full
 engine compile for all its architectures, and there is no default. Run `xtask configure` first; it writes the `[strata]`
 part below. The phase builds the newest stable Strata release tag (`vX.Y.Z` or `vX.Y.Z.W`, never a pre-release or
 nightly) and nothing else of the framework; its packages are [Strata's packages](build-packaging.md#the-strata-packages-linux).
@@ -684,6 +686,15 @@ part leaves empty stops and names it.
 **On Windows** the same keys are flat in `config-build.psd1`, with the prefix `Strata` (`StrataGpuTargets` is
 `gpu_targets`), and a re-run keeps the same hand edits. Three have no Windows key: the ROCm dist is `HipPath`,
 the CUDA dist is found at build time, and there is no `lto`.
+
+The Windows build (`xtask/src/windows/build_strata.rs`, its cmake command lines in `xtask/src/common/strata_windows.rs`)
+runs cmake itself, in the same folders, one log beside each tree (`engine\b.log`, `engine\split.log`, ...). It needs Python 3
+on `PATH`, for the Terminal. It leaves in `engine\stage` and `engine\shapes` the programs, their `BUILD.json` and the
+tuning tables, not the ROCm or CUDA libraries, and it does not clone the llama.cpp Strata pins, which nothing it compiles
+reads. A tree whose configure line, `CUDAFLAGS` or MSVC tools changed is wiped and built again. The build stops when the
+CUDA dist found is of another variant than the recorded one, when the sccache of `StrataCmakeExtra` does not start, when a
+split engine lacks the code of one of its families, and when the `q4_lite` engine reports another geometry. The next phase is
+[Strata's MSI](build-packaging.md#stratas-msi-windows). No CUDA engine of Strata has ever run on Windows.
 
 **Deviations from the scripts**, kept on purpose: no `nice -n 10`; a failed step prints the log path
 instead of a `tail`; LTO and the offload jobs come from `[strata]`, not from the environment; with CUDA 11 and 12 both
