@@ -668,8 +668,8 @@ live traffic window is available. In this order, unless the user says otherwise:
    - Done when: on the Windows machine another computer opens the web UI by address and by the machine's full name, a change of port
      moves the rule, `localhost` removes it, and an uninstall leaves none.
 3. **The gateway** (`ARCHITECTURE.md`, "The gateway on Windows (GW8)"; GW8a to GW8f are built). GW8g, the MSI, is an optional
-   component with its own checkbox (user, 2026-12-24); `installer\ci\gateway.ps1` passed on the real machine (2026-12-25). Left: the same
-   green in CI, a client's request answered through the gateway on the real machine (the first one found the backend of a
+   component with its own checkbox (user, 2026-12-24); `installer\ci\gateway.ps1` passed on the real machine and in CI
+   (run 51828001925, 2026-12-25). Left: a client's request answered through the gateway on the real machine (the first one found the backend of a
    `localhost` instance named `::1`, where nothing listens; fixed, to be installed), the live traffic window and the gateway's log
    seen there, then GW8h, a switch of engines in CI.
 4. **The RAM a loaded model leaves in use** (seen by the user, 2026-12-25): with a memory-mapped load, llama.cpp gives back the parts of
