@@ -1,24 +1,26 @@
 //! `build strata --backend hip|cuda` on Linux (ARCHITECTURE.md "Strata as the second engine", S2): the
 //! steps of strata-framework's 02-build.sh, in the build root's strata/ tree. The commands and the pure
-//! parts are in common/strata.rs; this file runs them, logs them and checks what they leave.
+//! parts are in common/strata.rs, the checkouts, the logged run and build-info.sh in
+//! common/strata_build.rs; this file runs the engine steps and checks what they leave.
 
 use super::config;
 use crate::common::dists::dist_version;
-use crate::common::llama::{can_apply, patch_files, patch_name, SccacheDaemon};
+use crate::common::llama::SccacheDaemon;
 use crate::common::strata::{
-    check_section, collect_libs_command, cuda_engine_command, engine_ok, engine_version,
-    hip_engine_command, hip_rocm_flags, hip_variant, layout, llama_commit_pin, lto_flags,
-    nemochonk_build_command, nemochonk_hip_configure_command, nemochonk_package_command,
-    nemochonk_package_dir, newest_release_tag, offload_flags, q4_lite_command,
-    q4_lite_package_dirs, rccl_collect_scratch, rccl_kpack_names, rccl_libs_to_copy, rccl_licences,
-    shape_package_command, shapes_build_command, split_engine_command, split_toolchain,
-    terminal_command, EngineBuild, StrataLayout, StrataSection, LLAMA_CPP_REPO, STRATA_REPO,
+    check_section, collect_libs_command, cuda_engine_command, engine_ok, hip_engine_command,
+    hip_rocm_flags, hip_variant, layout, lto_flags, nemochonk_build_command,
+    nemochonk_hip_configure_command, nemochonk_package_command, nemochonk_package_dir,
+    offload_flags, q4_lite_command, q4_lite_package_dirs, rccl_collect_scratch, rccl_kpack_names,
+    rccl_libs_to_copy, rccl_licences, shape_package_command, shapes_build_command,
+    split_engine_command, split_toolchain, terminal_command, EngineBuild, StrataLayout,
+    StrataSection,
 };
+use crate::common::strata_build::{build_info_text, llama_checkout, run_log, source, Engine};
 use crate::common::ui;
 use crate::common::util::{self, cmd, run as run_cmd};
 use crate::Backend;
-use anyhow::{bail, ensure, Context, Result};
-use std::fs::{self, OpenOptions};
+use anyhow::{ensure, Context, Result};
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -76,23 +78,6 @@ pub fn run(backend: Backend) -> Result<()> {
     ));
     ui::say("");
     Ok(())
-}
-
-/// What one Strata build of a backend produced, as build-info.sh records it.
-struct Engine {
-    engine_dir: PathBuf,
-    kpack: Option<PathBuf>,
-    shapes: Option<PathBuf>,
-    targets: String,
-    dist: String,
-}
-
-/// The Strata side of a build: its release tag and commit, the engine version, llama.cpp's pin.
-struct Source {
-    tag: String,
-    commit: String,
-    version: String,
-    llama_commit: String,
 }
 
 /// The paths and the numbers every engine build of one backend is given.
@@ -162,152 +147,6 @@ fn check_dist(backend: Backend, section: &StrataSection) -> Result<()> {
     Ok(())
 }
 
-fn git(dir: &Path) -> Command {
-    let mut c = cmd("git");
-    c.arg("-C").arg(dir);
-    c
-}
-
-/// The Strata clone at its newest release tag (never main) with `patches` applied, and the commit and
-/// versions of that tag.
-fn source(layout: &StrataLayout, patches: &Path) -> Result<Source> {
-    let clone = &layout.clone;
-    if !clone.join(".git").is_dir() {
-        ui::warn(format!(
-            "Strata not found at {}, cloning...",
-            clone.display()
-        ));
-        if let Some(parent) = clone.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        run_cmd(
-            cmd("git")
-                .args(["clone", "--quiet", STRATA_REPO])
-                .arg(clone),
-        )?;
-    } else {
-        ui::head("Fetching Strata (branches + tags)...");
-        run_cmd(git(clone).args(["fetch", "--quiet", "origin", "--tags"]))?;
-    }
-
-    let tags = util::output(git(clone).args(["tag", "--list", "v[0-9]*"])).unwrap_or_default();
-    let names: Vec<&str> = tags.lines().map(str::trim).collect();
-    let tag = newest_release_tag(&names).with_context(|| {
-        format!(
-            "no Strata release tag (vX.Y.Z or vX.Y.Z.W) in {}",
-            clone.display()
-        )
-    })?;
-    patched_checkout(clone, &tag, patches)?;
-    let commit = util::output(git(clone).args(["rev-parse", "HEAD"]))
-        .context("the Strata clone names no commit")?;
-
-    let cmake = clone.join("engine/CMakeLists.txt");
-    let text =
-        fs::read_to_string(&cmake).with_context(|| format!("reading {}", cmake.display()))?;
-    let version = engine_version(&text).with_context(|| {
-        format!(
-            "could not read the project version from {}",
-            cmake.display()
-        )
-    })?;
-    let setup = clone.join("terminal/setup.py");
-    let text =
-        fs::read_to_string(&setup).with_context(|| format!("reading {}", setup.display()))?;
-    let llama_commit = llama_commit_pin(&text)
-        .with_context(|| format!("LLAMA_CPP_COMMIT not found in {}", setup.display()))?;
-    ui::dim(format!("Strata {tag} ({commit}), engine {version}"));
-    Ok(Source {
-        tag,
-        commit,
-        version,
-        llama_commit,
-    })
-}
-
-/// Checks out `tag` and applies the patches in name order. The clone's `.git/xtask-patches` keeps a
-/// copy of what was applied and the diff it left: while both and HEAD still match, no file is written,
-/// so nothing is compiled again. Otherwise the recorded patches are reverted (a changed or removed one
-/// leaves no trace), what is left of local changes is stashed, never discarded, and the tree is
-/// patched afresh.
-fn patched_checkout(clone: &Path, tag: &str, patches: &Path) -> Result<()> {
-    let record = clone.join(".git/xtask-patches");
-    let diff_file = record.join("diff");
-    let rev = |name: &str| util::output(git(clone).args(["rev-parse", name]));
-    let diff = || util::output(git(clone).args(["diff", "HEAD"])).unwrap_or_default();
-    let texts = |files: &[PathBuf]| -> Result<Vec<_>> {
-        files
-            .iter()
-            .map(|p| Ok((patch_name(p), fs::read(p)?)))
-            .collect()
-    };
-    let wanted = patch_files(patches);
-    let applied = patch_files(&record);
-    if rev("HEAD") == rev(&format!("{tag}^{{commit}}"))
-        && texts(&wanted)? == texts(&applied)?
-        && diff() == fs::read_to_string(&diff_file).unwrap_or_default()
-    {
-        return Ok(());
-    }
-
-    for p in applied.iter().rev() {
-        if can_apply(clone, true, p) {
-            run_cmd(git(clone).args(["apply", "--reverse", "--"]).arg(p))?;
-        }
-    }
-    if util::output(git(clone).args(["status", "--porcelain", "--untracked-files=no"]))
-        .is_some_and(|s| !s.is_empty())
-    {
-        run_cmd(
-            git(clone)
-                .args(["stash", "push", "--quiet", "--message"])
-                .arg(format!(
-                    "xtask build strata: local changes before checking out {tag}"
-                )),
-        )?;
-        ui::warn(format!(
-            "Stashed local changes in the Strata clone (git -C {} stash list)",
-            clone.display()
-        ));
-    }
-    if record.exists() {
-        fs::remove_dir_all(&record)?;
-    }
-    ui::head(format!("Checking out Strata release tag: {tag}"));
-    run_cmd(git(clone).args(["checkout", "--quiet", "--detach", tag]))?;
-
-    fs::create_dir_all(&record)?;
-    for p in &wanted {
-        let name = patch_name(p);
-        run_cmd(git(clone).args(["apply", "--"]).arg(p)).with_context(|| {
-            format!("patches/strata/{name} does not apply to {tag}: refresh or delete it; a file git names as already existing in the clone is to be moved away")
-        })?;
-        // Recorded one by one: a later patch that fails leaves this one to be reverted.
-        fs::copy(p, record.join(&name))?;
-        ui::head(format!("Applied patch: patches/strata/{name}"));
-    }
-    fs::write(&diff_file, diff())?;
-    Ok(())
-}
-
-/// llama.cpp at the commit Strata pins, in its own checkout (never the framework's clone).
-fn llama_checkout(layout: &StrataLayout, pin: &str) -> Result<()> {
-    let dir = &layout.llama_clone;
-    if !dir.join(".git").is_dir() {
-        fs::create_dir_all(dir)?;
-        run_cmd(git(dir).arg("init").arg("--quiet"))?;
-        run_cmd(git(dir).args(["remote", "add", "origin", LLAMA_CPP_REPO]))?;
-    }
-    if util::output(git(dir).args(["rev-parse", "--verify", "--quiet", "HEAD"])).as_deref()
-        != Some(pin)
-    {
-        ui::head(format!("Fetching llama.cpp {pin} (Strata's pin)..."));
-        run_cmd(git(dir).args(["fetch", "--quiet", "--depth", "1", "origin", pin]))?;
-        run_cmd(git(dir).args(["checkout", "--quiet", "--force", "--detach", "FETCH_HEAD"]))?;
-    }
-    Ok(())
-}
-
 /// The sccache daemon of a build whose cmake arguments carry sccache (the build's own, on its port).
 /// A daemon that will not start leaves the build compiling without a cache, as 02-build.sh does.
 fn sccache_daemon(extra: &str) -> Option<SccacheDaemon> {
@@ -339,29 +178,6 @@ pub fn nemochonk_extra(extra: &str, hip: &Path) -> String {
     let mut out = extra.to_string();
     push_arg(&mut out, &hip_rocm_flags(hip));
     out
-}
-
-/// Runs a command with stdout and stderr in `log` (appended when `append`, else replaced); a failure
-/// names the log, where the output is.
-fn run_log(c: &mut Command, log: &Path, append: bool) -> Result<()> {
-    let file = OpenOptions::new()
-        .create(true)
-        .write(true)
-        .append(append)
-        .truncate(!append)
-        .open(log)
-        .with_context(|| format!("opening {}", log.display()))?;
-    let err = file.try_clone()?;
-    let program = c.get_program().to_string_lossy().into_owned();
-    let status = c
-        .stdout(file)
-        .stderr(err)
-        .status()
-        .with_context(|| format!("cannot run {program}"))?;
-    if !status.success() {
-        bail!("{program} failed ({status}): see {}", log.display());
-    }
-    Ok(())
 }
 
 /// Runs an engine build with its output on the console. The exit code is recorded and logged, but the
@@ -847,43 +663,6 @@ fn terminal(layout: &StrataLayout, commit: &str, build_root: &Path) -> Result<Pa
         })
 }
 
-/// The build-info.sh the package phase reads: what the last build of the backend is.
-fn build_info_text(backend: &str, src: &Source, engine: &Engine, archive: &Path) -> String {
-    let dir = |d: &Option<PathBuf>| {
-        d.as_ref()
-            .map(|p| p.display().to_string())
-            .unwrap_or_default()
-    };
-    format!(
-        "# Written by xtask build strata --backend {backend}: what the last build of it is.\n\
-         BUILD_BACKEND='{backend}'\n\
-         BUILD_STRATA_TAG='{}'\n\
-         BUILD_STRATA_COMMIT='{}'\n\
-         BUILD_ENGINE_VERSION='{}'\n\
-         BUILD_LLAMA_COMMIT='{}'\n\
-         BUILD_TARGETS='{}'\n\
-         BUILD_DIST='{}'\n\
-         BUILD_ENGINE_DIR='{}'\n\
-         BUILD_SHAPES_DIR='{}'\n\
-         BUILD_KPACK_DIR='{}'\n\
-         BUILD_TERMINAL_ARCHIVE='{}'\n",
-        src.tag,
-        src.commit,
-        src.version,
-        src.llama_commit,
-        engine.targets,
-        engine.dist,
-        engine.engine_dir.display(),
-        dir(&engine.shapes),
-        dir(&engine.kpack),
-        archive.display(),
-    )
-}
-
 #[cfg(test)]
 #[path = "build_strata_tests.rs"]
 mod tests;
-
-#[cfg(test)]
-#[path = "build_strata_patch_tests.rs"]
-mod patch_tests;

@@ -32,6 +32,8 @@ mod sh11c_tests;
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub mod strata;
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub mod strata_build;
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub mod strata_package;
 pub mod strings_share;
 pub mod test_phase;

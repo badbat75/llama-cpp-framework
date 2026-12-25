@@ -716,7 +716,7 @@ integrated card (`gfx1036`), which Windows lists first, so an instance must be t
 
 Designed 2026-12-25 (`ARCHITECTURE.md` (12), "S10f: our MSI"): one MSI, a checkbox per backend, every compilation Linux makes. The
 slices S10f1 to S10f12 and what each needs are in its table: 1, 2, 3, 6 and 7 at the same time, then 4, 5, 8, 9, then CI (11) and
-the real machine (12). S10f3 is built (2026-12-25). CUDA is built and installed but cannot be run here (no NVIDIA card).
+the real machine (12). S10f1 and S10f3 are built (2026-12-25); a real Strata build on Linux must still show that S10f1 changed nothing there. CUDA is built and installed but cannot be run here (no NVIDIA card).
 
 S11: done 2026-12-23, with the user's yes: the strata-framework repo is archived on GitHub, its open items carried to 13c, and this
 node's leftovers (`/etc/systemd/system/strata.service`, `/opt/strata-hip/`) removed.

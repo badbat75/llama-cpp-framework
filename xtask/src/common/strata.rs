@@ -1,6 +1,6 @@
 //! Strata, the second engine (ARCHITECTURE.md "Strata as the second engine", slice S2): the pure
 //! parts of its configure and build on Linux, ported from strata-framework's 01-configure.sh,
-//! 02-build.sh and common.sh. The processes run in `linux/build_strata.rs`.
+//! 02-build.sh and common.sh. The processes run in `strata_build.rs` and `linux/build_strata.rs`.
 
 use crate::common::dists::dist_version;
 use crate::common::util;

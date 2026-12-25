@@ -4,6 +4,8 @@
 //! is a local folder, so nothing reaches the network, and nothing is built.
 
 use super::*;
+use crate::common::strata::layout;
+use crate::Backend;
 use std::time::{Duration, SystemTime};
 
 const ENGINE_CMAKE: &str = "project(strata VERSION 0.2.38 LANGUAGES CXX)\n";
@@ -23,11 +25,14 @@ impl Drop for Repos {
     }
 }
 
+/// Git without the user's and the system's configuration.
 fn run_git(dir: &Path, args: &[&str]) -> String {
     let out = Command::new("git")
         .arg("-C")
         .arg(dir)
         .args(args)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
         .output()
         .expect("git runs");
     assert!(
@@ -39,10 +44,12 @@ fn run_git(dir: &Path, args: &[&str]) -> String {
     String::from_utf8(out.stdout).expect("utf-8")
 }
 
+/// What `dir` needs set for itself: `source` runs git there with the user's configuration.
 fn identity(dir: &Path) {
     run_git(dir, &["config", "user.name", "sh11d"]);
     run_git(dir, &["config", "user.email", "sh11d@invalid"]);
     run_git(dir, &["config", "commit.gpgsign", "false"]);
+    run_git(dir, &["config", "core.autocrlf", "false"]);
 }
 
 fn put(dir: &Path, rel: &str, text: &str) {
@@ -335,12 +342,36 @@ fn sh11d_an_empty_or_missing_patch_folder_changes_nothing() {
     assert_eq!(repos.read(SERVER), BASE);
 }
 
+/// The first build's own clone, run in a child of this test whose git configuration asks for CRLF
+/// and takes the upstream fixture for Strata's repository.
 #[test]
-fn sh11d_the_build_takes_the_patches_of_patches_strata() {
-    let code = include_str!("build_strata.rs");
-    let code = code.split("#[cfg(test)]").next().unwrap();
-    assert!(
-        code.contains("join(\"patches/strata\")"),
-        "build strata gives source no patches/strata folder"
-    );
+fn s10f1_the_clone_keeps_lf_whatever_the_users_git_configuration_says() {
+    const NAME: &str = "common::strata_build::patch_tests::s10f1_the_clone_keeps_lf_whatever_the_users_git_configuration_says";
+    const ROOT: &str = "XTASK_TEST_STRATA_CLONE_ROOT";
+    let fresh = |root: &Path| layout(&root.join("fresh"), Backend::Hip);
+    if let Some(root) = std::env::var_os(ROOT) {
+        let root = PathBuf::from(root);
+        source(&fresh(&root), &root.join("patches")).expect("the first build");
+        return;
+    }
+    let repos = Repos::new("autocrlf");
+    let upstream = repos.upstream().to_str().unwrap().replace('\\', "/");
+    let config = repos.root.join("gitconfig");
+    let text =
+        format!("[core]\n\tautocrlf = true\n[url \"{upstream}\"]\n\tinsteadOf = {STRATA_REPO}\n");
+    fs::write(&config, text).unwrap();
+
+    let out = Command::new(std::env::current_exe().unwrap())
+        .args([NAME, "--exact", "--nocapture"])
+        .env(ROOT, &repos.root)
+        .env("GIT_CONFIG_GLOBAL", &config)
+        // Never the network, should the substitution not hold.
+        .env("GIT_ALLOW_PROTOCOL", "file")
+        .output()
+        .unwrap();
+
+    let printed = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{printed}");
+    let file = fresh(&repos.root).clone.join(SERVER);
+    assert_eq!(fs::read_to_string(file).expect("the clone's file"), BASE);
 }

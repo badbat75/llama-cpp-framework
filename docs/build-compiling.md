@@ -624,7 +624,8 @@ It applies `patches/strata/` on the clone and stops when a patch no longer appli
 does is in `patches/strata/README.md` (`0001-speeds-line` logs the figures the observer reads).
 
 **What it does.** The steps are those of strata-framework's `01-configure.sh`, `02-build.sh` and `common.sh`, ported into
-`xtask/src/linux/build_strata.rs` (pure parts in `xtask/src/common/strata.rs`). It clones Strata into `<root>/strata/source`,
+`xtask/src/linux/build_strata.rs` (the clones, the patches and the logs in `xtask/src/common/strata_build.rs`, pure parts in
+`xtask/src/common/strata.rs`). It clones Strata into `<root>/strata/source`,
 checks out the llama.cpp commit Strata pins (its `terminal/setup.py`) in `<root>/strata/llama.cpp`, a clone apart from the
 framework's `<root>/llama.cpp`, and builds in `<root>/strata/<backend>/`: `engine/stage` (the engine), `engine/shapes`
 (the hip shapes `hy4`, `inkling2` and `q4_lite`, and the NemoChonk engine, shape `nemochonk`), `kpack` (RCCL's archives,
