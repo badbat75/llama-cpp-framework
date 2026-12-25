@@ -9933,8 +9933,8 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     }
 
     /// FW1: the ports each rule of the firewall opens, from the files as they
-    /// stand: those of the web service and of every instance that listens on
-    /// more than the loopback. An error is a file that could not be read: what
+    /// stand: those of the web service and of every instance of llama.cpp that
+    /// listens on more than the loopback. An error is a file that could not be read: what
     /// it says is not known, so nothing is to be closed for it.
     #[cfg(any(windows, test))]
     pub fn open_ports(
@@ -9950,20 +9950,11 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             .filter(|addr| !addr.ip().is_loopback())
             .map(std::net::SocketAddr::port)
             .collect();
-        let read = |engine| read_record(&self.engine_dir(engine).join(INSTANCES_FILE));
-        let (llama, strata) = (read(Engine::LlamaCpp)?, read(Engine::Strata)?);
-        let ids = |text: &str| {
-            let mut all = pai_core::ini::parse_sections(text);
-            all.retain(|s| crate::paths::valid_instance_id(&s.id));
-            all
-        };
-        let mut bindings: Vec<_> = ids(&llama)
+        let record = read_record(&self.engine_dir(Engine::LlamaCpp).join(INSTANCES_FILE))?;
+        let instances: Ports = pai_core::ini::parse_sections(&record)
             .iter()
-            .filter_map(|s| self.instance_binding(&llama, &s.id))
-            .collect();
-        bindings.extend(ids(&strata).iter().filter_map(|s| self.strata_binding(s)));
-        let instances: Ports = bindings
-            .iter()
+            .filter(|s| crate::paths::valid_instance_id(&s.id))
+            .filter_map(|s| self.instance_binding(&record, &s.id))
             .filter(|b| b.ips.iter().any(|ip| !ip.is_loopback()))
             .filter_map(|b| u16::try_from(b.port).ok())
             .collect();

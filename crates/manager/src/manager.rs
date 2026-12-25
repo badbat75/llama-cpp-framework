@@ -1419,7 +1419,9 @@ fn run(args: &[String]) -> Result<i32, (i32, String)> {
         #[cfg(windows)]
         ManagerCommand::UninstallServices => {
             // The next manager sets again the rules its files ask for (FW1).
-            windows::firewall::clear();
+            for failure in windows::firewall::clear() {
+                eprintln!("{failure}");
+            }
             let exe = std::env::current_exe()
                 .map_err(|e| (1, strings::fill("manager-uninstall-services-failed", &[&e])))?;
             let scm = windows::scm::ScmService::new(exe);

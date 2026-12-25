@@ -3,6 +3,7 @@
 //! lines that make them so. The run of them is `windows/firewall.rs`.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::PathBuf;
 
 #[cfg(test)]
 #[path = "firewall_tests.rs"]
@@ -17,16 +18,44 @@ pub const RULES: [&str; 2] = [WEB_RULE, INSTANCES_RULE];
 /// The ports a rule opens; none is no rule.
 pub type Ports = BTreeSet<u16>;
 
-/// The command line that removes the rule `name`. It fails when there is none.
-pub fn removal(name: &str) -> Vec<String> {
-    line("delete", name, &[])
+/// What a rule lets in: its ports, to the one program that listens on them, so
+/// a port nothing of ours holds is not open to another program.
+#[derive(Clone, Default, PartialEq, Eq)]
+pub struct Opening {
+    pub ports: Ports,
+    pub program: PathBuf,
 }
 
-/// The command line that adds the rule `name` for `ports`: private and domain
-/// networks, and the machines of the local subnet alone (user, 2026-12-25).
-fn addition(name: &str, ports: &Ports) -> Vec<String> {
-    let ports: Vec<String> = ports.iter().map(u16::to_string).collect();
+/// What a `netsh` command line answered: its exit, and what it printed.
+pub struct Answer {
+    pub ok: bool,
+    pub said: String,
+}
+
+impl Answer {
+    fn done(self) -> Result<(), String> {
+        self.ok.then_some(()).ok_or(self.said)
+    }
+}
+
+/// Removes the rule `name`, if there is one: a rule that stays is a failure.
+pub fn remove(
+    name: &str,
+    run: &mut impl FnMut(&[String]) -> Result<Answer, String>,
+) -> Result<(), String> {
+    // The delete's own refusal does not tell a rule that is not there.
+    if !run(&line("show", name, &[]))?.ok {
+        return Ok(());
+    }
+    run(&line("delete", name, &[]))?.done()
+}
+
+/// The command line that adds the rule `name`: private and domain networks,
+/// and the machines of the local subnet alone (user, 2026-12-25).
+fn addition(name: &str, open: &Opening) -> Vec<String> {
+    let ports: Vec<String> = open.ports.iter().map(u16::to_string).collect();
     let ports = format!("localport={}", ports.join(","));
+    let program = format!("program={}", open.program.display());
     line(
         "add",
         name,
@@ -34,6 +63,7 @@ fn addition(name: &str, ports: &Ports) -> Vec<String> {
             "action=allow",
             "protocol=TCP",
             &ports,
+            &program,
             "profile=private,domain",
             "remoteip=localsubnet",
         ],
@@ -51,7 +81,7 @@ pub type News = Vec<(&'static str, Result<(), String>)>;
 
 /// What the firewall was last told, rule by rule.
 #[derive(Default)]
-pub struct Rules(BTreeMap<&'static str, (Ports, Result<(), String>)>);
+pub struct Rules(BTreeMap<&'static str, (Opening, Result<(), String>)>);
 
 impl Rules {
     /// Makes the rules open `wanted`, running each `netsh` command line with
@@ -59,26 +89,23 @@ impl Rules {
     /// rule, whatever the firewall holds.
     pub fn follow(
         &mut self,
-        wanted: &BTreeMap<&'static str, Ports>,
-        mut run: impl FnMut(&[String]) -> Result<(), String>,
+        wanted: &BTreeMap<&'static str, Opening>,
+        mut run: impl FnMut(&[String]) -> Result<Answer, String>,
     ) -> News {
         let mut news = Vec::new();
-        for (name, ports) in wanted {
-            let last = self.0.get(name).filter(|(told, _)| told == ports);
+        for (name, open) in wanted {
+            let last = self.0.get(name).filter(|(told, _)| told == open);
             if last.is_some_and(|(_, outcome)| outcome.is_ok()) {
                 continue;
             }
-            // Its failure is not told: it is what no rule to remove answers.
-            let _ = run(&removal(name));
-            let outcome = if ports.is_empty() {
-                Ok(())
-            } else {
-                run(&addition(name, ports))
-            };
+            let mut outcome = remove(name, &mut run);
+            if outcome.is_ok() && !open.ports.is_empty() {
+                outcome = run(&addition(name, open)).and_then(Answer::done);
+            }
             if last.is_none_or(|(_, before)| *before != outcome) {
                 news.push((*name, outcome.clone()));
             }
-            self.0.insert(name, (ports.clone(), outcome));
+            self.0.insert(name, (open.clone(), outcome));
         }
         news
     }

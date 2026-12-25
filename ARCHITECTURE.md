@@ -3548,8 +3548,9 @@ they compute one:
 On Windows a bind beyond `localhost` is of no use while the firewall refuses the port, so the manager, which is LocalSystem and
 needs no prompt, keeps the rules as the configuration files say. There is no switch: the bind is the choice.
 
-- **Two rules, by fixed names**: `Private AI web UI` (the port of `bff.ini`) and `Private AI instances` (the ports of every instance
-  of llama.cpp and Strata, running or not). The gateway's comes with its Windows package (`PLAN.md` step 54). One rule per kind and a fixed name mean a
+- **Two rules, by fixed names**: `Private AI web UI` (the port of `bff.ini`, for `pai-bff.exe`) and `Private AI instances` (the ports of every instance
+  of llama.cpp, running or not, for its `llama-server.exe`). Each admits its one program: another program that takes a port of ours
+  is not let in. The gateway's and Strata's, other programs, come with their Windows packages (`PLAN.md` steps 54 and 38). One rule per kind and a fixed name mean a
   rule is always replaced or removed by name, so a moved port or a removed instance leaves nothing behind.
 - **What is open**: a port whose bind resolves to at least one address that is not the loopback. None left, no rule.
 - **To whom**: private and domain networks, and the local subnet alone. On a public network the ports stay closed.
@@ -3557,7 +3558,8 @@ needs no prompt, keeps the rules as the configuration files say. There is no swi
   again and only a rule whose ports changed is set. This covers every verb, an edit by hand and an interface that gets its address
   later. A file that cannot be read changes nothing. A rule changed or removed by hand comes back at the manager's next start.
 - **How**: `netsh advfirewall firewall`, by its absolute path, judged by its exit code alone. Rejected: the firewall's COM API, a new dependency
-  for the same two calls. What was set or refused is a line of the manager's log.
+  for the same few calls. A rule is looked for before it is deleted: one that stays is a failure, tried again at every read, and never told as closed.
+  What was set or refused is a line of the manager's log.
 - **Removal**: `uninstall-services`, which the MSI runs before it removes files, deletes the rules.
 - **Limits**: a group policy that ignores local rules wins; an instance with no API key on such a bind can be used by anyone on the
   allowed network. On Linux the firewall stays the administrator's.

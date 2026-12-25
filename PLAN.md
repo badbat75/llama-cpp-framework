@@ -660,7 +660,7 @@ live traffic window is available. In this order, unless the user says otherwise:
    not `localhost` alone, and none otherwise. The manager (LocalSystem, so no prompt) sets them at its start, which covers an
    install and an upgrade, and at each change of bind or port, a drawn port included; it removes an instance's with the instance, and the uninstall
    removes them all. Private and domain networks and the local subnet only (user, 2026-12-25). Linux is out: its firewall is the
-   distribution's. FW1 (`ARCHITECTURE.md`, "Windows Firewall follows the bind") is built for the web service and the instances, to be
+   distribution's. FW1 (`ARCHITECTURE.md`, "Windows Firewall follows the bind") is built for the web service and llama.cpp's instances, to be
    installed on the real machine, where it replaces the rule made by hand. Left: the gateway's rule, with item 3, and the text
    beside the bind choice in the web UI that says the port is opened (a refusal is only in the manager's log today).
    - Done when: on the Windows machine another computer opens the web UI by address and by the machine's full name, a change of port
@@ -684,7 +684,8 @@ S10f Windows has no supported way to install Strata.
 
 S10f decided (user, 2026-12-25), after step 54: `xtask build strata` and `xtask package strata` on Windows too, our own build from
 source as on Linux and not upstream's archives, with the libraries it needs inside the package. First the architect's
-design, then a trial build with ROCm for the real machine's R9700 cards; the backends and card families follow Linux's.
+design, then a trial build with ROCm for the real machine's R9700 cards; the backends and card families follow Linux's. With it
+the rule of Windows Firewall for Strata's instances (step 54 item 2 made the web's and llama.cpp's).
 
 S11: done 2026-12-23, with the user's yes: the strata-framework repo is archived on GitHub, its open items carried to 13c, and this
 node's leftovers (`/etc/systemd/system/strata.service`, `/opt/strata-hip/`) removed.

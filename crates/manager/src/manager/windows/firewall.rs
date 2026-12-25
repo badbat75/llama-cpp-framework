@@ -1,7 +1,7 @@
 //! FW1: the framework's rules of Windows Firewall, kept as the files say by the
 //! manager's own process (LocalSystem), and removed by `uninstall-services`.
 
-use crate::manager::firewall::{removal, Ports, Rules, RULES};
+use crate::manager::firewall::{remove, Answer, Opening, Ports, Rules, RULES, WEB_RULE};
 use crate::manager::service::ActionLog;
 use crate::strings;
 use std::collections::BTreeMap;
@@ -21,11 +21,31 @@ pub fn follow(
     let mut rules = Rules::default();
     loop {
         if let Ok(wanted) = wanted() {
-            for (name, outcome) in rules.follow(&wanted, netsh) {
-                log.record(&said(name, &wanted[name], outcome));
+            let open: BTreeMap<_, _> = wanted
+                .into_iter()
+                .map(|(name, ports)| (name, opening(name, ports)))
+                .collect();
+            for (name, outcome) in rules.follow(&open, netsh) {
+                log.record(&said(name, &open[name].ports, outcome));
             }
         }
         std::thread::sleep(EVERY);
+    }
+}
+
+/// `ports` for the program behind the rule `name`: the web service's, beside
+/// this one, or llama.cpp's server. One that is not installed opens nothing.
+fn opening(name: &str, ports: Ports) -> Opening {
+    let program = if name == WEB_RULE {
+        std::env::current_exe()
+            .ok()
+            .map(|exe| exe.with_file_name("pai-bff.exe"))
+    } else {
+        crate::paths::llama_server_exe()
+    };
+    match program {
+        Some(program) => Opening { ports, program },
+        None => Opening::default(),
     }
 }
 
@@ -38,23 +58,24 @@ fn said(name: &str, ports: &Ports, outcome: Result<(), String>) -> String {
     }
 }
 
-/// Removes every rule of the framework.
-pub fn clear() {
-    for name in RULES {
-        // One that is not there is what is asked for.
-        let _ = netsh(&removal(name));
-    }
+/// Removes every rule of the framework; answers what could not be, in words.
+pub fn clear() -> Vec<String> {
+    RULES
+        .iter()
+        .filter_map(|name| Some((name, remove(name, &mut netsh).err()?)))
+        .map(|(name, reason)| strings::fill("manager-firewall-failed", &[name, &reason]))
+        .collect()
 }
 
 /// Runs `netsh` by its absolute path: the service must never run one the search
-/// path finds. Its refusal is what it prints, on one line.
-fn netsh(args: &[String]) -> Result<(), String> {
+/// path finds. What it prints comes on one line.
+fn netsh(args: &[String]) -> Result<Answer, String> {
     let root = std::env::var_os("SystemRoot").ok_or("SystemRoot")?;
     let exe = PathBuf::from(root).join("System32").join("netsh.exe");
     let out = pai_core::proc::run_hidden(&exe, args).ok_or("netsh.exe")?;
-    if out.status.success() {
-        return Ok(());
-    }
     let text = String::from_utf8_lossy(&out.stdout);
-    Err(text.split_whitespace().collect::<Vec<_>>().join(" "))
+    Ok(Answer {
+        ok: out.status.success(),
+        said: text.split_whitespace().collect::<Vec<_>>().join(" "),
+    })
 }
