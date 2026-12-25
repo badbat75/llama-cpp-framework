@@ -650,8 +650,8 @@ live traffic window is available. In this order, unless the user says otherwise:
 1. **The observer, with the role it has on Linux** (user, 2026-12-25): the charts (the node's CPU, memory and GPUs, their
    history), the logs and the engines' speeds (`ARCHITECTURE.md`, "The observer on Windows"). OW1 (the trial), OW2 (the
    readings) and OW3 (the role, its pipe and the bff's client) are built. OW4, the MSI installs the service: installed and
-   repaired on the real machine, the history kept (2026-12-25); left are the node page seen with live figures, a restart of the
-   machine, the removal and the idle cards' power. OW6, the instances', the manager's and the web service's
+   repaired on the real machine, removed and installed again too, the history kept (2026-12-25); left are the node page seen with live figures, a restart of the
+   machine and the idle cards' power. OW6, the instances', the manager's and the web service's
    logs through the observer, is built and installed on the real machine (2026-12-25), to be
    seen in the log window. OW5, the engines' speeds from the log files, is installed there too and records a real
    model's answers; its charts are to be seen in the web UI. Windows gives no temperature of the CPU, the RAM or the VRAM.
@@ -660,8 +660,9 @@ live traffic window is available. In this order, unless the user says otherwise:
    not `localhost` alone, and none otherwise. The manager (LocalSystem, so no prompt) sets them at its start, which covers an
    install and an upgrade, and at each change of bind or port, a drawn port included; it removes an instance's with the instance, and the uninstall
    removes them all. Private and domain networks and the local subnet only (user, 2026-12-25). Linux is out: its firewall is the
-   distribution's. FW1 (`ARCHITECTURE.md`, "Windows Firewall follows the bind") is built for the web service and llama.cpp's instances, to be
-   installed on the real machine, where it replaces the rule made by hand. Left: the gateway's rule, with item 3, and the text
+   distribution's. FW1 (`ARCHITECTURE.md`, "Windows Firewall follows the bind") is built for the web service and llama.cpp's instances and
+   installed on the real machine (2026-12-25): the web's rule set at the start, moved with the port, gone with `localhost` and after a
+   real uninstall. Left: the web UI opened from another computer, an instance's rule seen there, the gateway's rule, with item 3, and the text
    beside the bind choice in the web UI that says the port is opened (a refusal is only in the manager's log today).
    - Done when: on the Windows machine another computer opens the web UI by address and by the machine's full name, a change of port
      moves the rule, `localhost` removes it, and an uninstall leaves none.
