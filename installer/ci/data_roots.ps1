@@ -245,7 +245,9 @@ function Get-ProbeNames([string[]]$Source) {
 }
 
 # The answers of the probe's actions in the lines of its log, by `system` and `quiet`. Each is
-# between two lines of its own, taken whole: the log holds the commands too.
+# between two lines of its own, taken whole: the log holds the commands too. Only the numbered
+# lines are read: the installer writes its own among them. A number skipped, or a line so long
+# that findstr cuts it and drops the next, is a loss.
 function Get-ProbeAnswers([string[]]$Log) {
   $answers = @{}
   $who = $null
@@ -254,11 +256,15 @@ function Get-ProbeAnswers([string[]]$Log) {
     $text = ($line -replace '^WixQuietExec(64)?:  ', '').TrimEnd()
     if ($text -match '^ci-probe (system|quiet) begin$') {
       $who = $Matches[1]
-      $answers[$who] = @{ Ended = $false; Sid = ''; Variables = @{} }
+      $answers[$who] = @{ Ended = $false; Sid = ''; Variables = @{}; Count = 0; Lost = $false }
     } elseif ($who) {
       if ($text -eq "ci-probe $who end") { $answers[$who].Ended = $true; $who = $null }
-      elseif ($text -match '^"[^"]*","(S-1-[\d-]+)"$') { $answers[$who].Sid = $Matches[1] }
-      elseif ($text -match '^([^=]+)=(.*)$') { $answers[$who].Variables[$Matches[1]] = $Matches[2] }
+      elseif ($text -match '^(\d+):(.*)$') {
+        $said = $Matches[2]
+        if ([int]$Matches[1] -ne (++$answers[$who].Count) -or $said.Length -ge 8000) { $answers[$who].Lost = $true }
+        if ($said -match '^"[^"]*","(S-1-[\d-]+)"$') { $answers[$who].Sid = $Matches[1] }
+        elseif ($said -match '^([^=]+)=(.*)$') { $answers[$who].Variables[$Matches[1]] = $Matches[2] }
+      }
     }
   }
   $answers
@@ -288,6 +294,7 @@ function Get-ProbeFault([string[]]$Log, [string[]]$Names, [string[]]$Folders) {
   $has = $system.Variables
   # cmd.exe adds PROMPT itself.
   $faults = @(
+    if ($system.Lost) { 'lines are lost or cut' }
     $has.Keys | Where-Object { $_ -ne 'PROMPT' -and $Names -notcontains $_ } | ForEach-Object { "a name too many: $_" }
     $Names | Where-Object { -not $has.ContainsKey($_) } | ForEach-Object { "a name is missing: $_" }
     $Names | Where-Object { $has.ContainsKey($_) -and $allowed.ContainsKey($_) -and $allowed[$_] -notcontains $has[$_] } |

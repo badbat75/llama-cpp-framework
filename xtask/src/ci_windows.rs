@@ -2553,8 +2553,8 @@ fn dg9_the_probe_starts_set_through_the_starter_and_notes_wixquietexec() {
         r#"<Binary Id="PaiMsi" SourceFile="$(var.StarterDll)" />"#,
         r#"<CustomAction Id="PrintSystemEnvironment" BinaryRef="PaiMsi" DllEntry="RunClean" Execute="deferred" Impersonate="no" Return="check" />"#,
         r#"<CustomAction Id="PrintQuietEnvironment" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec" Execute="deferred" Impersonate="no" Return="ignore" />"#,
-        r#"cmd.exe&quot; /d /c echo ci-probe system begin&amp; set&amp; "#,
-        r#"cmd.exe&quot; /d /c echo ci-probe quiet begin&amp; set&amp; "#,
+        r#"cmd.exe&quot; /d /c echo ci-probe system begin&amp; (set&amp; "#,
+        r#"cmd.exe&quot; /d /c echo ci-probe quiet begin&amp; (set&amp; "#,
     ] {
         assert!(wxs.contains(needle), "the probe lacks `{needle}`");
     }
@@ -2836,12 +2836,14 @@ ConvertTo-Json -Compress -InputObject @($said)
         all
     }
 
-    /// One answer of the probe: `set` and `whoami` between two lines of its own. The starter
-    /// (`system`) logs lines as they are; WixQuietExec (`quiet`) writes its name before each.
+    /// One answer of the probe: `set` and `whoami`, each line numbered, between two lines of its
+    /// own. The starter (`system`) logs lines as they are; WixQuietExec (`quiet`) writes its name
+    /// before each.
     fn answer(who: &str, sid: &str, variables: &[String]) -> Vec<String> {
         let mut said = vec![format!("ci-probe {who} begin")];
-        said.extend_from_slice(variables);
-        said.push(format!(r#""nt authority\somebody","{sid}""#));
+        said.extend((1..).zip(variables).map(|(n, v)| format!("{n}:{v}")));
+        let last = variables.len() + 1;
+        said.push(format!(r#"{last}:"nt authority\somebody","{sid}""#));
         said.push(format!("ci-probe {who} end"));
         let by = if who == "quiet" {
             "WixQuietExec:  "
@@ -2951,6 +2953,96 @@ ConvertTo-Json -Compress -InputObject @($said)
             assert!(!fault.is_empty(), "case {case} passed");
         }
         assert!(said[0].contains("S-1-5-21-1-2-3-500"), "{}", said[0]);
+    }
+
+    /// Lines of Windows Installer's own, as a verbose log has them.
+    const INSTALLER: [&str; 3] = [
+        "MSI (s) (C0:74) [12:12:04:567]: Executing op: ActionStart(Name=PrintQuietEnvironment,,)",
+        "MSI (s) (C0:74) [12:12:04:568]: Executing op: CustomActionSchedule(Action=PrintQuietEnvironment,ActionType=3137,Source=BinaryData,Target=WixQuietExec,)",
+        "MSI (s) (C0:68) [12:12:04:569]: Invoking remote custom action. DLL: C:\\Windows\\Installer\\MSI830B.tmp, Entrypoint: RunClean",
+    ];
+
+    /// The installer writes its log while the probe's lines are still coming in.
+    #[test]
+    fn dg9_the_folders_script_run_passes_installer_lines_among_the_probe_s() {
+        let names = names();
+        let good = answer("system", SYSTEM, &variables(&names));
+        // After the begin line, between two variables, before whoami's line, before the end line.
+        let logs = [1, 4, good.len() - 2, good.len() - 1].map(|at| {
+            let mut among = good.clone();
+            among.splice(at..at, lines(&INSTALLER));
+            log(&[among, lines(&INSTALLER)])
+        });
+        assert_eq!(faults(&names, logs.to_vec()), ["", "", "", ""]);
+    }
+
+    /// Guard: a variable that only looks like a line of the installer's is still one too many.
+    #[test]
+    fn dg9_the_folders_script_run_fails_a_name_that_resembles_an_installer_line() {
+        let names = names();
+        let extra = [
+            "MSI",
+            "MSI (s)",
+            "MSI (s) (C0:74) note",
+            "Executing op: ActionStart(Name",
+        ];
+        let mut logs: Vec<_> = extra
+            .iter()
+            .map(|n| log(&[answer("system", SYSTEM, &with(&names, n, "ci"))]))
+            .collect();
+        // A whole installer line as the value of a variable.
+        let value = with(&names, "FOO", INSTALLER[0]);
+        logs.push(log(&[answer("system", SYSTEM, &value)]));
+        let said = faults(&names, logs);
+        for (fault, name) in said.iter().zip(extra.iter().copied().chain(["FOO"])) {
+            assert_eq!(*fault, format!("a name too many: {name}"));
+        }
+    }
+
+    /// The `system` command of the probe's own `.wxs`, run here, unelevated and with no MSI:
+    /// every variable it is given reaches the verdict.
+    #[test]
+    fn dg9_the_probe_s_own_command_script_run_shows_every_variable() {
+        use std::os::windows::process::CommandExt;
+        let windows = std::env::var("SystemRoot").unwrap();
+        let system32 = format!(r"{windows}\System32\");
+        let wxs = read(PROBE_WXS);
+        let value = after(&wxs, 0, r#"Id="PrintSystemEnvironment""#, "the action");
+        let value = after(&wxs, value, r#"Value=""#, "its command") + r#"Value=""#.len();
+        let command = wxs[value..]
+            .split('"')
+            .next()
+            .unwrap()
+            .replace("&quot;", "\"")
+            .replace("&amp;", "&")
+            .replace("[System64Folder]", &system32);
+        let program = format!("{system32}cmd.exe");
+        let rest = command
+            .strip_prefix(&format!("\"{program}\" "))
+            .expect("cmd.exe first");
+        let out = std::process::Command::new(&program)
+            .raw_arg(rest)
+            .env_clear()
+            .env("SystemRoot", &windows)
+            .env("ComSpec", &program)
+            .env(";hidden", "1")
+            .env("LONG", "x".repeat(9000))
+            .output()
+            .expect("cmd");
+        let said = String::from_utf8_lossy(&out.stdout);
+        // Not SYSTEM here: whoami's answer is given SYSTEM's account, or the verdict stops there.
+        let said = said.lines().map(|l| match l.find(r#","S-1-"#) {
+            Some(at) => format!(r#"{},"{SYSTEM}""#, &l[..at]),
+            None => l.to_string(),
+        });
+        let fault = faults(&names(), vec![said.collect()]);
+        for name in [";hidden", "LONG"] {
+            let fault = &fault[0];
+            assert!(
+                fault.contains(&format!("a name too many: {name}")),
+                "{name}: `{fault}`"
+            );
+        }
     }
 
     /// `Get-ProbeNote <log>` says what came through WixQuietExec; the verdict does not read it.
