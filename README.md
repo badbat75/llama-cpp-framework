@@ -266,7 +266,7 @@ A release comes out for every OS at once, built against one llama.cpp release, a
 
 ### When an install is refused over a data folder
 
-On Windows the packages keep their machine data in `%ProgramData%\llama.cpp` and `%ProgramData%\private-ai`. An install, upgrade or repair stops when one of them, or one of the folders the packages keep directly inside (`config`, `models` and so on), is a link or belongs to an account other than SYSTEM or the Administrators, or when another account can change one of the two. An uninstall is never stopped. CI has not shown a refused install yet, so this section is written from the code.
+On Windows the packages keep their machine data in `%ProgramData%\llama.cpp` and `%ProgramData%\private-ai`. An install, upgrade or repair stops when one of them, or one of the folders the packages keep directly inside (`config`, `models` and so on), is a link or belongs to an account other than SYSTEM or the Administrators, or when another account can change one of the two. An uninstall is never stopped.
 
 **What you see.** Windows Installer reports only that the installation failed. The reason is in its log, on a line that begins with `Refused:` and names the folder. In a PowerShell opened as administrator, in the package's folder:
 

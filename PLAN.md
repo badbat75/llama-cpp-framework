@@ -681,9 +681,9 @@ live traffic window is available. In this order, unless the user says otherwise:
    - on Windows a panic of the gateway is written nowhere: its log file is its own and standard error is not redirected to it, as the
      web service's and the observer's are (`service_log::redirect_stderr`); on Linux the journal has it (read, 2026-12-26);
    - Rust 1.101's clippy reports 69 errors in `pai-core` (seen on Linux, 2026-12-25; 1.100.1 none): to fix before the toolchain goes up;
-   - the check on the machine folders (`ARCHITECTURE.md`, "Machine folders made before ours") is built and tested without an administrator,
-     and so is the starter that gives what the installers run as SYSTEM an environment of ours (points 5 and 6 there; DG7 to DG9, 2026-12-26);
-     left: the proof of both in CI, the installers installed with the starter on the real machine, and README's note that CI has not shown it goes with a green run;
+   - the starter that gives what the installers run as SYSTEM an environment of ours (`ARCHITECTURE.md`, "Machine folders made before
+     ours", points 5 and 6; DG7 to DG9): left, its proof in CI (run 51941035055's probe read the log wrongly; mended in d648655a, not run
+     again) and the installers installed with the starter on the real machine;
    - before the next release: an upgrade whose package holds a library of an older version than the installed one may leave neither
      (`ARCHITECTURE.md`, CL point 5; read, not reproduced). Recommended there: `REINSTALLMODE=amus` in every MSI, after CI has shown
      the defect, the fix, and that an edited configuration survives it;
@@ -697,8 +697,6 @@ live traffic window is available. In this order, unless the user says otherwise:
    - small, in the manager: a switch held by an installer's record says so nowhere, and requests wait (`switch_round` drops the
      reason): one log line for each hold;
    - on the real machine: a repair cancelled half-way starts again the instances it stopped (`RestartInstancesOnRollback`);
-   - the changed scripts have not run yet in CI: `installer/ci/gateway.ps1` (its cleanup puts the bind back on localhost), the
-     check that the uninstall leaves no firewall rule, the tests of the instance scripts;
    - without a test: the web's and the gateway's programs in their rules, `unmap_fragment` of llama.cpp's patch 0010, the
      gateway's failed start, the observer's read limits.
 
@@ -730,12 +728,11 @@ given `CUDAFLAGS=-Xcompiler=/Zc:preprocessor`. Of these only `--version`, `--geo
 
 Designed 2026-12-25 (`ARCHITECTURE.md` (12), "S10f: our MSI"): one MSI, a checkbox per backend, every compilation Linux makes. The
 slices S10f1 to S10f12 and what each needs are in its table: 1, 2, 3, 6 and 7 at the same time, then 4, 5, 8, 9, then CI (11) and
-the real machine (12). S10f1 to S10f10 are built (2026-12-26). The full MSI was made from both real builds (1470 MB, under GitHub's 2 GiB a file) and read back: every file, library and licence in place, both engines answer `--version` from it alone. Installed on the real machine the same day (34 s, after the framework's, both through the
+the real machine (12). S10f1 to S10f11 are built (2026-12-26). The full MSI was made from both real builds (1470 MB, under GitHub's 2 GiB a file) and read back: every file, library and licence in place, both engines answer `--version` from it alone. Installed on the real machine the same day (34 s, after the framework's, both through the
 starter of step 54), and the first managed instance served NemoChonk's `Ultra` there on one R9700, with the package's own ROCm: 44 s to
 the first answer, 300 tokens streamed at 36.7 tokens/s and at 44.8 through the gateway (one run each, not a benchmark, not in bench.db),
 stopped by itself in 4 s with the card's memory given back.
-S10f11, the MSI in GitHub's Windows job with fake engines, is written (2026-12-26), not yet run there.
-Left: a green run of S10f11; of S10f12 the main engine and two cards with a model, the instance's firewall rule, repair, upgrade and uninstall, its log in the web UI. NemoChonk's engine
+Left: of S10f12 the main engine and two cards with a model, the instance's firewall rule, repair, upgrade and uninstall, its log in the web UI. NemoChonk's engine
 writes `tokenizer-serve` and `tokenizer-export` beside the model: to be tried where the instance's account may only read (the node's own models folder). CUDA is built and installed but cannot be run here (no NVIDIA card).
 Before the MSI is given to anybody: raise the framework's version. The MSI's `FrameworkMin` is the tree's version, 2.99.9, and the tag
 of that name lacks S10f3 (4c9d5424), so an installed 2.99.9 would be accepted and NemoChonk would not find `hipblas.dll`.
