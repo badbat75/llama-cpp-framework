@@ -25,6 +25,8 @@
 //! behind each phase.
 
 #[cfg(test)]
+mod agent_links;
+#[cfg(test)]
 mod ci_macos;
 #[cfg(test)]
 mod ci_windows;
