@@ -3705,6 +3705,61 @@ fn s10c_45_one_entry_that_fails_does_not_stop_the_others() {
     }
 }
 
+/// All rights but the two that change an object's rights and owner, for whoever owns it: the
+/// OWNER RIGHTS entry takes the owner's implicit ones away. Delete stays, so the test cleans up.
+#[cfg(windows)]
+const CLOSED_TO_ITS_OWNER: &str = "D:P(A;OICI;0x1301ff;;;OW)";
+
+/// What the engine closed to us more tightly than we would (Strata's `home\Strata`) is left as
+/// it is, and the walk goes on with the rest.
+#[cfg(windows)]
+#[test]
+fn s10c_46_a_folder_we_are_denied_is_left_and_the_walk_goes_on() {
+    let root = tempfile::tempdir().unwrap();
+    let state = root.path().join("state");
+    let sddl = format!("D:P(A;OICI;FA;;;{})", dg3_me());
+    super::folders::secure_folder_alone(&state, &sddl).unwrap();
+    let home = state.join("home");
+    std::fs::create_dir(&home).unwrap();
+    let closed = home.join("Strata");
+    super::folders::make_machine_root(&closed, CLOSED_TO_ITS_OWNER).unwrap();
+    let after = state.join("z.ini");
+    std::fs::write(&after, "x").unwrap();
+    let before = sddl_of(&closed);
+    assert!(!sddl_of(&after).starts_with("D:P"), "the control");
+
+    super::folders::secure_instance_folder(&state, &sddl).unwrap();
+
+    assert!(sddl_of(&after).starts_with("D:P"), "{}", sddl_of(&after));
+    assert_eq!(sddl_of(&closed), before);
+}
+
+/// The folder itself refusing its rule is an error.
+#[cfg(windows)]
+#[test]
+fn s10c_47_a_root_we_are_denied_is_an_error() {
+    let root = tempfile::tempdir().unwrap();
+    let state = root.path().join("state");
+    super::folders::make_machine_root(&state, CLOSED_TO_ITS_OWNER).unwrap();
+
+    use super::folders::{secure_folder, secure_instance_folder};
+    for secure in [secure_folder, secure_instance_folder] {
+        let failed = secure(&state, CLOSED_TO_ITS_OWNER);
+
+        let kind = failed.expect_err("the root refuses").kind();
+        assert_eq!(kind, std::io::ErrorKind::PermissionDenied);
+    }
+}
+
+/// An instance's start takes the pass that leaves what its engine closed to us: the strict one
+/// lets a Strata instance start once and never again.
+#[test]
+fn s10c_48_an_instance_s_start_secures_its_folder_leaving_what_denies_us() {
+    let scm = s10c_source(include_str!("windows/scm.rs"));
+    let body = s10c_fn(&scm, "\n    fn secure_folder(", "\n    }\n");
+    assert!(body.contains("secure_instance_folder("), "{body}");
+}
+
 /// Boot on makes a Strata service automatic, the service created first: the data root is
 /// redirected, so its state folder is the test's own.
 #[cfg(windows)]

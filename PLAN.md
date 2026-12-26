@@ -732,6 +732,11 @@ the real machine (12). S10f1 to S10f11 are built (2026-12-26). The full MSI was 
 starter of step 54), and the first managed instance served NemoChonk's `Ultra` there on one R9700, with the package's own ROCm: 44 s to
 the first answer, 300 tokens streamed at 36.7 tokens/s and at 44.8 through the gateway (one run each, not a benchmark, not in bench.db),
 stopped by itself in 4 s with the card's memory given back.
+**The folder the engine keeps to itself** (`state\<id>\home\Strata`; Strata's `private_files.py` gives it one allow entry, its own account's, so
+SYSTEM is denied): seen on the real machine on 2026-12-26, it failed every start after the first. The start now leaves it alone (s10c_46).
+Left, read in the code and not run: the manager's removal of an instance (`remove_dir_all` on its state folder) and the uninstall's deletion of
+Strata's data must fail on it too. First a design (the restore privilege, or the instance's own account opening the folder before the removal),
+then the tests, and a fake engine in CI that makes such a folder and is started twice, since CI's never did.
 Left: of S10f12 the main engine and two cards with a model, the instance's firewall rule, repair, upgrade and uninstall, its log in the web UI. NemoChonk's engine
 writes `tokenizer-serve` and `tokenizer-export` beside the model: to be tried where the instance's account may only read (the node's own models folder). CUDA is built and installed but cannot be run here (no NVIDIA card).
 Before the MSI is given to anybody: raise the framework's version. The MSI's `FrameworkMin` is the tree's version, 2.99.9, and the tag

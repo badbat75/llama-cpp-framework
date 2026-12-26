@@ -111,10 +111,21 @@ pub fn make_machine_root(path: &Path, sddl: &str) -> io::Result<()> {
 /// Make the folder `path` when it is missing, under `sddl`, and give it and what it holds that
 /// DACL. An entry that fails does not stop the pass; the first failure is the answer.
 pub fn secure_folder(path: &Path, sddl: &str) -> io::Result<()> {
+    secure_tree(path, sddl, false)
+}
+
+/// [`secure_folder`] for an instance's own state folder: an entry inside that denies us is left
+/// as it is with what it holds, because the engine closes its own folders there to its account
+/// alone, more tightly than we would.
+pub fn secure_instance_folder(path: &Path, sddl: &str) -> io::Result<()> {
+    secure_tree(path, sddl, true)
+}
+
+fn secure_tree(path: &Path, sddl: &str, leave_denied: bool) -> io::Result<()> {
     let descriptor = Descriptor::from_sddl(sddl)?;
     let at = secure_alone(path, &descriptor)?;
     let mut failed = None;
-    contents(path, &at, &descriptor, 0, &mut failed);
+    contents(path, &at, &descriptor, leave_denied, 0, &mut failed);
     failed.map_or(Ok(()), Err)
 }
 
@@ -142,6 +153,7 @@ fn contents(
     path: &Path,
     at: &str,
     descriptor: &Descriptor,
+    leave_denied: bool,
     depth: u32,
     failed: &mut Option<io::Error>,
 ) {
@@ -154,11 +166,13 @@ fn contents(
             Ok(entry) => {
                 let child = entry.path();
                 let name = entry.file_name().to_string_lossy().into_owned();
-                match held(&child, at, &name, descriptor) {
+                match held(&child, at, &name, descriptor, leave_denied) {
                     Ok(Some(_)) if depth == MAX_DEPTH => {
                         note(failed, &child, io::ErrorKind::Unsupported.into())
                     }
-                    Ok(Some(found)) => contents(&child, &found, descriptor, depth + 1, failed),
+                    Ok(Some(found)) => {
+                        contents(&child, &found, descriptor, leave_denied, depth + 1, failed)
+                    }
                     Ok(None) => {}
                     Err(e) => note(failed, &child, e),
                 }
@@ -170,10 +184,17 @@ fn contents(
 
 /// The DACL on the entry `child`, `name` in the folder found at `at`; its final path when it is
 /// a folder to go into.
-fn held(child: &Path, at: &str, name: &str, descriptor: &Descriptor) -> io::Result<Option<String>> {
+fn held(
+    child: &Path,
+    at: &str,
+    name: &str,
+    descriptor: &Descriptor,
+    leave_denied: bool,
+) -> io::Result<Option<String>> {
     let (file, info) = match open(child, SET_ACCESS) {
         // Gone since the listing: a running instance's file.
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(e) if leave_denied && e.kind() == io::ErrorKind::PermissionDenied => return Ok(None),
         opened => opened?,
     };
     let attributes = info.dwFileAttributes;

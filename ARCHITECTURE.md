@@ -10229,7 +10229,7 @@ found install, the service `strata_<id>`, a launch and a stop of their own, thre
    llama.cpp's. `state\`: SYSTEM and Administrators full, services read. **`state\<id>\` is the instance's own**: SYSTEM, Administrators, and modify for
    `NT SERVICE\strata_<id>` alone. Reason: the render `run@<id>.json` lives there and names the program the server starts, so in a folder
    every service may write (llama.cpp's `state\`) another instance's account could change it between the write and the read. The manager makes it when it creates the
-   service, before the first start. The DACL is given at creation. The paths go through functions that take the engine
+   service, before the first start. The DACL is given at creation. At a later start an entry inside `state\<id>\` that denies the manager (the engine closes its `home\Strata` to its own account alone) is left as it is with what it holds. The paths go through functions that take the engine
    (`paths::instance_state_of(engine, id)`, `instance_log_of(engine, id)`), Linux's values unchanged.
 3. **The service.** `strata_<id>`, `pai-manager.exe run-instance strata <id>`, account `NT SERVICE\strata_<id>`, demand start until boot is enabled, as
    llama.cpp's. `service_name`, `instance_of_service`, `service_spec` and `service_plan` take the engine. **The sync at the manager's start plans each engine

@@ -235,7 +235,7 @@ impl StrataSteps for Steps<'_> {
     }
 
     fn secure_folder(&mut self, path: &Path, sddl: &str) -> Result<(), ServiceError> {
-        super::folders::secure_folder(path, sddl)
+        super::folders::secure_instance_folder(path, sddl)
             .map_err(|e| ServiceError(format!("{}: {e}", path.display())))
     }
 }
