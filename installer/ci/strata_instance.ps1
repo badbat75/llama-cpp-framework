@@ -295,6 +295,18 @@ try {
   Expect 'the service stops with exit code 0' ($stopped -and $service.ExitCode -eq 0) "$($service.State) after $seconds s, exit code $($service.ExitCode), specific $($service.ServiceSpecificExitCode)"
   $text = Read-Shared $log
   Expect 'the stop was the closed pipe' ($text.Contains("the owner's pipe closed") -and $text.Contains('[strata] stopped')) $log
+  # ST1: the launch line first, with `at` and no stamp; every later line with its time, the
+  # server's last ones of the stop included.
+  $lines = @($text -split "`r?`n")
+  if ($lines.Count -gt 1 -and $lines[-1] -eq '') { $lines = @($lines[0..($lines.Count - 2)]) }
+  $first = try { $lines[0] | ConvertFrom-Json } catch { $null }
+  Expect 'the log begins with the launch line' ($lines[0].StartsWith('{') -and $first.event -eq 'launch' -and $first.at -gt 0) "$($lines[0])"
+  $stamp = '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z '
+  $bare = @($lines | Select-Object -Skip 1 | Where-Object { $_ -notmatch $stamp })
+  Expect 'every later line has its time' ($lines.Count -gt 1 -and $bare.Count -eq 0) "$($bare.Count) of $($lines.Count - 1) without: $($bare -join ' / ')"
+  Expect 'the lines of the stop are there, with their time' (@($lines -match "$stamp\[strata\] stopped").Count -gt 0) $log
+  # The stop waits for the copy of the output, 5 s at most.
+  Expect 'the stop ends in time' ($seconds -lt 30) "$seconds s"
   $left = Get-TreeProcesses
   Expect 'no process left' ($left.Count -eq 0) "$(($left | ForEach-Object { "$($_.Name) ($($_.ProcessId))" }) -join ', ')"
   Expect 'the port is free' (Test-PortRefused) "port $port"

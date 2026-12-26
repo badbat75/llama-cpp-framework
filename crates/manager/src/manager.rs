@@ -932,9 +932,14 @@ struct StrataReady {
 }
 
 /// The steps of a Strata launch both systems share, `report` told of each wait for the bind.
+/// The launch line goes to `out`, with `at_us` where `out` is a file; `failed` is told of an
+/// `applied` that could not be written.
 fn strata_ready(
     id: &str,
     report: &mut dyn FnMut(pai_core::bind::StartPending),
+    at_us: Option<u64>,
+    out: &mut dyn std::io::Write,
+    failed: &mut dyn FnMut(String),
 ) -> Result<StrataReady, String> {
     use crate::strings;
     use pai_core::{bind, strata_cfg};
@@ -1018,14 +1023,15 @@ fn strata_ready(
         })?;
     }
     // What this launch starts with, for the gateway's row of the instance; a failure is one line
-    // in the unit's journal, never a reason to refuse the launch.
+    // in the instance's log, never a reason to refuse the launch.
     let digest = strata_cfg::inputs_digest(&inputs);
-    let out = &mut std::io::stdout();
-    if let Err(e) = service::announce_strata_applied(id, &digest, &host, port, &model_line, out) {
-        eprintln!(
-            "{}",
-            strings::fill("manager-strata-applied-failed", &[&id, &e.to_string()])
-        );
+    if let Err(e) =
+        service::announce_strata_applied(id, &digest, &host, port, &model_line, at_us, out)
+    {
+        failed(strings::fill(
+            "manager-strata-applied-failed",
+            &[&id, &e.to_string()],
+        ));
     }
 
     Ok(StrataReady {
@@ -1058,7 +1064,9 @@ pub fn strata_instance_launch(
         port,
         run,
         ..
-    } = strata_ready(id, &mut |_| {})?;
+    } = strata_ready(id, &mut |_| {}, None, &mut std::io::stdout(), &mut |text| {
+        eprintln!("{text}")
+    })?;
 
     let mut cmd = std::process::Command::new(&exe);
     cmd.args(strata_cfg::serve_args(&run, &host, port, &server));
@@ -1091,13 +1099,16 @@ fn strata_run(id: &str) -> Result<i32, (i32, String)> {
 }
 
 /// The launch of [`strata_instance_launch`] in the form the Windows service starts, with the
-/// server profile's `ShutdownTimeout`, which its stop waits for.
+/// server profile's `ShutdownTimeout`, which its stop waits for. The rest is [`strata_ready`]'s.
 #[cfg(windows)]
 fn strata_windows_launch(
     id: &str,
     report: &mut dyn FnMut(pai_core::bind::StartPending),
+    at_us: Option<u64>,
+    out: &mut dyn std::io::Write,
+    failed: &mut dyn FnMut(String),
 ) -> Result<(pai_core::strata_cfg::WindowsLaunch, Option<i32>), String> {
-    let ready = strata_ready(id, report)?;
+    let ready = strata_ready(id, report, at_us, out, failed)?;
     // The server's `LOCALAPPDATA` and `APPDATA`.
     std::fs::create_dir_all(ready.state.join("home"))
         .map_err(|e| crate::strings::fill("manager-launch-failed", &[&ready.exe.display(), &e]))?;

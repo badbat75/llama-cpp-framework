@@ -678,6 +678,8 @@ live traffic window is available. In this order, unless the user says otherwise:
      the installed one still lacks LLVM's `libomp.dll` and the C++ runtime). Left: a full `xtask build llama.cpp` and `xtask package`
      with them; CL4, in CI, the engine started on a machine without Visual Studio's files, and whether anything opens the three
      libraries named there; CL5, on the GPUs with the user's yes, the speed with the old OpenMP runtime against the new;
+   - on Windows a panic of the gateway is written nowhere: its log file is its own and standard error is not redirected to it, as the
+     web service's and the observer's are (`service_log::redirect_stderr`); on Linux the journal has it (read, 2026-12-26);
    - Rust 1.101's clippy reports 69 errors in `pai-core` (seen on Linux, 2026-12-25; 1.100.1 none): to fix before the toolchain goes up;
    - the check on the machine folders (`ARCHITECTURE.md`, "Machine folders made before ours") is built and tested without an administrator,
      and so is the starter that gives what the installers run as SYSTEM an environment of ours (points 5 and 6 there; DG7 to DG9, 2026-12-26);
@@ -749,6 +751,8 @@ S13a, the reference, was built on 2026-12-26 from 11e81a05 (S10f1 included) in t
 **cuda compiles and is then refused by xtask, so today no cuda package comes out there**: `strata` keeps the RUNPATH of the build
 machine's CUDA folder, since upstream's `build_cuda_linux.sh` asks for `$ORIGIN` only for a shape. S13f mends it with its own command
 lines; until then its reference is the programs, the commands and the logs, with no package.
+The hip package has a smaller defect of the same kind, shipped today: `strata-split-{2,3,4}-amd` have the RUNPATH `$ORIGIN` followed by
+the build machine's TheRock folder, which upstream's check never looks at. The package's own libraries come first; S13g sets `$ORIGIN` alone.
 
 S11: done 2026-12-23, with the user's yes: the strata-framework repo is archived on GitHub, its open items carried to 13c, and this
 node's leftovers (`/etc/systemd/system/strata.service`, `/opt/strata-hip/`) removed.

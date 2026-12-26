@@ -514,3 +514,27 @@ fn install_backend(sb: &Sandbox, name: &str) {
     std::fs::create_dir_all(&bin).expect("backend bin");
     std::fs::write(bin.join("strata"), "#!/bin/sh\nexit 0\n").expect("backend engine");
 }
+
+/// ST1 guard: on Linux the launch line goes to standard output as before, with no `at` (the
+/// journal has each line's time).
+#[test]
+fn st1_the_launch_line_on_linux_is_on_standard_output_with_no_time() {
+    let sb = sandbox();
+    let out = Command::new(sb.bin.join("pai-manager"))
+        .args(["run-instance", "strata", "default"])
+        .env("PRIVATE_AI_DATA_ROOT", &sb.root)
+        .env("HOME", &sb.root)
+        .env(
+            "DBUS_SYSTEM_BUS_ADDRESS",
+            format!("unix:path={}", sb.root.join("no-bus").display()),
+        )
+        .stdin(Stdio::null())
+        .output()
+        .expect("pai-manager");
+    let said = String::from_utf8_lossy(&out.stdout);
+    let line = said.lines().next().expect("a launch line");
+    let line: serde_json::Value = serde_json::from_str(line).expect(&said);
+    let keys: Vec<&String> = line.as_object().expect("an object").keys().collect();
+    assert_eq!(line["event"], "launch", "{said}");
+    assert!(!keys.iter().any(|k| *k == "at"), "{said}");
+}

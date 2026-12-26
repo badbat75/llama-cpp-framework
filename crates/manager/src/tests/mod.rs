@@ -10202,6 +10202,14 @@ fn ow5_the_line_of_a_file_says_when() {
 }
 
 #[test]
+fn st1_a_strata_line_of_a_file_says_when() {
+    isolated(
+        "tests::st1_a_strata_line_of_a_file_says_when",
+        crate::tests::sh11a_launch_line::st1_a_strata_line_of_a_file_says_when_phase,
+    );
+}
+
+#[test]
 fn sh11a_the_line_is_printed_before_the_engine_runs() {
     crate::tests::sh11a_launch_line::sh11a_the_line_is_printed_before_the_engine_runs();
 }

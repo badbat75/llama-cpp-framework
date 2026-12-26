@@ -13686,9 +13686,15 @@ pub fn announce_strata_applied(
     host: &str,
     port: u16,
     model_line: &str,
+    at_us: Option<u64>,
     out: &mut dyn std::io::Write,
 ) -> std::io::Result<()> {
-    say_line(out, &launch_said(Engine::Strata, model_line, |_| "text"));
+    let mut line = launch_said(Engine::Strata, model_line, |_| "text");
+    // Where the line goes to a file (Windows), whose lines carry no time of their own.
+    if let Some(at_us) = at_us {
+        line["at"] = at_us.into();
+    }
+    say_line(out, &line);
     write_strata_applied(id, digest, host, port, model_line)
 }
 

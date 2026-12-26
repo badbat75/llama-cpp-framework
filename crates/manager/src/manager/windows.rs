@@ -1531,6 +1531,51 @@ pub fn strata_stop(
     child.kill()
 }
 
+/// The longest piece of a line [`copy_stamped`] holds before writing it.
+const STAMPED_PIECE: usize = 32 * 1024;
+
+/// Copies an engine's output to its log, each line after the stamp of the moment
+/// its end was read (`ARCHITECTURE.md`, "The observer on Windows", (5b)); a
+/// longer line than [`STAMPED_PIECE`] is written in pieces, each a line. A line
+/// that cannot be written is dropped and the reading goes on, to the end: a
+/// closed pipe would make the engine's prints fail.
+pub fn copy_stamped(
+    from: &mut dyn std::io::Read,
+    to: &mut dyn std::io::Write,
+    now: &mut dyn FnMut() -> u64,
+) {
+    let mut write = |line: &mut Vec<u8>| {
+        let stamp = pai_core::file_log::stamp_text(now()).unwrap_or_default();
+        let mut stamped = format!("{stamp} ").into_bytes();
+        stamped.append(line);
+        stamped.push(b'\n');
+        let _ = to.write_all(&stamped);
+    };
+    let mut buffer = [0; 4096];
+    let mut line = Vec::new();
+    loop {
+        let read = match from.read(&mut buffer) {
+            Ok(0) => break,
+            Ok(read) => read,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(_) => break,
+        };
+        for &byte in &buffer[..read] {
+            if byte == b'\n' {
+                write(&mut line);
+                continue;
+            }
+            if line.len() == STAMPED_PIECE {
+                write(&mut line);
+            }
+            line.push(byte);
+        }
+    }
+    if !line.is_empty() {
+        write(&mut line);
+    }
+}
+
 #[cfg(test)]
 #[path = "windows_tests.rs"]
 mod tests;

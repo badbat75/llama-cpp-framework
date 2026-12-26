@@ -5528,3 +5528,145 @@ fn dg3_a_root_is_made_with_its_owner_and_dacl_or_not_at_all() {
         Err(_) => assert!(!system.exists(), "made before its owner was set"),
     }
 }
+
+// ── ST1 (ARCHITECTURE.md, "The observer on Windows", (5b)): the copy of the engine's output ──
+
+/// Each chunk is one read; `seen` is told its number (from 1) before it is handed out, 0 the end.
+struct St1Chunks<F: FnMut(u64)> {
+    chunks: std::collections::VecDeque<Vec<u8>>,
+    handed: u64,
+    seen: F,
+}
+
+impl<F: FnMut(u64)> std::io::Read for St1Chunks<F> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let Some(mut chunk) = self.chunks.pop_front() else {
+            return Ok(0);
+        };
+        self.handed += 1;
+        (self.seen)(self.handed);
+        let n = chunk.len().min(buf.len());
+        buf[..n].copy_from_slice(&chunk[..n]);
+        if n < chunk.len() {
+            self.chunks.push_front(chunk.split_off(n));
+            self.handed -= 1;
+        }
+        Ok(n)
+    }
+}
+
+fn st1_chunks<F: FnMut(u64)>(chunks: &[&[u8]], seen: F) -> St1Chunks<F> {
+    St1Chunks {
+        chunks: chunks.iter().map(|c| c.to_vec()).collect(),
+        handed: 0,
+        seen,
+    }
+}
+
+/// 2026-12-26T11:01:47.000000Z in microseconds after 1970.
+const ST1_AT: u64 = 1_798_282_907_000_000;
+
+/// What the copy writes of `chunks` when the clock never moves.
+fn st1_copy(chunks: &[&[u8]]) -> Vec<u8> {
+    let mut out = Vec::new();
+    copy_stamped(&mut st1_chunks(chunks, |_| {}), &mut out, &mut || ST1_AT);
+    out
+}
+
+fn st1_line(text: &[u8]) -> Vec<u8> {
+    let mut line = b"2026-12-26T11:01:47.000000Z ".to_vec();
+    line.extend_from_slice(text);
+    line.push(b'\n');
+    line
+}
+
+/// The stamp is the time the line's end was read, not its beginning.
+#[test]
+fn st1_two_lines_arriving_in_parts_are_each_stamped_at_their_end() {
+    let part = std::cell::Cell::new(0u64);
+    let mut from = st1_chunks(&[b"fir", b"st\nsec", b"ond\n"], |n| part.set(n));
+    let mut out = Vec::new();
+    copy_stamped(&mut from, &mut out, &mut || ST1_AT + part.get());
+    assert_eq!(
+        String::from_utf8_lossy(&out),
+        "2026-12-26T11:01:47.000002Z first\n2026-12-26T11:01:47.000003Z second\n"
+    );
+}
+
+#[test]
+fn st1_an_empty_line_is_the_stamp_and_the_space() {
+    assert_eq!(st1_copy(&[b"\n"]), st1_line(b""));
+}
+
+/// Pieces of 32 KiB, each a line with its stamp; a line of exactly 32 KiB is one.
+#[test]
+fn st1_a_line_over_32_kib_is_written_in_stamped_pieces() {
+    const PIECE: usize = 32 * 1024;
+    let mut long = vec![b'a'; 2 * PIECE + 100];
+    long.push(b'\n');
+    long.extend(vec![b'b'; PIECE]);
+    long.push(b'\n');
+    let mut wanted = st1_line(&vec![b'a'; PIECE]);
+    wanted.extend(st1_line(&vec![b'a'; PIECE]));
+    wanted.extend(st1_line(&[b'a'; 100]));
+    wanted.extend(st1_line(&vec![b'b'; PIECE]));
+    let got = st1_copy(&[&long]);
+    let lengths = |text: &[u8]| {
+        text.split_inclusive(|b| *b == b'\n')
+            .map(<[u8]>::len)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(lengths(&got), lengths(&wanted));
+    assert!(got == wanted, "same lengths, other bytes");
+}
+
+#[test]
+fn st1_a_last_line_with_no_newline_is_written() {
+    let mut wanted = st1_line(b"one");
+    wanted.extend(st1_line(b"tail"));
+    assert_eq!(st1_copy(&[b"one\nta", b"il"]), wanted);
+}
+
+/// A log that cannot be written (a full disk) never stops the reading: the server's prints
+/// would fail against a closed pipe.
+#[test]
+fn st1_every_write_failing_the_output_is_still_read_to_its_end() {
+    struct Full;
+    impl std::io::Write for Full {
+        fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+            Err(std::io::ErrorKind::StorageFull.into())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Err(std::io::ErrorKind::StorageFull.into())
+        }
+    }
+    let mut from = st1_chunks(&[b"one\n", b"two\n", b"three"], |_| {});
+    copy_stamped(&mut from, &mut Full, &mut || ST1_AT);
+    assert!(from.chunks.is_empty(), "unread: {:?}", from.chunks);
+}
+
+/// Once writes work again the lines are written again; the ones of the meantime are gone.
+#[test]
+fn st1_the_lines_are_written_again_once_writes_work() {
+    struct Sometimes<'a>(&'a std::cell::Cell<bool>, Vec<u8>);
+    impl std::io::Write for Sometimes<'_> {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            if !self.0.get() {
+                return Err(std::io::ErrorKind::StorageFull.into());
+            }
+            self.1.extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let works = std::cell::Cell::new(false);
+    let mut from = st1_chunks(&[b"lost\n", b"kept\n"], |n| works.set(n >= 2));
+    let mut to = Sometimes(&works, Vec::new());
+    copy_stamped(&mut from, &mut to, &mut || ST1_AT);
+    assert_eq!(
+        String::from_utf8_lossy(&to.1),
+        String::from_utf8_lossy(&st1_line(b"kept"))
+    );
+}

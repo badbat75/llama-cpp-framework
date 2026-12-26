@@ -9,12 +9,12 @@ use super::pipe_server::{self, WinManager};
 use super::remove_by_handle::NtfsHandles;
 use super::scm::{ScmComponents, ScmService};
 use super::{
-    controls_accepted, end_job, ends_instance, ends_manager, engine_ready, exit_report,
-    instance_save_target, job_not_empty_report, manager_controls_accepted, ready_controls_accepted,
-    ready_deadline_report, record_sync, secure_strata_folders, service_name, stop_checkpoint,
-    strata_command, strata_stop, strata_stop_deadline, wait_for_ready, walks_contents, InstanceJob,
-    ReadyWait, RecordSync, SyncFailure, TokenAuthority, ERROR_SERVICE_SPECIFIC_ERROR, STOP_TICK,
-    STOP_WAIT_HINT,
+    controls_accepted, copy_stamped, end_job, ends_instance, ends_manager, engine_ready,
+    exit_report, instance_save_target, job_not_empty_report, manager_controls_accepted,
+    ready_controls_accepted, ready_deadline_report, record_sync, secure_strata_folders,
+    service_name, stop_checkpoint, strata_command, strata_stop, strata_stop_deadline,
+    wait_for_ready, walks_contents, InstanceJob, ReadyWait, RecordSync, SyncFailure,
+    TokenAuthority, ERROR_SERVICE_SPECIFIC_ERROR, STOP_TICK, STOP_WAIT_HINT,
 };
 use crate::manager::action_log::{manager_log_path, FileActionLog};
 use crate::manager::remove_files::HandleRemover;
@@ -146,7 +146,10 @@ pub fn run_strata(id: &str) -> Result<i32, String> {
 /// Run Strata's server in the foreground, its exit code. The pipe that owns it is held until the
 /// server ends, as a wait would close it.
 fn strata_foreground(id: &str) -> Result<i32, String> {
-    let (launch, _) = strata_windows_launch(id, &mut |_| {})?;
+    let (launch, _) =
+        strata_windows_launch(id, &mut |_| {}, None, &mut std::io::stdout(), &mut |text| {
+            eprintln!("{text}")
+        })?;
     let failed = |e: std::io::Error| {
         crate::strings::fill("manager-launch-failed", &[&launch.program.display(), &e])
     };
@@ -676,25 +679,48 @@ fn strata_main(_arguments: Vec<OsString>) {
         return failed(&status);
     };
     // Built here, not ahead of the dispatcher: the bind's wait would pass the SCM's start limit.
-    let spawned = strata_windows_launch(&id, &mut |report| set_start_pending(&status, report))
-        .and_then(|(launch, shutdown_timeout)| {
-            let endpoint = launch_endpoint(&launch.args);
-            let (out, err) = (log.try_clone(), log.try_clone());
-            strata_command(&launch)
-                .and_then(|mut cmd| {
-                    // The flags replace those of `strata_command`.
-                    cmd.creation_flags(CREATE_SUSPENDED | CREATE_NO_WINDOW);
-                    cmd.stdout(out?).stderr(err?).spawn()
-                })
-                .map(|child| (child, shutdown_timeout, endpoint))
-                .map_err(|e| {
-                    crate::strings::fill("manager-launch-failed", &[&launch.program.display(), &e])
-                })
-        });
-    let (mut child, shutdown_timeout, endpoint) = match spawned {
+    // The launch line is the file's first and has no stamp; every other line has one.
+    let mut not_applied = None;
+    let spawned = strata_windows_launch(
+        &id,
+        &mut |report| set_start_pending(&status, report),
+        Some(now_us()),
+        &mut log,
+        &mut |text| not_applied = Some(text),
+    );
+    if let Some(text) = not_applied {
+        say_stamped(&mut log, &text);
+    }
+    let spawned = spawned.and_then(|(launch, shutdown_timeout)| {
+        let endpoint = launch_endpoint(&launch.args);
+        // One pipe for both streams keeps their order.
+        std::io::pipe()
+            .and_then(|(output, input)| {
+                let mut cmd = strata_command(&launch)?;
+                // The flags replace those of `strata_command`.
+                cmd.creation_flags(CREATE_SUSPENDED | CREATE_NO_WINDOW);
+                cmd.stdout(input.try_clone()?).stderr(input);
+                let copy_to = log.try_clone()?;
+                // The command goes with this closure: it holds the pipe's
+                // writer, and the end would never come.
+                Ok((cmd.spawn()?, output, copy_to))
+            })
+            .map(|(child, output, copy_to)| {
+                (
+                    child,
+                    copy_output(output, copy_to),
+                    shutdown_timeout,
+                    endpoint,
+                )
+            })
+            .map_err(|e| {
+                crate::strings::fill("manager-launch-failed", &[&launch.program.display(), &e])
+            })
+    });
+    let (mut child, copied, shutdown_timeout, endpoint) = match spawned {
         Ok(spawned) => spawned,
         Err(text) => {
-            write_line(&mut log, &text);
+            say_stamped(&mut log, &text);
             return failed(&status);
         }
     };
@@ -702,7 +728,8 @@ fn strata_main(_arguments: Vec<OsString>) {
         Ok(job) => job,
         Err(e) => {
             end_unready(&mut child);
-            write_line(&mut log, &job_failed(&id, &e));
+            let _ = copied.recv_timeout(OUTPUT_WAIT);
+            say_stamped(&mut log, &job_failed(&id, &e));
             return failed(&status);
         }
     };
@@ -772,15 +799,45 @@ fn strata_main(_arguments: Vec<OsString>) {
             controls_accepted,
         );
     });
+    // What the server wrote last, before the launcher's own last lines.
+    let _ = copied.recv_timeout(OUTPUT_WAIT);
     let mut exit = final_exit_code(requested, ready, code);
     if !emptied {
-        write_line(
+        say_stamped(
             &mut log,
             &crate::strings::fill("manager-job-not-empty", &[&id]),
         );
         exit = ServiceExitCode::ServiceSpecific(job_not_empty_report().1);
     }
     set(&status, ServiceState::Stopped, exit, 0, controls_accepted);
+}
+
+/// How long the stop waits for the copy of the engine's output: a handle left
+/// somewhere must not hold the stop.
+const OUTPUT_WAIT: Duration = Duration::from_secs(5);
+
+/// The time now, in microseconds after 1970.
+fn now_us() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_micros() as u64
+}
+
+/// Copies the engine's `output` into `log` on a thread of its own, to the
+/// pipe's end, which the answer is told of.
+fn copy_output(mut output: std::io::PipeReader, mut log: std::fs::File) -> mpsc::Receiver<()> {
+    let (done, copied) = mpsc::channel();
+    std::thread::spawn(move || {
+        copy_stamped(&mut output, &mut log, &mut now_us);
+        let _ = done.send(());
+    });
+    copied
+}
+
+/// A line of the launcher's own in a Strata log, with its time.
+fn say_stamped(log: &mut std::fs::File, text: &str) {
+    copy_stamped(&mut text.as_bytes(), log, &mut now_us);
 }
 
 /// The launcher's wait of BL3d: the launch's `Bind`, when it names an

@@ -120,3 +120,39 @@ fn civil_from_days(days: i64) -> (i64, u32, u32) {
     };
     (year + i64::from(month <= 2), month as u32, day as u32)
 }
+
+/// The time a line of an engine's log carries, `2026-12-26T11:01:47.123456Z`,
+/// of `at_us` microseconds after 1970: UTC, always 27 characters. `None` past
+/// the year 9999, which the form cannot hold.
+pub fn stamp_text(at_us: u64) -> Option<String> {
+    let seconds = utc_text(at_us / 1_000_000).filter(|text| text.len() == 20)?;
+    Some(format!(
+        "{}.{:06}Z",
+        seconds.trim_end_matches('Z'),
+        at_us % 1_000_000
+    ))
+}
+
+/// The microseconds after 1970 of a stamp; `None` for anything else.
+pub fn stamp_us(stamp: &str) -> Option<u64> {
+    let part = |from: usize, to: usize| stamp.get(from..to)?.parse::<i64>().ok();
+    let days = days_from_civil(part(0, 4)?, part(5, 7)?, part(8, 10)?);
+    let seconds = days * 86_400 + part(11, 13)? * 3600 + part(14, 16)? * 60 + part(17, 19)?;
+    let at_us = u64::try_from(seconds * 1_000_000 + part(20, 26)?).ok()?;
+    // Only the exact form of a real date and time reads back as itself.
+    (stamp_text(at_us)? == stamp).then_some(at_us)
+}
+
+/// The count of days from 1970-01-01 of a civil date, the inverse of
+/// [`civil_from_days`] (Howard Hinnant's algorithm).
+fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
+    let year = year - i64::from(month <= 2);
+    let (era, year_of_era) = (year.div_euclid(400), year.rem_euclid(400));
+    let day_of_year = (153 * ((month + 9) % 12) + 2) / 5 + day - 1;
+    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
+    era * 146_097 + day_of_era - 719_468
+}
+
+#[cfg(test)]
+#[path = "file_log_tests.rs"]
+mod tests;

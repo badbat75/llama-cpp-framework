@@ -99,7 +99,8 @@ pub(crate) fn sh11a_a_strata_launch_says_its_line_phase() {
     let _root = fresh_root();
     let mut out = Vec::new();
     let model = format!("model 17bb7add df4f53c2 {NAME}\n");
-    announce_strata_applied(ID, "feed", "127.0.0.1", 8581, &model, &mut out).expect("the record");
+    announce_strata_applied(ID, "feed", "127.0.0.1", 8581, &model, None, &mut out)
+        .expect("the record");
     assert_eq!(
         line(&out),
         launch_line(
@@ -133,7 +134,7 @@ pub(crate) fn sh11a_an_unwritable_applied_still_gives_the_line_phase() {
     assert_eq!(line(&out), launch_line(two_models()));
     let mut out = Vec::new();
     let model = "model 17bb7add df4f53c2 swift\n";
-    let told = announce_strata_applied(ID, "feed", "127.0.0.1", 8581, model, &mut out);
+    let told = announce_strata_applied(ID, "feed", "127.0.0.1", 8581, model, None, &mut out);
     assert!(told.is_err(), "the failure is told");
     assert_eq!(
         line(&out),
@@ -153,6 +154,21 @@ pub(crate) fn ow5_the_line_of_a_file_says_when_phase() {
     say_launch_at(ID, 1_800_000_000_000_001, &mut out);
     let mut expected = launch_line(two_models());
     expected["at"] = json!(1_800_000_000_000_001_u64);
+    assert_eq!(line(&out), expected);
+}
+
+/// ST1: a Strata launch on Windows says when, in its log file's first line, with no stamp.
+pub(crate) fn st1_a_strata_line_of_a_file_says_when_phase() {
+    let _root = fresh_root();
+    let mut out = Vec::new();
+    let model = format!("model 17bb7add df4f53c2 {NAME}\n");
+    let at = 1_800_000_000_000_001;
+    announce_strata_applied(ID, "feed", "127.0.0.1", 8581, &model, Some(at), &mut out)
+        .expect("the record");
+    assert_eq!(out.first(), Some(&b'{'), "no stamp before the launch line");
+    let mut expected = launch_line(json!([{"config": "17bb7add", "settings": "df4f53c2",
+        "name": NAME, "use": "text"}]));
+    expected["at"] = json!(at);
     assert_eq!(line(&out), expected);
 }
 
@@ -176,7 +192,7 @@ pub(crate) fn sh11a_a_failed_print_still_writes_applied_phase() {
     let _ = announce_applied(ID, &mut Broken);
     assert!(applied(Engine::LlamaCpp).contains(NAME));
     let model = format!("model 17bb7add df4f53c2 {NAME}\n");
-    let _ = announce_strata_applied(ID, "feed", "127.0.0.1", 8581, &model, &mut Broken);
+    let _ = announce_strata_applied(ID, "feed", "127.0.0.1", 8581, &model, None, &mut Broken);
     assert!(applied(Engine::Strata).contains(&model));
 }
 
