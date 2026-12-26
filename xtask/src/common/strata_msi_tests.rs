@@ -490,6 +490,42 @@ fn s10f8_a_cuda_tree_has_its_libraries_beside_the_engine() {
     assert!(f.tree().join("cuda/terminal/current/strata.py").is_file());
 }
 
+/// The Terminal's CPython carries its debug symbols: dead weight in a package.
+#[test]
+fn s10f9_no_debug_symbols_are_staged_from_any_folder() {
+    let f = Fixture::new("pdb");
+    for symbols in [
+        "unpacked/python/python.pdb",
+        "unpacked/python/DLLs/_msi.PDB",
+        "TheRock/10.2.0/windows/bin/rocblas/library/shared.pdb",
+    ] {
+        f.lay(symbols, "");
+    }
+    for symbols in ["stage/strata.pdb", "shapes/q4_lite/engine/@/strata.pdb"] {
+        f.lay_built(symbols, "");
+    }
+    let cuda = f.layout(Backend::Cuda).engine_out();
+    f.lay(cuda.join("stage/strata.pdb"), "");
+    for backend in [Backend::Hip, Backend::Cuda] {
+        f.stage(backend).unwrap();
+        let staged = files_under(&f.tree()).unwrap();
+        let symbols: Vec<_> = staged
+            .iter()
+            .filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("pdb")))
+            .collect();
+        assert!(symbols.is_empty(), "{backend:?} staged {symbols:?}");
+        // The files beside them are staged as before.
+        let root = f.tree().join(backend_name(backend));
+        for kept in [
+            "engine/strata.exe",
+            "engine/BUILD.json",
+            "terminal/current/python/python312.dll",
+        ] {
+            assert!(root.join(kept).is_file(), "{backend:?} has no {kept}");
+        }
+    }
+}
+
 // ── The required part and the installer's defines ───────────────────────
 
 /// The Terminal's libraries bring their texts themselves, and licenses.rs does not know them all.

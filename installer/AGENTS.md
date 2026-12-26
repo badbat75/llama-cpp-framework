@@ -25,6 +25,7 @@ The three MSI sources (WiX Toolset; the third, `strata.wxs`, is not released yet
 - **Features**: a required part, then `HipFeature` and `CudaFeature`, a checkbox each, both on by default.
 - **Requires** neither llama.cpp nor the framework, but refuses to install beside a framework older than the version it was packaged with (`FrameworkMin`).
 - **Uninstall** offers to delete `%ProgramData%\private-ai\strata\`, the box cleared.
+- **`xtask install`** takes the full MSI after the other two (`install strata` alone; a one-backend file only by `--backend` or by name). A downgrade removes first with `KEEPINSTANCES=1` and installs the default features. Never yet run on an installed machine.
 
 ## The two MSIs
 

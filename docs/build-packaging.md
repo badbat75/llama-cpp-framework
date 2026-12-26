@@ -767,10 +767,16 @@ cargo run -p xtask -- install strata --backend hip --dry-run
 
 ### Strata's MSI (Windows)
 
-**`xtask package strata` makes one MSI of the last hip and cuda builds, `strata-v<tag>+pai<N>-x64.msi`.** None has been
-made from real builds yet, none has been installed, and the CUDA engine has never run on Windows. `xtask install` does not
-take it yet ([PLAN.md](../PLAN.md) step 38). What it installs and how: [installer\AGENTS.md](../installer/AGENTS.md#stratas-msi).
+**`xtask package strata` makes one MSI of the last hip and cuda builds, `strata-v<tag>+pai<N>-x64.msi`.** Made from both
+real builds on 2026-12-26 (4.13 GB of payload, 1470 MB, five minutes); none has been installed, and the CUDA engine has only answered `--version` on Windows. What it installs and how:
+[installer\AGENTS.md](../installer/AGENTS.md#stratas-msi).
 
+- **Install**: `xtask install strata` needs no `--backend` and takes the last-written full MSI of `dist/`, as a bare `xtask install`
+  does after the other two. `install strata --backend hip|cuda` takes the last-written one-backend MSI and no other, and stops
+  when there is none. A downgrade removes first, with `KEEPINSTANCES=1`, and installs the MSI's default backends, which it prints.
+  A one-backend MSI is installed with its own feature selected (`ADDLOCAL`), which removes the other backend where it is installed, and the
+  run says so. A bare `xtask install` names a one-backend file it does not take, unless the full MSI it takes is as new.
+  Run only as `--dry-run`, never on an installed machine.
 - **One backend alone**: `--backend hip|cuda` writes `strata-hip-v...` or `strata-cuda-v...`, for tests. It is the same
   product, so installing it over the full one removes the other backend.
 - **Version**: Windows Installer compares three numbers, so the tag's fourth goes into the third: `v0.2.44` is `0.2.4400`,
@@ -789,7 +795,8 @@ file, or with a notice that holds no licence text and does not name the MIT lice
 
 **`xtask install` covers first install, upgrade, same-version reinstall and downgrade with one
 command.** On Windows it takes the last-written MSI of llama.cpp in `dist/`, then the last-written
-of the framework (only those there), or the files given, at most one of each, llama.cpp's first. On
+of the framework, then the last-written of Strata with both backends (only those there), or the files
+given, at most one of each, in that order. On
 Linux and macOS it takes the last-written file of each package, or only the files given. On Linux, with
 no file given, the GPU runtimes are those the picked `llama.cpp` depends on or recommends: a missing one
 stops the install, and so does an engine that still names `llama.cpp-<sdk>` (`+pai5` and before), which
@@ -799,7 +806,7 @@ out the runtime of a GPU the machine does not have. `--dry-run` prints the comma
 | | Windows | Linux | macOS |
 | --- | --- | --- | --- |
 | Command | `msiexec /i <msi> /qb /norestart /l*v <log>`, per MSI, llama.cpp's first | Package manager, see below | `sudo installer -pkg <pkg> -target /`, per package, the engine's first |
-| Downgrade | Removes the installed version first: `msiexec /x {ProductCode} /qb`, llama.cpp's with `KEEPINSTANCES=1` | Package manager's own | Laid down over it |
+| Downgrade | Removes the installed version first: `msiexec /x {ProductCode} /qb`, llama.cpp's and Strata's with `KEEPINSTANCES=1` | Package manager's own | Laid down over it |
 | Running programs | The framework's `StopProcesses` action stops `pai` and the `pai-config` an older install left; llama.cpp's MSI stops and restarts its running instances, and leaves a hand-started llama-server to the files-in-use dialog | A llama-server outside the services is refused (`--force` overrides) | A program from `/opt/llama.cpp/bin` or `/opt/private-ai/bin` is refused (`--force` overrides) |
 | Success check | `DisplayVersion` matches the package | `/usr/bin/pai --version`, when `cli` is among the files | `/opt/private-ai/bin/pai --version`, when `cli` is among the files |
 

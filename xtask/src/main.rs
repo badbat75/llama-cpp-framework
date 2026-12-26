@@ -202,8 +202,9 @@ enum Phase {
         /// Set by `Cli` from a bare product name in `files`.
         #[arg(skip)]
         product: Option<Module>,
-        /// The GPU backend strata is installed for (required with strata,
-        /// refused with anything else).
+        /// The GPU backend strata is installed for (required with strata on
+        /// Linux; on Windows it picks the one-backend MSI; refused with
+        /// anything else).
         #[arg(long, value_enum)]
         backend: Option<Backend>,
         /// Install these files instead of the newest in ./dist/, or the
@@ -255,10 +256,6 @@ pub enum Backend {
 /// The refusal of strata where a phase does not take it.
 #[cfg(any(not(windows), test))]
 const STRATA_NOT_BUILT: &str = "strata is not built on macOS; llama.cpp and pai build on every OS";
-/// On Windows only its install is missing (PLAN.md step 38, S10f9).
-#[cfg(windows)]
-const STRATA_NOT_INSTALLED: &str =
-    "on Windows strata is built and packaged, but xtask does not install it yet (PLAN.md step 38)";
 
 /// The phase a product and backend are checked for: `build`, `package` or
 /// `install`.
@@ -271,14 +268,14 @@ pub enum Verb {
 
 /// Refuses the product and backend combinations the command line cannot
 /// take: strata needs a backend, and a backend is strata's only. On Windows
-/// the package needs none: its one MSI holds both.
+/// the package and the install need none: the one MSI holds both.
 fn check_product(
     verb: Verb,
     product: Option<Module>,
     backend: Option<Backend>,
 ) -> anyhow::Result<()> {
     match (product, backend) {
-        (Some(Module::Strata), None) if cfg!(windows) && verb == Verb::Package => Ok(()),
+        (Some(Module::Strata), None) if cfg!(windows) && verb != Verb::Build => Ok(()),
         (Some(Module::Strata), None) => anyhow::bail!(
             "strata needs --backend hip or --backend cuda (the GPU backend it is built for)"
         ),
@@ -298,8 +295,9 @@ fn products_of(module: Option<Module>) -> anyhow::Result<Option<Product>> {
         Some(Module::Pai) => Some(Product::Framework),
         #[cfg(not(windows))]
         Some(Module::Strata) => anyhow::bail!(STRATA_NOT_BUILT),
+        // Every Windows phase has an arm of its own for it.
         #[cfg(windows)]
-        Some(Module::Strata) => anyhow::bail!(STRATA_NOT_INSTALLED),
+        Some(Module::Strata) => anyhow::bail!("strata is no packaging product"),
     })
 }
 
@@ -477,13 +475,16 @@ fn run(cli: Cli) -> anyhow::Result<()> {
             force: _,
             dry_run,
             product,
+            backend,
             files,
-            ..
         } => {
             if deb || rpm {
                 anyhow::bail!(
                     "--deb and --rpm are Linux packages; on Windows the package is the MSI"
                 );
+            }
+            if product == Some(Module::Strata) {
+                return windows::install::run_strata(dry_run, backend);
             }
             let product = products_of(product)?;
             windows::install::run(dry_run, product, files)
@@ -687,6 +688,15 @@ mod cli_tests {
                 assert!(r.is_ok(), "{verb:?} strata {backend:?} is refused: {r:?}");
             }
         }
+    }
+
+    /// S10f9: on Windows the one MSI holds both backends, so its install needs
+    /// no `--backend`.
+    #[cfg(windows)]
+    #[test]
+    fn s10f9_windows_installs_strata_without_a_backend() {
+        let r = super::check_product(super::Verb::Install, Some(Module::Strata), None);
+        assert!(r.is_ok(), "install strata is refused: {r:?}");
     }
 
     /// S2: `xtask build strata --backend hip|cuda` passes the run-time check
@@ -897,6 +907,7 @@ mod cli_tests {
 
     /// S1: `xtask install strata` is refused without `--backend`, naming
     /// both backends.
+    #[cfg(not(windows))]
     #[test]
     fn s1_install_strata_without_a_backend_names_hip_and_cuda() {
         let text = refusal_of(&["install", "strata"]);

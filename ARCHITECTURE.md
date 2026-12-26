@@ -10242,7 +10242,7 @@ S10 is done with S10a to S10e green in one Windows CI run. **Not shown by any of
 Smart App Control (which can refuse Strata's unsigned programs: `docs/TROUBLESHOOTING.md`), a real `ShutdownTimeout` drain. The docs say "never run on a real machine" for Strata too, and
 describe the hand-laid tree as a test layout, not an install guide, until S10f is built.
 
-#### S10f: our MSI (designed 2026-12-25; built up to S10f8 and S10f10, never packaged from real builds nor installed)
+#### S10f: our MSI (designed 2026-12-25; built up to S10f10, packaged from real builds 2026-12-26, never installed)
 
 Decided by the user (2026-12-25), not reopened here: our own build from source, not upstream's archives; Strata's newest release tag, by
 Linux's rule; everything Linux's build makes, with both backends; the libraries inside the package, and at run time those, never a dist's.
@@ -10371,7 +10371,7 @@ with a text of its own; Strata's licence and NemoChonk's notice, as on Linux. An
 | **S10f6 licences** | `common/licenses.rs`, `installer/licenses/` | the C++ runtime has a text; `debug_nonredist` is refused; an unknown library stops | none alone | none |
 | **S10f7 the installer source** | `common/msi.rs`, `installer/strata.wxs`, `installer/msi-strata-*.ps1`, `msi_tests/` | names, versions of three and four numbers, features, conditions; the scripts run against fake services as llama.cpp's are, with no `llama.cpp_*` name touched | none alone | none |
 | **S10f8 package** | `windows/pe.rs`, `windows/wix.rs`, `windows/package.rs`, `windows/package_strata.rs`, `common/strata_package.rs`, `main.rs` | the staging plan; the HIP runtime beside every program; two tags or a missing backend refused; llama.cpp's package plan unchanged | the MSI in `.\dist\`, under 2 GiB | 4, 6, 7 |
-| **S10f9 install** | `windows/install.rs`, `common/msi.rs`, `main.rs` | order (llama.cpp, framework, Strata), upgrade, repackage, downgrade; a one-backend file only when named | `xtask install strata` | 7, 8 |
+| **S10f9 install** | `windows/install.rs`, `common/msi.rs`, `main.rs` | order (llama.cpp, framework, Strata), upgrade, repackage, downgrade; a one-backend file only when named, and naming a backend selects it (`ADDLOCAL`). Built; not yet run on an installed machine | `xtask install strata` | 7, 8 |
 | **S10f10 the manager waits for the MSI** | `crates/core/src/paths.rs`, `manager/engine_sync.rs` | a fresh Strata record holds every switch, llama.cpp's too; an old one does not; llama.cpp's record as today | no engine started by a switch under a replacement | the firewall slice committed |
 | **S10f11 CI** | `installers-windows.yml`, `installer/ci/strata_instance.ps1`, `ci_windows.rs` | the workflow text | below | 8, 9, 10 |
 | **S10f12 the real machine, then the docs** | none; then `installer/AGENTS.md`, `docs/`, `crates/README.md` | none | below | all |

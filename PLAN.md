@@ -727,8 +727,7 @@ given `CUDAFLAGS=-Xcompiler=/Zc:preprocessor`. Of these only `--version`, `--geo
 
 Designed 2026-12-25 (`ARCHITECTURE.md` (12), "S10f: our MSI"): one MSI, a checkbox per backend, every compilation Linux makes. The
 slices S10f1 to S10f12 and what each needs are in its table: 1, 2, 3, 6 and 7 at the same time, then 4, 5, 8, 9, then CI (11) and
-the real machine (12). S10f1 to S10f8 and S10f10 are built (2026-12-25), the package never yet from real builds nor installed; left: S10f9, S10f11, S10f12; a real Strata build on Linux must still show that S10f1 changed nothing there. CUDA is built and installed but cannot be run here (no NVIDIA card).
-After DG8 (step 54), in `strata_msi.rs`: leave the Terminal's 40 CPython `.pdb` files (82.6 MB unpacked, for each backend) out of the MSI.
+the real machine (12). S10f1 to S10f10 are built (2026-12-26). The full MSI was made from both real builds (1470 MB, under GitHub's 2 GiB a file) and read back: every file, library and licence in place, both engines answer `--version` from it alone; not yet installed. Left: S10f11, S10f12; a real Strata build on Linux must still show that S10f1 changed nothing there. CUDA is built and installed but cannot be run here (no NVIDIA card).
 Before the MSI is given to anybody: raise the framework's version. The MSI's `FrameworkMin` is the tree's version, 2.99.9, and the tag
 of that name lacks S10f3 (4c9d5424), so an installed 2.99.9 would be accepted and NemoChonk would not find `hipblas.dll`.
 

@@ -131,11 +131,14 @@ fn copy(from: &Path, to: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Copies the files of `from` that `wanted` takes, by their path in it, to `to`.
+/// Copies the files of `from` that `wanted` takes, by their path in it, to `to`; never debug symbols.
 fn copy_tree(from: &Path, to: &Path, wanted: impl Fn(&Path) -> bool) -> Result<()> {
     for file in files_under(from)? {
         let rel = file.strip_prefix(from)?;
-        if wanted(rel) {
+        let symbols = rel
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("pdb"));
+        if !symbols && wanted(rel) {
             copy(&file, &to.join(rel))?;
         }
     }

@@ -1812,6 +1812,8 @@ mod observer;
 mod starter;
 #[path = "msi_tests/strata.rs"]
 mod strata;
+#[path = "msi_tests/strata_install.rs"]
+mod strata_install;
 #[path = "msi_tests/two_installers.rs"]
 mod two_installers;
 

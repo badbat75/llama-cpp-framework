@@ -328,32 +328,48 @@ pub fn msi_product(name: &str) -> Option<(Product, String)> {
     util::is_release_tag(&format!("v{version}")).then(|| (product, version.to_string()))
 }
 
+/// The backend (None: both) and the package version of a Strata MSI named as
+/// [`strata_file_name`] names an x64 one; None for any other name.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn strata_msi(name: &str) -> Option<(Option<Backend>, &str)> {
+    let stem = name.strip_suffix("-x64.msi")?;
+    let (backend, version) = [
+        ("strata-v", None),
+        ("strata-hip-v", Some(Backend::Hip)),
+        ("strata-cuda-v", Some(Backend::Cuda)),
+    ]
+    .into_iter()
+    .find_map(|(prefix, backend)| Some((backend, stem.strip_prefix(prefix)?)))?;
+    let (release, revision) = version.split_once("+pai")?;
+    strata_product_version(&format!("v{release}")).ok()?;
+    (!revision.is_empty() && revision.bytes().all(|b| b.is_ascii_digit()))
+        .then_some((backend, version))
+}
+
+/// The last written file of `dir` whose name `wanted` takes.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn newest(dir: &Path, wanted: impl Fn(&str) -> bool) -> Option<PathBuf> {
+    std::fs::read_dir(dir)
+        .ok()?
+        .flatten()
+        .filter(|e| wanted(&e.file_name().to_string_lossy()))
+        .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path())))
+        .max()
+        .map(|(_, path)| path)
+}
+
 /// What `xtask install` installs from `dir` on Windows, in order: the
 /// newest (last written) MSI of llama.cpp, then the newest of the
-/// framework; a product with no MSI there is left out (the framework's MSI
-/// itself refuses to install without the engine).
+/// framework, then the newest of Strata with both backends; a product with no
+/// MSI there is left out (the framework's MSI itself refuses to install
+/// without the engine).
 #[cfg_attr(not(windows), allow(dead_code))]
 pub fn install_plan(dir: &Path) -> Vec<PathBuf> {
-    let mut found: Vec<(Product, std::time::SystemTime, PathBuf)> = std::fs::read_dir(dir)
-        .map(|rd| {
-            rd.flatten()
-                .filter_map(|e| {
-                    let (product, _) = msi_product(&e.file_name().to_string_lossy())?;
-                    let written = e.metadata().ok()?.modified().ok()?;
-                    Some((product, written, e.path()))
-                })
-                .collect()
-        })
-        .unwrap_or_default();
-    found.sort_by_key(|(_, written, _)| std::cmp::Reverse(*written));
-    [Product::Llama, Product::Framework]
+    let of = |product| newest(dir, |n| msi_product(n).is_some_and(|(p, _)| p == product));
+    let strata = newest(dir, |n| matches!(strata_msi(n), Some((None, _))));
+    [of(Product::Llama), of(Product::Framework), strata]
         .into_iter()
-        .filter_map(|p| {
-            found
-                .iter()
-                .find(|(q, _, _)| *q == p)
-                .map(|(_, _, f)| f.clone())
-        })
+        .flatten()
         .collect()
 }
 
@@ -369,21 +385,25 @@ pub fn uninstall_key(product: Product) -> &'static str {
     }
 }
 
+/// The names [`msi_product`] and [`strata_msi`] read, as the refusals say them.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub const MSI_NAMES: &str = "llama.cpp-v<release>-x64.msi, private-ai-framework-v<version>-x64.msi, strata-v<version>-x64.msi";
+
 /// What `xtask install <file>...` installs on Windows, in order: at most
-/// one MSI of llama.cpp and one of the framework, the engine first (the
-/// framework's MSI refuses to install without it), whatever order they
-/// were given in. Refuses a file not named as `xtask package` names an MSI,
-/// and two files of the same product.
+/// one MSI of llama.cpp, one of the framework and one of Strata, the engine
+/// first (the framework's MSI refuses to install without it), whatever order
+/// they were given in. Refuses a file not named as `xtask package` names an
+/// MSI, and two files of the same product.
 #[cfg_attr(not(windows), allow(dead_code))]
 pub fn files_plan(files: &[PathBuf]) -> anyhow::Result<Vec<PathBuf>> {
-    let mut by_product: Vec<(Product, &PathBuf)> = Vec::new();
+    // None is Strata.
+    let mut by_product: Vec<(Option<Product>, &PathBuf)> = Vec::new();
     for f in files {
         let name = f.file_name().unwrap_or_default().to_string_lossy();
-        let Some((product, _)) = msi_product(&name) else {
-            bail!(
-                "{name} is not named as xtask package names an MSI (llama.cpp-v<release>-x64.msi, private-ai-framework-v<version>-x64.msi)"
-            );
-        };
+        let product = msi_product(&name).map(|(p, _)| p);
+        if product.is_none() && strata_msi(&name).is_none() {
+            bail!("{name} is not named as xtask package names an MSI ({MSI_NAMES})");
+        }
         if let Some((_, other)) = by_product.iter().find(|(p, _)| *p == product) {
             bail!(
                 "two files of the same product: {} and {}; give one",
@@ -393,7 +413,7 @@ pub fn files_plan(files: &[PathBuf]) -> anyhow::Result<Vec<PathBuf>> {
         }
         by_product.push((product, f));
     }
-    Ok([Product::Llama, Product::Framework]
+    Ok([Some(Product::Llama), Some(Product::Framework), None]
         .into_iter()
         .filter_map(|p| {
             by_product
@@ -416,6 +436,93 @@ pub fn removal_args(product: Product, product_code: &str) -> Vec<String> {
         args.push("KEEPINSTANCES=1".into());
     }
     args
+}
+
+/// The Apps entry Strata's MSI named `name` writes, and the version it shows
+/// once installed.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn apps_entry(name: &str) -> Option<(&'static str, String)> {
+    let (_, version) = strata_msi(name)?;
+    Some((
+        r"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\strata",
+        version.to_string(),
+    ))
+}
+
+/// The msiexec runs that install Strata's `msi` over the version `installed`
+/// (empty: none), whose Apps entry holds `uninstall_string`. Its instance
+/// services stay through a downgrade, as the engine's do. A one-backend MSI
+/// selects its own feature: the choice an upgrade keeps may leave it out, and
+/// nothing would be installed.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn install_runs(
+    msi: &Path,
+    installed: &str,
+    uninstall_string: &str,
+) -> anyhow::Result<Vec<Vec<String>>> {
+    let name = msi.file_name().unwrap_or_default().to_string_lossy();
+    let (_, version) = apps_entry(&name)
+        .with_context(|| format!("{name} is not named as xtask package names an MSI"))?;
+    let mut runs = runs_over(msi, &version, installed, uninstall_string, |code| {
+        ["/x", code, "/qb", "KEEPINSTANCES=1"]
+            .map(String::from)
+            .into()
+    })?;
+    if let (Some((Some(backend), _)), Some(install)) = (strata_msi(&name), runs.last_mut()) {
+        let feature = match backend {
+            Backend::Hip => "HipFeature",
+            Backend::Cuda => "CudaFeature",
+        };
+        install.push(format!("ADDLOCAL=Main,{feature}"));
+    }
+    Ok(runs)
+}
+
+/// The msiexec runs that install `msi`, of version `version`, over `installed`.
+/// A downgrade, which the MSI refuses, runs `removal` of the installed
+/// ProductCode first.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn runs_over(
+    msi: &Path,
+    version: &str,
+    installed: &str,
+    uninstall_string: &str,
+    removal: impl Fn(&str) -> Vec<String>,
+) -> anyhow::Result<Vec<Vec<String>>> {
+    // Windows Installer does not see what follows a `+`: another one is a repackage.
+    fn release(version: &str) -> &str {
+        version
+            .split_once('+')
+            .map_or(version, |(release, _)| release)
+    }
+    let mut runs = Vec::new();
+    if !installed.is_empty() && util::vercmp(release(version), release(installed)).is_lt() {
+        // "MsiExec.exe /I{ProductCode} <PROPERTY>=1".
+        let code = uninstall_string
+            .find('{')
+            .zip(uninstall_string.find('}'))
+            .and_then(|(start, end)| uninstall_string.get(start..=end))
+            .context("downgrade: the installed version's ProductCode is not in its Apps entry; uninstall it from Settings > Apps")?;
+        runs.push(removal(code));
+    }
+    runs.push(vec![
+        "/i".to_string(),
+        msi.display().to_string(),
+        "/qb".into(),
+    ]);
+    Ok(runs)
+}
+
+/// What `xtask install strata --backend <backend>` installs from `dir`: the
+/// newest MSI that holds that backend alone.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn strata_backend_plan(dir: &Path, backend: Backend) -> Vec<PathBuf> {
+    newest(
+        dir,
+        |n| matches!(strata_msi(n), Some((Some(b), _)) if b == backend),
+    )
+    .into_iter()
+    .collect()
 }
 
 /// What `wix extension list -g` answered, read from its exit status and its

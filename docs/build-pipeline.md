@@ -13,7 +13,7 @@ framework's, and llama.cpp's own with its GPU runtimes, which the framework's re
 Linux (eight `.deb` and eight `.rpm` packages: the framework's command line, web service, core and
 gateway, at the framework's version, and the engine `llama.cpp` with one package per GPU runtime, at their
 own versions). Linux and Windows also build and package Strata, the second engine, as a product of its own, `strata`
-([on Linux](build-packaging.md#the-strata-packages-linux), [on Windows](build-packaging.md#stratas-msi-windows), where nothing installs it yet). It also runs on macOS (Apple Silicon, four `.pkg`: llama.cpp and its Vulkan runtime, the framework's
+([on Linux](build-packaging.md#the-strata-packages-linux), [on Windows](build-packaging.md#stratas-msi-windows), never yet installed on a machine). It also runs on macOS (Apple Silicon, four `.pkg`: llama.cpp and its Vulkan runtime, the framework's
 two), where only the minimal Metal build has run, in CI.
 
 **In short.** Run the bootstrap script once, which also runs `xtask prereq` on Linux and macOS. Then
@@ -48,7 +48,7 @@ CI, with a minimal engine and no GPU backend.
 | `xtask build` | Checks out the newest llama.cpp release (`--revision <ref>` builds a ref you name instead, [Compiling](build-compiling.md#release-tag-and-patches)), applies the patches, builds llama.cpp, then the web UI in `fe/` with npm, then `pai`, `pai-manager` and `pai-bff`. With `strata --backend hip\|cuda` (Linux, Windows) it builds Strata alone: the newest Strata release, the engine and the Terminal, on Linux also its own llama.cpp clone at the commit Strata pins. | `<root>/llama.cpp-cmake/`, `<root>/cargo-target/`, `fe/dist/`; for Strata `<root>/strata/` |
 | `xtask package` | Stages the binaries and GPU runtimes, then builds the packages. From the last Strata builds, `strata --backend hip\|cuda` makes that backend's two packages on Linux (`strata`, `strata-<backend>`), and `strata` one MSI of both backends on Windows. | `dist/` |
 | `xtask test` | The full suite, on main before installing: `cargo test --workspace` in the debug profile with the target under the build root, then `npm ci` and `npm test` in `fe/`, stopping at the first failure. On Windows it refuses without the generated `.cargo/config.toml`, naming `xtask configure`. | `<root>/cargo-target/`, `fe/node_modules/` |
-| `xtask install` | Installs the newest package in `dist/`, on Linux and macOS the newest of each (on macOS the engine's first), on Windows llama.cpp's MSI then the framework's: first install, upgrade, reinstall or downgrade. `install strata --backend hip\|cuda` installs Strata's two packages on Linux, and only those; Windows refuses it for now. | The machine |
+| `xtask install` | Installs the newest package in `dist/`, on Linux and macOS the newest of each (on macOS the engine's first), on Windows llama.cpp's MSI, the framework's, then Strata's: first install, upgrade, reinstall or downgrade. `install strata --backend hip\|cuda` installs Strata's two packages on Linux, and only those; on Windows `install strata` installs its one MSI, and `--backend` picks a one-backend MSI. | The machine |
 
 | Phase | Options |
 | --- | --- |
