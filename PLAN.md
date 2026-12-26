@@ -695,9 +695,8 @@ live traffic window is available. In this order, unless the user says otherwise:
      run's log that cannot be read leaves out the current one too, and with no log readable the engines look idle, not failed; a panic in a thread
      apart (`every_minute`) stops the speeds in silence;
    - Strata's speeds and log times (`ARCHITECTURE.md`, "The observer on Windows", (5b), ST4): on the real machine on 2026-12-26 NemoChonk
-     started twice in a row, every log line but the launch line had its time, and the first answer was in the history once, at the engine's
-     speed. Left: the second answer in the history (looked for 75 s after its end; the read and the write are each once a minute), an
-     observer's restart that counts nothing twice, and the charts and the log window seen on screen;
+     started twice in a row, every log line but the launch line had its time, and the user saw both runs in the charts and the
+     times in the log window. Left: an observer's restart that counts nothing twice;
    - small, in the manager: a switch held by an installer's record says so nowhere, and requests wait (`switch_round` drops the
      reason): one log line for each hold;
    - on the real machine: a repair cancelled half-way starts again the instances it stopped (`RestartInstancesOnRollback`);
