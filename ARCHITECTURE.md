@@ -10229,7 +10229,7 @@ found install, the service `strata_<id>`, a launch and a stop of their own, thre
    llama.cpp's. `state\`: SYSTEM and Administrators full, services read. **`state\<id>\` is the instance's own**: SYSTEM, Administrators, and modify for
    `NT SERVICE\strata_<id>` alone. Reason: the render `run@<id>.json` lives there and names the program the server starts, so in a folder
    every service may write (llama.cpp's `state\`) another instance's account could change it between the write and the read. The manager makes it when it creates the
-   service, before the first start. The DACL is given at creation. At a later start an entry inside `state\<id>\` that denies the manager (the engine closes its `home\Strata` to its own account alone) is left as it is with what it holds. The paths go through functions that take the engine
+   service, before the first start. The DACL is given at creation. At a later start an entry inside `state\<id>\` that denies the manager (the engine closes its `home\Strata` to its own account alone) is left as it is with what it holds; a deletion opens it first ("The folder the engine keeps to itself" below). The paths go through functions that take the engine
    (`paths::instance_state_of(engine, id)`, `instance_log_of(engine, id)`), Linux's values unchanged.
 3. **The service.** `strata_<id>`, `pai-manager.exe run-instance strata <id>`, account `NT SERVICE\strata_<id>`, demand start until boot is enabled, as
    llama.cpp's. `service_name`, `instance_of_service`, `service_spec` and `service_plan` take the engine. **The sync at the manager's start plans each engine
@@ -10284,6 +10284,32 @@ found install, the service `strata_<id>`, a launch and a stop of their own, thre
 S10 is done with S10a to S10e green in one Windows CI run. **Not shown by any of it**: an engine start, a model, a GPU seen from a service account, speed, the HIP DLL path,
 Smart App Control (which can refuse Strata's unsigned programs: `docs/TROUBLESHOOTING.md`), a real `ShutdownTimeout` drain. The docs say "never run on a real machine" for Strata too, and
 describe the hand-laid tree as a test layout, not an install guide, until S10f is built.
+
+#### The folder the engine keeps to itself (KF; designed 2026-12-26, not built; goes with decision 2)
+
+The engine closes `state\<id>\home\Strata` to its own account (`private_files.py`), so SYSTEM cannot list it. Two deletions must then fail (read in the code, not run): the manager's removal of an instance and the uninstall's `rd`.
+**Decision: just before a deletion, SYSTEM opens the folder with its restore and backup privileges, then deletes as today.** The opening is the existing walk `folders::secure_folder` (the strict one), giving every entry SYSTEM and Administrators full and nobody else.
+
+| Option | Verdict |
+| --- | --- |
+| (a) Privileges, only for the opening walk | **Taken.** LocalSystem holds both, disabled ([Microsoft](https://learn.microsoft.com/en-us/windows/win32/services/localsystem-account)); restore grants `WRITE_DAC` and `DELETE`, backup grants reading, whatever the DACL ([Microsoft](https://learn.microsoft.com/en-us/windows/win32/secauthz/privilege-constants)), on an open with `FILE_FLAG_BACKUP_SEMANTICS` ([Microsoft](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-createfilew)), which the walk already passes. It needs neither the account nor a clean stop |
+| (b) Privileges around `remove_dir_all` alone | Rejected: Rust's standard library opens the entries inside without the backup option (read in its source), so the privileges would not count there |
+| (c) Taking ownership | Rejected: one more change per entry, for what (a) gives directly |
+| (d) The instance's account gives the entries back after each stop | Rejected: nothing after a crash or a kill, nothing once the service is gone, and it loosens a folder in use. Upstream accepts SYSTEM and Administrators on its runtime folder (`is_unshared`) but refuses its runtime state file unless its own entry is the only one (`owner_transport.py`, `is_private`) |
+
+- **Privileges**: on the calling thread only, by `ImpersonateSelf` ([Microsoft](https://learn.microsoft.com/en-us/windows/win32/api/securitybaseapi/nf-securitybaseapi-impersonateself)), dropped when the walk ends, on every path. One that is not held is an error: `AdjustTokenPrivileges` reports that only through the last error.
+- **Links**: the walk's rules stay. It never follows a link, checks each entry's final path, and leaves links and files with several names untouched; both deletions then take the link or the name, not the target. A name whose file denies SYSTEM goes through the parent's right to delete children ([Microsoft](https://learn.microsoft.com/en-us/windows/win32/fileio/file-access-rights-constants)).
+- **The removal**: after the service is gone, for Strata on Windows only. A failure refuses the removal with the record kept, as now, so the next one finishes it. A start keeps `secure_instance_folder`.
+- **The uninstall**: the deletion script, once its check of the roots has passed, runs `pai-manager.exe open-strata-state` from the framework's `InstallDir` (`HKLM\Software\private-ai`), then `rd`. The verb takes no argument and opens only Strata's own `state` folder, so it gives no caller a path to choose; without SYSTEM's or an elevated administrator's privileges it changes nothing. No framework, an older one or a failure: `rd` deletes what it can and the script says "Kept", as today. Not a second walk in PowerShell: two copies of the link rules.
+
+| Slice | Files | Tests | Needs |
+| --- | --- | --- | --- |
+| **KF1 the opening** | `windows/folders.rs`, a small `windows/privileges.rs` | Unelevated: without the privileges an error and no DACL changed; the walk opens a folder whose owner has no entry, and `remove_dir_all` then succeeds; a junction's target keeps its DACL and files. In CI, elevated and run by name: a folder that denies its owner too is opened; the thread holds no privilege afterwards | none |
+| **KF2 the removal** | `manager/service.rs`, the Windows service control | the order (service gone, opened, deleted); a failed opening keeps the record; llama.cpp and Linux unchanged | KF1 |
+| **KF3 the uninstall** | `manager.rs` (the verb), `windows/entry.rs`, `msi-check-data-roots.ps1`, `msi.rs` | the verb refuses arguments; only Strata's script calls it, after the check and before `rd` | KF1 |
+| **KF4 CI** | `strata_fake_server.py`, `strata_instance.ps1`, `installers-windows.yml` | the fake engine closes the folder with the Terminal's own `private_files`; the instance starts twice, is removed and its state is gone; a second one stands through the uninstall, whose script, filled in and run as SYSTEM as `data_roots.ps1` does, leaves no `strata` folder (a silent uninstall never deletes data) | KF2, KF3 |
+
+Not shown by CI: the removal page's checkbox itself, and the real engine's folder (`PLAN.md` step 38, on the real machine).
 
 #### S10f: our MSI (designed 2026-12-25; built up to S10f10, packaged from real builds and installed on one real machine 2026-12-26)
 
