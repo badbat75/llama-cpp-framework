@@ -10242,7 +10242,7 @@ S10 is done with S10a to S10e green in one Windows CI run. **Not shown by any of
 Smart App Control (which can refuse Strata's unsigned programs: `docs/TROUBLESHOOTING.md`), a real `ShutdownTimeout` drain. The docs say "never run on a real machine" for Strata too, and
 describe the hand-laid tree as a test layout, not an install guide, until S10f is built.
 
-#### S10f: our MSI (designed 2026-12-25; built up to S10f10, packaged from real builds 2026-12-26, never installed)
+#### S10f: our MSI (designed 2026-12-25; built up to S10f10, packaged from real builds and installed on one real machine 2026-12-26)
 
 Decided by the user (2026-12-25), not reopened here: our own build from source, not upstream's archives; Strata's newest release tag, by
 Linux's rule; everything Linux's build makes, with both backends; the libraries inside the package, and at run time those, never a dist's.

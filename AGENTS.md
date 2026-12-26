@@ -16,7 +16,7 @@ The Rust crates (source map: [crates\README.md](crates/README.md)):
 - `pai-manager`: runs llama-server as a system service on Linux and Windows; `pai` and the web UI are its clients. On Windows it has started as a service and answered the web service, in CI and on one real machine, where an instance served a model on its two GPUs (2026-12-25; what is left: `PLAN.md` step 1).
 - `pai-bff`: the backend-for-frontend with its own web UI (`fe\`), a service on Linux and Windows, not on macOS. Its routes, statuses and pages: [crates\bff\README.md](crates/bff/README.md); the contract: `fe\briefs\api-contract.md`.
 - `pai-gateway`: the OpenAI-compatible gateway, a service on Linux and Windows, shipped disabled.
-- Strata, the second engine: on Linux built, packaged and run; on Windows xtask builds it and packages it as an MSI of its own (none installed yet), and the manager can run an instance of it, seen only in CI ([crates\README.md](crates/README.md)).
+- Strata, the second engine: on Linux built, packaged and run; on Windows xtask builds it and packages it as an MSI of its own, and the manager runs an instance of it (NemoChonk on one real machine, 2026-12-26; [crates\README.md](crates/README.md)).
 
 llama.cpp's built-in chat interface (served by `llama-server`) is the chat frontend. The web UI is for administrators only, members of the group `pai` (user, 2026-11-15): a visitor who has not signed in sees only the sign-in page (user, 2026-11-19). Only `/`, `/assets/*` and the three session routes answer without a session; every other API route is 401 `session-required` and asks the manager nothing. Sign-in checks the password and the group `pai` through the manager; the bff then calls the manager as the signed-in user.
 

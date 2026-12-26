@@ -13,7 +13,7 @@ framework's, and llama.cpp's own with its GPU runtimes, which the framework's re
 Linux (eight `.deb` and eight `.rpm` packages: the framework's command line, web service, core and
 gateway, at the framework's version, and the engine `llama.cpp` with one package per GPU runtime, at their
 own versions). Linux and Windows also build and package Strata, the second engine, as a product of its own, `strata`
-([on Linux](build-packaging.md#the-strata-packages-linux), [on Windows](build-packaging.md#stratas-msi-windows), never yet installed on a machine). It also runs on macOS (Apple Silicon, four `.pkg`: llama.cpp and its Vulkan runtime, the framework's
+([on Linux](build-packaging.md#the-strata-packages-linux), [on Windows](build-packaging.md#stratas-msi-windows)). It also runs on macOS (Apple Silicon, four `.pkg`: llama.cpp and its Vulkan runtime, the framework's
 two), where only the minimal Metal build has run, in CI.
 
 **In short.** Run the bootstrap script once, which also runs `xtask prereq` on Linux and macOS. Then

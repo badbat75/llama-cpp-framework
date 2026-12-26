@@ -714,7 +714,7 @@ S10f decided (user, 2026-12-25), after step 54: `xtask build strata` and `xtask 
 source as on Linux and not upstream's archives, with the libraries it needs inside the package, and from Strata's newest
 release at that moment, not the one pinned today (user, the same day). First the architect's
 design, then a trial build with ROCm for the real machine's R9700 cards; the backends and card families follow Linux's. With it
-the rule of Windows Firewall for Strata's instances (FW2, built 2026-12-25, one rule per backend; to be seen with a real instance).
+the rule of Windows Firewall for Strata's instances (FW2, built 2026-12-25, one rule per backend; none with a real instance bound to `localhost`, as wanted; to be seen on all interfaces).
 The trial build is done (2026-12-25, the real machine): Strata v0.2.44, `gfx1201` alone, with ROCm 10.2.0 of the dist layout and Visual
 Studio 18, by the flags of upstream's `terminal/tools/hip/build_windows.bat`: `strata`, `strata-device`, `strata-split-2` in 6.7 min,
 NemoChonk's `strata-nemochonk` (target `ncx`) in 1.7. NemoChonk's `Ultra` file then answered sensibly on one R9700 from the command
@@ -727,7 +727,12 @@ given `CUDAFLAGS=-Xcompiler=/Zc:preprocessor`. Of these only `--version`, `--geo
 
 Designed 2026-12-25 (`ARCHITECTURE.md` (12), "S10f: our MSI"): one MSI, a checkbox per backend, every compilation Linux makes. The
 slices S10f1 to S10f12 and what each needs are in its table: 1, 2, 3, 6 and 7 at the same time, then 4, 5, 8, 9, then CI (11) and
-the real machine (12). S10f1 to S10f10 are built (2026-12-26). The full MSI was made from both real builds (1470 MB, under GitHub's 2 GiB a file) and read back: every file, library and licence in place, both engines answer `--version` from it alone; not yet installed. Left: S10f11, S10f12; a real Strata build on Linux must still show that S10f1 changed nothing there. CUDA is built and installed but cannot be run here (no NVIDIA card).
+the real machine (12). S10f1 to S10f10 are built (2026-12-26). The full MSI was made from both real builds (1470 MB, under GitHub's 2 GiB a file) and read back: every file, library and licence in place, both engines answer `--version` from it alone. Installed on the real machine the same day (34 s, after the framework's, both through the
+starter of step 54), and the first managed instance served NemoChonk's `Ultra` there on one R9700, with the package's own ROCm: 44 s to
+the first answer, 300 tokens streamed at 36.7 tokens/s and at 44.8 through the gateway (one run each, not a benchmark, not in bench.db),
+stopped by itself in 4 s with the card's memory given back.
+Left: S10f11; of S10f12 the main engine and two cards with a model, the instance's firewall rule, repair, upgrade and uninstall, its log in the web UI. NemoChonk's engine
+writes `tokenizer-serve` and `tokenizer-export` beside the model: to be tried where the instance's account may only read (the node's own models folder); a real Strata build on Linux must still show that S10f1 changed nothing there. CUDA is built and installed but cannot be run here (no NVIDIA card).
 Before the MSI is given to anybody: raise the framework's version. The MSI's `FrameworkMin` is the tree's version, 2.99.9, and the tag
 of that name lacks S10f3 (4c9d5424), so an installed 2.99.9 would be accepted and NemoChonk would not find `hipblas.dll`.
 

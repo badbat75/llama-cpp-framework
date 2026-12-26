@@ -768,7 +768,7 @@ cargo run -p xtask -- install strata --backend hip --dry-run
 ### Strata's MSI (Windows)
 
 **`xtask package strata` makes one MSI of the last hip and cuda builds, `strata-v<tag>+pai<N>-x64.msi`.** Made from both
-real builds on 2026-12-26 (4.13 GB of payload, 1470 MB, five minutes); none has been installed, and the CUDA engine has only answered `--version` on Windows. What it installs and how:
+real builds on 2026-12-26 (4.13 GB of payload, 1470 MB, five minutes) and installed on one real machine that day (34 s); the CUDA engine has only answered `--version` on Windows. What it installs and how:
 [installer\AGENTS.md](../installer/AGENTS.md#stratas-msi).
 
 - **Install**: `xtask install strata` needs no `--backend` and takes the last-written full MSI of `dist/`, as a bare `xtask install`
