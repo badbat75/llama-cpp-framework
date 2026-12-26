@@ -150,7 +150,7 @@ jobs:
         timeout-minutes: 30
         run: |
           $ErrorActionPreference = 'Stop'
-          cargo test -p xtask -- --ignored dg2_the_built_msis_hold_their_scripts
+          cargo test -p xtask -- --ignored dg2_the_built_msis_hold_their_scripts dg8_the_built_msis_start_what_system_runs_through_the_starter
           if ($LASTEXITCODE -ne 0) { throw "cargo test failed ($LASTEXITCODE)" }
 
       - name: The framework alone is refused (test plan step 2)
@@ -858,12 +858,12 @@ jobs:
 
       # After the upload, so that its failure skips no other step and its log, which holds the
       # environment, stays on the runner.
-      - name: Whether an installing user's variable is in a deferred action's environment (DG4)
-        if: ${{ !cancelled() }}
+      - name: What a program the installers' starter runs as SYSTEM has in its environment (DG9)
+        if: ${{ !cancelled() && hashFiles('build/windows/starter-target/release/pai_msi.dll') != '' }}
         timeout-minutes: 10
         run: |
           $ErrorActionPreference = 'Stop'
-          & ./installer/ci/data_roots.ps1 -Phase environment -Logs "$PWD\build\windows"
+          & ./installer/ci/data_roots.ps1 -Phase environment -Logs "$PWD\build\windows" -Starter "$PWD\build\windows\starter-target\release\pai_msi.dll"
           if ($LASTEXITCODE -ne 0) { throw "the environment expectations failed ($LASTEXITCODE)" }
 
       - name: The token of a real service holds the services' SIDs (NS6w)

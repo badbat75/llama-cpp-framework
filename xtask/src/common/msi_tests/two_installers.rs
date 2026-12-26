@@ -95,7 +95,7 @@ pub(super) fn custom<'a, 'i>(doc: &'a Document<'i>, id: &str) -> Node<'a, 'i> {
     c
 }
 
-/// The WixQuietExec custom action whose command line (its SetProperty, by
+/// The custom action whose command line (its SetProperty, by
 /// the action's id) contains `needle`: (SetProperty value, CustomAction).
 /// One that runs only on a rollback is [`quiet_exec_on_rollback`]'s.
 pub(super) fn quiet_exec<'a, 'i>(doc: &'a Document<'i>, needle: &str) -> (String, Node<'a, 'i>) {
@@ -134,8 +134,7 @@ fn quiet_exec_of<'a, 'i>(
     assert_eq!(set.attribute("Sequence"), Some("execute"), "{id}");
     assert_eq!(set.attribute("Before"), Some(id), "{id}");
     let ca = by_id(doc, "CustomAction", id);
-    assert_eq!(ca.attribute("BinaryRef"), Some("Wix4UtilCA_X64"), "{id}");
-    assert_eq!(ca.attribute("DllEntry"), Some("WixQuietExec"), "{id}");
+    super::starter::assert_starts_through_its_library(ca);
     (set.attribute("Value").unwrap().to_string(), ca)
 }
 

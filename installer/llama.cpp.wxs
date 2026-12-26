@@ -19,6 +19,7 @@
     CheckDataRootsCmd  installer\msi-check-data-roots.ps1, the same way, and
     DeleteDataCmd      the same script with the folder it deletes
                        (msi::data_roots_vars)
+    StarterDll         the built pai_msi.dll (xtask's build_starter)
   installer\AGENTS.md says why each piece is the way it is.
 -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
@@ -326,6 +327,10 @@
     <Property Id="LlamaCppCheckDataRootsPs" Value="$(var.CheckDataRootsCmd)" Hidden="yes" />
     <Property Id="LlamaCppDeleteDataPs" Value="$(var.DeleteDataCmd)" Hidden="yes" />
 
+    <!-- What runs as SYSTEM starts through RunClean of ours (crates\msi), with
+         an environment of its own (ARCHITECTURE.md, "Before the first line"). -->
+    <Binary Id="PaiMsi" SourceFile="$(var.StarterDll)" />
+
     <!--
       %ProgramData%\llama.cpp may have been made by any user before us
       (ARCHITECTURE.md, "Machine folders made before ours (DG)"). Refused when
@@ -343,7 +348,7 @@
     <CustomAction Id="CheckDataRoots" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec" Execute="immediate" Return="check" />
     <SetProperty Id="CheckDataRootsAsSystem" Sequence="execute" Before="CheckDataRootsAsSystem"
                  Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand [LlamaCppCheckDataRootsPs]" />
-    <CustomAction Id="CheckDataRootsAsSystem" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec" Execute="deferred" Impersonate="no" Return="check" />
+    <CustomAction Id="CheckDataRootsAsSystem" BinaryRef="PaiMsi" DllEntry="RunClean" Execute="deferred" Impersonate="no" Return="check" />
 
     <!--
       The instance services (llama.cpp_<id>) are created at run time by
@@ -357,7 +362,7 @@
     -->
     <SetProperty Id="RemoveInstanceServices" Sequence="execute" Before="RemoveInstanceServices"
                  Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand [LlamaCppRemoveInstancesPs]" />
-    <CustomAction Id="RemoveInstanceServices" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec" Execute="deferred" Impersonate="no" Return="ignore" />
+    <CustomAction Id="RemoveInstanceServices" BinaryRef="PaiMsi" DllEntry="RunClean" Execute="deferred" Impersonate="no" Return="ignore" />
 
     <!--
       Running instances kept across a repair, an upgrade and xtask install's
@@ -376,10 +381,10 @@
     -->
     <SetProperty Id="StopInstances" Sequence="execute" Before="StopInstances"
                  Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand [LlamaCppStopInstancesPs]" />
-    <CustomAction Id="StopInstances" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec" Execute="deferred" Impersonate="no" Return="ignore" />
+    <CustomAction Id="StopInstances" BinaryRef="PaiMsi" DllEntry="RunClean" Execute="deferred" Impersonate="no" Return="ignore" />
     <SetProperty Id="StartInstances" Sequence="execute" Before="StartInstances"
                  Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand [LlamaCppStartInstancesPs]" />
-    <CustomAction Id="StartInstances" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec" Execute="deferred" Impersonate="no" Return="ignore" />
+    <CustomAction Id="StartInstances" BinaryRef="PaiMsi" DllEntry="RunClean" Execute="deferred" Impersonate="no" Return="ignore" />
 
     <!--
       A run that stopped the instances and then fails or is cancelled never
@@ -395,7 +400,7 @@
     -->
     <SetProperty Id="RestartInstancesOnRollback" Sequence="execute" Before="RestartInstancesOnRollback"
                  Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand [LlamaCppStartInstancesPs]" />
-    <CustomAction Id="RestartInstancesOnRollback" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec" Execute="rollback" Impersonate="no" Return="ignore" />
+    <CustomAction Id="RestartInstancesOnRollback" BinaryRef="PaiMsi" DllEntry="RunClean" Execute="rollback" Impersonate="no" Return="ignore" />
 
     <!--
       %ProgramData%\llama.cpp, deleted only when the removal dialog's checkbox
@@ -408,7 +413,7 @@
     -->
     <SetProperty Id="DeleteEngineData" Sequence="execute" Before="DeleteEngineData"
                  Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand [LlamaCppDeleteDataPs]" />
-    <CustomAction Id="DeleteEngineData" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec" Execute="deferred" Impersonate="no" Return="ignore" />
+    <CustomAction Id="DeleteEngineData" BinaryRef="PaiMsi" DllEntry="RunClean" Execute="deferred" Impersonate="no" Return="ignore" />
 
     <InstallExecuteSequence>
       <Custom Action="CheckDataRoots" Before="InstallValidate"

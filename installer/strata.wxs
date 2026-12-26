@@ -25,6 +25,8 @@
     CheckDataRootsCmd  installer\msi-check-data-roots.ps1, the same way, and
     DeleteDataCmd      the same script with the folder it deletes
                        (msi::data_roots_vars)
+    RestartManagerCmd  installer\msi-strata-restart-manager.ps1, the same way
+    StarterDll         the built pai_msi.dll (xtask's build_starter)
   What is as in llama.cpp.wxs has its reason there.
 -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
@@ -178,6 +180,11 @@
     <Property Id="StrataStartInstancesPs" Value="$(var.StartInstancesCmd)" Hidden="yes" />
     <Property Id="StrataCheckDataRootsPs" Value="$(var.CheckDataRootsCmd)" Hidden="yes" />
     <Property Id="StrataDeleteDataPs" Value="$(var.DeleteDataCmd)" Hidden="yes" />
+    <Property Id="StrataRestartManagerPs" Value="$(var.RestartManagerCmd)" Hidden="yes" />
+
+    <!-- What runs as SYSTEM starts through ours, with an environment of its own
+         (llama.cpp.wxs). -->
+    <Binary Id="PaiMsi" SourceFile="$(var.StarterDll)" />
 
     <!-- The two checks of llama.cpp.wxs, for its reasons, on
          %ProgramData%\private-ai: made here too when it is missing, or this
@@ -187,7 +194,7 @@
     <CustomAction Id="CheckDataRoots" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec" Execute="immediate" Return="check" />
     <SetProperty Id="CheckDataRootsAsSystem" Sequence="execute" Before="CheckDataRootsAsSystem"
                  Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand [StrataCheckDataRootsPs]" />
-    <CustomAction Id="CheckDataRootsAsSystem" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec" Execute="deferred" Impersonate="no" Return="check" />
+    <CustomAction Id="CheckDataRootsAsSystem" BinaryRef="PaiMsi" DllEntry="RunClean" Execute="deferred" Impersonate="no" Return="check" />
 
     <!--
       The instance services (strata_<id>) are created at run time by
@@ -199,7 +206,7 @@
     -->
     <SetProperty Id="RemoveInstanceServices" Sequence="execute" Before="RemoveInstanceServices"
                  Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand [StrataRemoveInstancesPs]" />
-    <CustomAction Id="RemoveInstanceServices" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec" Execute="deferred" Impersonate="no" Return="ignore" />
+    <CustomAction Id="RemoveInstanceServices" BinaryRef="PaiMsi" DllEntry="RunClean" Execute="deferred" Impersonate="no" Return="ignore" />
 
     <!--
       Running instances kept across a repair, an upgrade, a change of
@@ -211,16 +218,16 @@
     -->
     <SetProperty Id="StopInstances" Sequence="execute" Before="StopInstances"
                  Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand [StrataStopInstancesPs]" />
-    <CustomAction Id="StopInstances" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec" Execute="deferred" Impersonate="no" Return="ignore" />
+    <CustomAction Id="StopInstances" BinaryRef="PaiMsi" DllEntry="RunClean" Execute="deferred" Impersonate="no" Return="ignore" />
     <SetProperty Id="StartInstances" Sequence="execute" Before="StartInstances"
                  Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand [StrataStartInstancesPs]" />
-    <CustomAction Id="StartInstances" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec" Execute="deferred" Impersonate="no" Return="ignore" />
+    <CustomAction Id="StartInstances" BinaryRef="PaiMsi" DllEntry="RunClean" Execute="deferred" Impersonate="no" Return="ignore" />
 
     <!-- The same start when a run that stopped them fails or is cancelled: its
          reasons, and what a failed upgrade leaves, are in llama.cpp.wxs. -->
     <SetProperty Id="RestartInstancesOnRollback" Sequence="execute" Before="RestartInstancesOnRollback"
                  Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand [StrataStartInstancesPs]" />
-    <CustomAction Id="RestartInstancesOnRollback" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec" Execute="rollback" Impersonate="no" Return="ignore" />
+    <CustomAction Id="RestartInstancesOnRollback" BinaryRef="PaiMsi" DllEntry="RunClean" Execute="rollback" Impersonate="no" Return="ignore" />
 
     <!--
       The manager makes and secures Strata's folders only at its own start, and
@@ -232,8 +239,8 @@
       installation.
     -->
     <SetProperty Id="RestartManager" Sequence="execute" Before="RestartManager"
-                 Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command &quot;Get-Service private-ai-manager -ErrorAction Ignore | Where-Object Status -eq Running | Restart-Service&quot;" />
-    <CustomAction Id="RestartManager" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec" Execute="deferred" Impersonate="no" Return="ignore" />
+                 Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand [StrataRestartManagerPs]" />
+    <CustomAction Id="RestartManager" BinaryRef="PaiMsi" DllEntry="RunClean" Execute="deferred" Impersonate="no" Return="ignore" />
 
     <!--
       %ProgramData%\private-ai\strata, deleted only when the removal dialog's
@@ -246,7 +253,7 @@
     -->
     <SetProperty Id="DeleteStrataData" Sequence="execute" Before="DeleteStrataData"
                  Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand [StrataDeleteDataPs]" />
-    <CustomAction Id="DeleteStrataData" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec" Execute="deferred" Impersonate="no" Return="ignore" />
+    <CustomAction Id="DeleteStrataData" BinaryRef="PaiMsi" DllEntry="RunClean" Execute="deferred" Impersonate="no" Return="ignore" />
 
     <InstallExecuteSequence>
       <Custom Action="CheckDataRoots" Before="InstallValidate"

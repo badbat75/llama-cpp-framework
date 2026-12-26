@@ -4,6 +4,7 @@ The licences of libraries a package bundles whose text the dist does not carry. 
 
 | File | Project | Taken from |
 | --- | --- | --- |
+| `pai-msi.txt` | what `pai_msi.dll`, the Windows installers' custom action, links: Rust's standard library, `windows-sys`, `windows-link` | the MIT text of those projects (`license-mit` of the `windows-sys` 0.61.2 crate; `rust-lang/rust`, `LICENSE-MIT`), under a paragraph of ours, written 2026-12-26 |
 | `rocm-clr.txt` | HIP runtime (`amdhip64`) | `ROCm/rocm-systems`, `projects/clr/LICENSE.md` |
 | `rocm-kpack.txt` | `rocm_kpack` | `ROCm/rocm-kpack`, `LICENSE` |
 | `rocm-rocr-runtime.txt` | `hsa-runtime64` | `ROCm/rocm-systems`, `projects/rocr-runtime` |

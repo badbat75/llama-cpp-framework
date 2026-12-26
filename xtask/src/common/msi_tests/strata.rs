@@ -7,16 +7,17 @@
 use super::data_roots::DELETE;
 use super::engine_lifecycle::{holds, ps_code, runs_in, script_action};
 use super::two_installers::{
-    by_id, custom, engine_upgrade_code, is_guid, package, quiet_exec, FRAMEWORK_UPGRADE_CODE,
+    by_id, custom, engine_upgrade_code, is_guid, package, FRAMEWORK_UPGRADE_CODE,
 };
 use super::*;
 use crate::common::msi::{strata_file_name, strata_product_version, STRATA_WXS};
 use crate::Backend;
 
-const SCRIPTS: [&str; 3] = [
+const SCRIPTS: [&str; 4] = [
     "installer/msi-strata-stop-instances.ps1",
     "installer/msi-strata-start-instances.ps1",
     "installer/msi-strata-remove-instances.ps1",
+    "installer/msi-strata-restart-manager.ps1",
 ];
 
 // ── Version and names ───────────────────────────────────────────────────
@@ -227,18 +228,12 @@ fn s10f7_only_a_real_uninstall_deletes_the_services() {
 fn s10f7_an_install_restarts_a_running_manager_before_the_instances_start() {
     let text = read(STRATA_WXS);
     let doc = Document::parse(&text).expect("strata.wxs is XML");
-    let (command, action) = quiet_exec(&doc, &manager_service());
-    assert!(command.contains("Restart-Service"), "{command}");
-    assert!(command.contains("Running"), "only a running one: {command}");
-    assert_eq!(action.attribute("Execute"), Some("deferred"));
-    assert_eq!(action.attribute("Impersonate"), Some("no"));
-    assert_eq!(action.attribute("Return"), Some("ignore"));
-    let id = action.attribute("Id").unwrap();
-    let mut runs = runs_in(&doc, id);
+    let id = script_action(&doc, "RestartManagerCmd");
+    let mut runs = runs_in(&doc, &id);
     runs.retain(|s| *s != "upgrade: the new release installed");
     assert_eq!(runs, ["first install"]);
     let start = script_action(&doc, "StartInstancesCmd");
-    assert_eq!(custom(&doc, id).attribute("Before"), Some(start.as_str()));
+    assert_eq!(custom(&doc, &id).attribute("Before"), Some(start.as_str()));
 }
 
 /// The folders are the manager's: the MSI makes none, and deletes them only

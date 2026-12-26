@@ -474,6 +474,22 @@ pub(super) fn build_msi(
     Ok(bytes)
 }
 
+/// Builds the installers' starter (`msi::starter_build`) and checks that it
+/// loads where nothing is installed yet: the path of the DLL.
+pub(super) fn build_starter(build_root: &Path) -> Result<PathBuf> {
+    let build = msi::starter_build(build_root);
+    ui::head("Building the installers' starter...");
+    let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+    run_cmd(
+        cmd(cargo)
+            .current_dir(util::repo_root())
+            .args(&build.args)
+            .envs(build.env),
+    )?;
+    windows_imports::check(&[(PathBuf::from(msi::STARTER_DLL), pe_imports(&build.dll)?)])?;
+    Ok(build.dll)
+}
+
 pub fn run(product: Option<Product>, keep_staging: bool, wix_arg: Option<PathBuf>) -> Result<()> {
     let (cfg, dists) = load_build_env()?; // cmake --install needs the VS env
     let repo = util::repo_root();
@@ -508,6 +524,7 @@ pub fn run(product: Option<Product>, keep_staging: bool, wix_arg: Option<PathBuf
     let build_root = util::build_root();
     let out_dir = repo.join("dist");
     std::fs::create_dir_all(&out_dir)?;
+    let starter = build_starter(&build_root)?;
 
     for product in msi::products(product) {
         let stage = msi::staging_dir(&build_root, product);
@@ -922,9 +939,12 @@ pub fn run(product: Option<Product>, keep_staging: bool, wix_arg: Option<PathBuf
             ..Default::default()
         };
         let share = stage.join("share");
+        // The starter is in the MSI's Binary table, not in the tree.
+        let mut libraries = licenses::libraries_under(&stage);
+        libraries.push(msi::STARTER_DLL.to_string());
         let entries = licenses::stage(
             &share,
-            &licenses::libraries_under(&stage),
+            &libraries,
             &sources,
             product,
             licenses::product_ships_web_ui(product),
@@ -980,6 +1000,7 @@ pub fn run(product: Option<Product>, keep_staging: bool, wix_arg: Option<PathBuf
             ("StagingDir", stage.display().to_string()),
             ("EstimatedSizeKb", payload.div_ceil(1024).to_string()),
             ("LicenseRtf", license_rtf.display().to_string()),
+            ("StarterDll", starter.display().to_string()),
         ]);
         let check = read_script(&repo.join(r"installer\msi-check-data-roots.ps1"))?;
         for (name, text) in msi::data_roots_vars(msi::wxs(product), &check) {

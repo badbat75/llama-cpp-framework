@@ -15,7 +15,7 @@ fn scripts() -> Vec<String> {
         .map(|n| format!("installer/{n}"))
         .collect();
     found.sort();
-    assert_eq!(found.len(), 8, "{found:?}");
+    assert_eq!(found.len(), 9, "{found:?}");
     found
 }
 

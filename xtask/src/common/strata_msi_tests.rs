@@ -519,7 +519,11 @@ fn s10f8_the_required_part_has_the_version_and_the_engines_licences() {
     let version = fs::read_to_string(core.join("share/versions/strata")).unwrap();
     assert_eq!(version.trim(), "0.2.44+pai1");
     let readme = fs::read_to_string(core.join("share/licenses/README.txt")).unwrap();
-    says(&readme, &["amdhip64_7.dll", "msvcp140.dll", "NemoChonk"]);
+    // The starter is in the MSI, not in a tree.
+    says(
+        &readme,
+        &["amdhip64_7.dll", "msvcp140.dll", "NemoChonk", "pai_msi.dll"],
+    );
 
     // NemoChonk is an engine of hip's.
     stage_core(&alone, "0.2.44+pai1", &[cuda], &sources, &clone).unwrap();
@@ -540,7 +544,8 @@ fn defines_of(trees: &[(Backend, PathBuf)]) -> Vec<(&'static str, String)> {
     defines(&package, |script| format!("encoded:{script}")).unwrap()
 }
 
-/// Every variable the source reads and no other, for each package that can be made of it.
+/// Every variable the source reads and no other, for each package that can be made of it. The
+/// starter's is the package phase's to give, which builds it.
 #[test]
 fn s10f8_the_installer_source_gets_every_variable_it_reads() {
     let wxs = fs::read_to_string(util::repo_root().join("installer/strata.wxs")).unwrap();
@@ -557,7 +562,11 @@ fn s10f8_the_installer_source_gets_every_variable_it_reads() {
         (vec![cuda], "HipDir"),
     ] {
         let given = defines_of(&trees);
-        let given: BTreeSet<&str> = given.iter().map(|(name, _)| *name).collect();
+        let given: BTreeSet<&str> = given
+            .iter()
+            .map(|(name, _)| *name)
+            .chain(["StarterDll"])
+            .collect();
         let wanted = read.iter().copied().filter(|name| *name != without);
         assert_eq!(given, wanted.collect(), "without {without:?}");
     }
@@ -585,6 +594,7 @@ fn s10f8_the_installer_source_gets_strata_s_versions_trees_and_scripts() {
         ("StopInstancesCmd", "msi-strata-stop-instances.ps1"),
         ("StartInstancesCmd", "msi-strata-start-instances.ps1"),
         ("RemoveInstancesCmd", "msi-strata-remove-instances.ps1"),
+        ("RestartManagerCmd", "msi-strata-restart-manager.ps1"),
     ] {
         let path = util::repo_root().join("installer").join(script);
         let text = fs::read_to_string(path).unwrap();

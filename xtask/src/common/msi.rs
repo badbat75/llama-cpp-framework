@@ -77,6 +77,38 @@ pub fn product_version(llama_build: &str) -> anyhow::Result<String> {
     Ok(version.to_string())
 }
 
+/// The library whose `RunClean` starts what the MSIs run as SYSTEM
+/// (`crates/msi/`), as cargo names it.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub const STARTER_DLL: &str = "pai_msi.dll";
+
+/// How cargo builds [`STARTER_DLL`].
+#[cfg_attr(not(windows), allow(dead_code))]
+pub struct StarterBuild {
+    pub args: Vec<&'static str>,
+    pub env: Vec<(&'static str, String)>,
+    /// Where the build leaves the library.
+    pub dll: PathBuf,
+}
+
+/// The build of the starter under `build_root`.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn starter_build(build_root: &Path) -> StarterBuild {
+    // Its own target folder: the static C runtime is not for the framework's programs.
+    let target = build_root.join("starter-target");
+    StarterBuild {
+        args: vec!["build", "--release", "-p", "pai-msi"],
+        env: vec![
+            ("CARGO_TARGET_DIR", target.display().to_string()),
+            (
+                "CARGO_ENCODED_RUSTFLAGS",
+                "-Ctarget-feature=+crt-static".to_string(),
+            ),
+        ],
+        dll: target.join("release").join(STARTER_DLL),
+    }
+}
+
 /// The text of `installer/msi-check-data-roots.ps1` with the roots it judges
 /// filled in, names under `%ProgramData%` (`private-ai`, `llama.cpp`).
 pub fn data_roots_script(script: &str, roots: &[&str]) -> String {

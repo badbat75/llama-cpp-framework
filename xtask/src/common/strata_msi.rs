@@ -351,6 +351,7 @@ pub fn stage_core(
 ) -> Result<Vec<Entry>> {
     versions_share::stage(&versions(dir), CORE, version, &[])?;
     // Not the Terminal's: it carries the licences of its own beside them.
+    // And the starter's: it is in the MSI, not in a tree.
     let libraries: BTreeSet<String> = trees
         .iter()
         .flat_map(|(backend, tree)| {
@@ -358,6 +359,7 @@ pub fn stage_core(
             [root.join("engine"), root.join("shapes")]
         })
         .flat_map(|folder| libraries_under(&folder))
+        .chain([msi::STARTER_DLL.to_string()])
         .collect();
     let libraries: Vec<String> = libraries.into_iter().collect();
     let nemochonk = trees.iter().any(|(backend, _)| *backend == Backend::Hip);
@@ -400,6 +402,7 @@ pub fn defines(
         ("StopInstancesCmd", "msi-strata-stop-instances.ps1"),
         ("StartInstancesCmd", "msi-strata-start-instances.ps1"),
         ("RemoveInstancesCmd", "msi-strata-remove-instances.ps1"),
+        ("RestartManagerCmd", "msi-strata-restart-manager.ps1"),
     ] {
         defines.push((name, encode(&script(file)?)));
     }

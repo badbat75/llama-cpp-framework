@@ -20,6 +20,7 @@ const REMOVE: &str = "installer/msi-remove-instances.ps1";
 const STRATA_STOP: &str = "installer/msi-strata-stop-instances.ps1";
 const STRATA_START: &str = "installer/msi-strata-start-instances.ps1";
 const STRATA_REMOVE: &str = "installer/msi-strata-remove-instances.ps1";
+const STRATA_RESTART: &str = "installer/msi-strata-restart-manager.ps1";
 
 /// Runs `-Script` with the machine's data folder at `-Root`: the script's own
 /// `Get-MachineData`, which asks Windows for it, is renamed in a copy of the
@@ -48,7 +49,7 @@ param([string]$Script, [string]$Root)
 $ErrorActionPreference = 'Stop'
 if ($env:ProgramData -ne 'X:\theirs') { throw "ProgramData is $env:ProgramData" }
 
-$faked = 'Get-Service', 'Stop-Service', 'Start-Service', 'Get-ItemProperty', 'sc.exe', 'Get-Date', 'Start-Sleep'
+$faked = 'Get-Service', 'Stop-Service', 'Start-Service', 'Restart-Service', 'Get-ItemProperty', 'sc.exe', 'Get-Date', 'Start-Sleep'
 $harmless = 'Join-Path', 'Test-Path', 'Get-Item', 'New-Item', 'Remove-Item', 'Get-ChildItem',
   'Get-Content', 'Set-Content', 'Add-Content', 'Clear-Content', 'Out-File', 'Out-Null',
   'Where-Object', 'ForEach-Object'
@@ -151,6 +152,10 @@ function Stop-Service {
 function Start-Service {
   [CmdletBinding()] param([Parameter(ValueFromPipelineByPropertyName)][string]$Name)
   process { Assert-Works $Name; Write-Call "start $Name" }
+}
+function Restart-Service {
+  [CmdletBinding()] param([Parameter(ValueFromPipelineByPropertyName)][string]$Name, [switch]$Force)
+  process { Assert-Works $Name; Write-Call "restart $Name" }
 }
 function sc.exe {
   switch ($args[0]) {
@@ -580,6 +585,25 @@ fn s10f7_strata_s_remove_deletes_every_service_of_strata_and_no_other() {
     assert!(at("stopped strata_a") < at("delete strata_a"), "{calls:?}");
     at("delete strata_stopped");
     assert!(!calls.iter().any(|c| c.contains("llama.cpp")), "{calls:?}");
+}
+
+/// `run` itself refuses an exit code other than 0: a manager that does not come
+/// back never fails the install.
+#[test]
+fn dg8_the_restart_script_run_restarts_only_a_running_manager() {
+    let manager = "private-ai-manager";
+    let run = |running: &str, broken: &str| {
+        let machine = Machine::new(STRATA, "strata-restart");
+        machine.run_with(STRATA_RESTART, running, &[("FAKE_BROKEN", broken)])
+    };
+    let others = "strata_a,private-ai-bff";
+    assert_eq!(
+        run(&format!("{others},{manager}"), ""),
+        ["restart private-ai-manager"]
+    );
+    assert!(run(&format!("{others},{manager}:Stopped"), "").is_empty());
+    assert!(run(others, "").is_empty());
+    assert!(run(manager, manager).is_empty());
 }
 
 /// `run` itself refuses an exit code other than 0.

@@ -1,23 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
   Not a product: a package of the CI job alone (data_roots.ps1 -Phase environment), which prints
-  into its log the environment and the account of two actions: an immediate one, as the installing
-  user, and a deferred one of the installers' own kind, as SYSTEM. Ours print neither. Built,
-  installed and removed on the runner. No space before an `&`: echo would print it.
+  into its log the environment and the account of two deferred actions as SYSTEM: one through the
+  installers' starter, which is judged, and one through WixQuietExec, which is only noted. Ours
+  print neither. Built, installed and removed on the runner. No space before an `&`: echo would
+  print it.
 -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
   <Package Name="CI environment probe" Manufacturer="Private AI Framework" Version="1.0.0"
            UpgradeCode="7C0B6B0E-5C0D-4B53-9E0B-2C1F6B0A4D91" Scope="perMachine" InstallerVersion="500">
-    <!-- An immediate WixQuietExec reads its command line in WixQuietExecCmdLine. -->
-    <SetProperty Id="WixQuietExecCmdLine" Sequence="execute" Before="PrintUserEnvironment"
-                 Value="&quot;[System64Folder]cmd.exe&quot; /d /c echo ci-probe user begin&amp; set&amp; &quot;[System64Folder]whoami.exe&quot; /user /fo csv /nh&amp; echo ci-probe user end" />
-    <CustomAction Id="PrintUserEnvironment" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec" Execute="immediate" Return="check" />
+    <Binary Id="PaiMsi" SourceFile="$(var.StarterDll)" />
     <SetProperty Id="PrintSystemEnvironment" Sequence="execute" Before="PrintSystemEnvironment"
                  Value="&quot;[System64Folder]cmd.exe&quot; /d /c echo ci-probe system begin&amp; set&amp; &quot;[System64Folder]whoami.exe&quot; /user /fo csv /nh&amp; echo ci-probe system end" />
-    <CustomAction Id="PrintSystemEnvironment" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec" Execute="deferred" Impersonate="no" Return="check" />
+    <CustomAction Id="PrintSystemEnvironment" BinaryRef="PaiMsi" DllEntry="RunClean" Execute="deferred" Impersonate="no" Return="check" />
+    <SetProperty Id="PrintQuietEnvironment" Sequence="execute" Before="PrintQuietEnvironment"
+                 Value="&quot;[System64Folder]cmd.exe&quot; /d /c echo ci-probe quiet begin&amp; set&amp; &quot;[System64Folder]whoami.exe&quot; /user /fo csv /nh&amp; echo ci-probe quiet end" />
+    <CustomAction Id="PrintQuietEnvironment" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec" Execute="deferred" Impersonate="no" Return="ignore" />
     <InstallExecuteSequence>
-      <Custom Action="PrintUserEnvironment" Before="InstallInitialize" Condition="NOT Installed" />
       <Custom Action="PrintSystemEnvironment" After="InstallInitialize" Condition="NOT Installed" />
+      <Custom Action="PrintQuietEnvironment" After="PrintSystemEnvironment" Condition="NOT Installed" />
     </InstallExecuteSequence>
     <Feature Id="Probe">
       <Component Directory="TARGETDIR" Guid="0E4B4B0C-6E0A-4C1B-8E57-9B3D2A5F7C18">

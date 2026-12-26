@@ -12,6 +12,7 @@
     CheckDataRootsCmd
                      installer\msi-check-data-roots.ps1, the same way
                      (msi::data_roots_vars)
+    StarterDll       the built pai_msi.dll (xtask's build_starter)
   It holds no llama.cpp file: llama.cpp's own MSI (llama.cpp.wxs) installs
   the engine, and this one refuses to install without it.
   installer\AGENTS.md says why each piece is the way it is.
@@ -563,6 +564,10 @@
     <Property Id="LlamaStopProcessesPs" Value="$(var.StopProcessesCmd)" Hidden="yes" />
     <Property Id="LlamaCheckDataRootsPs" Value="$(var.CheckDataRootsCmd)" Hidden="yes" />
 
+    <!-- What runs as SYSTEM starts through ours, with an environment of its own
+         (llama.cpp.wxs). -->
+    <Binary Id="PaiMsi" SourceFile="$(var.StarterDll)" />
+
     <!--
       The two checks of llama.cpp.wxs, for its reasons, on
       %ProgramData%\private-ai and %ProgramData%\llama.cpp: the manager writes in
@@ -576,7 +581,7 @@
     <CustomAction Id="CheckDataRoots" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec" Execute="immediate" Return="check" />
     <SetProperty Id="CheckDataRootsAsSystem" Sequence="execute" Before="CheckDataRootsAsSystem"
                  Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand [LlamaCheckDataRootsPs]" />
-    <CustomAction Id="CheckDataRootsAsSystem" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec" Execute="deferred" Impersonate="no" Return="check" />
+    <CustomAction Id="CheckDataRootsAsSystem" BinaryRef="PaiMsi" DllEntry="RunClean" Execute="deferred" Impersonate="no" Return="check" />
 
     <!--
       Stop the framework's user programs (installer\msi-stop-processes.ps1)
@@ -620,7 +625,7 @@
     -->
     <SetProperty Id="UninstallInstanceServices" Sequence="execute" Before="UninstallInstanceServices"
                  Value="&quot;[BINFOLDER]pai-manager.exe&quot; uninstall-services" />
-    <CustomAction Id="UninstallInstanceServices" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec" Execute="deferred" Impersonate="no" Return="ignore" />
+    <CustomAction Id="UninstallInstanceServices" BinaryRef="PaiMsi" DllEntry="RunClean" Execute="deferred" Impersonate="no" Return="ignore" />
 
     <!--
       A gateway that was on stays on: InstallServices writes the package's
@@ -632,10 +637,10 @@
     -->
     <SetProperty Id="KeepGatewayOn" Sequence="execute" Before="KeepGatewayOn"
                  Value="&quot;[System64Folder]sc.exe&quot; config private-ai-gateway start= auto" />
-    <CustomAction Id="KeepGatewayOn" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec" Execute="deferred" Impersonate="no" Return="ignore" />
+    <CustomAction Id="KeepGatewayOn" BinaryRef="PaiMsi" DllEntry="RunClean" Execute="deferred" Impersonate="no" Return="ignore" />
     <SetProperty Id="StartGateway" Sequence="execute" Before="StartGateway"
                  Value="&quot;[System64Folder]sc.exe&quot; start private-ai-gateway" />
-    <CustomAction Id="StartGateway" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec" Execute="deferred" Impersonate="no" Return="ignore" />
+    <CustomAction Id="StartGateway" BinaryRef="PaiMsi" DllEntry="RunClean" Execute="deferred" Impersonate="no" Return="ignore" />
 
     <InstallExecuteSequence>
       <Custom Action="CheckDataRoots" Before="SetWixQuietExecCmdLine"

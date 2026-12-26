@@ -7532,13 +7532,6 @@ code moves into it; the bff then reads no log file on any system. All four logs:
   Not in `logs\`: a bff that could write there could rewrite the record of who acted. The observer does the same with its own lines, in its folder.
 - *Two steps*: OW6a, the reader in the observer, the instances' and the manager's logs, the bff's reader removed; OW6b, the web's file and its folder in the MSI.
 
-**6. What runs as SYSTEM does not rely on its environment** (decided 2026-12-25, whatever point 5's probe answers; built, not yet run in CI)
-
-- `pai-manager`, running as SYSTEM, first of all and before any thread sets in its own process the variables that name Windows' folders (`SystemDrive`, `SystemRoot`, `windir`, then `ProgramData` and `ALLUSERSPROFILE`) from what Windows itself answers: the system folder first, the known folder after it. One place, so that every reader, and every program it starts, is right without a change.
-- The test's data root is not the machine's: as SYSTEM, `uninstall-services` drops it and goes on, since a refusal would leave the services behind; every other command ends with an error that names it. Any other account, so `run-instance`, the web service, the gateway, `pai` and the crates' tests, is as today.
-- The installers' scripts do the same in their first lines: the system drive from Windows' own folder, the machine's data folder from the known folder and never from the variable, modules from Windows PowerShell's own folder, no module cache file, and `Path` the system folder alone.
-- An error in this never keeps the services: `uninstall-services` says why, leaves out what needs a folder (the firewall's rules, the boot record), names both in its log, and deletes them.
-
 **Slices**, each test first; each is run on the real machine, not only in CI:
 
 - **OW1, a trial, done** (2026-12-25): the readings of (3) taken as a virtual service account in session 0, every 1.5 s during a
@@ -11055,7 +11048,7 @@ the next check refuses it.
 | The framework's | `private-ai` and `llama.cpp`: the manager writes in both, and the engine may be of a release without the check |
 | Strata's | `private-ai`, made too, though Strata makes nothing in it: installed alone, it would leave the name free |
 
-The message (folder, owner, remedy) is in the installer's log; on the screen Windows Installer shows only its general error for a script that failed. Alternative: a custom-action DLL of ours in Rust, which could show the text and share the manager's code; not taken: a new binary in three installers for a case few will meet.
+The message (folder, owner, remedy) is in the installer's log; on the screen Windows Installer shows only its general error for a script that failed. Alternative: a custom-action DLL of ours in Rust, which could show the text and share the manager's code; not taken for the check, a case few will meet. The small DLL of point 6 only starts programs.
 
 | Run | What happens |
 | --- | --- |
@@ -11089,8 +11082,46 @@ tree is judged, so the services' own accounts, which write in `llama.cpp`'s `mod
 - each root made beforehand by that account: the install is refused, the log names the folder, nothing is installed, what the folder held is unchanged; the same for a root that is a link;
 - after a normal install both roots and the fixed folders have an accepted owner, and the standard account can add nothing to the roots;
 - the root given to another owner: an upgrade and a repair are refused and the installed release still answers; the manager restarted does not run; handed back, it starts by itself and the upgrade passes;
-- whose environment the deferred scripts get, not known today: a marker variable set for the installing user alone, looked for in the run as SYSTEM. If it is there, every script of the three installers starts from an environment that user chose, before its own first line: to be designed then;
+- what the programs our actions start as SYSTEM have in their environment: the exact names of point 6, with the values Windows itself gives, and no variable of the installing user. A small package of the job runs `cmd.exe /d /c set` through the installers' own starter, as SYSTEM, while the user has a persistent marker variable. The step fails on the marker, on any name
+  that is not on the list (`PROMPT` apart, which `cmd.exe` adds) or is missing, on a folder that is not Windows' own, on an account that is not SYSTEM, and on an answer cut short. Since it demands the exact list, it proves something even when no marker arrives by the other way. Beside it, as a printed note and never a verdict, the same through `WixQuietExec`: Windows Installer hands
+  a deferred action the installing user's persistent variables (seen in CI, run 51857003398). There is no user action and no variable of the calling process any more: Windows Installer does not pass that one on, and nothing depends on it. The step uses the DLL the job itself built for its packages, and is skipped only when that was never built, when an earlier step has already failed the job (built 2026-12-26, its verdict tested on written logs; not yet run in CI);
 - an uninstall with another owner goes through and leaves the folder's content; the deletion's script, run as SYSTEM, does the same, and deletes a good root. (The checkbox itself needs the full UI: by hand.)
+
+**6. What runs as SYSTEM does not rely on its environment** (decided 2026-12-25, whatever point 5's probe answers; built, not yet run in CI)
+
+- `pai-manager`, running as SYSTEM, first of all and before any thread sets in its own process the variables that name Windows' folders (`SystemDrive`, `SystemRoot`, `windir`, then `ProgramData` and `ALLUSERSPROFILE`) from what Windows itself answers: the system folder first, the known folder after it. One place, so that every reader, and every program it starts, is right without a change.
+- The test's data root is not the machine's: as SYSTEM, `uninstall-services` drops it and goes on, since a refusal would leave the services behind; every other command ends with an error that names it. Any other account, so `run-instance`, the web service, the gateway, `pai` and the crates' tests, is as today.
+- The installers' scripts do the same in their first lines: the system drive from Windows' own folder, the machine's data folder from the known folder and never from the variable, modules from Windows PowerShell's own folder, no module cache file, and `Path` the system folder alone.
+- An error in this never keeps the services: `uninstall-services` says why, leaves out what needs a folder (the firewall's rules, the boot record), names both in its log, and deletes them.
+- *Before the first line* (designed 2026-12-25; built 2026-12-26, its tests green without an installer; not yet run in an installation nor in CI): **every program an installer of ours starts as SYSTEM gets an environment we wrote whole**, whatever the installer itself was given.
+
+| Option | What it leaves open, or costs | Verdict |
+| --- | --- | --- |
+| (a) A small custom-action DLL of ours, `pai-msi`, in each MSI's Binary table: it starts the same command lines with an environment block of its own | One more binary to build, about 400 lines without its tests. Windows Installer loads it in a process that runs already, so nothing of ours starts with the old environment. It needs no installed file ([Microsoft](https://learn.microsoft.com/en-us/windows/win32/msi/dynamic-link-libraries)), so it serves the first action too, and the two MSIs without `pai-manager` | **Chosen**: the smallest that closes it |
+| (b) Start through `pai-manager`, or an `.exe` of ours | The `.exe` itself starts with the old environment; `pai-manager` is not there before the files are, nor in two of the MSIs | Rejected |
+| (c) `cmd.exe` empties the environment, then starts PowerShell | `cmd.exe` takes [8191 characters](https://learn.microsoft.com/en-us/troubleshoot/windows-client/shell-experience/command-line-string-limitation) and the encoded check script alone is near 27000; and `cmd.exe` starts with the old environment | Rejected |
+| (d) No PowerShell: all of it in the DLL | Eight tested scripts written again, some proven on a real machine | Rejected now; possible later, one script at a time |
+
+What `pai-msi` does, in one entry point, `RunClean`, that takes the command line as `WixQuietExec` does (`CustomActionData`), so that in a `.wxs` only `BinaryRef` and `DllEntry` change. One action changed more: Strata's `RestartManager` was a line of PowerShell in the `.wxs`, without the scripts' first lines, and is now a script like the others (`installer/msi-strata-restart-manager.ps1`).
+
+- It asks Windows for its folder (`GetSystemWindowsDirectoryW`), and builds from that alone: `SystemRoot`, `windir`, `SystemDrive`, `ComSpec`, `Path` (the system folder), `PATHEXT`, `TEMP` and `TMP` (`SystemTemp` in Windows' folder, else its `Temp`), `PSModulePath` (`WindowsPowerShell\v1.0\Modules` in the system folder). `ProgramData` with `ALLUSERSPROFILE`, and `ProgramFiles`, come from their known folders, asked after `SystemDrive` is set in its own process.
+  `ProgramFiles` and `PSModulePath` are there for Windows PowerShell: without the first its module path holds an entry that is not expanded, relative to the current folder; without the second it adds the account's own module folder. `ProgramW6432`, `ProgramFiles(x86)` and the `CommonProgramFiles` names are left out: they change nothing there, and no program we start reads them.
+  No list of variables to remove: what is not written here is not there. Not `CreateEnvironmentBlock` nor `GetTempPath2W`: both take something from the caller's environment.
+- `CreateProcessW` with that block, the program by its absolute path in the first parameter, the system folder as current directory, no window, one pipe inherited. The path must be quoted and absolute, or nothing starts.
+- The output goes to the installer's log line by line; an exit code other than 0, or a program that did not start, is `ERROR_INSTALL_FAILURE`, which `Return` judges as today. A Windows folder that cannot be found starts nothing.
+- It imports only Windows' own libraries (a static C runtime: a clean PC may have none when the first action runs), and never panics across the boundary.
+- Its own few messages (why a program did not run, its exit code) are English literals in the code, an exception to the strings file: it runs before any file is installed, and in two MSIs without the framework, so there is no `cli.toml` to read; and they go to the installer's log alone, never on screen.
+- It is ours, AGPL-3.0-or-later, in llama.cpp's and Strata's MSIs too, where it is used only while installing and removing. Every MSI that carries it carries `installer/licenses/pai-msi.txt` (its own licence, where its source is, and the MIT text of what it links: Rust's standard library, `windows-sys`, `windows-link`) and, beside it, the text of the AGPL.
+- `xtask package` builds it for each run (`msi::starter_build`: a static C runtime, a target folder of its own so that the framework's programs keep theirs) and stops when it imports anything that is not Windows' own.
+
+Every action with `Execute="deferred"` or `"rollback"` and `Impersonate="no"` goes through it, `sc.exe` and `pai-manager uninstall-services` included. The immediate actions and `DeleteUserData` run as the user, with the user's rights, and stay with `WixQuietExec`.
+
+*Measured* on Windows 11, not elevated: through the starter's own code, a program gets the exact list whatever the starter was given, and PowerShell 5.1 has Program Files' module folder and the system's, nothing else. With a block written by hand, before `ProgramFiles` and `PSModulePath` joined the list, PowerShell found the known folder, read a service and compiled with `Add-Type`, and `cmd.exe` added `PROMPT` alone.
+*Assumed* until CI and a real machine show it: that Windows Installer loads the DLL and gives it the command line, that its lines reach the installer's log, that all of this holds as SYSTEM, and that every action does through it what it did before.
+
+The scripts' first lines and `pai-manager`'s reset stay as a second line: they are built, and hold for whoever starts the program another way.
+
+What stays outside: Windows Installer's own process and the WiX extension's actions in it (the group, the rights, the services' recovery), which start no program of ours; and the actions of a release installed before this one, which an upgrade or an uninstall of that release still runs as they were packaged.
 
 **Slices**, each test first
 
@@ -11102,8 +11133,11 @@ tree is judged, so the services' own accounts, which write in `llama.cpp`'s `mod
 | **DG4 CI** | `installers-windows.yml`, a script in `installer/ci/`, `ci_windows.rs` | the workflow's text | point 5 is green |
 | **DG5 the docs** | `installer/AGENTS.md`, `README.md` | none | the remedy is written |
 | **DG6 the environment** (point 6) | `crates/manager/src/manager.rs`, a small file in `manager/windows/`; the eight `installer/msi-*.ps1`; their tests in `msi_tests/`, and the line of `core/src/paths_tests.rs` that pins a script's text | the plan as a pure function of the account, the command, Windows' folders and the variables: SYSTEM or not, each command, the test's data root; a child process whose variables name another place still finds the machine's folder; every script starts with the same lines, and its tests replace the function that names the machine's folder instead of setting `ProgramData` | what runs as SYSTEM finds its folders without its environment |
+| **DG7 the starter** (point 6) | `crates/msi/` (new, package `pai-msi`, a `cdylib`), `Cargo.toml` | the block as a pure function of Windows' folder, the temporary one and the two known folders: the exact names, sorted, ended as Windows wants; a command line without a quoted absolute program refused. On Windows, through the inner function, no installer needed: a child started from a process with a marker, another `SystemDrive`, `SystemTemp`, `ProgramFiles` and `PSModulePath` prints the exact list; its exit code and its output, both streams, come back; a program that is not there is a failure | built 2026-12-26: the DLL starts a program clean |
+| **DG8 the installers use it** | the three `.wxs`, `common/msi.rs`, `windows/package.rs`, `windows/package_strata.rs`, `msi_tests/` | in all three: no action that runs as SYSTEM names `WixQuietExec`, and every one that did has its command (`RestartManager` apart, now a script), place, condition and `Return` as before; the user's actions unchanged; the built DLL's imports pass `windows_imports`' list with nothing staged. The static runtime is a flag of that one build, in a target folder of its own: `ci_windows.rs` refuses `rustflags` in the generated config | built 2026-12-26, no installation run with it yet: the three MSIs carry the starter |
+| **DG9 the CI step** | `installer/ci/environment_probe.wxs`, `installer/ci/data_roots.ps1`, `installers-windows.yml`, `ci_windows.rs` | the verdict on written logs: the exact list passes; the marker, a name too many, one missing, a foreign folder, another account, a cut answer each fail; the `WixQuietExec` note changes no verdict | built 2026-12-26, not yet run in CI; done when point 5's step is green, and every other phase with the new MSIs |
 
-DG1 and DG3 touch different files and can go together; DG2 follows DG1 and waits until no other slice is changing the `.wxs` files; DG4 and DG5 come last. A root made with owner SYSTEM needs an elevated account, so that part is seen in CI alone.
+DG1 and DG3 touch different files and can go together; DG2 follows DG1 and waits until no other slice is changing the `.wxs` files; DG4 and DG5 come last. DG6 waits for nothing, the CI's answer included, and DG4's proof runs again after it. DG7, DG8 and DG9 follow one another; DG7 can start beside DG6, DG8 waits for it to be committed. A root made with owner SYSTEM needs an elevated account, so that part is seen in CI alone.
 
 ## One copy of the GPU runtimes for every engine (`PLAN.md` step 43, user 2026-12-22: smaller packages): designed 2026-12-23, GS1 to GS5 built (Linux, ROCm); the `llama.cpp-<sdk>` packages retired by step 50, built and installed the same day (last section)
 

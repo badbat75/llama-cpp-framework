@@ -7,17 +7,20 @@
 #   refused      both installed: repairs, an upgrade and the manager's start over a refused root
 #   uninstall    nothing installed, the trees still there: the framework's first install, the
 #                uninstalls and the deletion over refused roots; it leaves no product and no tree
-#   environment  whether a variable of the installing user is in a deferred action's environment
+#   environment  what a program started as SYSTEM through the installers' starter has in its
+#                environment
 #
 #   data_roots.ps1 -Phase <phase> -Logs <folder> [-Engine <llama.cpp's MSI>]
 #                  [-Framework <the framework's MSI; for `refused`, another build than the installed one>]
+#                  [-Starter <pai_msi.dll as the job built it; for `environment`>]
 #
 # One PASS or FAIL line per expectation; exit 1 when one fails, after taking back what it changed.
 param(
   [Parameter(Mandatory)][ValidateSet('first', 'installed', 'refused', 'uninstall', 'environment')][string]$Phase,
   [Parameter(Mandatory)][string]$Logs,
   [string]$Engine,
-  [string]$Framework
+  [string]$Framework,
+  [string]$Starter
 )
 $ErrorActionPreference = 'Stop'
 
@@ -50,7 +53,7 @@ $fixed = @{
 $trusted = 'S-1-5-18', 'S-1-5-32-544'   # SYSTEM, Administrators
 $work = "$env:ProgramData\ci-data-roots"
 $user = 'ci-roots-user'
-$markers = 'CI_PROBE_USER', 'CI_PROBE_PROCESS'
+$markers = @('CI_PROBE_USER')
 $recorded = @{}
 $cred = $null
 
@@ -235,54 +238,66 @@ Set-Content "$PSScriptRoot\delete.done" "$code $([Security.Principal.WindowsIden
 
 # --- the environment probe
 
-# The answers of the probe's actions in the lines of its log, by `user` and `system`. Each is
+# The names the starter gives a program: the list in its source, their one place.
+function Get-ProbeNames([string[]]$Source) {
+  $list = ((($Source -join "`n") -split 'Some\(vec!\[')[1] -split '\]\)')[0]
+  [regex]::Matches($list, '\(\s*"(\w+)"\s*,') | ForEach-Object { $_.Groups[1].Value }
+}
+
+# The answers of the probe's actions in the lines of its log, by `system` and `quiet`. Each is
 # between two lines of its own, taken whole: the log holds the commands too.
 function Get-ProbeAnswers([string[]]$Log) {
   $answers = @{}
   $who = $null
   foreach ($line in $Log) {
     # WixQuietExec writes its name before each line.
-    $text = ($line -replace '^[^:]*:  ', '').TrimEnd()
-    if ($text -match '^ci-probe (user|system) begin$') {
+    $text = ($line -replace '^WixQuietExec(64)?:  ', '').TrimEnd()
+    if ($text -match '^ci-probe (system|quiet) begin$') {
       $who = $Matches[1]
-      $answers[$who] = @{ Ended = $false; Sid = ''; Markers = @() }
+      $answers[$who] = @{ Ended = $false; Sid = ''; Variables = @{} }
     } elseif ($who) {
       if ($text -eq "ci-probe $who end") { $answers[$who].Ended = $true; $who = $null }
       elseif ($text -match '^"[^"]*","(S-1-[\d-]+)"$') { $answers[$who].Sid = $Matches[1] }
-      elseif ($text -match '^(\w+)=' -and $markers -contains $Matches[1]) { $answers[$who].Markers += $Matches[1] }
+      elseif ($text -match '^([^=]+)=(.*)$') { $answers[$who].Variables[$Matches[1]] = $Matches[2] }
     }
   }
   $answers
 }
 
-# Which markers each action has, whatever the verdict.
-function Get-ProbeArrivals([string[]]$Log) {
-  $answers = Get-ProbeAnswers $Log
-  foreach ($who in 'user', 'system') {
-    $has = @($markers | Where-Object { $answers[$who].Markers -contains $_ }) -join ', '
-    "${who}: $(if (-not $answers[$who]) { 'no answer' } elseif ($has) { $has } else { 'none' })"
-  }
+# Which markers came through WixQuietExec: printed, never a verdict.
+function Get-ProbeNote([string[]]$Log) {
+  $quiet = (Get-ProbeAnswers $Log)['quiet']
+  $has = @($markers | Where-Object { $quiet.Ended -and $quiet.Variables.ContainsKey($_) }) -join ', '
+  "through WixQuietExec: $(if (-not $quiet.Ended) { 'no answer' } elseif ($has) { $has } else { 'none' })"
 }
 
-# What is wrong in the lines of the probe's log: nothing when the installing user's action has the
-# marker of the process that starts the installer and SYSTEM's has neither; else why that is not
-# shown, or the markers SYSTEM's has.
-function Get-ProbeFault([string[]]$Log) {
-  $answers = Get-ProbeAnswers $Log
-  foreach ($who in 'user', 'system') {
-    if (-not $answers[$who].Ended) { return "the probe proves nothing: no whole answer of the $who action" }
+# What is wrong in the starter's answer: nothing when SYSTEM's program has the variables of $Names,
+# each folder Windows' own. $Folders: Windows', the machine's data folder, Program Files.
+function Get-ProbeFault([string[]]$Log, [string[]]$Names, [string[]]$Folders) {
+  $system = (Get-ProbeAnswers $Log)['system']
+  if (-not $system.Ended) { return 'the probe proves nothing: no whole answer of the system action' }
+  if ($system.Sid -ne 'S-1-5-18') { return "the probe proves nothing: the system action ran as '$($system.Sid)'" }
+  $windows, $data, $programs = $Folders
+  $allowed = @{
+    SystemDrive = $windows.Split('\')[0]; SystemRoot = $windows; windir = $windows
+    ComSpec = "$windows\System32\cmd.exe"; Path = "$windows\System32"
+    PSModulePath = "$windows\System32\WindowsPowerShell\v1.0\Modules"
+    TEMP = "$windows\SystemTemp", "$windows\Temp"; TMP = "$windows\SystemTemp", "$windows\Temp"
+    ProgramData = $data; ALLUSERSPROFILE = $data; ProgramFiles = $programs
   }
-  $userSid = $answers['user'].Sid
-  $systemSid = $answers['system'].Sid
-  if (-not $userSid -or $userSid -eq 'S-1-5-18') { return "the probe proves nothing: the user action ran as '$userSid'" }
-  if ($systemSid -ne 'S-1-5-18') { return "the probe proves nothing: the system action ran as '$systemSid'" }
-  if ($answers['user'].Markers -notcontains $markers[1]) { return "the probe proves nothing: the user action has no $($markers[1])" }
-  $answers['system'].Markers -join ', '
+  $has = $system.Variables
+  # cmd.exe adds PROMPT itself.
+  $faults = @(
+    $has.Keys | Where-Object { $_ -ne 'PROMPT' -and $Names -notcontains $_ } | ForEach-Object { "a name too many: $_" }
+    $Names | Where-Object { -not $has.ContainsKey($_) } | ForEach-Object { "a name is missing: $_" }
+    $Names | Where-Object { $has.ContainsKey($_) -and $allowed.ContainsKey($_) -and $allowed[$_] -notcontains $has[$_] } |
+      ForEach-Object { "not Windows' own folder: $_" }
+  )
+  $faults -join '; '
 }
 
 function Remove-Marker {
   [Environment]::SetEnvironmentVariable($markers[0], $null, 'User')
-  foreach ($marker in $markers) { [Environment]::SetEnvironmentVariable($marker, $null, 'Process') }
 }
 
 # --- the phases
@@ -428,21 +443,20 @@ function Test-Uninstall {
 function Test-Environment {
   $version = (Import-PowerShellDataFile "$PSScriptRoot\..\wix-toolset.psd1").Version
   $msi = "$work\environment_probe.msi"
-  wix build -arch x64 -ext "WixToolset.Util.wixext/$version" -intermediatefolder "$work\obj" -pdbtype none -o $msi "$PSScriptRoot\environment_probe.wxs" | Write-Host
+  wix build -arch x64 -ext "WixToolset.Util.wixext/$version" -d StarterDll=$Starter -intermediatefolder "$work\obj" -pdbtype none -o $msi "$PSScriptRoot\environment_probe.wxs" | Write-Host
   if ($LASTEXITCODE -ne 0) { throw "wix build of the probe exited $LASTEXITCODE" }
-  # The user's own variable, also in this process, which started before it was there, and one of
-  # this process alone, which starts msiexec: two names tell them apart.
+  # A persistent variable of the installing user: it must not reach SYSTEM.
   [Environment]::SetEnvironmentVariable($markers[0], 'ci', 'User')
-  [Environment]::SetEnvironmentVariable($markers[0], 'ci', 'Process')
-  [Environment]::SetEnvironmentVariable($markers[1], 'ci', 'Process')
   $exit = Invoke-Msi 'environment' "/i `"$msi`""
   Remove-Marker
   $removed = Invoke-Msi 'environment-uninstall' "/x `"$msi`""
   # The log holds the whole environment: only what was found is printed.
   $log = Get-Content -LiteralPath (Get-MsiLog 'environment')
-  Get-ProbeArrivals $log | Write-Host
-  $fault = Get-ProbeFault $log
-  Expect 'no variable of the installing user reaches SYSTEM' ($exit -eq 0 -and -not $fault) "the probe exited $exit; found: '$fault'"
+  Get-ProbeNote $log | Write-Host
+  $names = @(Get-ProbeNames (Get-Content -LiteralPath "$PSScriptRoot\..\..\crates\msi\src\lib.rs"))
+  $folders = 'Windows', 'CommonApplicationData', 'ProgramFiles' | ForEach-Object { [Environment]::GetFolderPath($_) }
+  $fault = Get-ProbeFault $log $names $folders
+  Expect 'SYSTEM gets the variables we wrote alone' ($exit -eq 0 -and $names.Count -gt 0 -and -not $fault) "the probe exited $exit; $($names.Count) names; found: '$fault'"
   Expect 'the probe is uninstalled' ($removed -eq 0) "exit $removed"
 }
 

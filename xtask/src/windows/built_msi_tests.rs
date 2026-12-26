@@ -13,7 +13,11 @@ const SCRIPTS: [(&str, &str); 4] = [
 ];
 
 /// Strata's own, under the same variables.
-const STRATA_SCRIPTS: [(&str, &str); 3] = [
+const STRATA_SCRIPTS: [(&str, &str); 4] = [
+    (
+        "RestartManagerCmd",
+        "installer/msi-strata-restart-manager.ps1",
+    ),
     (
         "RemoveInstancesCmd",
         "installer/msi-strata-remove-instances.ps1",
@@ -96,6 +100,65 @@ fn property(file: &Path, name: &str) -> String {
     let error = String::from_utf8_lossy(&out.stderr);
     assert!(out.status.success(), "{}: {error}", file.display());
     String::from_utf8(out.stdout).expect("UTF-8")
+}
+
+/// Writes the CustomAction table and the starter out of an MSI, into `$env:OUT`.
+const EXPORTER: &str = r#"
+$ErrorActionPreference = 'Stop'
+$installer = New-Object -ComObject WindowsInstaller.Installer
+$database = $installer.OpenDatabase($env:MSI, 0)
+foreach ($table in 'CustomAction', 'Binary') { [void]$database.Export($table, $env:OUT, "$table.idt") }
+"#;
+
+/// What an installation runs: the starter alone for SYSTEM's actions, WiX's own
+/// quiet start for the user's, and a starter that loads on a PC with nothing
+/// installed.
+#[test]
+#[ignore = "reads the MSIs in dist, which xtask package builds"]
+fn dg8_the_built_msis_start_what_system_runs_through_the_starter() {
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+    for (n, (file, _)) in built(&repo.join("dist")).into_iter().enumerate() {
+        let name = file.file_name().unwrap().to_string_lossy();
+        let out = std::env::temp_dir().join(format!("xtask-starter-{}-{n}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&out);
+        std::fs::create_dir_all(&out).unwrap();
+        let ran = std::process::Command::new("powershell.exe")
+            .args(["-NoProfile", "-NonInteractive", "-Command", EXPORTER])
+            .env("MSI", &file)
+            .env("OUT", &out)
+            .env_remove("PSModulePath")
+            .output()
+            .expect("powershell.exe");
+        let error = String::from_utf8_lossy(&ran.stderr);
+        assert!(ran.status.success(), "{name}: {error}");
+
+        let table = std::fs::read(out.join("CustomAction.idt")).unwrap();
+        let table = String::from_utf8_lossy(&table);
+        let mut starts = 0;
+        // Three lines of header, then Action, Type, Source, Target.
+        for row in table.lines().skip(3) {
+            let fields: Vec<&str> = row.split('\t').collect();
+            let (id, source, target) = (fields[0], fields[2], fields[3]);
+            // msidbCustomActionTypeInScript and msidbCustomActionTypeNoImpersonate.
+            let as_system = fields[1].parse::<u32>().unwrap() & 0xC00 == 0xC00;
+            assert!(!(as_system && target == "WixQuietExec"), "{name}: {id}");
+            if source == "PaiMsi" {
+                assert!(as_system && target == "RunClean", "{name}: {row}");
+                starts += 1;
+            }
+        }
+        assert!(starts > 0, "{name}: nothing goes through the starter");
+
+        let starter = std::fs::read_dir(out.join("Binary"))
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .find(|p| p.file_stem().is_some_and(|s| s == "PaiMsi"))
+            .unwrap_or_else(|| panic!("{name}: no PaiMsi"));
+        let imports = pe_imports(&starter).unwrap();
+        windows_imports::check(&[(PathBuf::from(msi::STARTER_DLL), imports)])
+            .unwrap_or_else(|e| panic!("{name}: {e}"));
+        std::fs::remove_dir_all(&out).unwrap();
+    }
 }
 
 /// Every script a `.wxs` embeds, as `$(var.<name>Cmd)`, one this test does not

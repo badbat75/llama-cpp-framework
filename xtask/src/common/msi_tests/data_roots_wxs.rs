@@ -28,8 +28,7 @@ fn runs<'a, 'i>(doc: &'a Document<'i>, var: &str) -> Vec<(Node<'a, 'i>, Node<'a,
             let id = set.attribute("Before").expect("Before its action");
             assert_eq!(set.attribute("Sequence"), Some("execute"), "{id}");
             let action = by_id(doc, "CustomAction", id);
-            assert_eq!(action.attribute("BinaryRef"), Some("Wix4UtilCA_X64"));
-            assert_eq!(action.attribute("DllEntry"), Some("WixQuietExec"));
+            super::starter::assert_starts_through_its_library(action);
             (set, action)
         })
         .collect()
@@ -173,14 +172,14 @@ fn dg2_a_define_wix_would_change_is_refused_by_name() {
     }
 }
 
-/// The scripts are read back from the MSIs the workflow just built, before they
-/// are installed: the test is ignored elsewhere, and names itself in full, since
-/// a filter that finds nothing passes.
+/// The scripts and the starter are read back from the MSIs the workflow just
+/// built, before they are installed: the tests are ignored elsewhere, and named
+/// in full, since a filter that finds nothing passes.
 #[test]
 fn dg2_the_workflow_reads_the_scripts_back_from_the_built_msis() {
     let text = read(".github/workflows/installers-windows.yml");
     let package = text.find("xtask -- package").expect("xtask package");
-    let call = "cargo test -p xtask -- --ignored dg2_the_built_msis_hold_their_scripts";
+    let call = "cargo test -p xtask -- --ignored dg2_the_built_msis_hold_their_scripts dg8_the_built_msis_start_what_system_runs_through_the_starter";
     let at = text
         .find(call)
         .unwrap_or_else(|| panic!("no step runs `{call}`"));
@@ -192,7 +191,9 @@ fn dg2_the_workflow_reads_the_scripts_back_from_the_built_msis() {
         "{next}"
     );
     let test = read("xtask/src/windows/built_msi_tests.rs");
-    assert!(test.contains("fn dg2_the_built_msis_hold_their_scripts()"));
+    for name in call.split(' ').filter(|w| w.starts_with("dg")) {
+        assert!(test.contains(&format!("fn {name}()")), "{name}");
+    }
 }
 
 /// `rd` as SYSTEM would follow whoever holds the root: the user's own folder

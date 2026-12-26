@@ -3,7 +3,9 @@
 //! holds is in common/strata_msi.rs; the WiX run is the other packages' (package.rs).
 
 use super::build_llama::load_build_env;
-use super::package::{build_msi, pe_image_size, pe_imports, ready_wix, text_command};
+use super::package::{
+    build_msi, build_starter, pe_image_size, pe_imports, ready_wix, text_command,
+};
 use crate::common::licenses::{strata_installer_page, Sources};
 use crate::common::llvm_openmp;
 use crate::common::msi;
@@ -41,6 +43,7 @@ pub fn run(backend: Option<Backend>, keep_staging: bool, wix_arg: Option<PathBuf
     let redist = vc_runtime::redist_dir(std::env::var_os("VCToolsRedistDir").as_deref())?;
     let openmp_pin = llvm_openmp::pinned()?;
     let openmp = llvm_openmp::find(&dists.root, &openmp_pin)?;
+    let starter = build_starter(&build_root)?;
     ui::head(format!("Strata: {version}"));
 
     let staging = build_root.join("staging");
@@ -111,6 +114,8 @@ pub fn run(backend: Option<Backend>, keep_staging: bool, wix_arg: Option<PathBuf
         license_rtf: &license_rtf,
         payload,
     };
+    let mut given = defines(&package, text_command)?;
+    given.push(("StarterDll", starter.display().to_string()));
     ui::head(format!(
         "Building {} ({:.2} GB of payload)...",
         out_file.display(),
@@ -120,7 +125,7 @@ pub fn run(backend: Option<Backend>, keep_staging: bool, wix_arg: Option<PathBuf
         &wix,
         &repo.join(msi::STRATA_WXS),
         &staging.join("strata.wix-obj"),
-        &defines(&package, text_command)?,
+        &given,
         &out_file,
         check_size,
     )?;

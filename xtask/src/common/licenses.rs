@@ -31,6 +31,9 @@ pub enum Origin {
 /// The file NVIDIA's terms are installed as.
 pub const CUDA_EULA_FILE: &str = "NVIDIA-CUDA-EULA.txt";
 
+/// The text for what the MSIs' starter (`pai_msi.dll`) links; it opens with the starter's own licence.
+const STARTER_TEXT: &str = "pai-msi.txt";
+
 /// The web UI's own texts, vendored beside the ones the table names: its two
 /// fonts, its icon set, the React it is built on. Staged only for the package
 /// that ships the web UI, and named by `README.txt` only there.
@@ -107,6 +110,8 @@ const TABLE: &[(&str, Origin)] = &[
     ("cublas", Origin::CudaEula),
     ("cudart", Origin::CudaEula),
     ("nccl", Origin::Vendored("nccl")),
+    // The MSIs' starter, for what it links statically.
+    ("pai_msi", Origin::Vendored("pai-msi")),
     ("vulkan", Origin::Vendored("vulkan-loader")),
     ("MoltenVK", Origin::Vendored("moltenvk")),
     // Microsoft's Visual C++ runtime, out of Visual Studio's redist folder.
@@ -338,6 +343,13 @@ fn stage_bundled(dir: &Path, libraries: &[String], sources: &Sources) -> Result<
             bail!("{library} is bundled but its licence was not found ({origin:?}); refusing to ship it without");
         };
         copy(&from, &dir.join(&file))?;
+        // The starter is the framework's: its licence's text goes with it.
+        if file == STARTER_TEXT {
+            copy(
+                &util::repo_root().join("LICENSE"),
+                &dir.join("private-ai-framework.txt"),
+            )?;
+        }
         pairs.push((library.clone(), file));
     }
     ui::dim(format!(
@@ -530,7 +542,13 @@ fn readme(entries: &[Entry], product: Product, web_ui: bool) -> String {
              the MIT licence of llama.cpp does not cover:\n\n",
         )
     };
-    text.push_str(&listing(entries));
+    // The framework's list is of what its licence does not cover: not the starter.
+    let listed: Vec<Entry> = entries
+        .iter()
+        .filter(|e| product != Product::Framework || e.file != STARTER_TEXT)
+        .cloned()
+        .collect();
+    text.push_str(&listing(&listed));
     if web_ui {
         text.push_str(
             "\nThe web UI is shipped with its own files under their own licences: its Atkinson\n\
@@ -546,6 +564,12 @@ fn readme(entries: &[Entry], product: Product, web_ui: bool) -> String {
 /// What the terms of some bundled libraries want said beside the list.
 fn library_notes(entries: &[Entry]) -> String {
     let mut text = String::new();
+    if entries.iter().any(|e| e.file == STARTER_TEXT) {
+        text.push_str(
+            "\npai_msi.dll itself is under the GNU Affero General Public License, version 3 or\n\
+             later (private-ai-framework.txt): pai-msi.txt's MIT text covers only what it links.\n",
+        );
+    }
     if entries.iter().any(|e| e.file == CUDA_EULA_FILE) {
         text.push_str(
             "\nThe NVIDIA libraries are distributed with this application under NVIDIA's terms:\n\
@@ -583,6 +607,7 @@ pub(crate) fn spdx(file: &str) -> Option<&'static str> {
         | "rocm-roctracer.txt"
         | "rocm-rocroller.txt"
         | "rocm-hip.txt"
+        | "pai-msi.txt"
         | "libdrm.txt" => "MIT",
         "libgomp.txt" => "GPL-3.0-or-later WITH GCC-exception-3.1",
         "rocm-rocsolver.txt" => "BSD-2-Clause AND BSD-3-Clause",

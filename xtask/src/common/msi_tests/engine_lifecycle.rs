@@ -356,7 +356,7 @@ pub(super) fn runs_in(doc: &Document, id: &str) -> Vec<&'static str> {
         .collect()
 }
 
-/// The WixQuietExec custom action that runs the script embedded as
+/// The custom action that runs the script embedded as
 /// `$(var.<var>)` with powershell.exe -EncodedCommand, deferred as
 /// LocalSystem and never failing the installation: its id.
 pub(super) fn script_action(doc: &Document, var: &str) -> String {

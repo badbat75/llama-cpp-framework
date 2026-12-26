@@ -2108,43 +2108,69 @@ fn dg4_the_folders_script_takes_back_what_it_changed() {
     }
 }
 
-/// DG4: whose environment a deferred script gets. A package of the job's own runs `set` by the
-/// installers' own kind of action, whose output is in the log; ours print no environment. After
-/// the upload, so that the answer, if it is the bad one, skips no other step.
+/// DG9: what SYSTEM's programs get through the installers' starter. A package of the job's own
+/// runs `set` through it, with the DLL the job built, after the upload so that a bad answer skips
+/// no other step.
 #[test]
-fn dg4_the_workflow_looks_for_the_installing_user_s_variable_as_system() {
+fn dg9_the_workflow_runs_the_probe_with_the_job_s_own_starter() {
     let text = workflow();
     let upload = after(&text, 0, "actions/upload-artifact@", "the upload");
     let at = roots_step(&text, "environment");
     assert!(upload < at, "the probe is before the upload");
-    let step = text[..at].rfind("\n      - ").expect("its step");
+    let start = text[..at].rfind("\n      - ").expect("its step");
+    let step = text[at..]
+        .find("\n      - ")
+        .map_or(&text[start..], |end| &text[start..at + end]);
+    // Where xtask leaves it, with the runner's build root.
+    let built = crate::common::msi::starter_build(Path::new("build/windows")).dll;
+    let dll = built.to_string_lossy().replace('\\', "/");
+    let condition = format!("if: ${{{{ !cancelled() && hashFiles('{dll}') != '' }}}}");
+    assert!(step.contains(&condition), "no `{condition}`");
     assert!(
-        text[step..at].contains("if: ${{ !cancelled() }}"),
-        "a red step before it skips the probe"
+        step.contains("-Starter ") && step.replace('\\', "/").contains(&format!("$PWD/{dll}")),
+        "the step does not give the script the built DLL: {step}"
     );
+}
+
+#[test]
+fn dg9_the_probe_starts_set_through_the_starter_and_notes_wixquietexec() {
     let wxs = read(PROBE_WXS);
     for needle in [
-        r#"BinaryRef="Wix4UtilCA_X64""#,
-        r#"DllEntry="WixQuietExec""#,
-        r#"Execute="deferred""#,
-        r#"Execute="immediate""#,
-        "ci-probe user begin",
-        "ci-probe system begin",
+        r#"<Binary Id="PaiMsi" SourceFile="$(var.StarterDll)" />"#,
+        r#"<CustomAction Id="PrintSystemEnvironment" BinaryRef="PaiMsi" DllEntry="RunClean" Execute="deferred" Impersonate="no" Return="check" />"#,
+        r#"<CustomAction Id="PrintQuietEnvironment" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec" Execute="deferred" Impersonate="no" Return="ignore" />"#,
+        r#"cmd.exe&quot; /d /c echo ci-probe system begin&amp; set&amp; "#,
+        r#"cmd.exe&quot; /d /c echo ci-probe quiet begin&amp; set&amp; "#,
     ] {
-        assert!(wxs.contains(needle), "the probe's actions lack `{needle}`");
+        assert!(wxs.contains(needle), "the probe lacks `{needle}`");
     }
-    // The other one is the installing user's.
-    assert_eq!(wxs.matches(r#"Impersonate="no""#).count(), 1);
+    for gone in [r#"Execute="immediate""#, "ci-probe user"] {
+        assert!(!wxs.contains(gone), "the probe still has `{gone}`");
+    }
+}
+
+#[test]
+fn dg9_the_folders_script_asks_the_starter_s_list_of_system() {
+    let code = code_lines(&read(ROOTS_SCRIPT)).join("\n");
+    assert!(
+        !code.contains("CI_PROBE_PROCESS"),
+        "CI_PROBE_PROCESS is left"
+    );
+    assert!(code.contains("[string]$Starter"), "no -Starter");
     let phase = roots_function("Test-Environment");
     for needle in [
         "environment_probe.wxs",
-        // The registry's is not in the environment of a PowerShell that runs already.
+        "StarterDll=$Starter",
+        // The persistent one, of the installing user.
         "SetEnvironmentVariable($markers[0], 'ci', 'User')",
-        "SetEnvironmentVariable($markers[0], 'ci', 'Process')",
-        "SetEnvironmentVariable($markers[1], 'ci', 'Process')",
-        "Get-ProbeArrivals ",
+        r"crates\msi\src\lib.rs",
+        "Get-ProbeNames ",
+        // Windows' own folders, not what the variables say.
+        "GetFolderPath(",
+        "Get-ProbeNote ",
         "Get-ProbeFault ",
-        "Expect 'no variable of the installing user reaches SYSTEM'",
+        // The probe installed, names were read and the answer is good.
+        "Expect 'SYSTEM gets the variables we wrote alone' ($exit -eq 0 -and $names.Count -gt 0 -and -not $fault) ",
     ] {
         assert!(phase.contains(needle), "the phase lacks `{needle}`");
     }
@@ -2207,7 +2233,7 @@ $ast = [Management.Automation.Language.Parser]::ParseFile($Script, [ref]$null, [
 $functions = @($ast.FindAll({ $args[0] -is [Management.Automation.Language.FunctionDefinitionAst] -and ($args[0].Name -eq $Name -or $args[0].Name -like 'Get-Probe*') }, $true))
 if ($functions.Name -notcontains $Name) { throw "the script has no function $Name" }
 $harmless = @('Where-Object', 'ForEach-Object', 'Select-Object', 'Sort-Object', 'Compare-Object', 'Select-String') + $functions.Name
-$markers = 'CI_PROBE_USER', 'CI_PROBE_PROCESS'
+$markers = @('CI_PROBE_USER')
 foreach ($function in $functions) {
   foreach ($c in $function.FindAll({ $args[0] -is [Management.Automation.Language.CommandAst] }, $true)) {
     if ($harmless -notcontains $c.GetCommandName()) { throw "REFUSED, not known to be harmless: $c" }
@@ -2223,7 +2249,11 @@ ConvertTo-Json -Compress -InputObject @($said)
 
     /// What the function `name` answers to each case, its lines joined.
     fn ask(name: &str, cases: &[Vec<Vec<String>>]) -> Vec<String> {
-        let dir = std::env::temp_dir().join(format!("xtask-dg4-{name}-{}", std::process::id()));
+        // Tests run in parallel and some ask the same function: a folder for each call.
+        static CALLS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let call = CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let id = std::process::id();
+        let dir = std::env::temp_dir().join(format!("xtask-dg4-{name}-{id}-{call}"));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("harness.ps1"), HARNESS).unwrap();
         let text = serde_json::to_string(cases).unwrap();
@@ -2293,102 +2323,185 @@ ConvertTo-Json -Compress -InputObject @($said)
         }
     }
 
-    /// One answer of the probe as the installer's log holds it: `set` and `whoami` between two
-    /// lines of its own.
-    fn answer(who: &str, sid: &str, markers: &[&str]) -> Vec<String> {
-        let mut said = vec![
-            format!("ci-probe {who} begin"),
-            r"SystemRoot=C:\Windows".to_string(),
-        ];
-        said.extend(markers.iter().map(|m| format!("{m}=ci")));
-        said.push(format!(r#""somebody","{sid}""#));
-        said.push(format!("ci-probe {who} end"));
-        said.iter().map(|l| format!("WixQuietExec:  {l}")).collect()
+    const SYSTEM: &str = "S-1-5-18";
+    const MARKER: &str = "CI_PROBE_USER";
+    /// Windows' folder, the machine's data folder and Program Files, as Windows gives them.
+    const FOLDERS: [&str; 3] = [r"C:\WINDOWS", r"C:\ProgramData", r"C:\Program Files"];
+
+    /// The names `Get-ProbeNames` reads from the starter's source.
+    fn names() -> Vec<String> {
+        let source = read("crates/msi/src/lib.rs");
+        let source = source.lines().map(str::to_string).collect();
+        let said = ask("Get-ProbeNames", &[vec![source]]);
+        said[0].lines().map(str::to_string).collect()
     }
 
-    const USER: &str = "S-1-5-21-1-2-3-500";
-    const SYSTEM: &str = "S-1-5-18";
+    /// The value the starter gives `name`, the folders written in another case.
+    fn value(name: &str) -> &'static str {
+        match name {
+            "SystemDrive" => "C:",
+            "SystemRoot" | "windir" => r"C:\Windows",
+            "ComSpec" => r"C:\Windows\System32\cmd.exe",
+            "Path" => r"C:\Windows\System32",
+            "PSModulePath" => r"C:\Windows\System32\WindowsPowerShell\v1.0\Modules",
+            "TEMP" | "TMP" => r"C:\Windows\SystemTemp",
+            "ProgramData" | "ALLUSERSPROFILE" => r"C:\ProgramData",
+            "ProgramFiles" => r"C:\Program Files",
+            _ => ".COM;.EXE",
+        }
+    }
 
-    /// The one argument of a case: a log with these answers. It holds the command lines too,
-    /// which are no answer.
-    fn log(parts: &[Vec<String>]) -> Vec<Vec<String>> {
+    fn variables(names: &[String]) -> Vec<String> {
+        names.iter().map(|n| format!("{n}={}", value(n))).collect()
+    }
+
+    /// The variables with `name` set to `value`, added when it is not there.
+    fn with(names: &[String], name: &str, value: &str) -> Vec<String> {
+        let mut all = variables(names);
+        all.retain(|v| !v.starts_with(&format!("{name}=")));
+        all.push(format!("{name}={value}"));
+        all
+    }
+
+    /// One answer of the probe: `set` and `whoami` between two lines of its own. The starter
+    /// (`system`) logs lines as they are; WixQuietExec (`quiet`) writes its name before each.
+    fn answer(who: &str, sid: &str, variables: &[String]) -> Vec<String> {
+        let mut said = vec![format!("ci-probe {who} begin")];
+        said.extend_from_slice(variables);
+        said.push(format!(r#""nt authority\somebody","{sid}""#));
+        said.push(format!("ci-probe {who} end"));
+        let by = if who == "quiet" {
+            "WixQuietExec:  "
+        } else {
+            ""
+        };
+        said.iter().map(|l| format!("{by}{l}")).collect()
+    }
+
+    /// A log with these answers. It holds the command lines too, which are no answer.
+    fn log(parts: &[Vec<String>]) -> Vec<String> {
         let mut all = lines(&[
-            "Property(S): WixQuietExecCmdLine = cmd.exe /c echo ci-probe user begin & set & whoami & echo ci-probe user end",
-            "CustomActionData=cmd.exe /c echo ci-probe system begin & set & whoami & echo ci-probe system end",
+            "Property(S): PrintQuietEnvironment = cmd.exe /d /c echo ci-probe quiet begin& set& whoami& echo ci-probe quiet end",
+            "CustomActionData=cmd.exe /d /c echo ci-probe system begin& set& whoami& echo ci-probe system end",
         ]);
         all.extend(parts.concat());
         all.push("MainEngineThread is returning 0".to_string());
-        vec![all]
+        all
     }
 
-    /// `Get-ProbeArrivals <the log's lines>`: which markers each action has, whatever the verdict.
+    /// `Get-ProbeFault <log> <names> <folders>` for each log.
+    fn faults(names: &[String], logs: Vec<Vec<String>>) -> Vec<String> {
+        let cases: Vec<_> = logs
+            .into_iter()
+            .map(|l| vec![l, names.to_vec(), lines(&FOLDERS)])
+            .collect();
+        ask("Get-ProbeFault", &cases)
+    }
+
     #[test]
-    fn dg4_the_folders_script_run_says_which_marker_arrived_where() {
-        let said = ask(
-            "Get-ProbeArrivals",
-            &[
-                log(&[
-                    answer("user", USER, &["CI_PROBE_USER", "CI_PROBE_PROCESS"]),
-                    answer("system", SYSTEM, &[]),
-                ]),
-                log(&[
-                    answer("user", USER, &["CI_PROBE_PROCESS"]),
-                    answer("system", SYSTEM, &["CI_PROBE_USER"]),
-                ]),
-                log(&[answer("user", USER, &[])]),
+    fn dg9_the_folders_script_run_reads_the_names_from_the_starter_s_source() {
+        let names = names();
+        // One on the line of its bracket, two below it.
+        for name in ["ALLUSERSPROFILE", "PATHEXT", "PSModulePath", "windir"] {
+            assert!(names.iter().any(|n| n == name), "{name}: {names:?}");
+        }
+        assert_eq!(names.len(), 12, "{names:?}");
+    }
+
+    #[test]
+    fn dg9_the_folders_script_run_passes_the_exact_list_alone() {
+        let names = names();
+        let good = answer("system", SYSTEM, &variables(&names));
+        let temp = answer("system", SYSTEM, &with(&names, "TEMP", r"C:\Windows\Temp"));
+        let prompt = answer("system", SYSTEM, &with(&names, "PROMPT", "$P$G"));
+        let said = faults(&names, vec![log(&[good]), log(&[temp]), log(&[prompt])]);
+        assert_eq!(said, ["", "", ""]);
+    }
+
+    #[test]
+    fn dg9_the_folders_script_run_fails_a_name_too_many_and_a_name_missing() {
+        let names = names();
+        let mut logs = vec![];
+        let extra = [MARKER, "FOO", "ProgramFiles(x86)"];
+        for name in extra {
+            logs.push(log(&[answer("system", SYSTEM, &with(&names, name, "ci"))]));
+        }
+        for name in &names {
+            let mut left = variables(&names);
+            left.retain(|v| !v.starts_with(&format!("{name}=")));
+            logs.push(log(&[answer("system", SYSTEM, &left)]));
+        }
+        let said = faults(&names, logs);
+        let named = extra.iter().map(|n| n.to_string()).chain(names.clone());
+        for (fault, name) in said.iter().zip(named) {
+            assert!(fault.contains(&name), "{name}: `{fault}`");
+        }
+    }
+
+    #[test]
+    fn dg9_the_folders_script_run_fails_a_folder_that_is_not_windows_own() {
+        let names = names();
+        let mut wrong: Vec<(&str, &str)> = names
+            .iter()
+            .filter(|n| *n != "PATHEXT")
+            .map(|n| (n.as_str(), r"D:\elsewhere"))
+            .collect();
+        wrong.push(("Path", r"C:\Windows\System32;D:\elsewhere"));
+        let logs = wrong
+            .iter()
+            .map(|(n, v)| log(&[answer("system", SYSTEM, &with(&names, n, v))]))
+            .collect();
+        for (fault, (name, value)) in faults(&names, logs).iter().zip(wrong) {
+            assert!(fault.contains(name), "{name}={value}: `{fault}`");
+        }
+    }
+
+    #[test]
+    fn dg9_the_folders_script_run_fails_another_account_and_a_cut_answer() {
+        let names = names();
+        let good = answer("system", SYSTEM, &variables(&names));
+        let mut unnamed = good.clone();
+        unnamed.remove(unnamed.len() - 2);
+        let other = answer("system", "S-1-5-21-1-2-3-500", &variables(&names));
+        let quiet = answer("quiet", SYSTEM, &variables(&names));
+        let said = faults(
+            &names,
+            vec![
+                log(&[other]),
+                log(&[unnamed]),
+                log(&[good[..good.len() - 1].to_vec()]),
+                log(&[]),
+                log(&[quiet]),
             ],
         );
+        for (case, fault) in said.iter().enumerate() {
+            assert!(!fault.is_empty(), "case {case} passed");
+        }
+        assert!(said[0].contains("S-1-5-21-1-2-3-500"), "{}", said[0]);
+    }
+
+    /// `Get-ProbeNote <log>` says what came through WixQuietExec; the verdict does not read it.
+    #[test]
+    fn dg9_the_folders_script_run_only_notes_what_comes_through_wixquietexec() {
+        let names = names();
+        let system = answer("system", SYSTEM, &variables(&names));
+        let marked = answer("quiet", SYSTEM, &with(&names, MARKER, "ci"));
+        let clean = answer("quiet", SYSTEM, &variables(&names));
+        let logs = [
+            log(&[system.clone(), marked.clone()]),
+            log(&[system.clone(), clean]),
+            log(std::slice::from_ref(&system)),
+            log(&[system, marked[..marked.len() - 1].to_vec()]),
+        ];
+        assert_eq!(faults(&names, logs.to_vec()), ["", "", "", ""]);
+        let notes = ask("Get-ProbeNote", &logs.map(|l| vec![l]));
         assert_eq!(
-            said,
+            notes[..3],
             [
-                "user: CI_PROBE_USER, CI_PROBE_PROCESS\nsystem: none",
-                "user: CI_PROBE_PROCESS\nsystem: CI_PROBE_USER",
-                "user: none\nsystem: no answer",
+                "through WixQuietExec: CI_PROBE_USER",
+                "through WixQuietExec: none",
+                "through WixQuietExec: no answer",
             ]
         );
-    }
-
-    /// `Get-ProbeFault <the log's lines>`: nothing when the marker of the process that starts the
-    /// installer reached the user's action and neither marker SYSTEM's; `the probe proves nothing`
-    /// when the log does not show that much; else the markers SYSTEM has.
-    #[test]
-    fn dg4_the_folders_script_run_believes_the_probe_only_when_the_markers_arrived() {
-        let both = ["CI_PROBE_USER", "CI_PROBE_PROCESS"];
-        let user = answer("user", USER, &both);
-        let system = answer("system", SYSTEM, &[]);
-        let cut = |part: &[String]| part[..part.len() - 1].to_vec();
-        let said = ask(
-            "Get-ProbeFault",
-            &[
-                log(&[user.clone(), system.clone()]),
-                // The process's marker did not reach the installer, or that is not shown.
-                log(&[answer("user", USER, &[]), system.clone()]),
-                log(&[answer("user", USER, &both[..1]), system.clone()]),
-                log(&[answer("user", SYSTEM, &both), system.clone()]),
-                log(std::slice::from_ref(&system)),
-                // SYSTEM's answer is missing, cut short, or another account's.
-                log(std::slice::from_ref(&user)),
-                log(&[user.clone(), cut(&system)]),
-                log(&[user.clone(), answer("system", USER, &[])]),
-                // SYSTEM has one, or both.
-                log(&[user.clone(), answer("system", SYSTEM, &both[..1])]),
-                log(&[user.clone(), answer("system", SYSTEM, &both)]),
-                // The process's marker is enough at the user's action.
-                log(&[answer("user", USER, &both[1..]), system.clone()]),
-            ],
-        );
-        assert_eq!(said[0], "", "both arrived, SYSTEM has none");
-        assert_eq!(said[10], "", "the process's arrived, SYSTEM has none");
-        for (case, fault) in said.iter().enumerate().take(8).skip(1) {
-            assert!(
-                fault.contains("the probe proves nothing"),
-                "case {case}: `{fault}`"
-            );
-        }
-        for (case, found) in [(8, [true, false]), (9, [true, true])] {
-            let fault = &said[case];
-            assert!(!fault.contains("proves nothing"), "case {case}: {fault}");
-            assert_eq!(both.map(|m| fault.contains(m)), found, "{case}: {fault}");
-        }
     }
 }

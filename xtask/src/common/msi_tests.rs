@@ -776,8 +776,7 @@ fn the_instance_services_are_removed_before_the_files() {
         .into_iter()
         .find(|c| c.attribute("Id") == Some(id))
         .unwrap_or_else(|| panic!("CustomAction {id}"));
-    assert_eq!(ca.attribute("BinaryRef"), Some("Wix4UtilCA_X64"));
-    assert_eq!(ca.attribute("DllEntry"), Some("WixQuietExec"));
+    starter::assert_starts_through_its_library(ca);
     assert_eq!(ca.attribute("Execute"), Some("deferred"));
     assert_eq!(ca.attribute("Impersonate"), Some("no"));
     assert_eq!(ca.attribute("Return"), Some("ignore"));
@@ -1809,6 +1808,8 @@ mod instance_scripts;
 mod minimal;
 #[path = "msi_tests/observer.rs"]
 mod observer;
+#[path = "msi_tests/starter.rs"]
+mod starter;
 #[path = "msi_tests/strata.rs"]
 mod strata;
 #[path = "msi_tests/two_installers.rs"]

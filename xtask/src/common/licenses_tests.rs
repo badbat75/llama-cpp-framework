@@ -696,6 +696,68 @@ const STATIC_NOTICE: &str = "strata/tools/packaging/notices/strata-static-compon
 /// The text of a notice that names its licence and leaves the licence's text upstream.
 const GUFO_NOTICE: &str = "gufo, MIT License. Copyright (c) 2026 gufo contributors.";
 
+/// The MSIs' starter holds Rust's standard library and Microsoft's `windows-sys`: llama.cpp's and
+/// Strata's MSIs hold no other Rust program.
+#[test]
+fn dg8_the_starter_s_libraries_have_their_licences_in_the_package() {
+    let tree = StrataTree::new("starter");
+    let entries = tree.stage(&["pai_msi.dll"], false).unwrap();
+    let file = &entries[0].file;
+    assert!(tree
+        .text("README.txt")
+        .contains(&format!("{file}: pai_msi.dll")));
+    let text = tree.text(file);
+    for holder in ["Rust", "Microsoft Corporation", "Permission is hereby"] {
+        assert!(text.contains(holder), "{file} does not name {holder}");
+    }
+}
+
+/// The starter itself is the framework's, under its licence, in whichever package it goes.
+#[test]
+fn dg8_every_package_of_the_starter_gives_its_own_licence_and_that_licence_s_text() {
+    let tree = StrataTree::new("starter-own");
+    let sources = Sources {
+        llama_cpp: tree.0.join("llama"),
+        ..Default::default()
+    };
+    let libraries = ["pai_msi.dll".to_string()];
+    let strata = tree.0.join("licenses");
+    tree.stage(&["pai_msi.dll"], false).unwrap();
+    let mut dirs = vec![strata];
+    for product in [Product::Llama, Product::Framework] {
+        let share = tree.0.join(format!("{product:?}"));
+        stage(&share, &libraries, &sources, product, false).unwrap();
+        dirs.push(share.join("licenses"));
+    }
+    for dir in dirs {
+        let read = |file: &str| {
+            std::fs::read_to_string(dir.join(file))
+                .unwrap_or_else(|e| panic!("{}: {file}: {e}", dir.display()))
+        };
+        let text = read("pai-msi.txt");
+        let first = text.split("\n\n").next().unwrap().replace('\n', " ");
+        for said in [
+            "pai_msi.dll, used only while installing and removing, is part of Private AI Framework, under AGPL-3.0-or-later.",
+            "https://github.com/badbat75/private-ai-framework",
+            "private-ai-framework.txt",
+        ] {
+            assert!(first.contains(said), "{}: no {said:?}: {first}", dir.display());
+        }
+        assert!(read("private-ai-framework.txt").contains("GNU AFFERO GENERAL PUBLIC LICENSE"));
+        let readme = read("README.txt");
+        assert!(
+            readme.contains("pai_msi.dll itself is under the GNU Affero"),
+            "{readme}"
+        );
+    }
+    // The framework's list is of what its licence does not cover.
+    let framework = std::fs::read_to_string(tree.0.join("Framework/licenses/README.txt")).unwrap();
+    assert!(
+        !framework.contains("pai-msi.txt: pai_msi.dll"),
+        "{framework}"
+    );
+}
+
 /// Zstandard and stb are compiled into the programs: no library's name would ask for their texts.
 #[test]
 fn s10f8_strata_s_package_carries_the_notices_of_the_code_compiled_in() {

@@ -1140,6 +1140,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "pai-msi"
+version = "2.99.9"
+dependencies = [
+ "tempfile",
+ "windows-sys",
+]
+
+[[package]]
 name = "parking"
 version = "2.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
