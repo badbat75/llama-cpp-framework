@@ -12,6 +12,7 @@ pub mod configurator;
 pub mod dists;
 #[cfg(any(windows, test))]
 pub mod dlopened;
+pub mod elf;
 pub mod licenses;
 pub mod llama;
 #[cfg(any(windows, test))]
