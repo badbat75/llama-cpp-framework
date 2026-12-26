@@ -220,6 +220,66 @@ fn ow6a_the_logs_paths() {
     assert_eq!(bad, Err(ObserverError::BadRequest));
 }
 
+/// Runs `test` with the data tree in a folder of its own and llama.cpp's
+/// record naming one instance.
+fn with_records(name: &str, test: impl FnOnce()) {
+    let module = module_path!().split_once("::").unwrap().1;
+    pai_core::isolated::isolated(&format!("{module}::{name}"), || {
+        let root = tempfile::tempdir().unwrap();
+        pai_core::paths::redirect_for_tests(root.path());
+        record(Engine::LlamaCpp, "[a1b2c3d4]\n");
+        test();
+    });
+}
+
+fn record(engine: Engine, text: &str) {
+    let config = pai_core::paths::engine_config_dir_of(engine);
+    std::fs::create_dir_all(&config).unwrap();
+    std::fs::write(config.join("instances.ini"), text).unwrap();
+}
+
+/// Each log as (engine, instance, file).
+fn listed() -> Vec<(Engine, String, PathBuf)> {
+    let logs = engine_logs().expect("the logs");
+    logs.into_iter()
+        .map(|l| (l.engine, l.instance, l.file))
+        .collect()
+}
+
+fn of(engine: Engine, id: &str) -> (Engine, String, PathBuf) {
+    let file = pai_core::paths::instance_log_of(engine, id).unwrap();
+    (engine, id.to_string(), file)
+}
+
+#[test]
+fn st2_the_speeds_are_read_from_both_engines_logs() {
+    with_records("st2_the_speeds_are_read_from_both_engines_logs", || {
+        record(Engine::Strata, "[22222222]\n");
+        let logs = listed();
+        assert_eq!(logs.len(), 2, "{logs:?}");
+        assert!(logs.contains(&of(Engine::LlamaCpp, "a1b2c3d4")), "{logs:?}");
+        assert!(logs.contains(&of(Engine::Strata, "22222222")), "{logs:?}");
+    });
+}
+
+#[test]
+fn st2_no_strata_record_leaves_llama_cpps_logs() {
+    with_records("st2_no_strata_record_leaves_llama_cpps_logs", || {
+        assert_eq!(listed(), [of(Engine::LlamaCpp, "a1b2c3d4")]);
+    });
+}
+
+#[test]
+fn st2_a_strata_record_that_cannot_be_read_is_a_failure() {
+    with_records(
+        "st2_a_strata_record_that_cannot_be_read_is_a_failure",
+        || {
+            let config = pai_core::paths::engine_config_dir_of(Engine::Strata);
+            std::fs::create_dir_all(config.join("instances.ini")).unwrap();
+            assert!(engine_logs().is_err());
+        },
+    );
+}
 /// A card is read at the sensors' own pace with no sysfs to ask first.
 #[test]
 fn ow3_a_card_s_sensors_are_read() {

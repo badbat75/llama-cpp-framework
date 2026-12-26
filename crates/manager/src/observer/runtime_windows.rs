@@ -144,15 +144,25 @@ pub(super) fn log_path(log: &Log) -> Result<PathBuf, ObserverError> {
     }
 }
 
-/// The logs the speeds are read from: llama.cpp's instances of the record.
-/// Strata's lines carry no time.
+/// The logs the speeds are read from: the instances of both engines' records.
+/// With no Strata record there is no Strata instance.
 fn engine_logs() -> io::Result<Vec<EngineLog>> {
-    let ids = pai_core::paths::try_instance_ids_of(Engine::LlamaCpp)?;
-    let log = |instance: String| {
-        let file = pai_core::paths::instance_log(&instance)?;
-        Some(EngineLog { instance, file })
+    let llama = pai_core::paths::try_instance_ids_of(Engine::LlamaCpp)?;
+    let strata = match pai_core::paths::try_instance_ids_of(Engine::Strata) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Vec::new(),
+        ids => ids?,
     };
-    Ok(ids.into_iter().filter_map(log).collect())
+    let llama = llama.into_iter().map(|id| (Engine::LlamaCpp, id));
+    let strata = strata.into_iter().map(|id| (Engine::Strata, id));
+    let log = |(engine, instance): (Engine, String)| {
+        let file = pai_core::paths::instance_log_of(engine, &instance)?;
+        Some(EngineLog {
+            engine,
+            instance,
+            file,
+        })
+    };
+    Ok(llama.chain(strata).filter_map(log).collect())
 }
 
 /// The membership of the local group `pai`, asked of the system at each request.

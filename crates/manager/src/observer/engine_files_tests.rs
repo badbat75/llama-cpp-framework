@@ -29,6 +29,7 @@ impl Node {
 
     fn logs(&self) -> Vec<EngineLog> {
         vec![EngineLog {
+            engine: pai_core::engine::Engine::LlamaCpp,
             instance: "a1b2c3d4".into(),
             file: self.file(),
         }]

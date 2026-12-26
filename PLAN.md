@@ -691,7 +691,8 @@ live traffic window is available. In this order, unless the user says otherwise:
      Microsoft's page needs a restart of the machine after the install. The gateway does not do it yet (`ARCHITECTURE.md`, GW8 (1),
      "to change"): first a test that `off` wins over a restart already due;
    - small, in the observer: after a clock set back the live charts go on showing the old run's name and configuration until a start
-     passes the old time; one log that cannot be read stops the cleaning of old runs for every instance; a panic in a thread
+     passes the old time; one log that cannot be read stops the cleaning of old runs for every instance; in the live charts a previous
+     run's log that cannot be read leaves out the current one too, and with no log readable the engines look idle, not failed; a panic in a thread
      apart (`every_minute`) stops the speeds in silence;
    - small, in the manager: a switch held by an installer's record says so nowhere, and requests wait (`switch_round` drops the
      reason): one log line for each hold;
@@ -751,6 +752,10 @@ S13a, the reference, was built on 2026-12-26 from 11e81a05 (S10f1 included) in t
 **cuda compiles and is then refused by xtask, so today no cuda package comes out there**: `strata` keeps the RUNPATH of the build
 machine's CUDA folder, since upstream's `build_cuda_linux.sh` asks for `$ORIGIN` only for a shape. S13f mends it with its own command
 lines; until then its reference is the programs, the commands and the logs, with no package.
+S13b to S13e are in main. S13f, next: its tests are written and red, uncommitted in the shared tree on the Windows machine
+(`xtask/src/common/strata_linux_tests.rs` and the stubs `linux_steps` and `stage_linux_cuda` in `strata_steps.rs`); the code comes next, then
+the real build and its comparison. In the container the reference is `/work/record-today` and `/work/build-reference`; the
+next build goes in `/work/build`, which holds the reference's sccache, so that what did not change is not compiled again (user, 2026-12-26).
 The hip package has a smaller defect of the same kind, shipped today: `strata-split-{2,3,4}-amd` have the RUNPATH `$ORIGIN` followed by
 the build machine's TheRock folder, which upstream's check never looks at. The package's own libraries come first; S13g sets `$ORIGIN` alone.
 

@@ -7511,9 +7511,9 @@ the volume's serial and the file's index. The line of a store that cannot be wri
   (`[port] ...`) at the time of the router's line that started it plus its own, never later than now. Measured on the real machine: an
   answer's end 23 ms from the wall clock, a child's start 77 ms. A line with no stamp is skipped.
 - *The live 5 minutes* read the last 8 MiB of each file when asked. The instances' record that cannot be read is a failure (503), not an idle engine.
-- *Not covered*: what two starts within one minute leave behind, since only the last two runs have a file; and Strata until (5b) is built.
+- *Not covered*: what two starts within one minute leave behind, since only the last two runs have a file.
 
-**(5b) Strata's speeds** (designed 2026-12-26, not built; `PLAN.md` steps 54 and 55). Strata's log lines carry no time (seen in the log of a real run, 2026-12-26).
+**(5b) Strata's speeds** (designed 2026-12-26; ST1 and ST2 built the same day, ST3 and ST4 to do; `PLAN.md` steps 54 and 55). Strata's own log lines carry no time (seen in the log of a real run, 2026-12-26).
 **Decision: `run-instance strata` reads the server's output through a pipe and writes each line to the log file with its wall time in front**, which is what journald does on Linux. No engine rebuild.
 
 | Option | Verdict |

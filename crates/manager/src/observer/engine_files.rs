@@ -2,15 +2,21 @@
 //! for the speeds, read from the instances' log files where there is no
 //! journal. A file is one run, named by its first line, the launch line with
 //! its wall time; how far it was read is kept with the run, so a file renamed
-//! at a restart is the same file. A line's time is the engine's own clock over
-//! the start of its process.
+//! at a restart is the same file. A line's time is, for llama.cpp, the engine's
+//! own clock over the start of its process; for Strata, the launcher's stamp in
+//! front of it (5b).
 
+#[cfg(test)]
+#[path = "engine_files_strata_tests.rs"]
+mod strata_tests;
 #[cfg(test)]
 #[path = "engine_files_tests.rs"]
 mod tests;
 
 use super::engine_lines::{Place, Runs, Said};
 use super::speeds::{ended, Batch, Feed, Position, Saved};
+use pai_core::engine::Engine;
+use pai_core::file_log::stamp_us;
 use pai_core::speeds::{LLAMA_SPAWN, LLAMA_SPAWN_PORT};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
@@ -29,9 +35,10 @@ const PORTS_MAX: usize = 64;
 /// The position's cursor: each run holds its own.
 const CURSOR: &str = "files";
 
-/// The log of one llama.cpp instance: the current run's file.
+/// The log of one instance: the current run's file.
 #[derive(Debug, Clone)]
 pub(super) struct EngineLog {
+    pub engine: Engine,
     pub instance: String,
     pub file: PathBuf,
 }
@@ -107,33 +114,47 @@ pub(super) fn read(logs: &[EngineLog], feed: &Feed, now_s: u64) -> io::Result<()
 }
 
 /// The end of every run's file, for the live minutes: what each line says,
-/// with its run and time.
+/// with its run and time. A log that cannot be read is left out: the minute's
+/// read is the one that says it.
 pub(super) fn replay(
     logs: &[EngineLog],
     runs: &mut Runs,
     now_s: u64,
     mut said: impl FnMut(&str, u64, Said),
-) -> io::Result<()> {
+) {
     for log in logs {
         for file in [previous(&log.file), log.file.clone()] {
-            let Some(mut run) = Run::open(&file, log, runs, now_s)? else {
-                continue;
-            };
-            let len = run.lines.get_ref().metadata()?.len();
-            run.place.offset = len.saturating_sub(LIVE_MAX);
-            if run.place.offset > 0 {
-                // From inside a line: what is left of it is no line.
-                run.place.offset = run.skip_line()?;
+            if replay_file(&file, log, runs, now_s, &mut said).is_err() {
+                break;
             }
-            let mut all = u64::MAX;
-            run.read(runs, &mut all, &mut said)?;
         }
     }
+}
+
+fn replay_file(
+    file: &Path,
+    log: &EngineLog,
+    runs: &mut Runs,
+    now_s: u64,
+    said: impl FnMut(&str, u64, Said),
+) -> io::Result<()> {
+    let Some(mut run) = Run::open(file, log, runs, now_s)? else {
+        return Ok(());
+    };
+    let len = run.lines.get_ref().metadata()?.len();
+    run.place.offset = len.saturating_sub(LIVE_MAX);
+    if run.place.offset > 0 {
+        // From inside a line: what is left of it is no line.
+        run.place.offset = run.skip_line()?;
+    }
+    let mut all = u64::MAX;
+    run.read(runs, &mut all, said)?;
     Ok(())
 }
 
 /// A run's file, open.
 struct Run {
+    engine: Engine,
     instance: String,
     id: String,
     launch_us: u64,
@@ -203,6 +224,7 @@ impl Run {
             }
         }
         Ok(Some(Run {
+            engine: log.engine,
             instance: log.instance.clone(),
             id: launched.id,
             launch_us: launched.launch_us,
@@ -222,7 +244,7 @@ impl Run {
         mut said: impl FnMut(&str, u64, Said),
     ) -> io::Result<bool> {
         let instance = self.instance.clone();
-        let of = ("llama.cpp", instance.as_str());
+        let of = (self.engine.name(), instance.as_str());
         // The run is known from its first line, wherever the read starts.
         runs.line(of, &self.id, self.launch_us, &self.launch);
         self.lines.seek(SeekFrom::Start(self.place.offset))?;
@@ -252,7 +274,11 @@ impl Run {
             if !whole || text.starts_with('{') {
                 continue;
             }
-            let Some(at_us) = self.time(text) else {
+            let timed = match self.engine {
+                Engine::LlamaCpp => self.time(text).map(|at_us| (at_us, text)),
+                Engine::Strata => self.stamped(text),
+            };
+            let Some((at_us, text)) = timed else {
                 continue;
             };
             if let Some(s) = runs.line(of, &self.id, at_us, text) {
@@ -267,6 +293,13 @@ impl Run {
         self.lines.seek(SeekFrom::Start(self.place.offset))?;
         self.lines.skip_until(b'\n')?;
         self.lines.stream_position()
+    }
+
+    /// A Strata line's time, its stamp and never later than now, and the text
+    /// after it. None for a line with no stamp.
+    fn stamped<'a>(&self, line: &'a str) -> Option<(u64, &'a str)> {
+        let (stamp, text) = line.split_once(' ')?;
+        Some((stamp_us(stamp)?.min(self.now_us), text))
     }
 
     /// The wall time of a line, never later than now: a clock set back since

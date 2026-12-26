@@ -133,8 +133,7 @@ impl Live {
                     if at_us / 1_000_000 >= since_s {
                         fold.said(id, at_us, said);
                     }
-                })
-                .ok()?;
+                });
                 fold.window.runs = runs;
                 return Some(fold.window);
             }
