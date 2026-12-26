@@ -3,7 +3,7 @@
 //! and the store's folder. The service around it: `manager/windows/entry.rs`.
 
 use super::engine_files::{self, EngineLog};
-use super::log_files::{self, LogFileError};
+use super::log_files::{self, LogFileError, View};
 use super::role::{handle_accept, start_sampling, Uptime, CONNECTIONS, PEER_TIMEOUT};
 use super::sampler::Sampler;
 use super::speeds::{self, Feed, Live};
@@ -44,10 +44,10 @@ impl<F: Fn(&Log) -> Result<PathBuf, ObserverError>> Journal for FileLogs<F> {
             return Err(ObserverError::BadRequest);
         }
         let file = (self.0)(log)?;
-        let engine = is_engine(log);
-        let tail = log_files::tail(&previous_log(&file), &file, lines, TAIL_BYTES, engine)?;
+        let view = view_of(log, &file);
+        let tail = log_files::tail(&previous_log(&file), &file, lines, TAIL_BYTES, view)?;
         Ok(TailAnswer {
-            lines: tail.lines.into_iter().map(|text| (text, None)).collect(),
+            lines: tail.lines.into_iter().zip(tail.times).collect(),
             cursor: Some(tail.cursor),
             truncated: tail.truncated,
         })
@@ -61,15 +61,15 @@ impl<F: Fn(&Log) -> Result<PathBuf, ObserverError>> Journal for FileLogs<F> {
         after: Option<&str>,
     ) -> Result<Box<dyn FollowSource>, ObserverError> {
         let file = (self.0)(log)?;
-        let engine = is_engine(log);
+        let view = view_of(log, &file);
         let after = match after {
             Some(cursor) if valid_cursor(cursor) => cursor.to_string(),
             Some(_) => return Err(ObserverError::BadCursor),
-            None => log_files::tail(&previous_log(&file), &file, 1, TAIL_BYTES, engine)?.cursor,
+            None => log_files::tail(&previous_log(&file), &file, 1, TAIL_BYTES, view)?.cursor,
         };
         let mut follow = FileFollow {
             file,
-            engine,
+            view,
             cursor: after,
             first: None,
             missing_since: None,
@@ -79,10 +79,23 @@ impl<F: Fn(&Log) -> Result<PathBuf, ObserverError>> Journal for FileLogs<F> {
     }
 }
 
+/// How a log's file is read: a Strata instance's, named `strata@<id>.log`
+/// ([`log_path`]), has the launcher's stamps.
+fn view_of(log: &Log, file: &Path) -> View {
+    let stamped = file
+        .file_name()
+        .is_some_and(|name| name.to_string_lossy().starts_with("strata@"));
+    if stamped {
+        View::Stamped
+    } else {
+        is_engine(log).into()
+    }
+}
+
 /// A log file's follow: a read at each wait's end.
 struct FileFollow {
     file: PathBuf,
-    engine: bool,
+    view: View,
     cursor: String,
     first: Option<Polled>,
     missing_since: Option<Instant>,
@@ -90,13 +103,13 @@ struct FileFollow {
 
 impl FileFollow {
     fn read(&mut self) -> Result<Polled, LogFileError> {
-        let read = log_files::follow(&self.file, &self.cursor, self.engine)?;
+        let read = log_files::follow(&self.file, &self.cursor, self.view)?;
         self.cursor.clone_from(&read.cursor);
         if read.lines.is_empty() && !read.restarted && !read.gap {
             return Ok(Polled::Quiet);
         }
         Ok(Polled::Shown(Shown {
-            lines: read.lines,
+            lines: read.lines.into_iter().zip(read.times).collect(),
             cursor: read.cursor,
             restarted: read.restarted,
             gap: read.gap,

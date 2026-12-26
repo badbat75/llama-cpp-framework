@@ -734,7 +734,7 @@ pipe, not yet as the installed service): an instance's `llama-server@<id>.log`, 
 `%ProgramData%\private-ai\gateway\private-ai-gateway.log` (GW8f),
 each with its `.previous.log`. The routes, the shapes, the bounds and the
 session rules are the same, over `\\.\pipe\private-ai-observer`. The tail spans
-the previous file then the current one, every `time` `null` (a file line carries none), the lines
+the previous file then the current one, a Strata line's `time` the stamp its launcher wrote, every other line's `null` (it carries none), the lines
 shown as on Linux (`pai_core::log_view`). The cursor is `<fileid>_<offset>[;d]`, both decimal: the
 file's index from `GetFileInformationByHandle` (the inode on unix) and the offset after the last
 complete line, `;d` when the read ended inside a debug line's body, so the next read drops its

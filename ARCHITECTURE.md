@@ -7513,7 +7513,7 @@ the volume's serial and the file's index. The line of a store that cannot be wri
 - *The live 5 minutes* read the last 8 MiB of each file when asked. The instances' record that cannot be read is a failure (503), not an idle engine.
 - *Not covered*: what two starts within one minute leave behind, since only the last two runs have a file.
 
-**(5b) Strata's speeds** (designed 2026-12-26; ST1 and ST2 built the same day, ST3 and ST4 to do; `PLAN.md` steps 54 and 55). Strata's own log lines carry no time (seen in the log of a real run, 2026-12-26).
+**(5b) Strata's speeds** (designed 2026-12-26; ST1 to ST3 built the same day; `PLAN.md` steps 54 and 55). Strata's own log lines carry no time (seen in the log of a real run, 2026-12-26).
 **Decision: `run-instance strata` reads the server's output through a pipe and writes each line to the log file with its wall time in front**, which is what journald does on Linux. No engine rebuild.
 
 | Option | Verdict |
@@ -7562,7 +7562,7 @@ code moves into it; the bff then reads no log file on any system. All four logs:
 
 - *The files*: the observer takes the log's name and builds the path itself, never one from the client: an instance's by its
   engine (`paths::instance_log_of`, the id checked first), the manager's and the web's fixed. Each is the pair `<stem>.previous.log` and `<stem>.log`.
-- *The wire*: the requests and frames of Linux. A line's `time` is `null`. The cursor is LV6's, inside the charset both ends check. New,
+- *The wire*: the requests and frames of Linux. A line's `time` is `null`, a Strata line's the launcher's stamp (5b). The cursor is LV6's, inside the charset both ends check. New,
   from Windows alone: a follow frame may carry `"restarted": true` (the lines after it are the first of another file) or be `{"gap": true}` (an
   over-cap partial line was skipped); of the frames of one read only the last carries the cursor, `null` in the others, so a connection lost
   between them repeats lines and misses none; and the refusals `log-unknown` (no such file) and `log-unavailable` (it cannot be read), which the bff answers 404 and 503.

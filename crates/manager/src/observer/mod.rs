@@ -734,7 +734,7 @@ fn serve_tail<S: Write>(
 pub enum Polled {
     Line(String),
     /// Lines of a log file, already as they are shown (Windows, OW6).
-    Shown(Shown),
+    Shown(Shown<(String, Option<u64>)>),
     /// Nothing arrived within the wait.
     Quiet,
     /// The child ended.
@@ -743,8 +743,8 @@ pub enum Polled {
 
 /// One read of a log file's follow.
 #[derive(Debug, PartialEq, Eq, Clone)]
-pub struct Shown {
-    pub lines: Vec<String>,
+pub struct Shown<L = String> {
+    pub lines: Vec<L>,
     pub cursor: String,
     /// The lines are the first of another file than the cursor's.
     pub restarted: bool,
@@ -756,8 +756,9 @@ pub struct Shown {
 /// cursor is past every line, so the last frame alone carries it: a client
 /// that lost the connection between two frames sees lines again, and misses
 /// none.
-fn shown_frames(shown: &Shown) -> Vec<Value> {
-    let mut lines: Vec<Value> = follow_frames(&shown.lines, None, &shown.cursor)
+fn shown_frames<L: ShownLine>(shown: &Shown<L>) -> Vec<Value> {
+    let elems = shown.lines.iter().map(ShownLine::element).collect();
+    let mut lines: Vec<Value> = element_frames(elems, &shown.cursor)
         .iter()
         .filter_map(|body| serde_json::from_str(body).ok())
         .collect();
@@ -776,6 +777,23 @@ fn shown_frames(shown: &Shown) -> Vec<Value> {
     }
     frames.append(&mut lines);
     frames
+}
+
+/// A line of a [`Shown`]: with its time, or a text alone, which has none.
+pub trait ShownLine {
+    fn element(&self) -> Value;
+}
+
+impl ShownLine for String {
+    fn element(&self) -> Value {
+        line_element(self, None)
+    }
+}
+
+impl ShownLine for (String, Option<u64>) {
+    fn element(&self) -> Value {
+        line_element(&self.0, self.1)
+    }
 }
 
 /// Whether the log is an engine's, whose debug lines are not shown.
@@ -1107,12 +1125,17 @@ fn follow_body(cursor: &str, lines: &[&Value]) -> String {
 }
 
 /// The follow frame bodies of one entry's `shown` lines, each carrying the
-/// entry's `time`: frames of at most [`FOLLOW_LINES`] lines, and every body at
-/// most [`MAX_FRAME`] bytes once escaped. A line alone always fits (at most
-/// 2 048 characters, cut by [`display_lines`]), so the byte cap splits a
-/// frame; it never drops a line.
+/// entry's `time`.
 fn follow_frames(shown: &[String], time: Option<u64>, cursor: &str) -> Vec<String> {
-    let elems: Vec<Value> = shown.iter().map(|text| line_element(text, time)).collect();
+    let elems = shown.iter().map(|text| line_element(text, time)).collect();
+    element_frames(elems, cursor)
+}
+
+/// The follow frame bodies of lines already as their wire elements: frames of
+/// at most [`FOLLOW_LINES`] lines, and every body at most [`MAX_FRAME`] bytes
+/// once escaped. A line alone always fits (at most 2 048 characters, cut by
+/// [`display_lines`]), so the byte cap splits a frame; it never drops a line.
+fn element_frames(elems: Vec<Value>, cursor: &str) -> Vec<String> {
     let sizes: Vec<usize> = elems.iter().map(|elem| elem.to_string().len()).collect();
     let skeleton = follow_body(cursor, &[]).len();
     let mut frames = Vec::new();

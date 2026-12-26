@@ -280,6 +280,216 @@ fn st2_a_strata_record_that_cannot_be_read_is_a_failure() {
         },
     );
 }
+
+const STAMP: &str = "2026-12-26T11:01:47.999999Z";
+/// The whole second of [`STAMP`], after 1970.
+const STAMP_S: u64 = 1_798_282_907;
+
+/// [`with_records`] with a Strata instance in its record too.
+fn with_strata(name: &str, test: impl FnOnce()) {
+    with_records(name, || {
+        record(Engine::Strata, "[22222222]\n");
+        test();
+    });
+}
+
+fn strata() -> Log {
+    Log::Instance("22222222".into())
+}
+
+/// The log's current file, under the redirected data tree, its folder made.
+fn file_of(log: &Log) -> PathBuf {
+    let file = log_path(log).expect("the log's path");
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    file
+}
+
+type Paths = fn(&Log) -> Result<PathBuf, ObserverError>;
+
+/// The observer's reader, over the files it names itself.
+fn files() -> FileLogs<Paths> {
+    FileLogs(log_path, None)
+}
+
+/// Each line of the tail as (text, time).
+fn tailed(log: &Log, lines: usize) -> Vec<(String, Option<u64>)> {
+    files().read_tail(log, lines).expect("tail").lines
+}
+
+fn line(text: &str, time: Option<u64>) -> (String, Option<u64>) {
+    (text.to_string(), time)
+}
+
+/// The lines of a follow's next answer as they cross the wire: none when quiet.
+fn followed(follow: &mut dyn FollowSource) -> Vec<(String, Option<u64>)> {
+    match follow.next_line(Duration::ZERO).expect("a read") {
+        Polled::Shown(shown) => shown_frames(&shown)
+            .iter()
+            .flat_map(|frame| frame["lines"].as_array().cloned().unwrap_or_default())
+            .map(|l| (l["text"].as_str().unwrap().to_string(), l["time"].as_u64()))
+            .collect(),
+        Polled::Quiet => Vec::new(),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn st3_a_strata_tail_takes_the_stamp_off_and_gives_its_second() {
+    with_strata(
+        "st3_a_strata_tail_takes_the_stamp_off_and_gives_its_second",
+        || {
+            let file = file_of(&strata());
+            write(&previous_log(&file), &format!("{STAMP} [strata] old\n"));
+            write(&file, &format!("{STAMP} [strata] new\n{STAMP} \n"));
+            let time = Some(STAMP_S);
+            assert_eq!(
+                tailed(&strata(), 10),
+                [
+                    line("[strata] old", time),
+                    line("[strata] new", time),
+                    line("", time),
+                ]
+            );
+        },
+    );
+}
+
+#[test]
+fn st3_a_strata_follow_takes_the_stamp_off_and_gives_its_second() {
+    with_strata(
+        "st3_a_strata_follow_takes_the_stamp_off_and_gives_its_second",
+        || {
+            let file = file_of(&strata());
+            write(&file, &format!("{STAMP} one\n"));
+            let cursor = files().read_tail(&strata(), 1).unwrap().cursor.unwrap();
+            write(&file, &format!("{STAMP} two\n"));
+            let mut follow = files().open_follow(&strata(), Some(&cursor)).unwrap();
+            assert_eq!(followed(follow.as_mut()), [line("two", Some(STAMP_S))]);
+        },
+    );
+}
+
+/// Strata has no debug level: what looks like llama.cpp's debug line is text.
+#[test]
+fn st3_a_strata_line_like_a_llama_debug_line_is_shown() {
+    with_strata("st3_a_strata_line_like_a_llama_debug_line_is_shown", || {
+        let file = file_of(&strata());
+        let debug = "0.00.001.000 D kept";
+        let time = Some(STAMP_S);
+        write(&file, &format!("{STAMP} {debug}\n"));
+        assert_eq!(tailed(&strata(), 10), [line(debug, time)]);
+        let cursor = files().read_tail(&strata(), 1).unwrap().cursor.unwrap();
+        write(&file, &format!("{STAMP} {debug}\n"));
+        let mut follow = files().open_follow(&strata(), Some(&cursor)).unwrap();
+        assert_eq!(followed(follow.as_mut()), [line(debug, time)]);
+    });
+}
+
+/// The line is cut after its stamp: not even a part of it is shown.
+#[test]
+fn st3_a_strata_line_in_parts_is_followed_whole_with_its_time() {
+    with_strata(
+        "st3_a_strata_line_in_parts_is_followed_whole_with_its_time",
+        || {
+            let file = file_of(&strata());
+            write(&file, &format!("{STAMP} one\n"));
+            let cursor = files().read_tail(&strata(), 1).unwrap().cursor.unwrap();
+            let (first, rest) = STAMP.split_at(18);
+            write(&file, first);
+            let mut follow = files().open_follow(&strata(), Some(&cursor)).unwrap();
+            assert_eq!(followed(follow.as_mut()), []);
+            write(&file, &format!("{rest} tw"));
+            assert_eq!(followed(follow.as_mut()), []);
+            write(&file, "o\n");
+            assert_eq!(followed(follow.as_mut()), [line("two", Some(STAMP_S))]);
+        },
+    );
+}
+
+/// The launch line has no stamp, and what only looks like one is text.
+#[test]
+fn st3_a_strata_line_with_no_stamp_keeps_its_text_and_has_no_time() {
+    with_strata(
+        "st3_a_strata_line_with_no_stamp_keeps_its_text_and_has_no_time",
+        || {
+            let launch = r#"{"at":1798282907000000,"event":"launch"}"#;
+            let wrong = "2026-13-26T11:01:47.999999Z no such month";
+            let text = format!("{launch}\n{wrong}\nshort\n{STAMP} stamped\n");
+            write(&file_of(&strata()), &text);
+            assert_eq!(
+                tailed(&strata(), 10),
+                [
+                    line(launch, None),
+                    line(wrong, None),
+                    line("short", None),
+                    line("stamped", Some(STAMP_S)),
+                ]
+            );
+        },
+    );
+}
+
+/// The stamp comes off the line as written: then the escapes go and the 2 048
+/// characters are counted. A stamp behind an escape is the engine's text.
+#[test]
+fn st3_the_stamp_comes_off_before_the_line_is_cleaned_and_cut() {
+    with_strata(
+        "st3_the_stamp_comes_off_before_the_line_is_cleaned_and_cut",
+        || {
+            let long = "x".repeat(3000);
+            let text = format!(
+                "{STAMP} {long}\n{STAMP} \u{1b}[32mgreen\u{1b}[0m\n\u{1b}[0m{STAMP} late\n"
+            );
+            write(&file_of(&strata()), &text);
+            assert_eq!(
+                tailed(&strata(), 10),
+                [
+                    line(&"x".repeat(2048), Some(STAMP_S)),
+                    line("green", Some(STAMP_S)),
+                    line(&format!("{STAMP} late"), None),
+                ]
+            );
+        },
+    );
+}
+
+/// Longer than one tail reads (its cap, which the last chunk may pass), where
+/// llama.cpp's debug filter would drop every line with no prefix of its own.
+#[test]
+fn st3_a_strata_log_over_the_read_cap_shows_its_last_lines() {
+    with_strata(
+        "st3_a_strata_log_over_the_read_cap_shows_its_last_lines",
+        || {
+            let pad = "p".repeat(1000);
+            let text: String = (0..25_000)
+                .map(|n| format!("{STAMP} {n:05} {pad}\n"))
+                .collect();
+            assert!(text.len() > 24 * 1024 * 1024);
+            write(&file_of(&strata()), &text);
+            let shown = tailed(&strata(), 2);
+            let want = [24_998, 24_999].map(|n| line(&format!("{n:05} {pad}"), Some(STAMP_S)));
+            assert!(shown == want, "{} lines shown", shown.len());
+        },
+    );
+}
+
+/// Only Strata's files have our stamp: in the others it is the line's text, and
+/// llama.cpp's debug lines stay out.
+#[test]
+fn st3_the_other_logs_are_shown_as_they_are() {
+    with_strata("st3_the_other_logs_are_shown_as_they_are", || {
+        let kept = format!("{STAMP} kept");
+        let llama = Log::Instance("a1b2c3d4".into());
+        let debug = "0.00.001.000 D hidden\n";
+        write(&file_of(&llama), &format!("{kept}\n{debug}"));
+        assert_eq!(tailed(&llama, 10), [line(&kept, None)]);
+        for log in [Log::Manager, Log::Web, Log::Gateway] {
+            write(&file_of(&log), &format!("{kept}\n"));
+            assert_eq!(tailed(&log, 10), [line(&kept, None)], "{log:?}");
+        }
+    });
+}
+
 /// A card is read at the sensors' own pace with no sysfs to ask first.
 #[test]
 fn ow3_a_card_s_sensors_are_read() {
