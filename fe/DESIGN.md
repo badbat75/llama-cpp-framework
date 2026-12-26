@@ -1574,6 +1574,11 @@ A brief lists each of these for its page, with the text key; a page cannot ship 
 - Reuse the GUI's text (`crates/core/strings/en_US.toml`) for the same thing; change it only where it
   is wrong on the web (it names a GUI tab, a local file, the browser's machine) and say so in the brief.
 - Key names: `<area>-<thing>` (`server-port`, `server-port-hint`).
+- **True on every OS** (brief 139): a text names no command, path or service manager of one system
+  (`journalctl`, `systemctl`, `/etc`). For a reason that is in a log it names the web UI's own log link by
+  its label: the gateway's when the gateway ran and failed, the web service's when the service manager
+  refused the job (502 `client-service-failed`). Only where the facts differ does a text name both systems,
+  or the row say which one it is (brief 125).
 - **Configuration, not Shadow** (user, 2026-12-16): the UI calls an entry of an instance profile that
   serves a model profile a "configuration" ("1 configuration", "Add another configuration", "Configurations"
   column and section). The design term Shadow stays in `ARCHITECTURE.md`, the code, the key names

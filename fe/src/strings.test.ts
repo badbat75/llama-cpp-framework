@@ -160,6 +160,37 @@ test('the JSX text check catches literal text and nothing else', () => {
   ).toEqual([])
 })
 
+const table: Record<string, string> = strings
+
+test('TW139.1: the six texts are worded so they are true on every OS', () => {
+  const wanted: Record<string, string> = {
+    'settings-gateway-restart-failed':
+      "Saved, but restarting the gateway failed. The web service's log says why: Settings > System, Show web service log.",
+    'settings-gateway-service-failed':
+      "The service manager refused to change the gateway. The web service's log says why: Settings > System, Show web service log.",
+    'settings-gateway-failed':
+      'The gateway did not start. Its log says why: use Show log on this page. Fix the cause, then switch it off and on again.',
+    'settings-gateway-failed-note':
+      'The gateway has failed and is not running. Its log says why: use Show log on this page. Fix the cause, then switch it off and on again.',
+    'boot-hint':
+      "Starts llama-server when the system starts, before anyone logs in: the instance's service is enabled.",
+    'node-usage-unavailable':
+      'Live figures and their history are not available: the observer service did not answer.',
+  }
+  const got = Object.fromEntries(
+    Object.keys(wanted).map((key) => [key, table[key]]),
+  )
+  expect(got).toEqual(wanted)
+})
+
+test('TW139.2: no text names a Linux command or folder', () => {
+  const keys = (pattern: RegExp) =>
+    Object.keys(table).filter((key) => pattern.test(table[key]!))
+  expect(keys(/journal|systemctl|sudo|\/etc\//i)).toEqual([])
+  // The one text that gives both systems' paths.
+  expect(keys(/\/var\//i)).toEqual(['server-snapshot-folder-hint'])
+})
+
 test('no component writes text of its own in JSX', () => {
   const offenders: string[] = []
   for (const { name, text } of sources()) {

@@ -1077,7 +1077,7 @@ export const EN: Record<string, string> = {
   'instances-boot-off': 'Off',
   'boot-toggle': 'start llama-server when the system starts',
   'boot-hint':
-    "Starts llama-server when the system starts, before anyone logs in: the instance's service is enabled (Linux: systemctl enable llama.cpp@default; Windows: its start type is Automatic).",
+    "Starts llama-server when the system starts, before anyone logs in: the instance's service is enabled.",
   'boot-on': 'llama-server will start when the system starts.',
   'boot-off': 'llama-server will no longer start when the system starts.',
   'boot-load-failed': 'Whether llama-server starts at boot could not be read.',
@@ -2126,7 +2126,7 @@ export const EN: Record<string, string> = {
   'settings-range-save': 'Save range',
   'settings-error-empty': 'Enter a value, or tick default to use the default.',
   'settings-gateway-restart-failed':
-    'Saved, but restarting the gateway failed. Its journal on the server says why (journalctl -u private-ai-gateway).',
+    "Saved, but restarting the gateway failed. The web service's log says why: Settings > System, Show web service log.",
   'settings-range-saved': 'Saved: new instances take ports from {0}.',
   'settings-rebased':
     'Changed elsewhere: read again, your value kept. Save to write it over the new one.',
@@ -2226,7 +2226,7 @@ export const EN: Record<string, string> = {
   'settings-gateway-turned-off':
     'The gateway is off: stopped, and it does not start with the system.',
   'settings-gateway-failed':
-    'The gateway did not start. Its journal on the server says why (journalctl -u private-ai-gateway). Fix the cause, then switch it off and on again.',
+    'The gateway did not start. Its log says why: use Show log on this page. Fix the cause, then switch it off and on again.',
   'settings-gateway-timeout':
     'The gateway did not settle within a minute. This page shows its state as it changes.',
   // Brief 59 (GL.5, GL.6): the status sentence of a settled change seen by the
@@ -2234,9 +2234,9 @@ export const EN: Record<string, string> = {
   'settings-gateway-changed':
     'State changed: the switch is {0}, the gateway is {1}.',
   'settings-gateway-failed-note':
-    'The gateway has failed and is not running. Its journal on the server says why (journalctl -u private-ai-gateway). Fix the cause, then switch it off and on again.',
+    'The gateway has failed and is not running. Its log says why: use Show log on this page. Fix the cause, then switch it off and on again.',
   'settings-gateway-service-failed':
-    'The service manager refused to change the gateway. Its journal on the server says why (journalctl -u private-ai-gateway).',
+    "The service manager refused to change the gateway. The web service's log says why: Settings > System, Show web service log.",
   'settings-gateway-started-by-hand':
     'It was started outside this page: it runs now but does not start with the system.',
   'settings-gateway-stopped-by-hand':
@@ -2397,7 +2397,7 @@ export const EN: Record<string, string> = {
     'No figures yet: the observer service has just started. They appear within a few seconds.',
   'node-usage-probe-loading': "Running the engine's probe…",
   'node-usage-unavailable':
-    'Live figures and their history are not available: the observer service did not answer. On Windows there is none yet.',
+    'Live figures and their history are not available: the observer service did not answer.',
   'node-usage-failed': 'The live figures could not be read.',
   // Brief 70 part B (MT.14 to MT.27): the node page's Usage history.
   'node-history-range': 'Range',
