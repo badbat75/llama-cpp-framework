@@ -760,9 +760,9 @@ S13a, the reference, was built on 2026-12-26 from 11e81a05 (S10f1 included) in t
 **cuda compiles and is then refused by xtask, so today no cuda package comes out there**: `strata` keeps the RUNPATH of the build
 machine's CUDA folder, since upstream's `build_cuda_linux.sh` asks for `$ORIGIN` only for a shape. S13f mends it with its own command
 lines; until then its reference is the programs, the commands and the logs, with no package.
-S13b to S13e are in main. S13f, next: its tests are written and red, uncommitted in the shared tree on the Windows machine
-(`xtask/src/common/strata_linux_tests.rs` and the stubs `linux_steps` and `stage_linux_cuda` in `strata_steps.rs`); the code comes next, then
-the real build and its comparison. In the container the reference is `/work/record-today` and `/work/build-reference`; the
+S13b to S13e are in main. S13f: written, its tests green on both systems and reviewed with no defect (2026-12-26), uncommitted in the shared
+tree on the Windows machine until a real build is compared with the reference. From its review: a sccache that does not start only warns there
+(use `start_sccache`), and no test pins Linux's call of `check_cuda_dist`; the static components' notice is S13g's. In the container the reference is `/work/record-today` and `/work/build-reference`; the
 next build goes in `/work/build`, which holds the reference's sccache, so that what did not change is not compiled again (user, 2026-12-26).
 The hip package has a smaller defect of the same kind, shipped today: `strata-split-{2,3,4}-amd` have the RUNPATH `$ORIGIN` followed by
 the build machine's TheRock folder, which upstream's check never looks at. The package's own libraries come first; S13g sets `$ORIGIN` alone.
