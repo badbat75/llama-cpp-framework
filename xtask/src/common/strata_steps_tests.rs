@@ -759,3 +759,205 @@ fn s10f4_the_terminal_is_made_for_windows_at_the_commit() {
         assert_eq!(after(&args, flag), want, "{flag}");
     }
 }
+
+/// A folder holding a stand-in Strata source and a staged engine, removed when the test ends.
+struct Tree(PathBuf);
+
+impl Drop for Tree {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+impl Tree {
+    fn new(test: &str) -> Self {
+        let root = std::env::temp_dir().join(format!("xtask-s13c-{test}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("stage")).unwrap();
+        Self(root)
+    }
+
+    fn source(&self) -> PathBuf {
+        self.0.join("source")
+    }
+
+    fn stage(&self) -> PathBuf {
+        self.0.join("stage")
+    }
+
+    fn write(&self, path: &str, text: &str) {
+        let path = self.source().join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+
+    /// The file names in the staged `tuning/`, none when there is no such folder.
+    fn staged_tables(&self) -> BTreeSet<String> {
+        std::fs::read_dir(self.stage().join("tuning"))
+            .into_iter()
+            .flatten()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect()
+    }
+}
+
+fn kqp_of(test: &str, header: &str) -> Option<u32> {
+    let tree = Tree::new(test);
+    tree.write("engine/include/strata/core/mtp.hpp", header);
+    kqp_fix(&tree.source())
+}
+
+#[test]
+fn s13c_a_drafter_s_graph_of_65_or_more_marks_the_fix() {
+    let header = |n: &str| format!("#pragma once\nconstexpr  int kMtpGraphT={n} ;\n");
+    assert_eq!(kqp_of("kqp65", &header("65")), Some(1));
+    assert_eq!(kqp_of("kqp129", &header("129")), Some(1));
+}
+
+#[test]
+fn s13c_a_drafter_s_graph_of_9_leaves_no_mark() {
+    assert_eq!(kqp_of("kqp9", "constexpr int kMtpGraphT = 9;\n"), None);
+    assert_eq!(kqp_of("kqp64", "constexpr int kMtpGraphT = 64;\n"), None);
+}
+
+#[test]
+fn s13c_a_header_without_the_constant_leaves_no_mark() {
+    let header = "constexpr int kMtpGraphTail = 65;\ngraph_[kMtpGraphT] = {};\n";
+    assert_eq!(kqp_of("kqp-none", header), None);
+}
+
+#[test]
+fn s13c_a_source_without_the_header_leaves_no_mark() {
+    assert_eq!(kqp_fix(&Tree::new("kqp-gone").source()), None);
+}
+
+const TABLES: &str = "terminal/tools/hip";
+
+fn table(header: &str, arch: &str, version: u32) -> String {
+    format!("# solution IDs\n{header} {arch} {version}\nbf16 1 2560 1 4096 541\n")
+}
+
+#[test]
+fn s13c_the_tables_of_the_built_families_and_this_version_are_copied_by_exact_name() {
+    const V1: &str = "STRATA_HIPBLASLT_TUNING_V1";
+    let tree = Tree::new("copy");
+    let first = table(V1, "gfx1201", 100500);
+    // The second form of the header, and on the first line.
+    let second = "STRATA_HIPBLASLT_TUNING_V2 gfx1100 100500\nbf16 1 2560 1 4096 9\n";
+    tree.write(&format!("{TABLES}/gfx1201-hipblaslt-100500.txt"), &first);
+    tree.write(&format!("{TABLES}/gfx1100-hipblaslt-100500.txt"), second);
+    // Another build of the same version, another version, a family not built.
+    for (name, arch, version) in [
+        ("gfx1100-hipblaslt-100500-rocm102.txt", "gfx1100", 100500),
+        ("gfx1201-hipblaslt-100202.txt", "gfx1201", 100202),
+        ("gfx1151-hipblaslt-100500.txt", "gfx1151", 100500),
+    ] {
+        tree.write(&format!("{TABLES}/{name}"), &table(V1, arch, version));
+    }
+
+    stage_tuning(
+        &tree.source(),
+        &tree.stage(),
+        "gfx1100;gfx1103;gfx1201",
+        100500,
+    )
+    .unwrap();
+
+    let want = [
+        "gfx1100-hipblaslt-100500.txt",
+        "gfx1201-hipblaslt-100500.txt",
+    ];
+    assert_eq!(tree.staged_tables(), want.map(String::from).into());
+    let staged = |name: &str| std::fs::read_to_string(tree.stage().join("tuning").join(name));
+    assert_eq!(staged(want[0]).unwrap(), second);
+    assert_eq!(staged(want[1]).unwrap(), first);
+}
+
+#[test]
+fn s13c_a_table_whose_header_disagrees_with_its_name_stops_the_build() {
+    const V1: &str = "STRATA_HIPBLASLT_TUNING_V1";
+    let name = "gfx1201-hipblaslt-100500.txt";
+    let late = format!("#\n#\n{V1} gfx1201 100500\n");
+    for (test, text) in [
+        ("family", table(V1, "gfx1200", 100500)),
+        ("version", table(V1, "gfx1201", 100202)),
+        (
+            "form",
+            table("STRATA_HIPBLASLT_TUNING_V3", "gfx1201", 100500),
+        ),
+        ("late", late),
+        ("empty", String::new()),
+    ] {
+        let tree = Tree::new(test);
+        tree.write(&format!("{TABLES}/{name}"), &text);
+        let err = stage_tuning(&tree.source(), &tree.stage(), "gfx1201", 100500)
+            .expect_err(test)
+            .to_string();
+        assert!(err.contains(name), "{test}: {err}");
+        assert_eq!(tree.staged_tables(), BTreeSet::new(), "{test}");
+    }
+}
+
+/// Upstream reads the header in text mode, so Windows line ends are accepted.
+#[test]
+fn s13c_a_header_with_crlf_line_ends_is_accepted() {
+    let tree = Tree::new("crlf");
+    let text = table("STRATA_HIPBLASLT_TUNING_V1", "gfx1201", 100500).replace('\n', "\r\n");
+    tree.write(&format!("{TABLES}/gfx1201-hipblaslt-100500.txt"), &text);
+    stage_tuning(&tree.source(), &tree.stage(), "gfx1201", 100500).unwrap();
+    let staged = tree.stage().join("tuning/gfx1201-hipblaslt-100500.txt");
+    assert_eq!(std::fs::read_to_string(staged).unwrap(), text);
+}
+
+#[test]
+fn s13c_a_family_without_a_table_leaves_no_tuning_folder() {
+    let tree = Tree::new("none");
+    // No folder of tables at all, then only the other build's table.
+    for round in ["no folder", "rocm102 alone"] {
+        stage_tuning(&tree.source(), &tree.stage(), "gfx1100", 100500).expect(round);
+        assert!(!tree.stage().join("tuning").exists(), "{round}");
+        tree.write(
+            &format!("{TABLES}/gfx1100-hipblaslt-100500-rocm102.txt"),
+            &table("STRATA_HIPBLASLT_TUNING_V1", "gfx1100", 100500),
+        );
+    }
+}
+
+#[test]
+fn s13c_the_families_without_a_table_are_told_to_the_caller() {
+    const V1: &str = "STRATA_HIPBLASLT_TUNING_V1";
+    let tree = Tree::new("missing");
+    tree.write(
+        &format!("{TABLES}/gfx1100-hipblaslt-100500.txt"),
+        &table(V1, "gfx1100", 100500),
+    );
+    // Only for another version of hipBLASLt.
+    tree.write(
+        &format!("{TABLES}/gfx1200-hipblaslt-100202.txt"),
+        &table(V1, "gfx1200", 100202),
+    );
+
+    let missing = stage_tuning(
+        &tree.source(),
+        &tree.stage(),
+        "gfx1030;gfx1100;gfx1200",
+        100500,
+    )
+    .unwrap();
+
+    assert_eq!(missing, ["gfx1030", "gfx1200"]);
+    let staged = ["gfx1100-hipblaslt-100500.txt".to_string()];
+    assert_eq!(tree.staged_tables(), staged.into());
+}
+
+#[test]
+fn s13c_a_table_that_cannot_be_written_stops_the_build() {
+    let tree = Tree::new("write");
+    tree.write(
+        &format!("{TABLES}/gfx1201-hipblaslt-100500.txt"),
+        &table("STRATA_HIPBLASLT_TUNING_V1", "gfx1201", 100500),
+    );
+    // A file where the folder goes.
+    std::fs::write(tree.stage().join("tuning"), "").unwrap();
+    assert!(stage_tuning(&tree.source(), &tree.stage(), "gfx1201", 100500).is_err());
+}

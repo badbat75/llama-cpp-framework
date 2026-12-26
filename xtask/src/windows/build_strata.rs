@@ -13,8 +13,8 @@ use crate::common::strata_build::{
 };
 use crate::common::strata_package::backend_name;
 use crate::common::strata_steps::{
-    build_json, check_cuda_dist, check_geometry, engine_dirs, hipblaslt_version, recorded_sccache,
-    start_sccache, steps, terminal_args, BuildFacts, Inputs,
+    build_json, check_cuda_dist, check_geometry, engine_dirs, hipblaslt_version, kqp_fix,
+    recorded_sccache, stage_tuning, start_sccache, steps, terminal_args, BuildFacts, Inputs,
 };
 use crate::common::ui;
 use crate::common::util::{self, cmd};
@@ -161,7 +161,7 @@ fn engine(
         Backend::Hip => Some(dist_hipblaslt(dist)?),
         Backend::Cuda => None,
     };
-    let kqp_fix = kqp_fix(inputs.strata, backend)?;
+    let kqp_fix = kqp_fix(inputs.strata);
     for (shape, dir) in engine_dirs(inputs, backend) {
         let facts = BuildFacts {
             shape,
@@ -175,7 +175,14 @@ fn engine(
         fs::write(dir.join("BUILD.json"), json + "\n")?;
         // The other shapes' programs read no table.
         if let (Some(version), None | Some("q4_lite")) = (hipblaslt, shape) {
-            tuning(inputs.strata, &dir, archs, version, &layout.engine_out())?;
+            let missing = stage_tuning(inputs.strata, &dir, archs, version)?;
+            // Said once: q4_lite's families are the main engine's.
+            if shape.is_none() && !missing.is_empty() {
+                ui::warn(format!(
+                    "No hipBLASLt {version} table, plain hipBLAS for: {}",
+                    missing.join(", ")
+                ));
+            }
         }
     }
     ui::ok(format!("Staged: {}", layout.stage().display()));
@@ -204,38 +211,6 @@ fn dist_hipblaslt(dist: &Path) -> Result<u32> {
         fs::read_to_string(&header).with_context(|| format!("reading {}", header.display()))?;
     hipblaslt_version(&text)
         .with_context(|| format!("no hipBLASLt version in {}", header.display()))
-}
-
-/// The KQP fixes the source carries: upstream's script prints their level, or nothing.
-fn kqp_fix(strata: &Path, backend: Backend) -> Result<Option<u32>> {
-    let script = strata.join("tools/packaging/kqp_fix.py");
-    let said = util::output(
-        cmd("python")
-            .arg(&script)
-            .arg(backend_name(backend))
-            .arg("--repo")
-            .arg(strata),
-    )
-    .with_context(|| format!("{} failed", script.display()))?;
-    match said.trim() {
-        "" => Ok(None),
-        level => Ok(Some(level.parse().with_context(|| {
-            format!("{} answered {level:?}", script.display())
-        })?)),
-    }
-}
-
-/// Upstream's tuning tables for these families and this hipBLASLt, in `<dir>/tuning`.
-fn tuning(strata: &Path, dir: &Path, archs: &str, version: u32, logs: &Path) -> Result<()> {
-    run_log(
-        cmd("python")
-            .arg(strata.join("tools/packaging/stage_tuning.py"))
-            .arg("--stage")
-            .arg(dir)
-            .args(["--archs", archs, "--version", &version.to_string()]),
-        &logs.join("tuning.log"),
-        true,
-    )
 }
 
 /// The Terminal's zip; the older ones are removed first.

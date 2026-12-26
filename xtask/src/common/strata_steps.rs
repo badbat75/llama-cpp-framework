@@ -1,6 +1,7 @@
 //! `build strata` as data (ARCHITECTURE.md section (12), "S10f: our MSI", points 3, 4 and 6, and
-//! "S13"): the cmake builds of each backend, the programs they must leave and BUILD.json. Pure, so
-//! the tests run on every OS; `strata_build.rs` runs them, and today Windows's alone are filled
+//! "S13"): the cmake builds of each backend, the programs they must leave, BUILD.json, and what is
+//! read from the source and copied from it beside them. Nothing is run here, so the tests run on
+//! every OS; `strata_build.rs` runs the builds, and today Windows's alone are filled
 //! (`windows/build_strata.rs`). The flags are those of upstream's
 //! scripts (`tools/packaging/build_{hip,cuda}_linux.sh`, `build_split_hip.sh`,
 //! `terminal/tools/hip/build_windows.bat`): compare them at each Strata release.
@@ -453,7 +454,7 @@ pub struct BuildFacts<'a> {
     pub archs: &'a str,
     /// hip's alone.
     pub hipblaslt: Option<u32>,
-    /// `kqp_fix.py`'s answer, `None` without one.
+    /// [`kqp_fix`]'s answer.
     pub kqp_fix: Option<u32>,
 }
 
@@ -513,6 +514,54 @@ pub fn terminal_args(strata: &Path, out: &Path, cache: &Path, commit: &str) -> V
         "--cache".into(),
         path(cache),
     ]
+}
+
+/// The level of the KQP fixes the source at `strata` carries for cuda and hip, `None` without one.
+pub fn kqp_fix(strata: &Path) -> Option<u32> {
+    let header = strata.join("engine/include/strata/core/mtp.hpp");
+    let text = std::fs::read(header).ok()?;
+    let text = String::from_utf8_lossy(&text)
+        .replace('=', " = ")
+        .replace(';', " ; ");
+    let words: Vec<&str> = text.split_whitespace().collect();
+    // Arrays of 9 overflow past a window of 8 rows; upstream's fix makes them 65 wide.
+    words.windows(6).find_map(|w| match w {
+        ["constexpr", "int", "kMtpGraphT", "=", wide, ";"] => {
+            (wide.parse::<u32>().ok()? >= 65).then_some(1)
+        }
+        _ => None,
+    })
+}
+
+/// Copies the source's hipBLASLt tuning tables for the `;`-separated `archs` and this `version`
+/// into `<dir>/tuning`. Returns the families without a table, which keep plain hipBLAS.
+pub fn stage_tuning(strata: &Path, dir: &Path, archs: &str, version: u32) -> Result<Vec<String>> {
+    let tables = strata.join("terminal/tools/hip");
+    let mut missing = Vec::new();
+    for arch in archs.split(';') {
+        let name = format!("{arch}-hipblaslt-{version}.txt");
+        let table = tables.join(&name);
+        if !table.is_file() {
+            missing.push(arch.to_string());
+            continue;
+        }
+        let text = std::fs::read(&table).with_context(|| format!("reading {}", table.display()))?;
+        let named = ["V1", "V2"].map(|v| format!("STRATA_HIPBLASLT_TUNING_{v} {arch} {version}"));
+        // The engine refuses such a table at every start.
+        ensure!(
+            String::from_utf8_lossy(&text)
+                .lines()
+                .take(2)
+                .any(|line| named.iter().any(|n| n == line.trim())),
+            "{}: its header does not name {arch} and hipBLASLt {version}",
+            table.display()
+        );
+        let staged = dir.join("tuning");
+        std::fs::create_dir_all(&staged)
+            .and_then(|()| std::fs::copy(&table, staged.join(&name)))
+            .with_context(|| format!("copying {} to {}", table.display(), staged.display()))?;
+    }
+    Ok(missing)
 }
 
 #[cfg(test)]
