@@ -7511,7 +7511,50 @@ the volume's serial and the file's index. The line of a store that cannot be wri
   (`[port] ...`) at the time of the router's line that started it plus its own, never later than now. Measured on the real machine: an
   answer's end 23 ms from the wall clock, a child's start 77 ms. A line with no stamp is skipped.
 - *The live 5 minutes* read the last 8 MiB of each file when asked. The instances' record that cannot be read is a failure (503), not an idle engine.
-- *Not covered*: Strata, whose lines carry no time; and what two starts within one minute leave behind, since only the last two runs have a file.
+- *Not covered*: what two starts within one minute leave behind, since only the last two runs have a file; and Strata until (5b) is built.
+
+**(5b) Strata's speeds** (designed 2026-12-26, not built; `PLAN.md` steps 54 and 55). Strata's log lines carry no time (seen in the log of a real run, 2026-12-26).
+**Decision: `run-instance strata` reads the server's output through a pipe and writes each line to the log file with its wall time in front**, which is what journald does on Linux. No engine rebuild.
+
+| Option | Verdict |
+| --- | --- |
+| A. Our Strata patch adds the time to its `speeds` lines | Sound, but a new `+pai` version and MSI, a larger patch to carry at each release, and only those lines get a time. Rejected |
+| **B. The launcher stamps each line** | **Chosen.** The engine already depends on this process: its death closes the owner pipe on standard input and the job object, so the output pipe adds no new way for the engine to end. Every line gets a time, for the log screen too |
+| C. The time the observer reads the line | Up to a minute late, and a backlog after a restart falls on one moment: wrong in history and in the live 5 minutes. Rejected |
+| D. The local date in the `done:` line | Whole seconds, in local time (ambiguous when the clocks go back), progress lines untimed, a text that is upstream's to change. Rejected |
+
+- *The line*: `<stamp> <the line as printed>`, the stamp UTC with microseconds, always 27 characters, then one space:
+  `2026-12-26T11:01:47.123456Z [strata] speeds {"event": "end", ...}`. It is the moment the launcher has read the line's end. An empty line is the stamp and the space. A line
+  over 32 KiB is written in pieces of 32 KiB, each a line with its stamp, so memory is bounded; no `speeds` line is near that.
+- *The launch line* is the file's first, with no stamp, with `"at"`, as llama.cpp's: `strata_ready` is given where to write it and the time. Today it goes to the service's standard
+  output, which on Windows nobody reads. The launcher's own lines (a launch that failed, the job's errors, a failed `applied`) go to the same file with a stamp. A launch refused before the
+  launch line leaves a file that names no run, which the observer does not read: no engine ran.
+- *The pipe*: one anonymous pipe (`std::io::pipe`, stable since Rust 1.87) for standard output and error, so their order is kept. A thread reads it from just after the spawn to its end; the
+  `Command` is dropped after the spawn, since it holds a writer and the end would never come (its documentation says so).
+  - *Full*: a write waits until the pipe is read ([Anonymous Pipe Operations](https://learn.microsoft.com/en-us/windows/win32/ipc/anonymous-pipe-operations)), so the thread does nothing but read and write the file.
+  - *The file cannot be written* (a full disk): the thread goes on reading and drops the lines, trying again at each one. It never stops before the pipe's end, since a closed pipe makes the server's own prints fail inside a request.
+  - *A stop* is the owner pipe closed, as today, with no Ctrl event. After the job is empty the main waits for the thread, 5 s at most (a preference: a handle left somewhere must not hold the stop), writes its own last lines, then reports stopped.
+  - *A crash*: of the server, what it wrote is still in the pipe and is read to the end, a last line with no newline included; of `pai-manager`, the lines in the pipe are lost and the job ends the server.
+  - *Cost*: one small write a line, about two lines a second for a request. Each write goes straight to the file, not buffered, so the log's tail is as fresh as today.
+- *The reader*: `EngineLog` names its engine, and the logs are those of both records; a missing Strata record is no instance, any other error a failure as today. In a Strata file a line's time is its stamp, never later
+  than now, and the parser gets the text after it; a line with no stamp is skipped. The run, its place, the sums, `speed_runs` and the live 5 minutes do not change.
+- *Rotation* does not change: a file is a run, moved to `strata@<id>.previous.log` at the next start. A file from before this has no launch line and is not read, so each instance changes over at its next start.
+- *The log screen*: for a Strata instance on Windows the observer takes the stamp off and sends it as the line's `time` in whole seconds, as the journal's is on Linux, in `Tail` and `Follow`; a line with no stamp keeps its text and `null`.
+  The bff and the page do not change (the download already puts the time first). The filter of llama.cpp's debug lines is off for these files: it drops every unprefixed line of a region that does not reach the file's start, so past
+  16 MiB a Strata log would show nothing. The stamp comes off before the escapes are cleaned and the text is cut.
+- *Only Strata, only Windows*: llama.cpp's lines have a time of their own, which its reader and the screen's filter expect at the start of the line, and its launch stays as it is. On Linux nothing changes: the launcher becomes the engine, and the launch line has no `at`.
+- *Trust*: no new process, account, right or file. As with the journal, a text the server prints can hold a newline and look like another line, but the stamp is always the launcher's and the launch line always the first; at worst the figures of
+  that instance are false, as its engine could already make them.
+
+| Slice | Files (`crates/`) | Done when |
+| --- | --- | --- |
+| **ST1 the stamp and the pipe** | `core/src/file_log.rs` (the stamp and its reading back), `manager/src/manager/service.rs`, `manager/src/manager.rs` (`strata_ready`), `manager/src/manager/windows.rs` (the copy, over any reader and writer), `windows/entry.rs` (`strata_main`) | Tests: a stamp reads back to the same microsecond, a wrong one is none; the copy stamps two lines written in parts, an empty one, one over 32 KiB and a last one with no newline, and reads to the end when every write fails; Linux's launch line is the same bytes. In Windows CI the fake server's log begins with the launch line with `at`, every other line has a stamp, a line printed during the stop is there, and a stop still ends in time |
+| **ST2 the speeds** | `manager/src/observer/engine_files.rs`, `runtime_windows.rs` | Tests: a Strata file gives its answers at the stamps' times, once each across a rename and a restart of the observer; progress lines give the live points; no launch line or no stamp gives nothing; llama.cpp's tests are unchanged; no Strata record leaves llama.cpp's speeds alone |
+| **ST3 the log screen** | `manager/src/observer/log_files.rs`, `mod.rs` (a time for each line of `Shown`), `runtime_windows.rs` | Tests: `Tail` and `Follow` of a Strata file give the text without the stamp and its time; a file over 16 MiB shows its last lines; llama.cpp's, the manager's, the web's and the gateway's stay as they are |
+| **ST4 the real machine** (with the user's yes: an instance starts) | none | After an install and a start of the instance, two answers with a restart of the instance between them and of the observer after are in the history once each, at the engine's speed; the live charts show one while it runs; the log window shows times |
+
+In order; ST2 and ST3 both change `runtime_windows.rs`, so one after the other. ST1 alone does no harm: the log screen shows the stamp as text until ST3. All three are installed together.
+Docs with ST3: `crates/README.md` "The observer", `AGENTS.md` ("Strata's speeds excepted").
 
 **(6) The logs** (user, 2026-12-25): the observer answers `Tail` and `Follow` as on Linux, in place of the bff's own file reader (LV6), whose
 code moves into it; the bff then reads no log file on any system. All four logs: an instance's two files, the manager's
@@ -10212,7 +10255,7 @@ found install, the service `strata_<id>`, a launch and a stop of their own, thre
 6. **Stop.** The service reports stop pending with a checkpoint every `STOP_TICK`, closes the pipe, and waits `ShutdownTimeout` + 60 s, at most 345 s, 15 under the restart's wait (the server's own steps
    after the drain take up to 50 s: `docs/CLOSING.md`; the 10 s are a preference). Past it, it ends the server, and the job object ends the engine. No snapshot is saved. A Strata service's preshutdown time and the restart's
    wait become 360 s (the 300 s maximum of `ShutdownTimeout` + 60); llama.cpp's stay.
-7. **Logs.** The server's output goes to `logs\strata@<id>.log`, the previous run's to `strata@<id>.previous.log`, through llama.cpp's `open_instance_log`; the bff's log route picks the file by engine. The engine's
+7. **Logs.** The server's output goes to `logs\strata@<id>.log`, the previous run's to `strata@<id>.previous.log`, through llama.cpp's `open_instance_log` (from ST1, each line with its time: "The observer on Windows", (5b)); the bff's log route picks the file by engine. The engine's
    own `strata.log` stays in `state\<id>\`, as on Linux.
 8. **Stays `not-on-this-os`**: the scan and the prepare (Strata's own tools run as a separate low-privilege job, and Windows has no such job, not even llama.cpp's
    download), `pai strata import` (`strata.conf` is a Linux file). The scan answers `unknown-engine` off Linux today: on Windows it must say `not-on-this-os`, since Strata may be there. The administrator prepares a model with upstream's tools and
