@@ -3816,7 +3816,7 @@ fn run_instance(c: InstanceCmd) -> Result<()> {
             // is the revision, and the host the caller left out is the one the
             // record holds (an empty host is what takes the record's key away).
             let id = instance_of(b, &a.id)?;
-            let record = b.instances_record().map_err(refused)?;
+            let record = b.instances_record(&id).map_err(refused)?;
             let aff = match a.bind.as_deref() {
                 // The bind choice (BL5): the port as typed, or the one the
                 // manager draws from the node's range.

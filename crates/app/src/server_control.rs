@@ -1155,17 +1155,27 @@ impl Backend {
         }
     }
 
-    /// The whole text of `instances.ini`, as the manager answers it: the
-    /// revision [`Self::set_instance_address`] of this moment sends, and the
-    /// text the address verb takes the host or the port the caller left out
-    /// from (IP7e).
-    pub fn instances_record(&self) -> Result<String, ClientError> {
+    /// The whole text of the record that holds instance `id`'s section, as the
+    /// manager answers it: Strata's for a Strata instance, `instances.ini`
+    /// otherwise. It is the revision [`Self::set_instance_address`] of this
+    /// moment sends, and the text the address verb takes the host or the port
+    /// the caller left out from (IP7e).
+    pub fn instances_record(&self, id: &str) -> Result<String, ClientError> {
         match self {
             Backend::Direct => Err(ClientError::Unavailable),
-            Backend::Manager(m) => Ok(m
-                .client()?
-                .read_file("instances.ini")?
-                .map_or_else(String::new, |f| f.text)),
+            Backend::Manager(m) => {
+                let client = m.client()?;
+                let strata = client
+                    .instances()?
+                    .iter()
+                    .any(|row| row.id == id && row.engine == "strata");
+                let name = if strata {
+                    "strata/instances.ini"
+                } else {
+                    "instances.ini"
+                };
+                Ok(client.read_file(name)?.map_or_else(String::new, |f| f.text))
+            }
         }
     }
 

@@ -4237,6 +4237,33 @@ fn ip7e_clear_host_sends_the_empty_host() {
     assert_eq!(rows.lock().unwrap()[0].port, IP7E_PORT, "the port stays");
 }
 
+/// S6d: each engine keeps its instances' sections in its own record, so on a node with both, an
+/// instance's record is the revision the manager compares and the source of the host the caller
+/// left out (as the web route does).
+#[test]
+fn s6d_each_instance_address_is_sent_against_its_engines_record() {
+    let strata_record = "[5a7a0001]\nInstanceProfile = ip7ep\nHostname = 127.0.0.2\nPort = 8581\n";
+    let mut strata = ip7e_row("5a7a0001");
+    strata.engine = "strata".into();
+    for (id, record, host) in [
+        (IP7E_INSTANCE, IP7E_RECORD, IP7E_HOST),
+        ("5a7a0001", strata_record, "127.0.0.2"),
+    ] {
+        let c = Ip7dManager::new()
+            .with_instances(vec![ip7e_row(IP7E_INSTANCE), strata.clone()])
+            .with_file("strata/instances.ini", strata_record);
+        let rows = c.addresses.clone();
+        ip7d_run(c, &["instance", "address", id, "--port", "8600"]).expect("address");
+        let rows = rows.lock().unwrap();
+        assert_eq!(rows.len(), 1, "one write for {id}");
+        assert_eq!(
+            (rows[0].revision.as_str(), rows[0].host.as_str()),
+            (record, host),
+            "{id}: its own engine's record is the revision and holds the host"
+        );
+    }
+}
+
 /// V4a: the instance argument is resolved first, by name or id: one the record
 /// does not hold is refused there, and no write is sent.
 #[test]
