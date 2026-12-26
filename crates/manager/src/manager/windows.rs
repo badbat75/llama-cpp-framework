@@ -29,6 +29,8 @@ pub mod models_folder;
 #[cfg(windows)]
 mod pipe_server;
 #[cfg(windows)]
+pub mod privileges;
+#[cfg(windows)]
 pub mod protected_file;
 #[cfg(windows)]
 pub mod remove_by_handle;

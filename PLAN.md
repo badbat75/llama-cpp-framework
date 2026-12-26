@@ -740,7 +740,9 @@ SYSTEM is denied): seen on the real machine on 2026-12-26, it failed every start
 Left, read in the code and not run: the manager's removal of an instance (`remove_dir_all` on its state folder) and the uninstall's deletion of
 Strata's data must fail on it too. Designed 2026-12-26 (`ARCHITECTURE.md` (12), "The folder the engine keeps to itself"): SYSTEM opens the folder
 with its restore and backup privileges just before either deletion. Slices KF1 (the opening), then KF2 (the removal) and KF3 (the uninstall), then KF4
-(CI: a fake engine that makes such a folder, started twice, removed, uninstalled); none is built.
+(CI: a fake engine that makes such a folder, started twice, removed, uninstalled). KF1 is built (2026-12-26), called by nothing yet; its two
+`kf1_elevated_` tests have never run. From its review, with KF2: an elevated test of the junction through `open_closed_folder`, one that a
+panic and another thread are left without the privileges, and `TOKEN_QUERY` dropped if nothing needs it.
 Left: of S10f12 the main engine and two cards with a model, the instance's firewall rule, repair, upgrade and uninstall, its log in the web UI. NemoChonk's engine
 writes `tokenizer-serve` and `tokenizer-export` beside the model: to be tried where the instance's account may only read (the node's own models folder). CUDA is built and installed but cannot be run here (no NVIDIA card).
 Before the MSI is given to anybody: raise the framework's version. The MSI's `FrameworkMin` is the tree's version, 2.99.9, and the tag

@@ -114,6 +114,12 @@ pub fn secure_folder(path: &Path, sddl: &str) -> io::Result<()> {
     secure_tree(path, sddl, false)
 }
 
+/// [`secure_folder`] run with the restore and backup privileges, for what the engine closed to
+/// its own account alone, just before a deletion.
+pub fn open_closed_folder(path: &Path, sddl: &str) -> io::Result<()> {
+    super::privileges::with_restore_and_backup(|| secure_folder(path, sddl))
+}
+
 /// [`secure_folder`] for an instance's own state folder: an entry inside that denies us is left
 /// as it is with what it holds, because the engine closes its own folders there to its account
 /// alone, more tightly than we would.

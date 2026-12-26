@@ -5725,3 +5725,136 @@ fn st1_the_lines_are_written_again_once_writes_work() {
         String::from_utf8_lossy(&st1_line(b"kept"))
     );
 }
+
+// ── KF1: opening what an engine closed to its own account ──────────
+// ARCHITECTURE.md, "The folder the engine keeps to itself".
+
+/// The owner has no entry: it may read and set the DACL, not list the folder. The second entry
+/// gives everyone `SYNCHRONIZE` alone, which every open asks and an owner is not given by itself.
+#[cfg(windows)]
+const KF1_NO_OWNER_ENTRY: &str = "D:P(A;OICI;FA;;;SY)(A;;0x100000;;;WD)";
+
+/// Whether the process token holds the restore privilege (an elevated run), enabled or not.
+#[cfg(windows)]
+fn kf1_holds_restore() -> bool {
+    let system = std::env::var_os("SystemRoot").expect("SystemRoot");
+    let out = std::process::Command::new(Path::new(&system).join(r"System32\whoami.exe"))
+        .arg("/priv")
+        .output()
+        .expect("whoami");
+    String::from_utf8_lossy(&out.stdout).contains("SeRestorePrivilege")
+}
+
+#[cfg(windows)]
+#[test]
+fn kf1_without_the_privileges_it_is_an_error_and_no_dacl_changes() {
+    use windows_sys::Win32::Foundation::ERROR_NOT_ALL_ASSIGNED;
+    if kf1_holds_restore() {
+        return;
+    }
+    let root = tempfile::tempdir().unwrap();
+    let state = root.path().join("state");
+    std::fs::create_dir(&state).unwrap();
+    let file = state.join("kept");
+    std::fs::write(&file, "x").unwrap();
+    let before = (sddl_of(&state), sddl_of(&file));
+    let sddl = format!("D:P(A;OICI;FA;;;{})", dg3_me());
+
+    let failed = super::folders::open_closed_folder(&state, &sddl);
+
+    let error = failed.expect_err("no privilege is held");
+    assert_eq!(
+        error.raw_os_error(),
+        Some(ERROR_NOT_ALL_ASSIGNED as i32),
+        "{error}"
+    );
+    assert_eq!((sddl_of(&state), sddl_of(&file)), before);
+}
+
+#[cfg(windows)]
+#[test]
+fn kf1_the_walk_opens_a_folder_whose_owner_has_no_entry_and_it_can_be_removed() {
+    let root = tempfile::tempdir().unwrap();
+    let state = root.path().join("state");
+    let closed = state.join("home");
+    std::fs::create_dir_all(&closed).unwrap();
+    std::fs::write(closed.join("token"), "x").unwrap();
+    super::folders::secure_folder_alone(&closed, KF1_NO_OWNER_ENTRY).unwrap();
+    assert!(std::fs::read_dir(&closed).is_err(), "the control: closed");
+
+    let sddl = format!("D:P(A;OICI;FA;;;{})", dg3_me());
+    super::folders::secure_folder(&state, &sddl).unwrap();
+
+    std::fs::remove_dir_all(&state).unwrap();
+}
+
+#[cfg(windows)]
+#[test]
+fn kf1_a_junction_in_a_closed_folder_leaves_its_target_its_dacl_and_files() {
+    let root = tempfile::tempdir().unwrap();
+    let outside = root.path().join("outside");
+    std::fs::create_dir(&outside).unwrap();
+    let file = outside.join("kept");
+    std::fs::write(&file, "x").unwrap();
+    let before = (sddl_of(&outside), sddl_of(&file));
+    let state = root.path().join("state");
+    let closed = state.join("home");
+    std::fs::create_dir_all(&closed).unwrap();
+    let _link = s10c_junction(&closed.join("link"), &outside);
+    super::folders::secure_folder_alone(&closed, KF1_NO_OWNER_ENTRY).unwrap();
+
+    let sddl = format!("D:P(A;OICI;FA;;;{})", dg3_me());
+    super::folders::secure_folder(&state, &sddl).unwrap();
+    std::fs::remove_dir_all(&state).unwrap();
+
+    assert_eq!((sddl_of(&outside), sddl_of(&file)), before);
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "x");
+}
+
+#[cfg(windows)]
+#[test]
+#[ignore = "needs an elevated administrator: the restore and backup privileges"]
+fn kf1_elevated_a_folder_that_denies_its_owner_is_opened() {
+    let root = tempfile::tempdir().unwrap();
+    let state = root.path().join("state");
+    let closed = state.join("home");
+    std::fs::create_dir_all(&closed).unwrap();
+    std::fs::write(closed.join("token"), "x").unwrap();
+    super::folders::secure_folder(&closed, CLOSED_TO_ITS_OWNER).unwrap();
+    let sddl = format!("D:P(A;OICI;FA;;;{})", dg3_me());
+    assert!(
+        super::folders::secure_folder_alone(&closed, &sddl).is_err(),
+        "the control: the owner may not set it"
+    );
+
+    super::folders::open_closed_folder(&state, &sddl).unwrap();
+
+    std::fs::remove_dir_all(&state).unwrap();
+}
+
+/// No impersonation token is left on the thread, after a success and after a failure.
+#[cfg(windows)]
+#[test]
+#[ignore = "needs an elevated administrator: the restore and backup privileges"]
+fn kf1_elevated_the_thread_holds_no_privilege_afterwards() {
+    use windows_sys::Win32::Foundation::{GetLastError, ERROR_NO_TOKEN, HANDLE};
+    use windows_sys::Win32::Security::TOKEN_QUERY;
+    use windows_sys::Win32::System::Threading::{GetCurrentThread, OpenThreadToken};
+    let no_token = || {
+        let mut token: HANDLE = std::ptr::null_mut();
+        // SAFETY: the pseudo handle of this thread and a valid out pointer.
+        let opened = unsafe { OpenThreadToken(GetCurrentThread(), TOKEN_QUERY, 1, &mut token) };
+        // SAFETY: reads this thread's last error.
+        opened == 0 && unsafe { GetLastError() } == ERROR_NO_TOKEN
+    };
+    let root = tempfile::tempdir().unwrap();
+    let sddl = format!("D:P(A;OICI;FA;;;{})", dg3_me());
+
+    super::folders::open_closed_folder(&root.path().join("state"), &sddl).unwrap();
+    assert!(no_token(), "after a success");
+
+    let file = root.path().join("file");
+    std::fs::write(&file, "x").unwrap();
+    assert!(super::folders::open_closed_folder(&file, &sddl).is_err());
+    assert!(no_token(), "after a failure");
+}
