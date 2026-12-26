@@ -376,6 +376,15 @@ impl ServiceControl for ScmService {
         }
     }
 
+    /// KF2: Strata only, and a folder that is not there is not made.
+    fn open_state(&self, engine: Engine, _id: &str, state: &Path) -> Result<(), ServiceError> {
+        if engine != Engine::Strata || !state.is_dir() {
+            return Ok(());
+        }
+        super::folders::open_closed_folder(state, super::STRATA_OPENING_SDDL)
+            .map_err(|e| ServiceError(format!("{}: {e}", state.display())))
+    }
+
     fn status(&self, engine: Engine, id: &str) -> Result<UnitState, ServiceError> {
         let name = service_name(engine, id).ok_or_else(|| engine_scm_error(engine, id, INVALID))?;
         // Read on both sides of the query, so a restart that begins or ends

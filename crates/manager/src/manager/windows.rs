@@ -746,6 +746,10 @@ pub const STRATA_LOGS_SDDL: &str = "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)\
     (A;OICI;0x1301bf;;;S-1-5-80-0)(A;OICI;0x1200a9;;;BU)";
 pub const STRATA_STATE_SDDL: &str = STRATA_CONFIG_SDDL;
 
+/// KF2: what a Strata instance's state folder gets just before its deletion: SYSTEM and
+/// Administrators full, nobody else.
+pub const STRATA_OPENING_SDDL: &str = "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)";
+
 /// The DACL of `state\<id>\`: SYSTEM, Administrators, and modify for the instance's account
 /// `sid` alone, as the render there names the program the server starts.
 pub fn strata_instance_state_sddl(sid: &str) -> String {

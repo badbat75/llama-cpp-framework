@@ -50,6 +50,7 @@ pub(crate) mod fakes {
         BootEnabled(String),
         SetBootEnabled(String, bool),
         Remove(String),
+        OpenState(String),
     }
 
     /// A service manager that records calls, reports `state`, starts at boot
@@ -68,6 +69,10 @@ pub(crate) mod fakes {
         pub running_units: Vec<String>,
         pub failing: Vec<String>,
         pub failing_remove: Vec<String>,
+        /// KF2: `open_state` fails.
+        pub failing_open: bool,
+        /// KF2: each `open_state`: the unit, the folder, and whether it was still there.
+        pub opened: Mutex<Vec<(String, std::path::PathBuf, bool)>>,
         pub enabled: Mutex<std::collections::BTreeSet<String>>,
         /// BLs4: the reason `failure` answers, `None` for no reason; `reason_unreadable` makes
         /// reading the journal fail instead.
@@ -96,6 +101,8 @@ pub(crate) mod fakes {
                 running_units: Vec::new(),
                 failing: Vec::new(),
                 failing_remove: Vec::new(),
+                failing_open: false,
+                opened: Mutex::new(Vec::new()),
                 enabled: Mutex::new(Default::default()),
                 reason: None,
                 reason_unreadable: false,
@@ -243,6 +250,23 @@ pub(crate) mod fakes {
                 return Err(ServiceError(format!("remove {id} fails")));
             }
             self.enabled.lock().unwrap().remove(id);
+            Ok(())
+        }
+        fn open_state(
+            &self,
+            engine: pai_core::engine::Engine,
+            id: &str,
+            state: &std::path::Path,
+        ) -> Result<(), ServiceError> {
+            self.opened.lock().unwrap().push((
+                engine.unit(id),
+                state.to_path_buf(),
+                state.is_dir(),
+            ));
+            self.record(Call::OpenState(id.into()), engine, id)?;
+            if self.failing_open {
+                return Err(ServiceError("the folder stays closed".into()));
+            }
             Ok(())
         }
     }
@@ -34676,4 +34700,156 @@ fn bom_a_kept_key_goes_into_the_first_section() {
         "\u{feff}[Server]\nPort = 8090\nOpencodeApiKey = sk-made-up-0000\n\n[Extra]\nFoo = 1\n"
     );
     assert_eq!(keep_held_api_key(&out, key), out);
+}
+
+// ── KF2: the removal opens the folder a Strata engine closed to its account ──
+// ARCHITECTURE.md (12), "The folder the engine keeps to itself (KF)", "The removal".
+
+const KF2_STRATA: &str = "5a5a5a5a";
+const KF2_LLAMA: &str = "1c1c1c1c";
+
+/// A llama.cpp and a Strata instance, each in its own engine folder under a redirected root,
+/// both stopped. Only an isolated phase calls it.
+struct Kf2 {
+    root: tempfile::TempDir,
+}
+
+impl Kf2 {
+    fn new() -> Self {
+        let root = tempfile::tempdir().expect("root");
+        crate::paths::redirect_for_tests(root.path());
+        for (folder, id, port) in [("llama", KF2_LLAMA, 23630), ("strata", KF2_STRATA, 23631)] {
+            let dir = root.path().join(folder);
+            std::fs::create_dir_all(&dir).expect("engine folder");
+            std::fs::write(
+                dir.join("instances.ini"),
+                format!("[{id}]\nInstanceProfile = free\nPort = {port}\nBind = localhost\n"),
+            )
+            .expect("record");
+        }
+        Self { root }
+    }
+
+    fn manager(
+        &self,
+        failing_open: bool,
+    ) -> (
+        Manager<fakes::FakeService, fakes::FakeAuthority, FakeResolver>,
+        Requester,
+    ) {
+        let bff = Caller(":1.9".into());
+        let mut service = fakes::FakeService::new();
+        service.state = UnitState::Inactive;
+        service.failing_open = failing_open;
+        let m = Manager::new(
+            service,
+            fakes::FakeAuthority::new(true).bff(&bff),
+            FakeResolver::lan(),
+        )
+        .with_group(fakes::FakeGroup::new())
+        .with_passwords(fakes::FakePasswords::new())
+        .with_engine_dirs(
+            self.root.path().join("llama"),
+            self.root.path().join("strata"),
+        );
+        (m, ip3fix_member(&bff, "alice"))
+    }
+
+    fn state(engine: pai_core::engine::Engine, id: &str) -> std::path::PathBuf {
+        let state = crate::paths::instance_state_of(engine, id).expect("state folder");
+        std::fs::create_dir_all(state.join("home")).expect("state");
+        std::fs::write(state.join("home").join("kept"), "x").expect("a file");
+        state
+    }
+
+    fn listed(&self, folder: &str, id: &str) -> bool {
+        let record = std::fs::read_to_string(self.root.path().join(folder).join("instances.ini"))
+            .expect("record");
+        pai_core::ini::text::section_text(&record, id).is_some()
+    }
+}
+
+#[test]
+fn kf2_a_strata_removal_opens_the_state_folder_after_the_service_is_gone() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::kf2_a_strata_removal_opens_the_state_folder_after_the_service_is_gone",
+        || {
+            use fakes::Call;
+            let kf2 = Kf2::new();
+            let state = Kf2::state(pai_core::engine::Engine::Strata, KF2_STRATA);
+            let (m, who) = kf2.manager(false);
+            assert_eq!(m.remove_instance(&who, KF2_STRATA), Ok(()));
+            assert_eq!(
+                *m.service().opened.lock().unwrap(),
+                [(
+                    pai_core::engine::Engine::Strata.unit(KF2_STRATA),
+                    state.clone(),
+                    true
+                )],
+                "opened once, before the deletion"
+            );
+            let calls = m.service().calls.lock().unwrap().clone();
+            let at = |want: Call| calls.iter().position(|c| *c == want);
+            assert!(
+                at(Call::Remove(KF2_STRATA.into())) < at(Call::OpenState(KF2_STRATA.into())),
+                "the service is gone first: {calls:?}"
+            );
+            assert!(!state.exists(), "and then the folder is deleted");
+            assert!(!kf2.listed("strata", KF2_STRATA));
+        },
+    );
+}
+
+#[test]
+fn kf2_a_failed_opening_keeps_the_record_and_the_next_removal_finishes() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::kf2_a_failed_opening_keeps_the_record_and_the_next_removal_finishes",
+        || {
+            let kf2 = Kf2::new();
+            let state = Kf2::state(pai_core::engine::Engine::Strata, KF2_STRATA);
+            let (m, who) = kf2.manager(true);
+            let answer = m.remove_instance(&who, KF2_STRATA);
+            assert!(
+                matches!(answer, Err(ManagerError::Service(_))),
+                "the failed opening refuses the removal: {answer:?}"
+            );
+            assert!(state.join("home").join("kept").is_file(), "nothing deleted");
+            assert!(kf2.listed("strata", KF2_STRATA), "the record is kept");
+
+            let (m, who) = kf2.manager(false);
+            assert_eq!(m.remove_instance(&who, KF2_STRATA), Ok(()));
+            assert!(!state.exists());
+            assert!(!kf2.listed("strata", KF2_STRATA));
+        },
+    );
+}
+
+/// A guard, green before the change.
+#[test]
+fn kf2_a_removal_with_no_state_folder_opens_nothing() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::kf2_a_removal_with_no_state_folder_opens_nothing",
+        || {
+            let kf2 = Kf2::new();
+            let (m, who) = kf2.manager(true);
+            assert_eq!(m.remove_instance(&who, KF2_STRATA), Ok(()));
+            assert!(m.service().opened.lock().unwrap().is_empty());
+        },
+    );
+}
+
+/// A guard, green before the change.
+#[test]
+fn kf2_a_llama_cpp_removal_never_opens() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::kf2_a_llama_cpp_removal_never_opens",
+        || {
+            let kf2 = Kf2::new();
+            let state = Kf2::state(pai_core::engine::Engine::LlamaCpp, KF2_LLAMA);
+            let (m, who) = kf2.manager(true);
+            assert_eq!(m.remove_instance(&who, KF2_LLAMA), Ok(()));
+            assert!(m.service().opened.lock().unwrap().is_empty());
+            assert!(!state.exists());
+        },
+    );
 }

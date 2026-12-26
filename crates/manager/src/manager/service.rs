@@ -297,6 +297,16 @@ pub trait ServiceControl {
     fn remove(&self, _engine: Engine, _id: &str) -> Result<(), ServiceError> {
         Err(ServiceError("this service manager has no Remove".into()))
     }
+    /// KF2: open the instance's state folder `state` to whoever is about to
+    /// delete it, after its unit is gone.
+    fn open_state(
+        &self,
+        _engine: Engine,
+        _id: &str,
+        _state: &std::path::Path,
+    ) -> Result<(), ServiceError> {
+        Ok(())
+    }
     /// BLs3: the reason of the instance's failed run, `None` for a unit that
     /// is not failed. [`SystemdService`] (Linux) reads it from the unit and
     /// its journal; a service manager that cannot answer yet refuses.
@@ -7883,7 +7893,15 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             let state =
                 crate::paths::instance_state_of(engine, id).ok_or(ManagerError::InvalidId)?;
             match std::fs::symlink_metadata(&state) {
-                Ok(meta) if meta.is_dir() => std::fs::remove_dir_all(&state),
+                Ok(meta) if meta.is_dir() => {
+                    // KF2: a Strata engine closes folders there to its account alone.
+                    if engine == Engine::Strata {
+                        self.service
+                            .open_state(engine, id, &state)
+                            .map_err(ManagerError::Service)?;
+                    }
+                    std::fs::remove_dir_all(&state)
+                }
                 Ok(_) => std::fs::remove_file(&state),
                 Err(e) => Err(e),
             }

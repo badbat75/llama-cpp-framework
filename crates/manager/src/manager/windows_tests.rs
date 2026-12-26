@@ -3760,6 +3760,16 @@ fn s10c_48_an_instance_s_start_secures_its_folder_leaving_what_denies_us() {
     assert!(body.contains("secure_instance_folder("), "{body}");
 }
 
+/// The real control opens the folder with the privileges, to SYSTEM and Administrators alone.
+#[test]
+fn kf2_the_windows_control_opens_the_closed_folder() {
+    let scm = s10c_source(include_str!("windows/scm.rs"));
+    let body = s10c_fn(&scm, "\n    fn open_state(", "\n    }\n");
+    for needle in ["open_closed_folder(", "STRATA_OPENING_SDDL"] {
+        assert!(body.contains(needle), "`{needle}`:\n{body}");
+    }
+}
+
 /// Boot on makes a Strata service automatic, the service created first: the data root is
 /// redirected, so its state folder is the test's own.
 #[cfg(windows)]
