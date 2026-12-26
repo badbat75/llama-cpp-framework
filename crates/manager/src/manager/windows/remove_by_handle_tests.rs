@@ -61,13 +61,20 @@ fn refused(root: &Path, file: &Path) {
 }
 
 /// A temporary root spelled as its final path: `%TEMP%` may be an 8.3 name. The services may
-/// modify what is in it, as in the default models folder.
+/// modify what is in it, as in the default models folder, and so may the user running the
+/// test: where `%TEMP%` gives nothing to inherit, the services' entry would be all there is.
 fn root() -> (tempfile::TempDir, PathBuf) {
     let dir = tempfile::tempdir().expect("tempdir");
     let full = std::fs::canonicalize(dir.path()).expect("canonicalize");
     let full = full.to_str().expect("utf-8");
     let full = PathBuf::from(full.strip_prefix(r"\\?\").unwrap_or(full));
-    icacls(&full, &["/grant", &format!("*{ALL_SERVICES}:(OI)(CI)M")]);
+    let services = format!("*{ALL_SERVICES}:(OI)(CI)M");
+    let user = format!(
+        "{}\\{}:(OI)(CI)F",
+        std::env::var("USERDOMAIN").expect("USERDOMAIN"),
+        std::env::var("USERNAME").expect("USERNAME")
+    );
+    icacls(&full, &["/grant", &services, &user]);
     (dir, full)
 }
 

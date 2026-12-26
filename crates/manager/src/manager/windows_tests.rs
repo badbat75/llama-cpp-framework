@@ -5415,15 +5415,12 @@ fn dg3_a_real_folder_of_another_account_and_a_junction_to_it_are_refused() {
     let me = dg3_me();
     let root = tempfile::tempdir().unwrap();
     let folder = root.path().join("private-ai");
-    std::fs::create_dir(&folder).unwrap();
+    // The whole DACL is set: `icacls` keeps the explicit entries a new folder may come with
+    // where its parent gives it nothing to inherit. Everyone's entry is inherit-only.
+    let sddl = format!("D:P(A;OICI;FA;;;{me})(A;OICIIO;0x1200a9;;;WD)");
+    super::folders::secure_folder_alone(&folder, &sddl).unwrap();
     // An elevated runner's folders are the Administrators': the owner is set by hand.
     dg3_icacls(&folder, &["/setowner", &format!("*{me}")]);
-    let mine = format!("*{me}:(OI)(CI)F");
-    let inherit_only = "*S-1-1-0:(OI)(CI)(IO)RX";
-    dg3_icacls(
-        &folder,
-        &["/inheritance:r", "/grant:r", &mine, inherit_only],
-    );
 
     let read = read_machine_folder(&folder).unwrap();
     assert_eq!(read.owner, me);
