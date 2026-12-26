@@ -2396,3 +2396,49 @@ fn s10b_31_a_backend_with_its_private_python_is_installed() {
     s10b_file(root.path(), "cuda/terminal/current/python/python.exe");
     assert_eq!(s10b_backends(root.path()), ["cuda", "hip"]);
 }
+
+/// KF3: the uninstall's verb opens one folder of its own choosing, so it takes
+/// no argument.
+#[test]
+fn kf3_parse_args_reads_open_strata_state_and_refuses_an_argument() {
+    assert_eq!(
+        parse(&["open-strata-state"]),
+        Ok(ManagerCommand::OpenStrataState)
+    );
+    for arg in [r"C:\Windows", "--help", "default"] {
+        assert_eq!(
+            parse(&["open-strata-state", arg]),
+            Err(ArgsError::ExtraArgument(arg.into())),
+        );
+    }
+}
+
+#[test]
+fn kf3_no_state_folder_is_a_success_that_opens_and_makes_nothing() {
+    let data = tempfile::tempdir().unwrap();
+    let mut opened = Vec::new();
+    open_strata_state(data.path(), &mut |p| {
+        opened.push(p.to_path_buf());
+        Ok(())
+    })
+    .unwrap();
+    assert!(opened.is_empty(), "{opened:?}");
+    assert_eq!(std::fs::read_dir(data.path()).unwrap().count(), 0);
+}
+
+#[test]
+fn kf3_only_strata_s_state_folder_is_opened_and_a_failure_is_an_error() {
+    let data = tempfile::tempdir().unwrap();
+    let state = pai_core::paths::windows_strata_dirs(data.path()).state;
+    std::fs::create_dir_all(&state).unwrap();
+    let mut opened = Vec::new();
+    let failed = open_strata_state(data.path(), &mut |p| {
+        opened.push(p.to_path_buf());
+        Err(std::io::ErrorKind::PermissionDenied.into())
+    });
+    assert_eq!(opened, [state]);
+    assert_eq!(
+        failed.unwrap_err().kind(),
+        std::io::ErrorKind::PermissionDenied
+    );
+}

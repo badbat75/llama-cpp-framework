@@ -118,6 +118,39 @@ function Remove-Data([string]$Path) {
     }
 }
 
+# The framework's folder, from the 64-bit view of its own key; nothing when
+# it is not installed. With Invoke-Manager, which the tests replace too.
+function Get-FrameworkDir {
+    $hklm = [Microsoft.Win32.RegistryKey]::OpenBaseKey('LocalMachine', 'Registry64')
+    $key = $hklm.OpenSubKey('Software\private-ai')
+    if ($key) { $key.GetValue('InstallDir') }
+}
+
+# The manager's exit code; what it says goes to the log.
+function Invoke-Manager([string]$Path) {
+    $ErrorActionPreference = 'Continue'
+    & $Path open-strata-state | Out-Host
+    $LASTEXITCODE
+}
+
+# A Strata engine closes its state folder to all but its account: the manager
+# opens it, so that rd can delete it. No failure stops the deletion.
+function Open-StrataState {
+    try {
+        $dir = Get-FrameworkDir
+        if (-not $dir) { return }
+        # As SYSTEM, a relative one would name a program in whatever folder this is.
+        if ($dir -notmatch '^[A-Za-z]:\\') {
+            Write-Output "Strata's state folder was not opened: the framework's InstallDir is not a full path: $dir"
+            return
+        }
+        $code = Invoke-Manager "$($dir.TrimEnd('\'))\bin\pai-manager.exe"
+        if ($code -ne 0) { Write-Output "Strata's state folder was not opened: the manager answered $code." }
+    } catch {
+        Write-Output "Strata's state folder was not opened: $($_.Exception.Message)"
+    }
+}
+
 # Why the folder is refused; nothing when it is good, or missing and not wanted
 # ($missing then says so of a root).
 function Get-Fault([string]$Path, [bool]$IsRoot) {
@@ -176,7 +209,10 @@ foreach ($root in $roots) {
     }
 }
 if ($delete) {
-    if (-not $refused -and -not $missing) { Remove-Data (Join-Path $data $delete) }
+    if (-not $refused -and -not $missing) {
+        if ($delete -eq 'private-ai\strata') { Open-StrataState }
+        Remove-Data (Join-Path $data $delete)
+    }
     exit 0
 }
 if ($refused) { exit 1 }

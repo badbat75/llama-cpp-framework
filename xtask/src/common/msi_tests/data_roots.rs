@@ -100,7 +100,12 @@ function Get-Within($Node) {
   for ($in = $Node.Parent; $in -and $in -isnot [System.Management.Automation.Language.FunctionDefinitionAst]; $in = $in.Parent) { }
   $in.Name
 }
+# KF3: the only two places that may read the registry or start a program. Both are
+# replaced by fakes below, so the installed pai-manager is never started; anywhere
+# else the two checks below refuse such a read or start.
+$reaching = 'Get-FrameworkDir', 'Invoke-Manager'
 foreach ($c in $ast.FindAll({ $args[0] -is [System.Management.Automation.Language.CommandAst] }, $true)) {
+  if ($reaching -contains (Get-Within $c)) { continue }
   if ((Get-Within $c) -eq 'Remove-Data' -and "$c" -match '\\cmd\.exe" /d /c rd /s /q ') { continue }
   if ($known -notcontains $c.GetCommandName()) { throw "REFUSED, not known to be harmless: $c" }
   if ($c.GetCommandName() -eq 'New-Object' -and "$c" -notmatch 'Security\.|Reflection\.|InteropServices\.|SafeHandles\.|Win32Exception|byte\[\]') { throw "REFUSED, not known to be harmless: $c" }
@@ -112,6 +117,7 @@ foreach ($t in $ast.FindAll({ $args[0].TypeName -is [System.Management.Automatio
   if ($name -match "^(System\.)?($types)(\[\])?$" -or $name -like 'Microsoft.Win32.SafeHandles.*') { continue }
   # These reach the real machine: only where a fake takes their place.
   $in = Get-Within $t
+  if ($reaching -contains $in) { continue }
   if ($name -match '^(System\.)?IO\.Directory$' -and 'New-Root', 'Remove-Data' -contains $in) { continue }
   if ($name -match '^(System\.)?Environment(\+SpecialFolder)?$' -and 'Get-MachineData', 'Remove-Data' -contains $in) { continue }
   # Only names a folder.
@@ -129,6 +135,12 @@ foreach ($name in $replaced) {
   $text = $text -replace "(?m)^function $name\b", "function ${name}Real"
 }
 $text = $text -replace '(?m)^function Remove-Data\b', 'function Remove-DataReal'
+foreach ($name in $reaching) { $text = $text -replace "(?m)^function $name\b", "function ${name}Real" }
+# One the renaming missed, as an indented definition, would replace the fake.
+$left = [System.Management.Automation.Language.Parser]::ParseInput($text, [ref]$null, [ref]$null)
+foreach ($f in $left.FindAll({ $args[0] -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true)) {
+  if ($reaching -contains $f.Name) { throw "REFUSED, not renamed: $($f.Name)" }
+}
 $Script = "$Root\renamed.ps1"
 [IO.File]::WriteAllText($Script, $text)
 if ($Read) {
@@ -161,6 +173,22 @@ function Remove-Data([string]$Path) {
   Remove-DataReal $Path
 }
 $global:faults = @()
+# The case's `framework=` line: none (also when not given), ok, old (a manager
+# without the verb), unstartable.
+# relative, rooted and drive give an InstallDir that is not a full path.
+function Get-FrameworkDir {
+  $kind = $global:fakeAcl['framework']
+  if ($kind -eq 'relative') { 'framework' }
+  elseif ($kind -eq 'rooted') { '\framework' }
+  elseif ($kind -eq 'drive') { 'X:framework' }
+  elseif ($kind) { 'X:\framework' }
+}
+function Invoke-Manager([string]$Path) {
+  $there = [IO.Directory]::Exists("$($global:fakeData)\private-ai\strata")
+  [IO.File]::AppendAllText("$($global:fakeData).started", "$Path|$there`n")
+  if ($global:fakeAcl['framework'] -eq 'unstartable') { throw 'The system cannot find the file specified.' }
+  if ($global:fakeAcl['framework'] -eq 'old') { 2 } else { 0 }
+}
 function Read-Folder([string]$Path) {
   $relative = $Path.Substring($global:fakeData.Length + 1)
   if ($global:fakeRead -contains $relative) { $global:faults += "read twice: $Path" }
@@ -318,6 +346,131 @@ if ($global:faults) { throw ($global:faults | Select-Object -Unique | Out-String
             );
             said.into_owned()
         }
+    }
+
+    /// What the fake `Invoke-Manager` was asked to start for the case `data`:
+    /// `<path>|<whether Strata's folder was still there>`, one a line.
+    fn started(data: &Path) -> String {
+        std::fs::read_to_string(format!("{}.started", data.display())).unwrap_or_default()
+    }
+
+    /// KF3: whatever the framework's manager does, the deletion goes on to `rd`.
+    #[test]
+    fn kf3_the_deletion_script_run_goes_on_to_rd_whatever_the_manager_does() {
+        let (wxs, root, folder, _) = DELETIONS[1];
+        let mut cases = Cases::new("kf3-rd");
+        let kinds = ["none", "ok", "old", "unstartable"];
+        let data: Vec<PathBuf> = kinds
+            .iter()
+            .map(|kind| {
+                let framework = (*kind != "none").then(|| format!("framework={kind}"));
+                cases.add(&[root, folder], true, framework.as_slice())
+            })
+            .collect();
+
+        let ran = cases.run_text(&var(wxs, DELETE));
+        for ((kind, data), (code, said)) in kinds.iter().zip(&data).zip(&ran) {
+            assert_eq!(*code, 0, "{kind}: {said}");
+            assert!(!data.join(folder).exists(), "{kind}: not deleted: {said}");
+            let started = started(data);
+            if *kind == "none" {
+                assert_eq!(started, "", "{kind}");
+            } else {
+                assert!(
+                    started.ends_with("pai-manager.exe|True\n") && started.lines().count() == 1,
+                    "{kind}: {started:?}"
+                );
+            }
+        }
+    }
+
+    /// KF3: a manager that failed and an `rd` that fails still leave the "Kept" line.
+    #[test]
+    fn kf3_the_deletion_script_run_keeps_the_kept_line_when_rd_fails() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let (wxs, root, folder, _) = DELETIONS[1];
+        let mut cases = Cases::new("kf3-held");
+        let data = cases.add(&[root, folder], true, &["framework=old".to_string()]);
+        let file = data.join(folder).join("held.txt");
+        std::fs::write(&file, "data").unwrap();
+        let held = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(&file)
+            .unwrap();
+
+        let ran = cases.run_text(&var(wxs, DELETE));
+        drop(held);
+        let (code, said) = &ran[0];
+        assert_ne!(started(&data), "", "the manager was not tried: {said}");
+        assert_eq!(*code, 0, "{said}");
+        let kept = format!("Kept: {}", data.join(folder).display());
+        assert!(said.contains(&kept), "no {kept:?}: {said}");
+    }
+
+    /// KF3: the guard of these runs. A script that starts a program outside
+    /// `Invoke-Manager`, which the harness fakes, is refused before it runs.
+    #[test]
+    #[should_panic(expected = "REFUSED")]
+    fn kf3_the_harness_refuses_a_script_that_starts_the_manager_itself() {
+        let cases = Cases::new("kf3-guard");
+        let script = var(STRATA_WXS, DELETE);
+        let start = "\n& 'X:\\framework\\pai-manager.exe' open-strata-state\n";
+        cases.run_text(&format!("{start}{script}"));
+    }
+
+    /// KF3: only Strata's deletion opens Strata's state. The second run, of a copy
+    /// of the script without that condition, shows that this one would see it.
+    #[test]
+    fn kf3_another_product_s_deletion_starts_nothing() {
+        let (wxs, root, folder, _) = DELETIONS[0];
+        let guarded = var(wxs, DELETE);
+        let guard = r"if ($delete -eq 'private-ai\strata') { Open-StrataState }";
+        assert!(guarded.contains(guard), "no guard to take away");
+        let unguarded = guarded.replace(guard, "Open-StrataState");
+        for (name, script, starts) in [("kf3-other", guarded, 0), ("kf3-bare", unguarded, 1)] {
+            let mut cases = Cases::new(name);
+            let data = cases.add(&[root, folder], true, &["framework=ok".to_string()]);
+            let ran = cases.run_text(&script);
+            assert_eq!(ran[0].0, 0, "{name}: {ran:#?}");
+            assert!(!data.join(folder).exists(), "{name}: not deleted: {ran:#?}");
+            assert_eq!(started(&data).lines().count(), starts, "{name}: {ran:#?}");
+        }
+    }
+
+    /// KF3: SYSTEM starts no program found through an `InstallDir` that is not a
+    /// full path.
+    #[test]
+    fn kf3_an_install_dir_that_is_not_a_full_path_starts_nothing_and_is_said() {
+        let (wxs, root, folder, _) = DELETIONS[1];
+        let mut cases = Cases::new("kf3-relative");
+        let kinds = ["relative", "rooted", "drive"];
+        let data: Vec<PathBuf> = kinds
+            .iter()
+            .map(|kind| cases.add(&[root, folder], true, &[format!("framework={kind}")]))
+            .collect();
+
+        let ran = cases.run_text(&var(wxs, DELETE));
+        for ((kind, data), (code, said)) in kinds.iter().zip(&data).zip(&ran) {
+            assert_eq!(*code, 0, "{kind}: {said}");
+            assert!(!data.join(folder).exists(), "{kind}: not deleted: {said}");
+            assert_eq!(started(data), "", "{kind}");
+            assert!(
+                said.contains("state folder was not opened"),
+                "{kind}: {said}"
+            );
+        }
+    }
+
+    /// KF3: a function of the reaching ones that the renaming missed would take
+    /// the fake's place, so the harness does not run such a script.
+    #[test]
+    #[should_panic(expected = "REFUSED, not renamed")]
+    fn kf3_the_harness_refuses_a_reaching_function_it_did_not_rename() {
+        let cases = Cases::new("kf3-indented");
+        let script = var(STRATA_WXS, DELETE);
+        let again = "\n    function Invoke-Manager([string]$Path) { 0 }\n";
+        cases.run_text(&format!("{again}{script}"));
     }
 
     fn junction(link: &Path, target: &Path) {

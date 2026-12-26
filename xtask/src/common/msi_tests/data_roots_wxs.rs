@@ -256,3 +256,23 @@ fn dg2_the_removal_page_says_which_folder_is_kept_even_when_ticked() {
         }
     }
 }
+
+/// KF3: the deletion runs the framework's `open-strata-state` once the check of
+/// the roots has passed and before `rd`, for Strata's folder alone.
+#[test]
+fn kf3_the_deletion_opens_strata_s_state_after_the_check_and_before_rd() {
+    let script = read(super::data_roots::SCRIPT);
+    let end = &script[script.find("\nif ($delete) {").expect("the deletion")..];
+    let check = end.find("-not $refused -and -not $missing").expect("check");
+    let remove = end.find("Remove-Data (Join-Path").expect("rd");
+    let open = end.find("Open-StrataState").expect("no Open-StrataState");
+    assert!(check < open && open < remove, "{end}");
+    for needle in [
+        "open-strata-state",
+        r"Software\private-ai",
+        "InstallDir",
+        r"private-ai\strata",
+    ] {
+        assert!(script.contains(needle), "no {needle}");
+    }
+}

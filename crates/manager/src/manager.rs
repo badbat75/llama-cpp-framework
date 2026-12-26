@@ -105,6 +105,22 @@ pub enum ManagerCommand {
     /// answers its exit code. Nobody types it, so the usage text does not name
     /// it.
     ProbeModelsDir(std::path::PathBuf),
+    /// `open-strata-state`: the uninstall opens Strata's state folder before
+    /// deleting it. Nobody types it, so the usage text does not name it.
+    OpenStrataState,
+}
+
+/// Opens Strata's state folder under `program_data` with `open`; a folder that
+/// is not there is not made.
+pub fn open_strata_state(
+    program_data: &std::path::Path,
+    open: &mut dyn FnMut(&std::path::Path) -> std::io::Result<()>,
+) -> std::io::Result<()> {
+    let state = pai_core::paths::windows_strata_dirs(program_data).state;
+    if !state.is_dir() {
+        return Ok(());
+    }
+    open(&state)
 }
 
 /// Why a command line was refused.
@@ -143,6 +159,12 @@ pub fn parse_args(args: &[String]) -> Result<ManagerCommand, ArgsError> {
             return Err(ArgsError::ExtraArgument(arg.clone()));
         }
         return Ok(ManagerCommand::UninstallServices);
+    }
+    if command == "open-strata-state" {
+        if let Some(arg) = rest.first() {
+            return Err(ArgsError::ExtraArgument(arg.clone()));
+        }
+        return Ok(ManagerCommand::OpenStrataState);
     }
     if command == "vulkan-probe" {
         if let Some(arg) = rest.first() {
@@ -1474,6 +1496,21 @@ fn run(args: &[String]) -> Result<i32, (i32, String)> {
         #[cfg(not(windows))]
         ManagerCommand::UninstallServices => {
             return Err((1, strings::t("manager-uninstall-services-unavailable")))
+        }
+        // The uninstall of Strata's MSI, before it deletes Strata's folder.
+        ManagerCommand::OpenStrataState => {
+            #[cfg(windows)]
+            {
+                // Windows' own answer: `of_this_process` set it above for SYSTEM.
+                let data = std::env::var_os("ProgramData").unwrap_or_default();
+                open_strata_state(std::path::Path::new(&data), &mut |state| {
+                    windows::folders::open_closed_folder(state, windows::STRATA_OPENING_SDDL)
+                })
+                .map_err(|e| (1, e.to_string()))?;
+                return Ok(0);
+            }
+            #[cfg(not(windows))]
+            return Err((1, strings::t("not-on-this-os")));
         }
         // The unit's `ExecStop=`: the instance's own stop writes the
         // snapshots, within the core's one budget, against the port and the
