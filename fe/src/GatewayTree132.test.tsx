@@ -22,6 +22,7 @@ import {
   type SettingsBody,
 } from './test/bff.ts'
 import { beats, declOf, rulesOf } from './test/css.ts'
+import { fakeStream, trafficEvent } from './test/stream.ts'
 
 beforeEach(() => startAt('#/'))
 
@@ -268,10 +269,28 @@ test('132 LT132.3: a path the gateway answers holds one item, with no link and n
 })
 
 test('132 LT132.3: a path no instance has shows its node only, as a folded one (user, 2026-12-25)', async () => {
-  await drawn(routes(model(SWIFT, [inst()])))
+  // The numbers are held back, so that both sides of their arrival are read.
+  const stream = fakeStream()
+  await drawn(routes(model(SWIFT, [inst()])), {
+    gatewayTraffic: (init) => stream.respond(init),
+  })
   const empty = block('/embeddings')
-  expect([...empty.children].map((e) => e.className)).toEqual(['gateway-node'])
-  expect(text(empty)).toBe('/embeddings')
+  const alone = (tags: string[], words: string) => {
+    expect([...empty.children].map((e) => e.className)).toEqual([
+      'gateway-node',
+    ])
+    expect(
+      [...empty.firstElementChild!.children].map((e) => e.tagName),
+    ).toEqual(tags)
+    expect(text(empty)).toBe(words)
+  }
+  alone(['H2'], '/embeddings')
+  act(() => stream.send(trafficEvent({ traffic: [], engines: [] })))
+  await waitFor(() =>
+    expect(empty.querySelector('.gateway-serving')).not.toBeNull(),
+  )
+  // The live count is the node's own, as on every path.
+  alone(['H2', 'SPAN'], `/embeddings${en('gateway-traffic-serving', '0')}`)
 })
 
 // ── LT132.4: which rows ─────────────────────────────────────────────────
