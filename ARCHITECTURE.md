@@ -7513,7 +7513,7 @@ the volume's serial and the file's index. The line of a store that cannot be wri
 - *The live 5 minutes* read the last 8 MiB of each file when asked. The instances' record that cannot be read is a failure (503), not an idle engine.
 - *Not covered*: what two starts within one minute leave behind, since only the last two runs have a file.
 
-**(5b) Strata's speeds** (designed 2026-12-26; ST1 to ST3 built the same day; `PLAN.md` steps 54 and 55). Strata's own log lines carry no time (seen in the log of a real run, 2026-12-26).
+**(5b) Strata's speeds** (designed 2026-12-26; ST1 to ST3 built and installed on the real machine the same day, ST4 seen in part: `PLAN.md` step 54). Strata's own log lines carry no time (seen in the log of a real run, 2026-12-26).
 **Decision: `run-instance strata` reads the server's output through a pipe and writes each line to the log file with its wall time in front**, which is what journald does on Linux. No engine rebuild.
 
 | Option | Verdict |
