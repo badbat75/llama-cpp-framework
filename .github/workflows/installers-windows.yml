@@ -4,8 +4,10 @@
 # steps of the installer test plan (installer/AGENTS.md): the framework alone
 # refused, both installed, their folders, services and web service checked, a
 # repair of each, a model profile deleted with its files (CM9w, after the delete
-# by handle's own tests on NTFS), a Strata instance through its life with a fake
-# server (S10e, installer/ci/strata_instance.ps1), a second repair of the engine
+# by handle's own tests on NTFS), Strata's MSI made of stand-ins
+# (installer/ci/strata_fake_build.ps1) and installed, with an instance through its
+# life on a fake server, the MSI's upgrade, repair, change and uninstall (S10e,
+# S10f11, installer/ci/strata_instance.ps1), a second repair of the engine
 # with the instance record standing (the IP8 pair rule), a silent uninstall of both and what is left.
 # Between them, the check of the machine folders (DG4, installer/ci/data_roots.ps1), one phase a step.
 # The MSIs and every msiexec log are uploaded, pass or fail. Pinned as text by
@@ -107,6 +109,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "xtask build failed ($LASTEXITCODE)" }
 
       - name: The delete by handle on NTFS (CM9w)
+        id: delete_by_handle
+        continue-on-error: true
         timeout-minutes: 30
         run: |
           $ErrorActionPreference = 'Stop'
@@ -116,6 +120,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "cargo test failed ($LASTEXITCODE)" }
 
       - name: Strata's paths, render, backend marker, services, folders, launch and upgrade record (S10b, S10c, S10d, S10f10), the firewall's rules (FW1, FW2, FW3), how the services end (OD1, OD3, OD4, GW10), and the machine folders' check and environment (DG3, DG6)
+        id: windows_tests
+        continue-on-error: true
         timeout-minutes: 30
         run: |
           $ErrorActionPreference = 'Stop'
@@ -129,6 +135,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "cargo test failed ($LASTEXITCODE)" }
 
       - name: The scripts that stop and start the instances, on fake services
+        id: script_tests
+        continue-on-error: true
         timeout-minutes: 30
         run: |
           $ErrorActionPreference = 'Stop'
@@ -686,10 +694,12 @@ jobs:
           cmd /c rmdir $link
           Remove-Item -Recurse -Force -LiteralPath $outside
 
-      - name: A Strata instance through the installed framework (S10e)
-        timeout-minutes: 20
+      # Strata's MSI, of stand-ins (no engine is compiled: no ROCm or CUDA here), and built twice:
+      # the second is another product of the same version, which the next step installs over it.
+      - name: Strata's MSI from a fake build, installed (S10f11)
+        timeout-minutes: 30
         env:
-          # The Terminal the S10a contract workflow pins: only its private Python is used here.
+          # The Terminal the S10a contract workflow pins: its private Python and its files, with our fake server.
           URL: https://github.com/Niko1221/Strata/releases/download/v0.2.38/strata-control-0.1.90-windows-x86_64.zip
           SHA256: c0f413bd9fbdcb667bf7b19e3c4a9fdba8c4b8e616a0cee4444f024c6a8958cc
         run: |
@@ -699,8 +709,39 @@ jobs:
           $hash = (Get-FileHash -Algorithm SHA256 $zip).Hash
           if ($hash -ne $env:SHA256) { throw "the Terminal zip is $hash, not $env:SHA256" }
           Expand-Archive -Path $zip -DestinationPath "$env:RUNNER_TEMP\strata-terminal"
-          New-Item -Force -ItemType Directory "$PWD\build\windows" | Out-Null
-          & ./installer/ci/strata_instance.ps1 -Terminal "$env:RUNNER_TEMP\strata-terminal" -Logs "$PWD\build\windows"
+          # The fake build records a ROCm dist of its own in the config, which `package pai`
+          # reads too: the configured one comes back once both MSIs are made.
+          $config = "$PWD\build\windows\config-build.psd1"
+          Copy-Item -LiteralPath $config "$env:RUNNER_TEMP\config-build.psd1" -Force
+          try {
+            & ./installer/ci/strata_fake_build.ps1 -BuildRoot "$PWD\build\windows" -Config "$PWD\build\windows\config-build.psd1" -Terminal "$env:RUNNER_TEMP\strata-terminal"
+            if ($LASTEXITCODE -ne 0) { throw "the fake build failed ($LASTEXITCODE)" }
+            cargo run -p xtask -- package strata
+            if ($LASTEXITCODE -ne 0) { throw "xtask package strata failed ($LASTEXITCODE)" }
+            cargo run -p xtask -- install strata
+            if ($LASTEXITCODE -ne 0) { throw "xtask install strata failed ($LASTEXITCODE)" }
+            cargo run -p xtask -- package strata
+            if ($LASTEXITCODE -ne 0) { throw "the second xtask package strata failed ($LASTEXITCODE)" }
+          } finally {
+            Copy-Item -LiteralPath "$env:RUNNER_TEMP\config-build.psd1" $config -Force
+            # The stand-in dists: no later packaging must take one for the newest.
+            Remove-Item -Recurse -Force -ErrorAction SilentlyContinue -LiteralPath "$env:RUNNER_TEMP\dists\TheRock\0.0.0", "$env:RUNNER_TEMP\dists\CUDA\0.0.0"
+          }
+
+      - name: The scripts in Strata's MSI are their sources (DG2, DG8)
+        timeout-minutes: 30
+        run: |
+          $ErrorActionPreference = 'Stop'
+          cargo test -p xtask -- --ignored dg2_the_built_msis_hold_their_scripts dg8_the_built_msis_start_what_system_runs_through_the_starter
+          if ($LASTEXITCODE -ne 0) { throw "cargo test failed ($LASTEXITCODE)" }
+
+      - name: A Strata instance through the installed MSI (S10e, S10f11)
+        timeout-minutes: 30
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $msi = @(Get-ChildItem dist\strata-v*-x64.msi)
+          if ($msi.Count -ne 1) { throw "$($msi.Count) Strata MSIs in dist" }
+          & ./installer/ci/strata_instance.ps1 -Upgrade $msi[0].FullName -Logs "$PWD\build\windows"
           if ($LASTEXITCODE -ne 0) { throw "the Strata instance expectations failed ($LASTEXITCODE)" }
 
       - name: The models folder saved through the installed framework (NS6w)
@@ -871,6 +912,18 @@ jobs:
         timeout-minutes: 30
         run: |
           $ErrorActionPreference = 'Stop'
-          # Last, so that its failure skips no other step.
+          # After every installer step, so that its failure skips none of them.
           cargo test -p pai-manager --lib -- ns6w1_a_real_service_token_holds_the_five_sids
           if ($LASTEXITCODE -ne 0) { throw "cargo test failed ($LASTEXITCODE)" }
+
+      # The test steps before the packaging go on when they fail, so that the run still
+      # builds and checks the installers: their verdict is here.
+      - name: The tests before the packaging passed
+        if: always()
+        run: |
+          $failed = @(
+            if ('${{ steps.delete_by_handle.outcome }}' -eq 'failure') { 'the delete by handle on NTFS' }
+            if ('${{ steps.windows_tests.outcome }}' -eq 'failure') { 'the Windows tests of the crates' }
+            if ('${{ steps.script_tests.outcome }}' -eq 'failure') { 'the instance scripts on fake services' }
+          )
+          if ($failed) { throw "failed before the packaging: $($failed -join ', ')" }

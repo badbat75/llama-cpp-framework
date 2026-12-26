@@ -16,6 +16,8 @@ pub mod dists;
 pub mod install;
 pub mod package;
 pub mod package_strata;
+#[cfg(test)]
+mod strata_fake_build_tests;
 
 use crate::common::strata::{default_jobs, missing_key, StrataSection};
 use crate::common::{ui, util};

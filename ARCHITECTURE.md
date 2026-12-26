@@ -10373,7 +10373,7 @@ with a text of its own; Strata's licence and NemoChonk's notice, as on Linux. An
 | **S10f8 package** | `windows/pe.rs`, `windows/wix.rs`, `windows/package.rs`, `windows/package_strata.rs`, `common/strata_package.rs`, `main.rs` | the staging plan; the HIP runtime beside every program; two tags or a missing backend refused; llama.cpp's package plan unchanged | the MSI in `.\dist\`, under 2 GiB | 4, 6, 7 |
 | **S10f9 install** | `windows/install.rs`, `common/msi.rs`, `main.rs` | order (llama.cpp, framework, Strata), upgrade, repackage, downgrade; a one-backend file only when named, and naming a backend selects it (`ADDLOCAL`). Built; not yet run on an installed machine | `xtask install strata` | 7, 8 |
 | **S10f10 the manager waits for the MSI** | `crates/core/src/paths.rs`, `manager/engine_sync.rs` | a fresh Strata record holds every switch, llama.cpp's too; an old one does not; llama.cpp's record as today | no engine started by a switch under a replacement | the firewall slice committed |
-| **S10f11 CI** | `installers-windows.yml`, `installer/ci/strata_instance.ps1`, `ci_windows.rs` | the workflow text | below | 8, 9, 10 |
+| **S10f11 CI** (written 2026-12-26, not yet run) | `installers-windows.yml`, `installer/ci/strata_fake_build.ps1`, `installer/ci/strata_instance.ps1`, `ci_windows.rs` | the workflow text | below | 8, 9, 10 |
 | **S10f12 the real machine, then the docs** | none; then `installer/AGENTS.md`, `docs/`, `crates/README.md` | none | below | all |
 
 Together: S10f1, S10f2, S10f3, S10f6 and S10f7; S10f10 beside any of them. S10f4, S10f5, S10f8 and S10f9 follow one another (`main.rs`). S10f8 waits until no other slice is changing `windows/package.rs`.

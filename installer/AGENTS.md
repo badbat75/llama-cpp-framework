@@ -26,6 +26,7 @@ The three MSI sources (WiX Toolset; the third, `strata.wxs`, is not released yet
 - **Requires** neither llama.cpp nor the framework, but refuses to install beside a framework older than the version it was packaged with (`FrameworkMin`).
 - **Uninstall** offers to delete `%ProgramData%\private-ai\strata\`, the box cleared.
 - **`xtask install`** takes the full MSI after the other two (`install strata` alone; a one-backend file only by `--backend` or by name). A downgrade removes first with `KEEPINSTANCES=1` and installs the default features. Never yet run on an installed machine.
+- **What CI checks** (S10f11; written, not yet run): `installers-windows.yml` makes a real MSI from a tiny fake build of both backends (`installer\ci\strata_fake_build.ps1`; no engine, no GPU) with `xtask package strata`, installs it after the other two with `xtask install strata`, builds it again, and compares the scripts in it with their sources (DG2, DG8). `installer\ci\strata_instance.ps1` then runs an instance on the installed tree: upgrade and repair with it running, CUDA off and on, Strata's rule of Windows Firewall, and the uninstall with an instance standing, which must leave no service, key, Apps entry, tree, process or rule, keep `%ProgramData%\private-ai\strata\config\` and leave the other two products. Not covered: the dialogs, the data deletion box, a downgrade, a refused older framework, a real engine.
 
 ## The two MSIs
 

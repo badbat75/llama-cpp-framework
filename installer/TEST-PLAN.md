@@ -10,6 +10,8 @@ Each step: `msiexec ... /l*v <log>` keeps a verbose log; `StopProcesses`, `Unins
 
 **The machine folders and SYSTEM's environment in CI** (written, not yet run): the workflow's `installer\ci\data_roots.ps1` steps ([AGENTS.md](AGENTS.md), "What CI checks").
 
+**Strata's MSI in CI** (written, not yet run): a fake build's real MSI is installed, upgraded, repaired, changed and uninstalled with an instance on it; what it checks and what it does not is under [AGENTS.md](AGENTS.md), "Strata's MSI". The workflow's test steps before the packaging no longer stop the job when they fail, so that the installers are still checked: the job's last step fails and names them (not yet run either).
+
 **Run on a real machine** (2026-12-24 and 2026-12-25, Windows 11 Pro 10.0.26300, two R9700 and an integrated Radeon, no NVIDIA card; llama.cpp b13550 with every backend, framework 2.99.9; every msiexec `/qn`, default folders). A step not named here has not run there.
 
 - Passed: 1 (the engine's `msiexec /a` compared by name and size: 4267 files equal, none different); 2 (silent half); 11 (the engine's silent half); 3 and 4 (silent: files, the four defaults, both services' path, account, start type and failure actions, PATH, both icons, one Apps entry each, both groups created empty, the re-key to an 8-hex id, the DACLs of the table, every folder owned by SYSTEM); 21 (the root answers 200 on 23601, the API 401); 9 for the engine (configuration, instance service and Apps entry kept); of 6b, the CUDA files gone and the other backends' kept.

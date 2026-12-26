@@ -731,7 +731,8 @@ the real machine (12). S10f1 to S10f10 are built (2026-12-26). The full MSI was 
 starter of step 54), and the first managed instance served NemoChonk's `Ultra` there on one R9700, with the package's own ROCm: 44 s to
 the first answer, 300 tokens streamed at 36.7 tokens/s and at 44.8 through the gateway (one run each, not a benchmark, not in bench.db),
 stopped by itself in 4 s with the card's memory given back.
-Left: S10f11; of S10f12 the main engine and two cards with a model, the instance's firewall rule, repair, upgrade and uninstall, its log in the web UI. NemoChonk's engine
+S10f11, the MSI in GitHub's Windows job with fake engines, is written (2026-12-26), not yet run there.
+Left: a green run of S10f11; of S10f12 the main engine and two cards with a model, the instance's firewall rule, repair, upgrade and uninstall, its log in the web UI. NemoChonk's engine
 writes `tokenizer-serve` and `tokenizer-export` beside the model: to be tried where the instance's account may only read (the node's own models folder); a real Strata build on Linux must still show that S10f1 changed nothing there. CUDA is built and installed but cannot be run here (no NVIDIA card).
 Before the MSI is given to anybody: raise the framework's version. The MSI's `FrameworkMin` is the tree's version, 2.99.9, and the tag
 of that name lacks S10f3 (4c9d5424), so an installed 2.99.9 would be accepted and NemoChonk would not find `hipblas.dll`.

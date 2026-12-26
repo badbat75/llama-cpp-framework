@@ -1,12 +1,13 @@
-# A Strata instance from nothing to nothing through the installed framework (ARCHITECTURE.md,
-# "Strata as the second engine", section (12), slice S10e; PLAN.md step 38). No engine, no model,
-# no GPU: the tree is the pinned Terminal's private Python with strata_fake_server.py as its server.
+# A Strata instance from nothing to nothing through the installed framework, on the tree Strata's
+# MSI laid, then the MSI's own upgrade, repair, change and uninstall (ARCHITECTURE.md, "Strata as
+# the second engine", section (12), slices S10e and S10f11; PLAN.md step 38). No engine, no model,
+# no GPU: the MSI is of strata_fake_build.ps1, its Terminal's server is strata_fake_server.py.
 # `pai` does what it has a command for; pipe_call.py sends the manager the verbs it has none for.
 # One PASS or FAIL line per expectation; exit 1 when one fails, after cleaning up.
 #
-#   strata_instance.ps1 -Terminal <the extracted Terminal zip> -Logs <folder for the call logs>
+#   strata_instance.ps1 -Upgrade <the MSI of the same version built again> -Logs <folder for the logs>
 param(
-  [Parameter(Mandatory)][string]$Terminal,
+  [Parameter(Mandatory)][string]$Upgrade,
   [Parameter(Mandatory)][string]$Logs
 )
 $ErrorActionPreference = 'Stop'
@@ -31,7 +32,8 @@ function Wait-For([scriptblock]$Probe, [int]$Seconds) {
   return $answer
 }
 
-$tree = "$env:ProgramFiles\strata ci"
+# The MSI writes InstallDir with its backslash, which the process filter below would never match.
+$tree = "$((Get-ItemProperty 'HKLM:\Software\strata' -ErrorAction SilentlyContinue).InstallDir)".TrimEnd('\')
 $work = "$env:ProgramData\ci-strata"
 $data = "$env:ProgramData\private-ai\strata"
 $key = 'HKLM:\Software\strata'
@@ -103,8 +105,30 @@ function Read-Shared([string]$Path) {
   try { [IO.StreamReader]::new($stream).ReadToEnd() } finally { $stream.Dispose() }
 }
 
+# The ProductCode of the Strata installed now, from our Apps entry; empty with none.
+function Get-Product {
+  $entry = Get-ItemProperty 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\strata' -ErrorAction SilentlyContinue
+  [regex]::Match("$($entry.QuietUninstallString)", '\{[0-9A-Fa-f-]{36}\}').Value
+}
+
+# A silent msiexec, bounded, its log where the job uploads. Exit 0 alone: a 3010 here would be a
+# file the stop left in use.
+function Invoke-Msi([string]$Name, [string]$Switches) {
+  $p = Start-Process msiexec.exe -PassThru -ArgumentList "$Switches /qn /norestart /l*v `"$Logs\ci-strata-$Name.log`""
+  $null = $p.Handle
+  if (-not $p.WaitForExit(600000)) { $p.Kill(); throw "the msiexec of $Name did not end in 600 s" }
+  Expect "msiexec: $Name" ($p.ExitCode -eq 0) "exit $($p.ExitCode), ci-strata-$Name.log" -Fatal
+}
+
+# The instance's address as a bind choice. Not `pai instance address`: the revision the manager
+# wants is Strata's own record.
+function Set-Bind([string]$Bind) {
+  $record = (Get-Accepted "Strata's record is read" @{ method = 'ReadFile'; name = 'strata/instances.ini' }).text
+  $null = Get-Accepted "the instance is bound to $Bind" @{ method = 'SetInstanceBind'; instance = $id; bind = $Bind; port = "$port"; dynamic = $false; revision = $record }
+}
+
 try {
-  Expect 'no earlier Strata on the runner' (-not (Test-Path $key) -and -not (Test-Path $tree) -and -not (Test-Path $data)) "$key, $tree, $data" -Fatal
+  Expect 'Strata is installed, its record and tree' ((Test-Path $key) -and $tree -and (Test-Path -LiteralPath $tree)) "$key, '$tree'" -Fatal
   $pai = Join-Path (Get-ItemProperty 'HKLM:\Software\private-ai').InstallDir 'bin\pai.exe'
   $llama = Get-LlamaServices
   Expect 'llama.cpp has an instance service to compare' ([bool]$llama) "$llama" -Fatal
@@ -116,35 +140,20 @@ try {
   Add-LocalGroupMember -Group pai -Member $user
   $cred = [Management.Automation.PSCredential]::new($user, (ConvertTo-SecureString $secret -AsPlainText -Force))
   $current = "$tree\hip\terminal\current"
-  New-Item -ItemType Directory -Force $current, "$tree\hip\engine", "$tree\share\versions", $work, $Logs | Out-Null
-  Copy-Item -Recurse -Force "$Terminal\*" $current
-  Remove-Item -Recurse -Force "$current\serve"
-  New-Item -ItemType Directory "$current\serve" | Out-Null
-  Set-Content "$current\serve\__init__.py" '' -NoNewline
-  Copy-Item "$PSScriptRoot\strata_fake_server.py" "$current\serve\server.py"
+  New-Item -ItemType Directory -Force $work, $Logs | Out-Null
   Copy-Item "$PSScriptRoot\pipe_call.py" "$work\pipe_call.py"
-  Set-Content "$tree\hip\engine\strata.exe" 'not an engine' -NoNewline
-  Set-Content "$tree\hip\engine\BUILD.json" '{"lib_dirs": ["rocm/bin"]}' -NoNewline
-  Set-Content "$tree\share\versions\strata" '0.0.0-ci'
-  Set-Content "$tree\share\versions\strata-hip" '0.0.0-ci'
   Expect 'the tree has its Python' (Test-Path -LiteralPath $python) $python -Fatal
 
-  # Without the record the node has no Strata.
-  Assert-Refused 'no record, no Strata' @{ method = 'CreateServerProfileNamed'; engine = 'strata'; name = 'ci-none'; from = '' } 'strata'
-
-  New-Item -Path $key | Out-Null
-  New-ItemProperty -Path $key -Name InstallDir -Value $tree -PropertyType String | Out-Null
-  Restart-Service private-ai-manager -Force
+  # The install restarted the manager, which makes the folders at its start.
   (Get-Service private-ai-manager).WaitForStatus('Running', '00:00:30')
   Start-Service private-ai-bff
   (Get-Service private-ai-bff).WaitForStatus('Running', '00:00:30')
-  $folders = Wait-For { (Test-Path "$data\config") -and (Test-Path "$data\logs") -and (Test-Path "$data\state") } 30
+  $folders = Wait-For { (Test-Path "$data\config") -and (Test-Path "$data\logs") -and (Test-Path "$data\state") } 60
   Expect 'the manager makes Strata''s folders' ([bool]$folders) "$data\{config,logs,state}" -Fatal
 
-  # Server profile, model profile, instance profile, instance: the installed backend is hip alone.
+  # Server profile, model profile, instance profile, instance: both backends are installed.
   $server = Get-Accepted 'server profile created' @{ method = 'CreateServerProfileNamed'; engine = 'strata'; name = 'ci-strata'; from = '' }
   $serverFile = "strata/server@$server.ini"
-  Assert-Refused 'a backend that is not installed is refused' @{ method = 'WriteFile'; name = $serverFile; contents = "[Server]`nName = ci-strata`nBackend = cuda`n"; keep_api_key = $false } "strata-backend-not-installed$([char]0x1F)cuda"
   $null = Get-Accepted 'the installed backend is seen' @{ method = 'WriteFile'; name = $serverFile; contents = "[Server]`nName = ci-strata`nBackend = hip`nShutdownTimeout = 20`n"; keep_api_key = $false }
   $models = "$env:ProgramData\private-ai\models"
   $modelProfile = Get-Accepted 'model profile created' @{ method = 'CreateModelProfileInEngine'; engine = 'strata'; name = 'ci-mock'; from = ''; values = @{ pack = "$models\ci-strata\pack"; native = "$models\ci-strata\native.gguf" } }
@@ -394,6 +403,42 @@ try {
   $stopped = Wait-For { (Get-StrataService).State -eq 'Stopped' } 30
   Expect 'the killed service reads stopped' ([bool]$stopped) "$((Get-StrataService).State)"
 
+  # S10f11: the MSI's own life with the instance running. The same version built again is another
+  # product (MajorUpgrade): it stops the instance, replaces the files and starts it again.
+  $null = Invoke-Pai 'pai starts it for the upgrade' 'control', 'start', '--instance', $id
+  Expect 'it is up before the upgrade' ([bool](Wait-For { (Get-State) -eq 'active' } 90)) 'Status' -Fatal
+  $health = Get-Health
+  $old = Get-Product
+  Invoke-Msi 'upgrade' "/i `"$Upgrade`""
+  $product = Get-Product
+  Expect 'the upgrade installed another package' ($old -and $product -and $product -ne $old) "ProductCode '$old' before, '$product' after" -Fatal
+  $new = Wait-For { $h = Get-Health; if ($h.pid -ne $health.pid) { $h } } 120
+  Expect 'the upgrade keeps the instance running' ($new -and $new.pid -ne $health.pid) "server pid $($health.pid) before, $($new.pid) after" -Fatal
+
+  Expect 'it is up before the repair' ([bool](Wait-For { (Get-State) -eq 'active' } 90)) 'Status' -Fatal
+  $health = $new
+  Invoke-Msi 'repair' "/fecmus $product"
+  $new = Wait-For { $h = Get-Health; if ($h.pid -ne $health.pid) { $h } } 120
+  Expect 'a repair keeps the instance running' ($new -and $new.pid -ne $health.pid) "server pid $($health.pid) before, $($new.pid) after" -Fatal
+
+  # CUDA off and on again: what is not installed is refused.
+  Expect 'it is up before the change' ([bool](Wait-For { (Get-State) -eq 'active' } 90)) 'Status' -Fatal
+  $health = $new
+  Invoke-Msi 'cuda-off' "/i $product REMOVE=CudaFeature"
+  $new = Wait-For { $h = Get-Health; if ($h.pid -ne $health.pid) { $h } } 120
+  Expect 'taking CUDA off keeps the instance running' ($new -and $new.pid -ne $health.pid) "server pid $($health.pid) before, $($new.pid) after" -Fatal
+  Expect 'CUDA is taken off alone' (-not (Test-Path "$tree\cuda\engine\strata.exe") -and -not (Test-Path "$tree\cuda\terminal\current\python\python.exe") -and -not (Test-Path "$tree\share\versions\strata-cuda") -and (Test-Path "$tree\hip\engine\strata.exe") -and (Test-Path -LiteralPath $python)) $tree
+  Assert-Refused 'a backend that is not installed is refused' @{ method = 'WriteFile'; name = $serverFile; contents = "[Server]`nName = ci-strata`nBackend = cuda`n"; keep_api_key = $false } "strata-backend-not-installed$([char]0x1F)cuda"
+  Expect 'it is up with CUDA off' ([bool](Wait-For { (Get-State) -eq 'active' } 90)) 'Status' -Fatal
+  $health = $new
+  Invoke-Msi 'cuda-on' "/i $product ADDLOCAL=CudaFeature"
+  $new = Wait-For { $h = Get-Health; if ($h.pid -ne $health.pid) { $h } } 120
+  Expect 'putting CUDA back keeps the instance running' ($new -and $new.pid -ne $health.pid) "server pid $($health.pid) before, $($new.pid) after" -Fatal
+  Expect 'CUDA is put back' ((Test-Path "$tree\cuda\engine\strata.exe") -and (Test-Path "$tree\cuda\terminal\current\python\python.exe") -and (Test-Path "$tree\share\versions\strata-cuda")) "$tree\cuda"
+  Expect 'it is up with CUDA back' ([bool](Wait-For { (Get-State) -eq 'active' } 90)) 'Status' -Fatal
+  $null = Invoke-Pai 'pai stops it to remove it' 'control', 'stop', '--instance', $id
+  Expect 'it is stopped' ([bool](Wait-For { (Get-StrataService).State -eq 'Stopped' } 90)) "strata_$id" -Fatal
+
   # Remove: the service and the state go.
   $null = Get-Accepted 'instance removed' @{ method = 'RemoveInstance'; instance = $id }
   $gone = Wait-For { -not (Get-Service "strata_$id" -ErrorAction SilentlyContinue) } 30
@@ -402,6 +447,37 @@ try {
   $list = Invoke-Pai 'pai lists the instances after' 'instance', 'list'
   Expect 'the record no longer names it' ($list -notmatch $row) $list.Trim()
   Expect 'llama.cpp''s services are untouched' ((Get-LlamaServices) -eq $llama) (Get-LlamaServices)
+
+  # The uninstall with an instance standing and running, so that what it leaves means something.
+  $created = Get-Accepted 'a second instance created' @{ method = 'CreateInstance'; engine = 'strata'; instance_profile = $instanceProfile; label = 'ci-strata'; hostname = ''; port = $port }
+  $id = $created.id
+  $null = Invoke-Pai 'pai starts the second instance' 'control', 'start', '--instance', $id
+  Expect 'the second instance is up' ([bool](Wait-For { (Get-State) -eq 'active' } 90)) 'Status' -Fatal
+
+  # FW2: bound beyond localhost for the firewall's rule alone, then localhost again; and once more
+  # so that the uninstall has a rule to take.
+  Set-Bind 'all'
+  Expect 'the Strata rule of the firewall stands' ([bool](Wait-For { Get-NetFirewallRule -DisplayName 'Private AI Strata instances (HIP)' -ErrorAction Ignore } 60)) 'bound to all'
+  Set-Bind 'localhost'
+  Expect 'the rule goes with localhost again' ([bool](Wait-For { -not (Get-NetFirewallRule -DisplayName 'Private AI Strata instances (HIP)' -ErrorAction Ignore) } 60)) 'bound to localhost'
+  Set-Bind 'all'
+  Expect 'the Strata rule stands again, for the uninstall' ([bool](Wait-For { Get-NetFirewallRule -DisplayName 'Private AI Strata instances (HIP)' -ErrorAction Ignore } 60)) 'bound to all'
+  Expect 'an instance service stands before the uninstall' ((Get-Service "strata_$id" -ErrorAction SilentlyContinue).Status -eq 'Running') "strata_$id"
+
+  Invoke-Msi 'uninstall' "/x $product"
+  $null = Wait-For { -not (Get-Service 'strata_*' -ErrorAction SilentlyContinue) } 60
+  $left = @(
+    Get-Service 'strata_*' -ErrorAction SilentlyContinue | ForEach-Object { "service $($_.Name)" }
+    if (Test-Path $key) { $key }
+    if (Test-Path 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\strata') { 'the Apps entry' }
+    if (Test-Path $tree) { Get-ChildItem -LiteralPath $tree -Recurse -Force | Select-Object -First 20 -ExpandProperty FullName; $tree }
+    if (Test-Path "$data\instances.running") { "$data\instances.running" }
+    if (-not (Test-Path "$data\config")) { "no $data\config, which is kept" }
+    Get-TreeProcesses | ForEach-Object { "process $($_.Name)" }
+  )
+  Expect 'the uninstall leaves no Strata' ($left.Count -eq 0) ($left -join ', ')
+  Expect 'the uninstall takes the rule of the firewall' ([bool](Wait-For { -not (Get-NetFirewallRule -DisplayName 'Private AI Strata instances (HIP)' -ErrorAction Ignore) } 60)) 'the program is gone'
+  Expect 'the uninstall leaves llama.cpp and the framework' ((Get-LlamaServices) -eq $llama -and (Get-Service private-ai-manager).Status -eq 'Running' -and (Test-Path 'HKLM:\Software\private-ai')) (Get-LlamaServices)
 } catch {
   $script:failed += 'the script'
   Write-Host "FAIL the script: $_ ($($_.InvocationInfo.PositionMessage))"
@@ -425,9 +501,14 @@ try {
       Stop-Service $service.Name -Force -ErrorAction Continue
       sc.exe delete $service.Name | Write-Host
     }
+    # A run that stopped before the uninstall: Strata goes, so that the later steps find none.
+    $product = Get-Product
+    if ($product) {
+      try { Invoke-Msi 'cleanup' "/x $product" } catch { Write-Host "the cleanup's uninstall: $_" }
+    }
     Remove-Item -Recurse -Force -LiteralPath 'HKLM:\Software\strata' -ErrorAction SilentlyContinue
     foreach ($process in Get-TreeProcesses) { Stop-Process -Id $process.ProcessId -Force -ErrorAction Continue }
-    Remove-Item -Recurse -Force -LiteralPath $tree, $data, $work -ErrorAction Continue
+    Remove-Item -Recurse -Force -LiteralPath $tree, $data, $work -ErrorAction SilentlyContinue
     Remove-LocalUser -Name $user -ErrorAction SilentlyContinue
     Restart-Service private-ai-manager -Force
     Start-Service private-ai-bff

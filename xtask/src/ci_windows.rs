@@ -1515,13 +1515,94 @@ fn installers_windows_tests_the_delete_by_handle_after_the_build() {
     );
 }
 
-/// NS6w: the reading of a real service's token runs as the job's last step, whatever
-/// failed before it (unless cancelled), so that its failure skips nothing.
+/// The value of the key `key:` of a step, as `steps` gives its lines.
+fn step_key<'a>(step: &[&'a str], key: &str) -> Option<&'a str> {
+    let head = format!("{key}:");
+    step.iter().enumerate().find_map(|(i, l)| {
+        let l = if i == 0 {
+            l.strip_prefix("      - ")?
+        } else {
+            l.strip_prefix("        ")?
+        };
+        Some(l.strip_prefix(&head)?.trim())
+    })
+}
+
+/// A unit test that fails before the packaging does not throw away a run the user approved: the
+/// installer steps still run, and the job's last step turns it red. The build and the packaging,
+/// which everything after them needs, still stop the job.
+#[test]
+fn installers_windows_goes_on_past_a_failed_test_before_packaging_and_fails_at_the_end() {
+    let text = workflow();
+    let steps = steps(&text);
+    let at = |needle: &str| {
+        steps
+            .iter()
+            .position(|s| s.iter().any(|l| l.trim() == needle))
+            .unwrap_or_else(|| panic!("{WORKFLOW}: no step runs `{needle}`"))
+    };
+    let (build, package) = (
+        at("cargo run -p xtask -- build"),
+        at("cargo run -p xtask -- package"),
+    );
+    for i in [build, package] {
+        assert_eq!(
+            step_key(&steps[i], "continue-on-error"),
+            None,
+            "a failed build or packaging goes on"
+        );
+    }
+    let tests: Vec<&Vec<&str>> = steps[..package]
+        .iter()
+        .filter(|s| {
+            let s = s.join("\n");
+            s.contains("cargo test") && !s.contains("cargo run")
+        })
+        .collect();
+    assert!(!tests.is_empty(), "no test-only step before the packaging");
+    for step in &tests {
+        assert_eq!(
+            step_key(step, "continue-on-error"),
+            Some("true"),
+            "a failed test skips the installer steps: {}",
+            step[0]
+        );
+    }
+
+    let last = steps.last().expect("a step");
+    assert!(
+        matches!(step_key(last, "if"), Some("always()" | "${{ always() }}")),
+        "the last step does not run always: {}",
+        last[0]
+    );
+    assert_eq!(step_key(last, "continue-on-error"), None, "{}", last[0]);
+    let said = last.join("\n");
+    assert!(
+        said.contains("'failure'") && (said.contains("throw") || said.contains("exit 1")),
+        "the last step does not fail on a failure:\n{said}"
+    );
+    // Whatever goes on after failing, a later one too, is answered for at the end.
+    for step in steps
+        .iter()
+        .filter(|s| step_key(s, "continue-on-error").is_some())
+    {
+        let id = step_key(step, "id")
+            .unwrap_or_else(|| panic!("a step that goes on has no id: {}", step[0]));
+        // `outcome`, not `conclusion`, which continue-on-error turns to success.
+        assert!(
+            said.contains(&format!("steps.{id}.outcome")),
+            "the last step does not ask `{id}`:\n{said}"
+        );
+    }
+}
+
+/// NS6w: the reading of a real service's token runs as the job's last step but the verdict on
+/// the tests, whatever failed before it (unless cancelled), so that its failure skips nothing.
 #[test]
 fn installers_windows_reads_a_real_service_token_in_a_last_step_of_its_own() {
     let text = workflow();
     let steps = steps(&text);
-    let last = steps.last().expect("a step").join("\n");
+    let last = steps[steps.len() - 2].join("\n");
     for needle in [
         "if: ${{ !cancelled() }}",
         "timeout-minutes:",
@@ -1659,6 +1740,11 @@ fn s10e_the_workflow_runs_a_strata_instance_on_the_pinned_terminal() {
     let open = text[..at].rfind("\n      - ").unwrap_or(0);
     let close = text[at..].find("\n      - ").map_or(text.len(), |i| at + i);
     let step = &text[open..close];
+    for needle in ["timeout-minutes:", "$LASTEXITCODE"] {
+        assert!(step.contains(needle), "the Strata step lacks `{needle}`");
+    }
+    // The Terminal is downloaded where the fake build packs it (S10f11).
+    let step = strata_step(&text, STRATA_FAKE_BUILD);
     let contract = read(".github/workflows/strata-windows-contract.yml");
     for key in ["URL: https://", "SHA256: "] {
         let pin = contract
@@ -1668,8 +1754,336 @@ fn s10e_the_workflow_runs_a_strata_instance_on_the_pinned_terminal() {
             .unwrap_or_else(|| panic!("the contract workflow has no {key}"));
         assert!(step.contains(pin), "the step lacks `{pin}`");
     }
-    for needle in ["timeout-minutes:", "Get-FileHash", "$LASTEXITCODE"] {
-        assert!(step.contains(needle), "the Strata step lacks `{needle}`");
+    assert!(step.contains("Get-FileHash"), "the download is not checked");
+}
+
+const STRATA_FAKE_BUILD: &str = "installer/ci/strata_fake_build.ps1";
+
+/// The one step of the workflow that has `needle`.
+fn strata_step(text: &str, needle: &str) -> String {
+    let found: Vec<String> = steps(text)
+        .into_iter()
+        .map(|s| s.join("\n"))
+        .filter(|s| s.contains(needle))
+        .collect();
+    assert_eq!(found.len(), 1, "{WORKFLOW}: steps with `{needle}`");
+    found[0].clone()
+}
+
+/// The line that has `needle`, and the next one fails the step on its exit code.
+fn assert_checked(step: &str, needle: &str) {
+    let lines: Vec<&str> = step.lines().map(str::trim).collect();
+    let found: Vec<usize> = (0..lines.len())
+        .filter(|&i| lines[i].contains(needle))
+        .collect();
+    assert!(!found.is_empty(), "{WORKFLOW}: no `{needle}`");
+    for i in found {
+        let next = lines.get(i + 1).copied().unwrap_or_default();
+        assert!(
+            next.contains("$LASTEXITCODE") && next.contains("throw"),
+            "a failed `{needle}` does not fail the step: {next}"
+        );
+    }
+}
+
+/// S10f11: the MSI is made of stand-ins by our own `package strata`, both backends, after the
+/// other two products are installed, and installed beside them by `xtask install strata`.
+#[test]
+fn s10f11_the_workflow_packages_and_installs_strata_from_a_fake_build() {
+    let text = workflow();
+    let installed = after(&text, 0, "xtask -- install", "xtask install");
+    let fake = after(&text, installed, STRATA_FAKE_BUILD, "the fake build");
+    let package = after(&text, fake, "xtask -- package strata", "Strata's MSI");
+    let install = after(&text, package, "xtask -- install strata", "its install");
+    after(&text, install, STRATA_SCRIPT, "the Strata instance script");
+
+    let step = strata_step(&text, STRATA_FAKE_BUILD);
+    let call = step
+        .lines()
+        .find(|l| l.contains(STRATA_FAKE_BUILD))
+        .expect("the call");
+    for needle in [
+        "-BuildRoot",
+        r"build\windows",
+        "-Config",
+        r"build\windows\config-build.psd1",
+        "-Terminal",
+    ] {
+        assert!(call.contains(needle), "`{call}` lacks `{needle}`");
+    }
+    assert!(
+        step.contains("timeout-minutes:"),
+        "the fake build has no timeout"
+    );
+    for needle in [
+        STRATA_FAKE_BUILD,
+        "xtask -- package strata",
+        "xtask -- install strata",
+    ] {
+        assert_checked(&strata_step(&text, needle), needle);
+    }
+    assert!(
+        !text.contains("package strata --backend"),
+        "a one-backend MSI leaves no backend to take off"
+    );
+}
+
+/// S10f11: the fake build names its own ROCm dist in the job's config, which the later
+/// `package pai` reads too: the step puts the configured one back, whatever happens, once both
+/// of Strata's packages are made.
+#[test]
+fn s10f11_the_workflow_puts_the_config_back_after_strata_s_packages() {
+    let step = strata_step(&workflow(), STRATA_FAKE_BUILD);
+    let (made, back) = step
+        .rsplit_once("finally {")
+        .expect("no finally puts the config back");
+    assert!(
+        made.contains("config-build.psd1") && made.contains("Copy-Item"),
+        "no copy of the config is kept"
+    );
+    assert!(
+        back.contains("Copy-Item") || back.contains("Move-Item"),
+        "the config is not put back"
+    );
+    // The second package, a same-version replacement, is another product: what upgrades.
+    assert_eq!(
+        made.matches("xtask -- package strata").count(),
+        2,
+        "no second build of the same version for the upgrade, or one outside the try"
+    );
+    let first = made.find("xtask -- package strata").expect("counted");
+    let install = after(made, first, "xtask -- install strata", "its install");
+    after(made, install, "xtask -- package strata", "the second build");
+}
+
+/// S10f11: the fake dists stand under the job's dist root, where the later packaging looks for
+/// the newest CUDA and ROCm: the step removes them, whatever happens.
+#[test]
+fn s10f11_the_workflow_removes_the_fake_dists() {
+    let script = read(STRATA_FAKE_BUILD);
+    let made: Vec<&str> = code_lines(&script)
+        .into_iter()
+        .filter_map(|l| l.split_once("Join-Path $distRoot '")?.1.split_once('\''))
+        .map(|(path, _)| path.trim_end_matches(r"\windows"))
+        .collect();
+    assert_eq!(made.len(), 2, "one fake dist a backend: {made:?}");
+    let step = strata_step(&workflow(), STRATA_FAKE_BUILD);
+    let (_, back) = step.rsplit_once("finally {").expect("a finally block");
+    assert!(back.contains("Remove-Item"), "the step removes nothing");
+    for dist in made {
+        assert!(back.contains(dist), "the finally leaves {dist}");
+    }
+}
+
+/// S10f11: CUDA taken off and put back stops the instance and starts it again: a new server,
+/// or `active` alone would pass over one that never stopped.
+#[test]
+fn s10f11_the_strata_script_sees_a_new_server_after_each_cuda_change() {
+    let code = strata_code();
+    let off = after(&code, 0, "REMOVE=CudaFeature", "CUDA taken off");
+    let on = after(&code, off, "ADDLOCAL=CudaFeature", "CUDA put back");
+    let end = after(&code, on, "'pai stops it to remove it'", "the stop");
+    for (what, part) in [("off", &code[off..on]), ("back", &code[on..end])] {
+        assert!(
+            part.contains(".pid -ne"),
+            "CUDA {what}: no new server is asked"
+        );
+    }
+}
+
+/// S10f11: the second run of the tests that read the built MSIs, with Strata's in dist: its
+/// scripts are their sources and what SYSTEM runs goes through our starter (pai-msi).
+#[test]
+fn s10f11_the_workflow_reads_strata_s_built_msi() {
+    let text = workflow();
+    let package = after(&text, 0, "xtask -- package strata", "Strata's MSI");
+    let read = "cargo test -p xtask -- --ignored dg2_the_built_msis_hold_their_scripts dg8_the_built_msis_start_what_system_runs_through_the_starter";
+    after(
+        &text,
+        package,
+        read,
+        "the built MSIs' tests over Strata's too",
+    );
+    assert_checked(&text[package..], read);
+}
+
+/// S10f11: the script gets the MSI that `package strata` names, by its own name rule.
+#[test]
+fn s10f11_the_workflow_gives_the_strata_script_the_second_build() {
+    let text = workflow();
+    let call = text
+        .lines()
+        .find(|l| l.contains(STRATA_SCRIPT))
+        .expect("the call");
+    for needle in ["-Upgrade", "-Logs"] {
+        assert!(call.contains(needle), "`{call}` lacks `{needle}`");
+    }
+    assert!(!call.contains("-Terminal"), "the tree is the MSI's: {call}");
+    let glob = crate::common::msi::strata_file_name("*", None, "x64");
+    let step = strata_step(&text, STRATA_SCRIPT);
+    assert!(step.contains(&glob), "the step does not look for {glob}");
+}
+
+/// The script's code, and where `needle` first stands in it at or after `from`.
+fn strata_code() -> String {
+    code_lines(&read(STRATA_SCRIPT)).join("\n")
+}
+
+/// S10f11: the instance runs on the tree the MSI laid: no hand-laid tree or record, the
+/// InstallDir without the trailing backslash an MSI writes (the process filter would match
+/// nothing), and the manager restarted by the install, not by the script.
+#[test]
+fn s10f11_the_strata_script_runs_on_the_tree_the_msi_laid() {
+    let code = strata_code();
+    for gone in [
+        "'no earlier Strata on the runner'",
+        "New-Item -Path $key",
+        r#"Copy-Item -Recurse -Force "$Terminal"#,
+        r#"Set-Content "$tree\hip\engine\strata.exe""#,
+    ] {
+        assert!(!code.contains(gone), "the script still lays `{gone}`");
+    }
+    assert!(
+        code.lines()
+            .any(|l| l.contains("$tree =") && l.contains("InstallDir") && l.contains("TrimEnd('")),
+        "$tree is not the installed InstallDir without its backslash"
+    );
+    let made = after(&code, 0, "the manager makes Strata", "the folders' check");
+    assert!(
+        !code[..made].contains("Restart-Service private-ai-manager"),
+        "the script restarts the manager the install must restart"
+    );
+}
+
+/// S10f11: the same-version replacement, a repair, CUDA taken off and put back, the uninstall:
+/// each an msiexec that is logged where the upload looks, with the instance running after.
+#[test]
+fn s10f11_the_strata_script_upgrades_repairs_changes_and_uninstalls_the_msi() {
+    let code = strata_code();
+    let upgrade = after(&code, 0, "$Upgrade`", "the upgrade's msiexec");
+    let kept = after(
+        &code,
+        upgrade,
+        "'the upgrade keeps the instance running'",
+        "its instance",
+    );
+    let repair = *switches(&code, kept, "/f")
+        .first()
+        .expect("no repair after the upgrade");
+    let repaired = after(
+        &code,
+        repair,
+        "'a repair keeps the instance running'",
+        "its instance",
+    );
+    let off = after(&code, repaired, "REMOVE=CudaFeature", "CUDA taken off");
+    let taken = after(&code, off, "'CUDA is taken off alone'", "its check");
+    let on = after(&code, taken, "ADDLOCAL=CudaFeature", "CUDA put back");
+    let put = after(&code, on, "'CUDA is put back'", "its check");
+    let uninstall = *switches(&code, put, "/x").first().expect("no uninstall");
+    after(
+        &code,
+        uninstall,
+        "'the uninstall leaves no Strata'",
+        "its check",
+    );
+    for line in code.lines().filter(|l| l.contains("msiexec.exe")) {
+        assert!(
+            line.contains("/qn") && line.contains("/l*v") && line.contains("ci-"),
+            "an msiexec that is not silent and logged for the upload: {line}"
+        );
+    }
+    // An upgrade to the same MSI is a repair and proves nothing: another product is there.
+    after(
+        &code,
+        upgrade,
+        "'the upgrade installed another package'",
+        "the ProductCode's check",
+    );
+    // A new server, not the one the msiexec left alone.
+    for (from, to) in [(upgrade, kept), (repair, repaired)] {
+        let line_end = code[to..].find('\n').map_or(code.len(), |i| to + i);
+        assert!(
+            code[from..line_end].contains(".pid -ne"),
+            "no new server is asked"
+        );
+    }
+    // The check that CUDA is refused holds only while it is not installed.
+    let refused = after(&code, off, "strata-backend-not-installed", "the refusal");
+    assert!(refused < on, "CUDA is installed when its refusal is asked");
+    assert_eq!(
+        code.matches("strata-backend-not-installed").count(),
+        1,
+        "the refusal is asked with CUDA installed"
+    );
+}
+
+/// S10f11: the uninstall has something to remove, and leaves no service, record or tree, while
+/// llama.cpp, the framework and the instances' data stay.
+#[test]
+fn s10f11_the_strata_script_shows_what_the_uninstall_leaves() {
+    let code = strata_code();
+    let put = after(&code, 0, "ADDLOCAL=CudaFeature", "CUDA put back");
+    let uninstall = *switches(&code, put, "/x").first().expect("no uninstall");
+    assert!(
+        code[put..uninstall].contains("'an instance service stands before the uninstall'"),
+        "no service stands, so none left proves nothing"
+    );
+    let end = after(
+        &code,
+        uninstall,
+        "'the uninstall leaves llama.cpp and the framework'",
+        "the other products",
+    );
+    let end = code[end..].find("} catch").map_or(code.len(), |i| end + i);
+    let part = &code[uninstall..end];
+    for needle in [
+        "Get-Service 'strata_*'",
+        "Test-Path $key",
+        r"Uninstall\strata",
+        "Test-Path $tree",
+        "instances.running",
+        r#"Test-Path "$data\config""#,
+        "Get-LlamaServices",
+        "private-ai-manager",
+    ] {
+        assert!(
+            part.contains(needle),
+            "after the uninstall nothing asks `{needle}`"
+        );
+    }
+}
+
+/// S10f11: the manager's own rule for Strata, opened by a bind beyond localhost, stands before
+/// the uninstall and goes after it. A rule made by hand would not be the manager's to remove.
+#[test]
+fn s10f11_the_strata_script_sees_the_firewall_rule_go() {
+    let rules = read("crates/manager/src/manager/firewall.rs");
+    let name = "Private AI Strata instances (HIP)";
+    assert!(rules.contains(name), "the manager's rule has another name");
+    let code = strata_code();
+    assert!(!code.contains("New-NetFirewallRule"), "a hand-made rule");
+    let ask = format!("Get-NetFirewallRule -DisplayName '{name}'");
+    assert!(
+        code.contains(&ask) || code.contains(name),
+        "nothing looks for the rule"
+    );
+    let stands = after(
+        &code,
+        0,
+        "'the Strata rule of the firewall stands'",
+        "the rule",
+    );
+    let uninstall = *switches(&code, stands, "/x").first().expect("no uninstall");
+    let gone = after(
+        &code,
+        uninstall,
+        "'the uninstall takes the rule of the firewall'",
+        "its going",
+    );
+    for at in [stands, gone] {
+        let line = code[at..].lines().next().unwrap_or_default();
+        assert!(line.contains("Wait-For"), "no bounded wait: {line}");
     }
 }
 
@@ -2213,6 +2627,65 @@ fn dg4_the_uninstall_over_refused_roots_has_an_automatic_instance_to_forget() {
     // It passed over a file that was added.
     let code = code_lines(&read(ROOTS_SCRIPT)).join("\n");
     assert!(!code.contains("Get-Lost"), "Get-Lost is still used");
+}
+
+/// The Strata script's `Invoke-Msi`, RUN with a fake msiexec.
+#[cfg(windows)]
+mod strata_script_run {
+    use super::*;
+
+    /// Loads `Invoke-Msi` and `Expect` of `-Script`, and answers for each exit code whether a run of
+    /// msiexec that ends with it fails the job. `Start-Process` is a fake: nothing else may run.
+    const HARNESS: &str = r#"
+param([string]$Script)
+$ErrorActionPreference = 'Stop'
+$ast = [Management.Automation.Language.Parser]::ParseFile($Script, [ref]$null, [ref]$null)
+foreach ($name in 'Expect', 'Invoke-Msi') {
+  $function = @($ast.FindAll({ $args[0] -is [Management.Automation.Language.FunctionDefinitionAst] -and $args[0].Name -eq $name }, $true))
+  if ($function.Count -ne 1) { throw "the script has no one function $name" }
+  foreach ($c in $function[0].FindAll({ $args[0] -is [Management.Automation.Language.CommandAst] }, $true)) {
+    if ('Start-Process', 'Expect', 'Write-Host' -notcontains $c.GetCommandName()) { throw "REFUSED, not known to be harmless: $c" }
+  }
+  . ([scriptblock]::Create($function[0].Extent.Text))
+}
+function Start-Process($FilePath, [switch]$PassThru, $ArgumentList) {
+  if ($FilePath -ne 'msiexec.exe') { throw "REFUSED: $FilePath" }
+  $p = [pscustomobject]@{ Handle = 0; ExitCode = $script:code }
+  $p | Add-Member -PassThru ScriptMethod WaitForExit { $true }
+}
+$Logs = 'none'
+$said = foreach ($code in 0, 1603, 3010) {
+  $script:code = $code
+  $script:failed = @()
+  try { Invoke-Msi 'case' '/i none' 6>$null } catch {
+    if ("$_" -notlike 'cannot go on after:*') { throw }
+  }
+  "$code $(if ($script:failed.Count) { 'fails' } else { 'passes' })"
+}
+$said -join ', '
+"#;
+
+    /// Exit 0 alone passes, as in the other two MSIs' CI (the workflow, gateway.ps1,
+    /// data_roots.ps1): a 3010 is a file left in use.
+    #[test]
+    fn s10f11_the_strata_script_run_fails_the_job_on_any_msiexec_exit_but_0() {
+        let dir = std::env::temp_dir().join(format!("xtask-s10f11-msi-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("harness.ps1"), HARNESS).unwrap();
+        let out = std::process::Command::new("pwsh")
+            .args(["-NoProfile", "-NonInteractive"])
+            .args(["-ExecutionPolicy", "Bypass", "-File"])
+            .arg(dir.join("harness.ps1"))
+            .arg("-Script")
+            .arg(repo().join(STRATA_SCRIPT))
+            .output()
+            .expect("pwsh");
+        let _ = std::fs::remove_dir_all(&dir);
+        let said = String::from_utf8_lossy(&out.stdout);
+        let failed = String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.success(), "{said}{failed}");
+        assert_eq!(said.trim(), "0 passes, 1603 fails, 3010 fails");
+    }
 }
 
 /// Functions of the folders' script that only compute, RUN over fixtures by the PowerShell the
