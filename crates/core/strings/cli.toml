@@ -494,6 +494,7 @@ no-id-space = "The id source answered {0} times without drawing a free id: every
 # pair that is not the one on disk, the row `server show` takes from the
 # record, and the retirement of the server profile's two address keys.
 instance-list-restart = "(needs a restart)"
+instance-list-bind-all = "all interfaces"
 instance-state-failed = "failed"
 instance-state-running = "running"
 instance-state-starting = "starting"

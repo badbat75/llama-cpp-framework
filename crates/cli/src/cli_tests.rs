@@ -2649,7 +2649,11 @@ impl pai_core::client::ManagerClient for Ip7dManager {
         self.refused()?;
         if name == "instances.ini" {
             return Ok(Some(pai_core::client::ManagerFile {
-                text: IP7E_RECORD.into(),
+                text: self
+                    .files
+                    .get(name)
+                    .map_or(IP7E_RECORD, String::as_str)
+                    .into(),
                 withheld: false,
             }));
         }
@@ -4262,6 +4266,162 @@ fn s6d_each_instance_address_is_sent_against_its_engines_record() {
             "{id}: its own engine's record is the revision and holds the host"
         );
     }
+}
+
+// ── address of an instance whose record holds a bind choice ─────────
+
+/// The record of `IP7E_INSTANCE` holding the choice `bind` and no `Hostname`.
+fn bind_record(id: &str, bind: &str) -> String {
+    format!("[{id}]\nInstanceProfile = ip7ep\nBind = {bind}\nPort = 23621\nDynamicPort = true\n")
+}
+
+/// The row the manager answers for such a record.
+fn bind_row(id: &str, bind: &str) -> pai_core::client::InstanceInfo {
+    let mut row = ip7e_row(id);
+    row.bind = bind.into();
+    row.hostname = None;
+    row.port = 23621;
+    row.dynamic_port = true;
+    row
+}
+
+/// The writes `pai instance address <id> <flags>` sends on a node whose
+/// llama.cpp instance holds `localhost` and whose Strata instance holds `eno1`.
+fn bind_address_writes(id: &str, flags: &[&str]) -> Vec<String> {
+    let mut strata = bind_row("5a7a0001", "eno1");
+    strata.engine = "strata".into();
+    let c = Ip7dManager::new()
+        .with_instances(vec![bind_row(IP7E_INSTANCE, "localhost"), strata])
+        .with_file("instances.ini", &bind_record(IP7E_INSTANCE, "localhost"))
+        .with_file("strata/instances.ini", &bind_record("5a7a0001", "eno1"));
+    let calls = c.calls.clone();
+    let mut args = vec!["instance", "address", id];
+    args.extend_from_slice(flags);
+    ip7d_run(c, &args).expect("address");
+    let calls = calls.lock().unwrap();
+    calls
+        .iter()
+        .filter(|c| c.starts_with("set_"))
+        .cloned()
+        .collect()
+}
+
+#[test]
+fn address_port_alone_keeps_the_bind_choice_of_each_engine() {
+    for (id, bind) in [(IP7E_INSTANCE, "localhost"), ("5a7a0001", "eno1")] {
+        assert_eq!(
+            bind_address_writes(id, &["--port", "8600"]),
+            [format!(
+                "set_instance_bind {id} bind={bind} port=8600 dynamic=false revision"
+            )],
+            "{id}: only the port moves, the choice stays"
+        );
+    }
+}
+
+#[test]
+fn address_host_or_clear_host_replaces_the_bind_choice() {
+    for (flags, host) in [
+        (&["--host", "10.20.30.40"][..], "10.20.30.40"),
+        (&["--clear-host"][..], ""),
+    ] {
+        assert_eq!(
+            bind_address_writes(IP7E_INSTANCE, flags),
+            [ip7e_address_call(host, "23621")],
+            "{flags:?}: the explicit host is the address verb"
+        );
+    }
+}
+
+/// The flag's help names a port beside `--bind`: alone it is a usage error.
+#[test]
+fn address_bind_without_a_port_is_a_usage_error() {
+    assert!(Cli::try_parse_from([
+        "pai",
+        "instance",
+        "address",
+        IP7E_INSTANCE,
+        "--bind",
+        "localhost"
+    ])
+    .is_err());
+}
+
+/// The list's address cell names the choice where the record names no host,
+/// in the web UI's words.
+#[test]
+fn list_shows_the_bind_choice_beside_the_port() {
+    let Some(out) = ip7d_out(
+        "cli::tests::list_shows_the_bind_choice_beside_the_port",
+        || {
+            Ip7dManager::new().with_instances(vec![
+                bind_row("ip7elocal", "localhost"),
+                bind_row("ip7etwo", "localhost, eno1"),
+                bind_row("ip7eall", "all"),
+            ])
+        },
+        &["instance", "list"],
+    ) else {
+        return;
+    };
+    for (id, cell) in [
+        ("ip7elocal", "localhost:23621"),
+        ("ip7etwo", "localhost, eno1:23621"),
+        ("ip7eall", "all interfaces:23621"),
+    ] {
+        assert_eq!(
+            ip7e_line(&out, id).split("  ").nth(2),
+            Some(cell),
+            "{id}:\n{out}"
+        );
+    }
+}
+
+/// A record edited by hand may hold both keys: the launch lets `Bind` win, so
+/// the list shows it and a new port alone keeps it.
+#[test]
+fn bind_wins_over_a_hostname_in_the_same_record() {
+    let both = || {
+        let mut row = bind_row(IP7E_INSTANCE, "localhost");
+        row.hostname = Some(IP7E_HOST.into());
+        let record = format!(
+            "{}Hostname = {IP7E_HOST}\n",
+            bind_record(IP7E_INSTANCE, "localhost")
+        );
+        Ip7dManager::new()
+            .with_instances(vec![row])
+            .with_file("instances.ini", &record)
+    };
+    let Some(out) = ip7d_out(
+        "cli::tests::bind_wins_over_a_hostname_in_the_same_record",
+        both,
+        &["instance", "list"],
+    ) else {
+        return;
+    };
+    let c = both();
+    let calls = c.calls.clone();
+    ip7d_run(c, &["instance", "address", IP7E_INSTANCE, "--port", "8600"]).expect("address");
+    let writes: Vec<String> = calls
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|c| c.starts_with("set_"))
+        .cloned()
+        .collect();
+    assert_eq!(
+        (
+            ip7e_line(&out, IP7E_INSTANCE).split("  ").nth(2),
+            writes.as_slice()
+        ),
+        (
+            Some("localhost:23621"),
+            &[format!(
+                "set_instance_bind {IP7E_INSTANCE} bind=localhost port=8600 dynamic=false revision"
+            )][..]
+        ),
+        "{out}"
+    );
 }
 
 /// V4a: the instance argument is resolved first, by name or id: one the record

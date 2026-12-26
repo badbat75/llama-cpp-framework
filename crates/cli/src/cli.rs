@@ -3757,7 +3757,13 @@ fn run_instance(c: InstanceCmd) -> Result<()> {
                     .instance_profile
                     .map_or_else(|| "-".into(), |p| name_of(&names, "instance", &p));
                 let mut cells = vec![i.display, profile];
-                cells.push(address_text(i.hostname.as_deref(), i.port));
+                // The bind choice wins over a named host, as at launch.
+                let host = match i.bind.as_str() {
+                    "" => i.hostname,
+                    "all" => Some(strings::t("instance-list-bind-all")),
+                    _ => Some(i.bind),
+                };
+                cells.push(address_text(host.as_deref(), i.port));
                 cells.push(state_text(b.instance_status(&i.id)));
                 if i.pending_restart {
                     cells.push(strings::t("instance-list-restart"));
@@ -3836,15 +3842,23 @@ fn run_instance(c: InstanceCmd) -> Result<()> {
                             .map(|(_, v)| v)
                             .unwrap_or_default()
                     };
-                    let host = match (a.host, a.clear_host) {
-                        (_, true) => String::new(),
-                        (host, false) => host.unwrap_or_else(|| held("Hostname")),
-                    };
                     let port = a
                         .port
                         .map(|p| p.to_string())
                         .unwrap_or_else(|| held("Port"));
-                    b.set_instance_address(&id, &host, &port, &record)
+                    // The port alone on a bind choice goes with the choice:
+                    // the address verb's empty host would take it away.
+                    let bind = held("Bind");
+                    let port_alone = a.host.is_none() && !a.clear_host;
+                    if port_alone && !bind.is_empty() {
+                        b.set_instance_bind(&id, &bind, &port, false, &record)
+                    } else {
+                        let host = match (a.host, a.clear_host) {
+                            (_, true) => String::new(),
+                            (host, false) => host.unwrap_or_else(|| held("Hostname")),
+                        };
+                        b.set_instance_address(&id, &host, &port, &record)
+                    }
                 }
             }
             .map_err(refused)?;
