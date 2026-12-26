@@ -3,11 +3,14 @@
 //! observer's `StateDirectory`".
 
 use super::super::sampler::{Reader, Sampler};
+use super::super::sensors::{Clock, Reading, SensorReader, Source};
 use super::super::store::{
     commit_due, load, save, Committer, Outcome, StreakLog, BUSY_TIMEOUT_MS, COMMIT_EVERY_S,
 };
 use pai_core::node_sample::Bucket;
 use pai_core::node_sample::{GpuSample, History, RamUse, Sample, TIERS};
+use pai_core::node_sensors::{CardReading, BUSY_NO_SOURCE, TEMP_NO_SOURCE};
+use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 const T0: u64 = 1_700_000_000;
@@ -55,7 +58,18 @@ fn seeded_sampler() -> Sampler {
         }),
         cpu: Ok(250),
     });
-    Sampler::with_reader(std::path::PathBuf::new(), reader)
+    sealed_sampler(reader)
+}
+
+/// A sampler whose sensors answer nothing: the system's would read this
+/// machine's cards, and a card at a fixture's PCI address would add series.
+fn sealed_sampler(reader: Reader) -> Sampler {
+    let sensors: SensorReader = Arc::new(|_, source| match source {
+        Source::Card(_) => Reading::Card(CardReading::none(BUSY_NO_SOURCE, TEMP_NO_SOURCE)),
+        Source::Cpu | Source::Ram => Reading::Temp(Err(TEMP_NO_SOURCE)),
+    });
+    let clock: Clock = Arc::new(|| Duration::ZERO);
+    Sampler::with_sensors(std::path::PathBuf::new(), reader, sensors, clock)
 }
 
 fn at(t: u64) -> SystemTime {
@@ -332,7 +346,7 @@ fn wide_sampler() -> Sampler {
         }),
         cpu: Ok(250),
     });
-    Sampler::with_reader(std::path::PathBuf::new(), reader)
+    sealed_sampler(reader)
 }
 
 /// 34 series with every slot of every tier held, ending at `T0`.
