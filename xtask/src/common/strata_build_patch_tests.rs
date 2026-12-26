@@ -12,6 +12,9 @@ const ENGINE_CMAKE: &str = "project(strata VERSION 0.2.38 LANGUAGES CXX)\n";
 const SETUP_PY: &str = "LLAMA_CPP_COMMIT = \"3cf03257f219afbe7334045ff7c6a06ac68c627d\"\n";
 const SERVER: &str = "engine/server.cpp";
 const OTHER: &str = "engine/other.cpp";
+/// One script of upstream's, unchanged by every release here, and the list that pins it.
+const PINNED_SCRIPT: &str = "tools/packaging/build_hip_linux.sh";
+const LIST: &str = "upstream-scripts.toml";
 const BASE: &str = "a\nb\nc\nd\ne\nf\ng\nh\ni\nj\nk\nl\n";
 
 /// An upstream repository, the Strata clone of it and a patches folder, removed on drop.
@@ -26,7 +29,7 @@ impl Drop for Repos {
 }
 
 /// Git without the user's and the system's configuration.
-fn run_git(dir: &Path, args: &[&str]) -> String {
+pub(super) fn run_git(dir: &Path, args: &[&str]) -> String {
     let out = Command::new("git")
         .arg("-C")
         .arg(dir)
@@ -45,14 +48,14 @@ fn run_git(dir: &Path, args: &[&str]) -> String {
 }
 
 /// What `dir` needs set for itself: `source` runs git there with the user's configuration.
-fn identity(dir: &Path) {
+pub(super) fn identity(dir: &Path) {
     run_git(dir, &["config", "user.name", "sh11d"]);
     run_git(dir, &["config", "user.email", "sh11d@invalid"]);
     run_git(dir, &["config", "commit.gpgsign", "false"]);
     run_git(dir, &["config", "core.autocrlf", "false"]);
 }
 
-fn put(dir: &Path, rel: &str, text: &str) {
+pub(super) fn put(dir: &Path, rel: &str, text: &str) {
     let path = dir.join(rel);
     fs::create_dir_all(path.parent().unwrap()).unwrap();
     fs::write(path, text).unwrap();
@@ -71,7 +74,14 @@ impl Repos {
         put(&up, "terminal/setup.py", SETUP_PY);
         put(&up, SERVER, BASE);
         put(&up, OTHER, BASE);
+        put(&up, PINNED_SCRIPT, BASE);
         repos.release("v0.2.38");
+        let id = run_git(&up, &["rev-parse", &format!("v0.2.38:{PINNED_SCRIPT}")]);
+        let list = format!(
+            "release = \"v0.2.38\"\n[scripts]\n\"{PINNED_SCRIPT}\" = \"{}\"\n",
+            id.trim()
+        );
+        fs::write(repos.root.join(LIST), list).unwrap();
         let clone = repos.layout().clone;
         fs::create_dir_all(clone.parent().unwrap()).unwrap();
         run_git(
@@ -130,7 +140,7 @@ impl Repos {
     }
 
     fn build(&self) -> Result<()> {
-        source(&self.layout(), &self.patches()).map(|_| ())
+        source_pinned(&self.layout(), &self.patches(), &self.root.join(LIST)).map(|_| ())
     }
 
     fn read(&self, rel: &str) -> String {
@@ -356,7 +366,8 @@ fn s10f1_the_clone_keeps_lf_whatever_the_users_git_configuration_says() {
     const NAME: &str = "common::strata_build::patch_tests::s10f1_the_clone_keeps_lf_whatever_the_users_git_configuration_says";
     if let Some(root) = std::env::var_os(CLONE_ROOT) {
         let root = PathBuf::from(root);
-        source(&fresh(&root), &root.join("patches")).expect("the first build");
+        source_pinned(&fresh(&root), &root.join("patches"), &root.join(LIST))
+            .expect("the first build");
         return;
     }
     let repos = Repos::new("autocrlf");

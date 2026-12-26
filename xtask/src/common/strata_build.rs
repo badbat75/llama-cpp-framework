@@ -12,6 +12,8 @@ use crate::common::strata_steps::Step;
 use crate::common::ui;
 use crate::common::util::{self, cmd, run as run_cmd};
 use anyhow::{bail, Context, Result};
+use serde::Deserialize;
+use std::collections::BTreeMap;
 use std::fs::{self, OpenOptions};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -41,9 +43,57 @@ fn git(dir: &Path) -> Command {
     c
 }
 
+/// The git blob ids of upstream's scripts that our build mirrors, from the repo root.
+const UPSTREAM_SCRIPTS: &str = "xtask/strata/upstream-scripts.toml";
+
+/// What [`UPSTREAM_SCRIPTS`] holds.
+#[derive(Deserialize)]
+struct Pins {
+    release: String,
+    scripts: BTreeMap<String, String>,
+}
+
+/// Stops when a script `list` pins differs or is gone at `tag` of `clone`.
+pub fn check_upstream_scripts(clone: &Path, tag: &str, list: &Path) -> Result<()> {
+    let reading = || format!("reading {}", list.display());
+    let text = fs::read_to_string(list).with_context(reading)?;
+    let pins: Pins = toml::from_str(&text).with_context(reading)?;
+    if pins.scripts.is_empty() {
+        bail!("{} lists no script", list.display());
+    }
+    let changed: Vec<String> = pins
+        .scripts
+        .iter()
+        .filter_map(|(path, old)| {
+            let object = format!("{tag}:{path}");
+            match util::output(git(clone).args(["rev-parse", "--verify", "--quiet", &object])) {
+                Some(new) if new == *old => None,
+                Some(new) => Some(format!("  {path}: git diff {old} {new}")),
+                None => Some(format!("  {path}: gone")),
+            }
+        })
+        .collect();
+    if !changed.is_empty() {
+        bail!(
+            "Strata {tag} changes scripts our build mirrors (pinned at {}):\n{}\nRead each change in {}, \
+             carry what matters into our build, then write the new ids and `release` in {}",
+            pins.release,
+            changed.join("\n"),
+            clone.display(),
+            list.display()
+        );
+    }
+    Ok(())
+}
+
 /// The Strata clone at its newest release tag (never main) with `patches` applied, and the commit and
 /// versions of that tag.
 pub fn source(layout: &StrataLayout, patches: &Path) -> Result<Source> {
+    source_pinned(layout, patches, &util::repo_root().join(UPSTREAM_SCRIPTS))
+}
+
+/// [`source`], with the list of pinned scripts named.
+fn source_pinned(layout: &StrataLayout, patches: &Path, scripts: &Path) -> Result<Source> {
     let clone = &layout.clone;
     if !clone.join(".git").is_dir() {
         ui::warn(format!(
@@ -74,6 +124,7 @@ pub fn source(layout: &StrataLayout, patches: &Path) -> Result<Source> {
             clone.display()
         )
     })?;
+    check_upstream_scripts(clone, &tag, scripts)?;
     patched_checkout(clone, &tag, patches)?;
     let commit = util::output(git(clone).args(["rev-parse", "HEAD"]))
         .context("the Strata clone names no commit")?;
@@ -334,3 +385,7 @@ mod patch_tests;
 #[cfg(test)]
 #[path = "strata_runner_tests.rs"]
 mod runner_tests;
+
+#[cfg(test)]
+#[path = "strata_pin_tests.rs"]
+mod pin_tests;

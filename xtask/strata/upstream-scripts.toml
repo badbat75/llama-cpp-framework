@@ -1,0 +1,38 @@
+# The scripts of Strata's that our build mirrors instead of running (ARCHITECTURE.md (12), "S13",
+# point 4): `release`, the tag the ids were read at, and `[scripts]`, each path with its git blob id.
+# `xtask build strata` stops before compiling when one differs or is gone at the tag it builds. Then:
+# read the change (`git diff <old id> <new id>` in <build root>/strata/source), carry what matters
+# into our build, write the new id (`git ls-tree <tag> <path>` there) and set `release` to that tag.
+
+release = "v0.2.44"
+
+[scripts]
+# Linux
+"tools/packaging/build_hip_linux.sh" = "330f0e0f167620b6c0c2f314096cb83a446605e8"
+"tools/packaging/build_split_hip.sh" = "f88f7f8d82fc175aa05128418fe76d963dc76923"
+"tools/packaging/build_cuda_linux.sh" = "a1085f7782f9c23f9c48dfb4270fc2990f9adeaa"
+"tools/packaging/shape_build.sh" = "51be842561eacdb2222f41b9e86c6d3053329bed"
+"tools/packaging/engine_targets.sh" = "dd634c2ce73579b710c6547f086a6fb6d775540d"
+"tools/packaging/symbols_build.sh" = "833c868998b932f0352f4f2544bc682778dc2742"
+# Called by symbols_build.sh: it takes the debug information out of the staged programs.
+"tools/packaging/keep_symbols.py" = "192e3153222f4eb9c2b2957646442a2b3b970f83"
+"tools/packaging/nemochonk/build.py" = "e7ccbcad7ceea5459a10fc49c2a1e97a54a32977"
+
+# Both
+"tools/packaging/collect_libs.py" = "799e0dc34ea397e249c7f17bca172025ecb1ef65"
+"tools/packaging/package_engine.py" = "a927509e005afdca82ab93200c66f3eb514dd6f2"
+"tools/packaging/nemochonk/verify_pkg.py" = "637a7bab06c95770cb69f260d91067d35f423873"
+"tools/packaging/elf_check.py" = "feeca02a46646eda8e50a32abcce88f64c287b24"
+"tools/packaging/binary_deps.py" = "400479f2330281731420673e6cacd45069f7499a"
+"tools/packaging/lib_notices.py" = "f637217ebbb79faeb69a40165e15bf7734f75cbf"
+"tools/packaging/kqp_fix.py" = "c0013739a3a70adea7a00dfdfaed4e5d7cfa0c34"
+"tools/packaging/stage_tuning.py" = "dad1a4ce9dfcb689d8ba5f60245c574e3132541e"
+"terminal/strata_control/hipblaslt_tuning.py" = "2675ae3780fbc2ca8507a0cde1a14a11b5633e4b"
+
+# Windows
+"terminal/tools/hip/build_windows.bat" = "966a919657fafdbe2264800f1e65018ce3f8e6ea"
+"terminal/tools/hip/package_windows.py" = "4d65241ccf4869330a55606023bccaa43b9cc956"
+# Called by package_windows.py: which libraries go beside the programs.
+"terminal/tools/hip/dll_closure.py" = "4a56f6a3259a1753ccfc70b5ac6c9a104392e438"
+"tools/packaging/build_cuda_windows.py" = "2af82d0223ca52c921f6ebdfbee8402984addd9e"
+"tools/packaging/build_vision_windows.bat" = "37a9397777b3d9f24a5ee03fedb5c3e449f6b721"

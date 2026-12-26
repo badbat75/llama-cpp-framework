@@ -638,6 +638,12 @@ nightly) and nothing else of the framework; its packages are [Strata's packages]
 It applies `patches/strata/` on the clone and stops when a patch no longer applies; what each one
 does is in `patches/strata/README.md` (`0001-speeds-line` logs the figures the observer reads).
 
+**A new release with changed scripts stops the build.** `xtask/strata/upstream-scripts.toml` pins, by git blob id, the
+upstream scripts whose work our build does itself (Linux still runs some of them, until slices S13f and S13g of
+`ARCHITECTURE.md`). When one differs or is gone at the release to build, the phase stops
+before compiling and names it, with the `git diff` of the two ids to run in `<root>/strata/source`. Read the change,
+carry what matters into our build, then update the file as its own comment says.
+
 **What it does.** The steps are those of strata-framework's `01-configure.sh`, `02-build.sh` and `common.sh`, ported into
 `xtask/src/linux/build_strata.rs` (the clones, the patches and the logs in `xtask/src/common/strata_build.rs`, pure parts in
 `xtask/src/common/strata.rs`). It clones Strata into `<root>/strata/source`,
