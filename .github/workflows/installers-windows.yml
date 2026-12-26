@@ -133,6 +133,11 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "cargo test failed ($LASTEXITCODE)" }
           cargo test -p pai-bff --lib -- s10d
           if ($LASTEXITCODE -ne 0) { throw "cargo test failed ($LASTEXITCODE)" }
+          # Ignored everywhere else: they need the runner's elevated account (KF1).
+          cargo test -p pai-manager --lib -- --ignored kf1_elevated_a_folder_that_denies_its_owner_is_opened kf1_elevated_the_thread_holds_no_privilege_afterwards | Tee-Object -Variable kf1
+          if ($LASTEXITCODE -ne 0) { throw "cargo test failed ($LASTEXITCODE)" }
+          # Names that match nothing end with exit code 0.
+          if (-not ($kf1 -match 'test result: ok\. 2 passed')) { throw 'not both kf1_elevated_ tests ran' }
 
       - name: The scripts that stop and start the instances, on fake services
         id: script_tests

@@ -86,6 +86,12 @@ function Invoke-Pai([string]$Name, [string[]]$Arguments) {
   $r.Out
 }
 
+# KF4: closed to all but the instance's account, so reading its rights is refused, or names it alone.
+function Expect-Closed([string]$Name, [string]$Path) {
+  $rights = try { @((Get-Acl -LiteralPath $Path).Access | ForEach-Object { $_.IdentityReference.Value }) -join ', ' } catch { 'refused' }
+  Expect $Name ((Test-Path -LiteralPath $Path) -and ($rights -eq 'refused' -or $rights -eq "NT SERVICE\strata_$id")) "${Path}: $rights"
+}
+
 function Get-State { (Invoke-Manager @{ method = 'Status'; id = $id }).ok }
 function Get-StrataService { Get-CimInstance Win32_Service -Filter "Name='strata_$id'" }
 function Get-Health { Invoke-RestMethod "http://127.0.0.1:$port/health" -TimeoutSec 5 -NoProxy }
@@ -252,6 +258,7 @@ try {
   $text = Read-Shared $log
   Expect 'the server got the launch''s arguments' ($text.Contains('--engine strata') -and $text.Contains('--owner-fd 0') -and $text.Contains('arguments it does not know: []')) (($text -split "`n" | Select-String 'ci-fake') -join ' / ')
   Expect 'its home is in the instance''s folder' (Test-Path "$state\home\ci-fake.txt") "$state\home\ci-fake.txt"
+  Expect-Closed 'the engine closed home\Strata' "$state\home\Strata"
 
   # A manager restart keeps both engines' services and the running instance.
   Restart-Service private-ai-manager -Force
@@ -270,6 +277,9 @@ try {
   $previous = "$data\logs\strata@$id.previous.log"
   $text = Read-Shared $previous
   Expect 'the restart stopped the old server cleanly' ($text.Contains("the owner's pipe closed") -and $text.Contains('[strata] stopped')) $previous
+  # KF4: the second start of the instance, over the folder the first one closed.
+  $reopened = Wait-For { (Read-Shared $log).Contains('[ci-fake] closed home\Strata, found there') } 30
+  Expect 'the second start found its folder closed and wrote in it' ([bool]$reopened) $log
 
   # GW8b: a second Restart while the first one's stop is under way.
   Set-Content "$current\serve\ci-slow-stop" '' -NoNewline
@@ -465,6 +475,7 @@ try {
   $id = $created.id
   $null = Invoke-Pai 'pai starts the second instance' 'control', 'start', '--instance', $id
   Expect 'the second instance is up' ([bool](Wait-For { (Get-State) -eq 'active' } 90)) 'Status' -Fatal
+  Expect-Closed 'the second instance closed home\Strata' "$data\state\$id\home\Strata"
 
   # FW2: bound beyond localhost for the firewall's rule alone, then localhost again; and once more
   # so that the uninstall has a rule to take.
@@ -490,6 +501,29 @@ try {
   Expect 'the uninstall leaves no Strata' ($left.Count -eq 0) ($left -join ', ')
   Expect 'the uninstall takes the rule of the firewall' ([bool](Wait-For { -not (Get-NetFirewallRule -DisplayName 'Private AI Strata instances (HIP)' -ErrorAction Ignore) } 60)) 'the program is gone'
   Expect 'the uninstall leaves llama.cpp and the framework' ((Get-LlamaServices) -eq $llama -and (Get-Service private-ai-manager).Status -eq 'Running' -and (Test-Path 'HKLM:\Software\private-ai')) (Get-LlamaServices)
+
+  # KF4: the data stays, the second instance's closed folder with it. Then the deletion behind the
+  # removal page's checkbox, whose page a silent run does not show: the MSI's script, filled in as
+  # msi::data_roots_vars does for Strata's, run as SYSTEM, while the framework is still installed.
+  $closed = "$data\state\$id\home\Strata"
+  Expect 'the silent uninstall keeps the closed folder' (Test-Path -LiteralPath $closed) $closed
+  $text = Get-Content -LiteralPath "$PSScriptRoot\..\msi-check-data-roots.ps1" -Raw
+  $text = $text.Replace("'{ROOTS}'", "'private-ai'").Replace("'{DELETE}'", "'private-ai\strata'")
+  Set-Content -LiteralPath "$work\delete.ps1" -Value $text -Encoding ascii
+  Set-Content -LiteralPath "$work\run.ps1" -Encoding ascii -Value @'
+& "$PSScriptRoot\delete.ps1" *> "$PSScriptRoot\delete.log"
+$code = $LASTEXITCODE
+Set-Content "$PSScriptRoot\delete.done" "$code $([Security.Principal.WindowsIdentity]::GetCurrent().User)"
+'@
+  $action = New-ScheduledTaskAction -Execute "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -Argument "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$work\run.ps1`""
+  Register-ScheduledTask -TaskName 'ci-strata-delete' -Action $action -User 'SYSTEM' -RunLevel Highest -Force | Out-Null
+  try {
+    Start-ScheduledTask -TaskName 'ci-strata-delete'
+    $done = Wait-For { Get-Content -LiteralPath "$work\delete.done" -ErrorAction SilentlyContinue } 120
+  } finally { Unregister-ScheduledTask -TaskName 'ci-strata-delete' -Confirm:$false }
+  $said = "$(Get-Content -LiteralPath "$work\delete.log" -Raw -ErrorAction SilentlyContinue)"
+  Expect 'the deletion ran as SYSTEM' ("$done" -eq '0 S-1-5-18') "ended with '$done'; it said: $said"
+  Expect 'the deletion as SYSTEM leaves no strata folder' (-not (Test-Path -LiteralPath $data)) "${data}; it said: $said"
 } catch {
   $script:failed += 'the script'
   Write-Host "FAIL the script: $_ ($($_.InvocationInfo.PositionMessage))"

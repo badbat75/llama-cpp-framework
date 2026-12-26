@@ -740,8 +740,8 @@ SYSTEM is denied): seen on the real machine on 2026-12-26, it failed every start
 Left, read in the code and not run: the manager's removal of an instance (`remove_dir_all` on its state folder) and the uninstall's deletion of
 Strata's data must fail on it too. Designed 2026-12-26 (`ARCHITECTURE.md` (12), "The folder the engine keeps to itself"): SYSTEM opens the folder
 with its restore and backup privileges just before either deletion. Slices KF1 (the opening), then KF2 (the removal) and KF3 (the uninstall), then KF4
-(CI: a fake engine that makes such a folder, started twice, removed, uninstalled). KF1, KF2 and KF3 are built (2026-12-26), not installed nor run on a
-real folder; KF1's two `kf1_elevated_` tests have never run. Next KF4. From the reviews: a state folder nested deeper than the walk's limit
+(CI: a fake engine that makes such a folder, started twice, removed, uninstalled). KF1 to KF4 are written (2026-12-26), not installed nor run on a
+real folder; KF4's steps and KF1's two `kf1_elevated_` tests wait for their first GitHub run (the user's yes). From the reviews: a state folder nested deeper than the walk's limit
 (32) refuses the removal for good; the value of `STRATA_OPENING_SDDL` is pinned by no test; a state folder that is a junction may be refused by
 `remove_file` (older than KF2, not tried); an elevated test of the junction through `open_closed_folder`, one that a
 panic and another thread are left without the privileges, and `TOKEN_QUERY` dropped if nothing needs it.

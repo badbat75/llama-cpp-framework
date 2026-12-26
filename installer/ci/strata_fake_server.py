@@ -58,6 +58,18 @@ def main():
     (Path(os.environ["LOCALAPPDATA"]) / "ci-fake.txt").write_text("written", encoding="utf-8")
     say(f"[ci-fake] home written: {os.environ['LOCALAPPDATA']}")
 
+    # KF4: as the real Terminal, a folder of its home closed to all but its own account, with the
+    # Terminal's own code (this file is its serve\server.py; -I adds no folder to sys.path).
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from strata_control.private_files import restrict_to_current_user
+
+    closed = Path(os.environ["LOCALAPPDATA"]) / "Strata"
+    found = closed.exists()
+    closed.mkdir(exist_ok=True)
+    restrict_to_current_user(closed, directory=True)
+    (closed / "ci-fake.txt").write_text("written", encoding="utf-8")
+    say(f"[ci-fake] closed home\\Strata, {'found there' if found else 'made'}")
+
     # GW8a: an engine that never listens, so its instance stays loading.
     if Path(__file__).with_name("ci-hold").exists():
         say("[ci-fake] holding back: no listener")

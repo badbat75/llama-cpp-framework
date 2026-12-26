@@ -2089,6 +2089,110 @@ fn s10f11_the_strata_script_sees_the_firewall_rule_go() {
 
 /// S10e: what the script must keep asking of the product, and that it takes its record and tree
 /// away however it ends.
+/// KF4: the two elevated tests of the opening are ignored everywhere but here.
+#[test]
+fn kf4_the_elevated_tests_of_the_opening_run_by_name() {
+    assert_workflow_tests(
+        "-p pai-manager --lib",
+        &[
+            "--ignored",
+            "kf1_elevated_a_folder_that_denies_its_owner_is_opened",
+            "kf1_elevated_the_thread_holds_no_privilege_afterwards",
+        ],
+    );
+    // Names that match nothing end with exit code 0: the step counts what passed.
+    let step = strata_step(&workflow(), "kf1_elevated_");
+    let run = after(&step, 0, "kf1_elevated_", "the tests");
+    let shown = after(&step, run, "Tee-Object -Variable kf1", "their output");
+    let code = after(&step, shown, "$LASTEXITCODE -ne 0", "cargo's exit code");
+    after(
+        &step,
+        code,
+        r"if (-not ($kf1 -match 'test result: ok\. 2 passed')) { throw",
+        "the count",
+    );
+}
+
+/// KF4: the fake engine closes `home\Strata` with the Terminal's own code, as the real one does.
+#[test]
+fn kf4_the_fake_engine_closes_its_folder_as_the_terminal_does() {
+    let fake = read(STRATA_FAKE);
+    for needle in [
+        "from strata_control.private_files import restrict_to_current_user",
+        r#"Path(os.environ["LOCALAPPDATA"]) / "Strata""#,
+        "restrict_to_current_user(closed, directory=True)",
+    ] {
+        assert!(fake.contains(needle), "the fake server lacks `{needle}`");
+    }
+}
+
+/// KF4: the instance starts again over its closed folder, and the manager's removal takes it.
+#[test]
+fn kf4_the_strata_script_starts_twice_and_removes_a_closed_folder() {
+    let code = strata_code();
+    let closed = after(
+        &code,
+        0,
+        r"'the engine closed home\Strata'",
+        "the closed folder",
+    );
+    let again = after(&code, closed, "'control', 'restart'", "the second start");
+    let opened = after(
+        &code,
+        again,
+        "'the second start found its folder closed and wrote in it'",
+        "the second start's own write",
+    );
+    let removed = after(&code, opened, "'RemoveInstance'", "the removal");
+    after(&code, removed, "'the state is gone'", "the state's check");
+}
+
+/// KF4: a second instance's closed folder stands through the silent uninstall, which keeps the
+/// data; the MSI's deletion script, filled in and run as SYSTEM, then leaves no `strata` folder.
+#[test]
+fn kf4_the_strata_script_runs_the_deletion_as_system_after_the_uninstall() {
+    let code = strata_code();
+    let second = after(
+        &code,
+        0,
+        "'the second instance is up'",
+        "the second instance",
+    );
+    let shut = after(
+        &code,
+        second,
+        r"Expect-Closed 'the second instance closed home\Strata'",
+        "its closed folder",
+    );
+    let uninstall = after(&code, shut, "Invoke-Msi 'uninstall'", "the uninstall");
+    after(&code, 0, "function Expect-Closed", "the shared check");
+    after(
+        &code,
+        0,
+        r"Expect-Closed 'the engine closed home\Strata'",
+        "the first one's",
+    );
+    let kept = after(
+        &code,
+        uninstall,
+        "'the silent uninstall keeps the closed folder'",
+        "the data's check",
+    );
+    let script = after(&code, kept, "msi-check-data-roots.ps1", "the script");
+    let end = code.rfind("finally {").expect("a finally block");
+    assert!(script < end, "the deletion is in the cleanup");
+    let part = &code[script..end];
+    for needle in [
+        r#"Replace("'{ROOTS}'", "'private-ai'")"#,
+        r#"Replace("'{DELETE}'", "'private-ai\strata'")"#,
+        "-User 'SYSTEM'",
+        "0 S-1-5-18",
+        "'the deletion as SYSTEM leaves no strata folder'",
+    ] {
+        assert!(part.contains(needle), "the deletion lacks `{needle}`");
+    }
+}
+
 #[test]
 fn s10e_the_strata_script_drives_the_whole_life_and_cleans_up() {
     let script = read(STRATA_SCRIPT);
