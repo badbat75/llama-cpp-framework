@@ -504,6 +504,166 @@ fn sc1_without_a_recorded_sccache_none_is_started() {
     assert_eq!(started.expect("nothing to start"), None);
 }
 
+// ── S13b: every command line, word for word ─────────────────────────────
+
+/// What one tree is asked: the configure line, the build line, the environment.
+type Lines = (Vec<String>, Vec<String>, Vec<(String, String)>);
+
+fn lines(backend: Backend) -> Vec<Lines> {
+    builds(backend)
+        .into_iter()
+        .map(|s| (s.configure, s.build, s.env))
+        .collect()
+}
+
+/// The lines of the tree `tree` of the source folder `source`, with `args` after the build type.
+fn expected(backend: Backend, source: &str, tree: &str, args: &[&str], targets: &[&str]) -> Lines {
+    let f = Fixture::new(Path::new("/b"), backend);
+    let source = f.layout.clone.join(source).display().to_string();
+    let tree = f.layout.engine_out().join(tree).display().to_string();
+    let head = ["-G", "Ninja", "-S", &source, "-B", &tree];
+    let mut configure: Vec<String> = head.map(String::from).into();
+    configure.push("-DCMAKE_BUILD_TYPE=Release".into());
+    configure.extend(args.iter().map(|a| a.to_string()));
+    let mut build: Vec<String> = ["--build", &tree, "-j", "7", "--target"]
+        .map(String::from)
+        .into();
+    build.extend(targets.iter().map(|t| t.to_string()));
+    (configure, build, Vec::new())
+}
+
+#[test]
+fn s13b_guard_the_hip_command_lines_are_unchanged_word_for_word() {
+    let hip = |source: &str, tree: &str, args: &[&str], targets: &[&str]| {
+        expected(Backend::Hip, source, tree, args, targets)
+    };
+    let compiler = |key: &str, name: &str| format!("-D{key}={ROCM}/lib/llvm/bin/{name}");
+    let c = compiler("CMAKE_C_COMPILER", "clang.exe");
+    let cxx = compiler("CMAKE_CXX_COMPILER", "clang++.exe");
+    let hipc = compiler("CMAKE_HIP_COMPILER", "clang++.exe");
+    let rocm_root = format!("-DCMAKE_HIP_COMPILER_ROCM_ROOT={ROCM}");
+    let prefix = format!("-DCMAKE_PREFIX_PATH={ROCM}");
+    let flags = format!("--rocm-path={ROCM} --rocm-device-lib-path={ROCM}/lib/llvm/amdgcn/bitcode");
+    let hip_flags = format!("-DCMAKE_HIP_FLAGS={flags}");
+    let cxx_flags = format!("-DCMAKE_CXX_FLAGS={flags}");
+    let include = format!(
+        "-DCMAKE_PROJECT_TOP_LEVEL_INCLUDES={}/xtask/strata/hip-offload.cmake",
+        slashed(&util::repo_root())
+    );
+    let arch = format!("-DCMAKE_HIP_ARCHITECTURES={HIP_ARCHS}");
+    let nc_arch = format!("-DNC_HIP_ARCH={HIP_ARCHS}");
+    let vision_archs = format!("-DSTRATA_VISION_HIP_ARCHS={HIP_ARCHS}");
+    let openmp_arg = llvm_openmp::cmake_arg(openmp());
+
+    let toolchain = [&c, &cxx, &hipc, &rocm_root, &prefix, &hip_flags].map(String::as_str);
+    let own = [CXX_SCCACHE, include.as_str(), "-DSTRATA_FW_OFFLOAD_JOBS=3"];
+    let shared = [&toolchain[..], &own[..]].concat();
+    let engine = |arch: &str, more: &[&str]| -> Vec<String> {
+        let fixed = [
+            "-DSTRATA_ENABLE_HIP=ON",
+            "-DSTRATA_ENABLE_CUDA=OFF",
+            "-DSTRATA_BUILD_TESTS=OFF",
+            "-DSTRATA_NATIVE_EXPERTS=ON",
+            "-DSTRATA_PORTABLE=ON",
+            arch,
+        ];
+        let all = [&shared[..], &fixed[..], more].concat();
+        all.into_iter().map(String::from).collect()
+    };
+    fn refs(of: &[String]) -> Vec<&str> {
+        of.iter().map(String::as_str).collect()
+    }
+
+    let main = engine(&arch, &["-DSTRATA_BUILD_HY4=ON", &openmp_arg]);
+    let split = engine(
+        "-DCMAKE_HIP_ARCHITECTURES=gfx1201",
+        &[
+            "-DSTRATA_BUILD_SPLIT=ON",
+            "-DSTRATA_SPLIT_CARDS=2;3;4",
+            "-DSTRATA_SPLIT_HIP_ARCHS=gfx1201;gfx1200;gfx11-generic",
+        ],
+    );
+    let q4_lite = engine(&arch, &["-DSTRATA_GEOMETRY=q4_lite"]);
+    let nemochonk = [&shared[..], &[nc_arch.as_str()]].concat();
+    let bv = [
+        "-DCMAKE_C_COMPILER=cl",
+        "-DCMAKE_CXX_COMPILER=cl",
+        "-DSTRATA_PORTABLE=ON",
+        "-DSTRATA_VISION_CUDA=OFF",
+    ];
+    let vision = [
+        cxx_flags.as_str(),
+        "-DSTRATA_PORTABLE=ON",
+        "-DSTRATA_VISION_HIP=ON",
+        &vision_archs,
+    ];
+    let bh = [&toolchain[..], &vision[..]].concat();
+
+    let want = vec![
+        hip(
+            "engine",
+            "b",
+            &refs(&main),
+            &["strata", "strata-device", "strata-hy4", "strata-inkling"],
+        ),
+        hip(
+            "engine",
+            "split",
+            &refs(&split),
+            &["strata-split-2", "strata-split-3", "strata-split-4"],
+        ),
+        hip("engine", "q4_lite", &refs(&q4_lite), &["strata"]),
+        hip(
+            "engine/src/nemochonk/hip",
+            "nemochonk",
+            &nemochonk,
+            &["ncx"],
+        ),
+        hip("terminal/tools/vision", "bv", &bv, &["strata-vision"]),
+        hip("terminal/tools/vision", "bh", &bh, &["strata-vision"]),
+    ];
+    assert_eq!(lines(Backend::Hip), want);
+}
+
+#[test]
+fn s13b_guard_the_cuda_command_lines_are_unchanged_word_for_word() {
+    let toolchain = [
+        "-DCMAKE_C_COMPILER=cl",
+        "-DCMAKE_CXX_COMPILER=cl",
+        "-DCMAKE_CUDA_COMPILER=E:/CUDA/13.5.1/windows/bin/nvcc.exe",
+        "-DCUDAToolkit_ROOT=E:/CUDA/13.5.1/windows",
+        "-DCMAKE_CUDA_ARCHITECTURES=75-real;86-real;89-real;120-real;120-virtual",
+        "-DSTRATA_PORTABLE=ON",
+        "-DCMAKE_CUDA_COMPILER_LAUNCHER=C:/tools/sccache.exe",
+    ];
+    let engine = [
+        CXX_SCCACHE,
+        "-DSTRATA_ENABLE_CUDA=ON",
+        "-DSTRATA_BUILD_TESTS=OFF",
+        "-DSTRATA_NATIVE_EXPERTS=ON",
+        "-DSTRATA_BUILD_HY4_FLASH=ON",
+        "-DSTRATA_KEEP_SYMBOLS=ON",
+        "-DSTRATA_EXPERIMENTAL_SM60=OFF",
+    ];
+    let engine = [&toolchain[..], &engine[..]].concat();
+    let reader = [&toolchain[..], &["-DSTRATA_VISION_CUDA=ON"]].concat();
+    let cudaflags = vec![(
+        "CUDAFLAGS".to_string(),
+        "-Xcompiler=/Zc:preprocessor --threads 2".to_string(),
+    )];
+    let want: Vec<Lines> = [
+        ("engine", "b", &engine, "strata"),
+        ("terminal/tools/vision", "bv", &reader, "strata-vision"),
+    ]
+    .into_iter()
+    .map(|(source, tree, args, target)| {
+        let (configure, build, _) = expected(Backend::Cuda, source, tree, args, &[target]);
+        (configure, build, cudaflags.clone())
+    })
+    .collect();
+    assert_eq!(lines(Backend::Cuda), want);
+}
+
 // ── BUILD.json and the Terminal ─────────────────────────────────────────
 
 fn facts(shape: Option<&'static str>) -> BuildFacts<'static> {

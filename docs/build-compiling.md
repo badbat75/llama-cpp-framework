@@ -690,11 +690,12 @@ part leaves empty stops and names it.
 `gpu_targets`), and a re-run keeps the same hand edits. Three have no Windows key: the ROCm dist is `HipPath`,
 the CUDA dist is found at build time, and there is no `lto`.
 
-The Windows build (`xtask/src/windows/build_strata.rs`, its cmake command lines in `xtask/src/common/strata_windows.rs`)
+The Windows build (`xtask/src/windows/build_strata.rs`, its cmake command lines in `xtask/src/common/strata_steps.rs`)
 runs cmake itself, in the same folders, one log beside each tree (`engine\b.log`, `engine\split.log`, ...). It needs Python 3
 on `PATH`, for the Terminal. It leaves in `engine\stage` and `engine\shapes` the programs, their `BUILD.json` and the
 tuning tables, not the ROCm or CUDA libraries, and it does not clone the llama.cpp Strata pins, which nothing it compiles
-reads. A tree whose configure line, `CUDAFLAGS` or MSVC tools changed is wiped and built again. The build stops when the
+reads. A tree whose configure line, `CUDAFLAGS` or MSVC tools changed is wiped and built again. The build stops before
+compiling a tree when cmake lists a `STRATA_` or `NC_` variable it was given and did not use, and also when the
 CUDA dist found is of another variant than the recorded one, when the sccache of `StrataCmakeExtra` does not start, when a
 split engine lacks the code of one of its families, and when the `q4_lite` engine reports another geometry. The next phase is
 [Strata's MSI](build-packaging.md#stratas-msi-windows). No CUDA engine of Strata has ever run on Windows.

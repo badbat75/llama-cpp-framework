@@ -10357,7 +10357,7 @@ The Terminal step needs a Python 3 on the build machine; without one the build s
 
 **4. Shared code.** Moves to `common/`: the source checkout, the patch step, the pinned llama.cpp clone, the logged run and the text of `build-info.sh` (new `common/strata_build.rs`, out of `linux/build_strata.rs`); `common/strata_package.rs`
 keeps the version, the build record and the licence scan, and takes the OS for what differs: `BUILD_KPACK_DIR` (RCCL's) is required on Linux only, and the Terminal is a `.zip`. Windows twins: `windows/build_strata.rs` and
-`windows/package_strata.rs`. The PE reader, the import closure and the WiX run leave `windows/package.rs` for `windows/pe.rs` and `windows/wix.rs`, used by both packages. The cmake command lines are pure functions in a new `common/strata_windows.rs`, so their tests run on every OS. S13 below then makes Linux use the same steps.
+`windows/package_strata.rs`. The PE reader, the import closure and the WiX run leave `windows/package.rs` for `windows/pe.rs` and `windows/wix.rs`, used by both packages. The cmake command lines are pure functions in `common/strata_steps.rs` (`strata_windows.rs` until S13b), so their tests run on every OS. S13 below then makes Linux use the same steps.
 
 **5. Configuration.** `config-build.psd1` is flat, so the keys take a prefix: `StrataGpuTargets`, `StrataCudaVariant`, `StrataCudaArchs`, `StrataBuildJobs`, `StrataOffloadJobs`, `StrataCmakeExtra`, read into the same `StrataSection`. A re-run of configure keeps hand edits of the
 keys Linux keeps. The ROCm dist is `HipPath`; the CUDA one is found at build time, as llama.cpp's is. No LTO key: Linux's two LTO files are written for its scripts, and nothing was measured on Windows.

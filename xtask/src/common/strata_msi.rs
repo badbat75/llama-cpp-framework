@@ -10,7 +10,7 @@ use crate::common::strata::{layout, StrataSection};
 use crate::common::strata_package::{
     backend_name, package_name, package_version, read_any_build_info, BuildInfo, CORE,
 };
-use crate::common::strata_windows::{engine_dirs, steps, Inputs};
+use crate::common::strata_steps::{engine_dirs, steps, Inputs};
 use crate::common::util::{gfx_arch, repo_root};
 use crate::common::vc_runtime;
 use crate::common::versions_share;

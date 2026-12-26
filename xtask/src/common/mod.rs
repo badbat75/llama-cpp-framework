@@ -43,7 +43,7 @@ pub mod strata_msi;
 pub mod strata_package;
 #[cfg(any(windows, test))]
 #[cfg_attr(not(windows), allow(dead_code))]
-pub mod strata_windows;
+pub mod strata_steps;
 pub mod strings_share;
 pub mod test_phase;
 pub mod ui;

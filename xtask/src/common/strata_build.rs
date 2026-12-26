@@ -1,17 +1,22 @@
 //! What the Strata builds of every OS share (ARCHITECTURE.md section (12), "S10f: our MSI", point 4):
-//! the source checkout with its patches, the llama.cpp clone Strata pins, the logged run and the text
-//! of build-info.sh. The engine steps are each OS's own (`linux/build_strata.rs`).
+//! the source checkout with its patches, the llama.cpp clone Strata pins, the logged run, the runner
+//! of the steps in `strata_steps.rs` and the text of build-info.sh. Linux's engine steps are still
+//! its own (`linux/build_strata.rs`).
 
 use crate::common::llama::{can_apply, patch_files, patch_name};
 use crate::common::strata::{
     engine_version, llama_commit_pin, newest_release_tag, StrataLayout, LLAMA_CPP_REPO, STRATA_REPO,
 };
+#[cfg(any(windows, test))]
+use crate::common::strata_steps::Step;
 use crate::common::ui;
 use crate::common::util::{self, cmd, run as run_cmd};
 use anyhow::{bail, Context, Result};
 use std::fs::{self, OpenOptions};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+#[cfg(any(windows, test))]
+use std::time::Instant;
 
 /// What one Strata build of a backend produced, as build-info.sh records it.
 pub struct Engine {
@@ -206,6 +211,85 @@ pub fn run_log(c: &mut Command, log: &Path, append: bool) -> Result<()> {
     Ok(())
 }
 
+/// What a tree was configured with, kept in it.
+#[cfg(any(windows, test))]
+const CONFIGURED: &str = "xtask-configure.txt";
+
+/// Configures and builds one tree, with cmake's output in a log beside it. `tools` names the
+/// toolchain, which the arguments do not (on Windows Visual Studio's version); `run` is [`run_log`].
+#[cfg(any(windows, test))]
+pub fn build_tree(
+    step: &Step,
+    tools: &str,
+    mut run: impl FnMut(&mut Command, &Path, bool) -> Result<()>,
+) -> Result<()> {
+    let log = step.tree.with_extension("log");
+    let programs: Vec<String> = step
+        .products
+        .iter()
+        .filter_map(|p| Some(p.built.file_name()?.to_string_lossy().into_owned()))
+        .collect();
+    ui::head(format!("{} (log: {})", programs.join(", "), log.display()));
+
+    // A cache keeps a removed define, and some variables (CUDAFLAGS) count only at a tree's first
+    // configure: a tree configured any other way, or not to the end, starts again.
+    let wanted = format!("{:?}\n{:?}\n{tools}\n", step.configure, step.env);
+    let record = step.tree.join(CONFIGURED);
+    if fs::read_to_string(&record).ok().as_deref() != Some(&wanted) {
+        util::remove_all(&step.tree)?;
+    }
+    let started = Instant::now();
+    let env = || step.env.iter().map(|(k, v)| (k, v));
+    run(cmd("cmake").args(&step.configure).envs(env()), &log, false)?;
+    let said = fs::read(&log).with_context(|| format!("reading {}", log.display()))?;
+    let said = String::from_utf8_lossy(&said);
+    let unused = unused_strata_variables(&said);
+    if !unused.is_empty() {
+        bail!(
+            "Strata no longer uses {}: see {}",
+            unused.join(", "),
+            log.display()
+        );
+    }
+    fs::write(&record, wanted)?;
+    run(cmd("cmake").args(&step.build).envs(env()), &log, true)?;
+    step.check()
+        .with_context(|| format!("see {}", log.display()))?;
+    ui::dim(format!(
+        "  {:.1} min",
+        started.elapsed().as_secs_f64() / 60.0
+    ));
+    Ok(())
+}
+
+/// The variables of Strata's (`STRATA_`, `NC_`) that cmake's configure output lists as given and not
+/// used: upstream has renamed or dropped them.
+#[cfg(any(windows, test))]
+fn unused_strata_variables(said: &str) -> Vec<&str> {
+    said.lines()
+        .skip_while(|l| !l.contains("Manually-specified variables were not used"))
+        .skip(1)
+        .skip_while(|l| l.trim().is_empty())
+        .take_while(|l| !l.trim().is_empty())
+        .map(str::trim)
+        .filter(|n| n.starts_with("STRATA_") || n.starts_with("NC_"))
+        .collect()
+}
+
+/// Copies every program the steps left to its places in the staged tree.
+#[cfg(any(windows, test))]
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn stage_products(steps: &[Step]) -> Result<()> {
+    for product in steps.iter().flat_map(|s| &s.products) {
+        for place in &product.staged {
+            fs::create_dir_all(place.parent().unwrap_or(place))?;
+            fs::copy(&product.built, place)
+                .with_context(|| format!("copying {}", product.built.display()))?;
+        }
+    }
+    Ok(())
+}
+
 /// The build-info.sh the package phase reads: what the last build of the backend is.
 pub fn build_info_text(backend: &str, src: &Source, engine: &Engine, archive: &Path) -> String {
     let dir = |d: &Option<PathBuf>| {
@@ -246,3 +330,7 @@ mod tests;
 #[cfg(test)]
 #[path = "strata_build_patch_tests.rs"]
 mod patch_tests;
+
+#[cfg(test)]
+#[path = "strata_runner_tests.rs"]
+mod runner_tests;

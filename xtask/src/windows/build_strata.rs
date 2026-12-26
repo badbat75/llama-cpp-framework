@@ -1,6 +1,6 @@
 //! `build strata --backend hip|cuda` on Windows (ARCHITECTURE.md section (12), "S10f: our MSI", point
-//! 3): xtask runs cmake itself. The command lines and BUILD.json are in common/strata_windows.rs, the
-//! checkout, the logged run and build-info.sh in common/strata_build.rs. The dist's libraries are not
+//! 3): xtask runs cmake itself. The command lines and BUILD.json are in common/strata_steps.rs, the
+//! checkout, the runner and build-info.sh in common/strata_build.rs. The dist's libraries are not
 //! staged here: the package phase takes them from the dist.
 
 use super::WinConfig;
@@ -8,11 +8,13 @@ use crate::common::dists::{dist_version, Dists};
 use crate::common::llama::{sccache_version, SccacheDaemon};
 use crate::common::llvm_openmp;
 use crate::common::strata::{layout, StrataLayout, StrataSection};
-use crate::common::strata_build::{build_info_text, run_log, source, Engine, Source};
+use crate::common::strata_build::{
+    build_info_text, build_tree, run_log, source, stage_products, Engine, Source,
+};
 use crate::common::strata_package::backend_name;
-use crate::common::strata_windows::{
+use crate::common::strata_steps::{
     build_json, check_cuda_dist, check_geometry, engine_dirs, hipblaslt_version, recorded_sccache,
-    start_sccache, steps, terminal_args, BuildFacts, Inputs, Step,
+    start_sccache, steps, terminal_args, BuildFacts, Inputs,
 };
 use crate::common::ui;
 use crate::common::util::{self, cmd};
@@ -20,10 +22,6 @@ use crate::Backend;
 use anyhow::{bail, ensure, Context, Result};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::Instant;
-
-/// What a tree was configured with, kept in it.
-const CONFIGURED: &str = "xtask-configure.txt";
 
 pub fn run(backend: Backend) -> Result<()> {
     let cfg = WinConfig::load()?;
@@ -145,8 +143,9 @@ fn engine(
     let steps = steps(inputs, backend);
     {
         let _sccache = start_sccache(&section.cmake_extra, SccacheDaemon::start)?;
+        let tools = std::env::var("VCToolsVersion").unwrap_or_default();
         for step in &steps {
-            build(step)?;
+            build_tree(step, &tools, run_log)?;
         }
     }
     for step in steps.iter().filter(|s| s.tree.ends_with("q4_lite")) {
@@ -157,13 +156,7 @@ fn engine(
     util::remove_all(&layout.build_info())?;
     util::remove_all(&layout.stage())?;
     util::remove_all(&layout.shapes())?;
-    for product in steps.iter().flat_map(|s| &s.products) {
-        for place in &product.staged {
-            fs::create_dir_all(place.parent().unwrap_or(place))?;
-            fs::copy(&product.built, place)
-                .with_context(|| format!("copying {}", product.built.display()))?;
-        }
-    }
+    stage_products(&steps)?;
     let hipblaslt = match backend {
         Backend::Hip => Some(dist_hipblaslt(dist)?),
         Backend::Cuda => None,
@@ -202,38 +195,6 @@ fn geometry(program: &Path, want: &str) -> Result<()> {
     let said = util::output(cmd(program).arg("--geometry"))
         .with_context(|| format!("{} --geometry failed", program.display()))?;
     check_geometry(want, &said).with_context(|| program.display().to_string())
-}
-
-/// Configures and builds one tree, with cmake's output in a log beside it.
-fn build(step: &Step) -> Result<()> {
-    let log = step.tree.with_extension("log");
-    let programs: Vec<String> = step
-        .products
-        .iter()
-        .filter_map(|p| Some(p.built.file_name()?.to_string_lossy().into_owned()))
-        .collect();
-    ui::head(format!("{} (log: {})", programs.join(", "), log.display()));
-
-    // A cache keeps a removed define, and some variables (CUDAFLAGS) count only at a tree's first
-    // configure: a tree configured any other way, or not to the end, starts again.
-    let tools = std::env::var("VCToolsVersion").unwrap_or_default();
-    let wanted = format!("{:?}\n{:?}\n{tools}\n", step.configure, step.env);
-    let record = step.tree.join(CONFIGURED);
-    if fs::read_to_string(&record).ok().as_deref() != Some(&wanted) {
-        util::remove_all(&step.tree)?;
-    }
-    let started = Instant::now();
-    let env = || step.env.iter().map(|(k, v)| (k, v));
-    run_log(cmd("cmake").args(&step.configure).envs(env()), &log, false)?;
-    fs::write(&record, wanted)?;
-    run_log(cmd("cmake").args(&step.build).envs(env()), &log, true)?;
-    step.check()
-        .with_context(|| format!("see {}", log.display()))?;
-    ui::dim(format!(
-        "  {:.1} min",
-        started.elapsed().as_secs_f64() / 60.0
-    ));
-    Ok(())
 }
 
 /// The version of the dist's hipBLASLt.

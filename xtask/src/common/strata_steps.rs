@@ -1,6 +1,7 @@
-//! `build strata` on Windows as data (ARCHITECTURE.md section (12), "S10f: our MSI", points 3, 4 and
-//! 6): the cmake builds of each backend, the programs they must leave and BUILD.json. Pure, so the
-//! tests run on every OS; `windows/build_strata.rs` runs them. The flags are those of upstream's
+//! `build strata` as data (ARCHITECTURE.md section (12), "S10f: our MSI", points 3, 4 and 6, and
+//! "S13"): the cmake builds of each backend, the programs they must leave and BUILD.json. Pure, so
+//! the tests run on every OS; `strata_build.rs` runs them, and today Windows's alone are filled
+//! (`windows/build_strata.rs`). The flags are those of upstream's
 //! scripts (`tools/packaging/build_{hip,cuda}_linux.sh`, `build_split_hip.sh`,
 //! `terminal/tools/hip/build_windows.bat`): compare them at each Strata release.
 
@@ -515,5 +516,5 @@ pub fn terminal_args(strata: &Path, out: &Path, cache: &Path, commit: &str) -> V
 }
 
 #[cfg(test)]
-#[path = "strata_windows_tests.rs"]
+#[path = "strata_steps_tests.rs"]
 mod tests;
