@@ -740,8 +740,8 @@ SYSTEM is denied): seen on the real machine on 2026-12-26, it failed every start
 Left, read in the code and not run: the manager's removal of an instance (`remove_dir_all` on its state folder) and the uninstall's deletion of
 Strata's data must fail on it too. Designed 2026-12-26 (`ARCHITECTURE.md` (12), "The folder the engine keeps to itself"): SYSTEM opens the folder
 with its restore and backup privileges just before either deletion. Slices KF1 (the opening), then KF2 (the removal) and KF3 (the uninstall), then KF4
-(CI: a fake engine that makes such a folder, started twice, removed, uninstalled). KF1 to KF4 are written (2026-12-26), not installed nor run on a
-real folder; KF4's steps and KF1's two `kf1_elevated_` tests wait for their first GitHub run (the user's yes). From the reviews: a state folder nested deeper than the walk's limit
+(CI: a fake engine that makes such a folder, started twice, removed, uninstalled). KF1 to KF4 are written (2026-12-26) and the framework with them is installed on the real machine, where no
+instance has been removed yet; KF4's steps and KF1's two `kf1_elevated_` tests run for the first time in GitHub run 51950774287, to be read. From the reviews: a state folder nested deeper than the walk's limit
 (32) refuses the removal for good; the value of `STRATA_OPENING_SDDL` is pinned by no test; a state folder that is a junction may be refused by
 `remove_file` (older than KF2, not tried); an elevated test of the junction through `open_closed_folder`, one that a
 panic and another thread are left without the privileges, and `TOKEN_QUERY` dropped if nothing needs it.
@@ -751,21 +751,19 @@ Before the MSI is given to anybody: raise the framework's version. The MSI's `Fr
 of that name lacks S10f3 (4c9d5424), so an installed 2.99.9 would be accepted and NemoChonk would not find `hipblas.dll`.
 
 **S13, one build of Strata for both OSes** (user, 2026-12-25: what Windows builds without upstream's scripts, Linux builds without them
-too; designed in `ARCHITECTURE.md` (12), "S13", slices S13a to S13h). Windows gives cmake its own command lines; Linux still runs upstream's `build_hip_linux.sh`, `build_split_hip.sh` and
-`build_cuda_linux.sh` and packages through `package_engine.py`, `collect_libs.py` and `verify_pkg.py`. Wanted: the same steps from the same
-code in `xtask/src/common/`, the OS differences (compiler, linker, LTO, library closure, RUNPATH, RCCL) as data. It closes two gaps of
-Linux: `"ptx": true` missing from the cuda engine's `BUILD.json`, so that the Terminal warns wrongly on a card newer than its families,
-and no sccache around nvcc in the cuda build. After S10f4 and S10f5; done when a real build of both backends gives the same programs,
+too; designed in `ARCHITECTURE.md` (12), "S13", slices S13a to S13h). Windows, and Linux for cuda, give cmake our own command lines; Linux's hip still runs upstream's `build_hip_linux.sh` and
+`build_split_hip.sh` and packages through `package_engine.py`, `collect_libs.py` and `verify_pkg.py`. Wanted: the same steps from the same
+code in `xtask/src/common/`, the OS differences (compiler, linker, LTO, library closure, RUNPATH, RCCL) as data. Done when a real build of both backends gives the same programs,
 families and package contents as today's method (both built in an Ubuntu container under WSL, which the user allows: user, 2026-12-25; no
 GPU is reachable there), and an instance on the Linux node serves a model.
 S13a, the reference, was built on 2026-12-26 from 11e81a05 (S10f1 included) in the container: hip builds and packages (`.deb` and `.rpm`).
-**cuda compiles and is then refused by xtask, so today no cuda package comes out there**: `strata` keeps the RUNPATH of the build
-machine's CUDA folder, since upstream's `build_cuda_linux.sh` asks for `$ORIGIN` only for a shape. S13f mends it with its own command
-lines; until then its reference is the programs, the commands and the logs, with no package.
-S13b to S13e are in main. S13f: written, its tests green on both systems and reviewed with no defect (2026-12-26), uncommitted in the shared
-tree on the Windows machine until a real build is compared with the reference. From its review: a sccache that does not start only warns there
-(use `start_sccache`), and no test pins Linux's call of `check_cuda_dist`; the static components' notice is S13g's. In the container the reference is `/work/record-today` and `/work/build-reference`; the
-next build goes in `/work/build`, which holds the reference's sccache, so that what did not change is not compiled again (user, 2026-12-26).
+Its cuda has no package: upstream's way left the build machine's CUDA folder in the RUNPATH, and xtask refused it.
+S13b to S13f are in main. S13f, cuda on Linux (2026-12-26): the compile lines are the reference's but for sccache, the device code has the same
+families, every RUNPATH is `$ORIGIN`, and the `.deb` and `.rpm` come out for the first time; they were never installed nor run on an NVIDIA
+card. Left of it, with S13g: a sccache that does not start only warns (use `start_sccache`), no test pins Linux's call of
+`check_cuda_dist`, and the package lacks `strata-static-components.txt`: add it before a Linux package is given to anybody. Next S13g, hip. In
+the container the reference is `/work/record-today` and `/work/build-reference`; the builds go in `/work/build`, which holds the sccache of
+both, so that what did not change is not compiled again (user, 2026-12-26); `build\windows\phase3\wsl\s13f*.sh` are the scripts to follow.
 The hip package has a smaller defect of the same kind, shipped today: `strata-split-{2,3,4}-amd` have the RUNPATH `$ORIGIN` followed by
 the build machine's TheRock folder, which upstream's check never looks at. The package's own libraries come first; S13g sets `$ORIGIN` alone.
 

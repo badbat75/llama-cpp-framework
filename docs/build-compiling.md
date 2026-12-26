@@ -639,7 +639,7 @@ It applies `patches/strata/` on the clone and stops when a patch no longer appli
 does is in `patches/strata/README.md` (`0001-speeds-line` logs the figures the observer reads).
 
 **A new release with changed scripts stops the build.** `xtask/strata/upstream-scripts.toml` pins, by git blob id, the
-upstream scripts whose work our build does itself (Linux still runs some of them, until slices S13f and S13g of
+upstream scripts whose work our build does itself (Linux's hip build still runs some of them, until slice S13g of
 `ARCHITECTURE.md`). When one differs or is gone at the release to build, the phase stops
 before compiling and names it, with the `git diff` of the two ids to run in `<root>/strata/source`. Read the change,
 carry what matters into our build, then update the file as its own comment says.
@@ -653,6 +653,12 @@ framework's `<root>/llama.cpp`, and builds in `<root>/strata/<backend>/`: `engin
 hip), `terminal/` (the Terminal archive), and `build-info.sh`, which the package phase reads. The engine is accepted on
 its `STAGE-DONE` line alone, as the script does; the exit code is recorded in the message only. The log is
 `<root>/strata/<backend>/engine.log`.
+
+**Linux's `cuda` engine** takes none of upstream's scripts: xtask runs cmake itself for the engine and the reader (the
+steps shared with Windows, `xtask/src/common/strata_steps.rs`; logs `engine/b.log` and `engine/bv.log`). `engine/stage`
+is wiped first and is the engine folder: the two programs, the CUDA libraries they need copied from the dist, and
+`BUILD.json`. It needs `patchelf`, which leaves `$ORIGIN` as the only RUNPATH of each staged file, and `readelf`, which
+checks that and that no stack is executable.
 
 The NemoChonk engine (hip only) is built by xtask driving the engine's own HIP tree `engine/src/nemochonk/hip`
 directly: cmake configures that tree (`-DNC_HIP_ARCH`, which its CMakeLists reads into `CMAKE_HIP_ARCHITECTURES`, the

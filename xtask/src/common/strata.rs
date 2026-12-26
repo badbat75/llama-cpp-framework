@@ -391,6 +391,8 @@ pub fn q4_lite_command(b: &EngineBuild) -> Command {
 }
 
 /// build_cuda_linux.sh for the engine (`sh`, nvcc first on PATH, the llama checkout as ggml).
+/// Only its tests call it since xtask runs cmake itself; S13h removes both.
+#[cfg_attr(not(test), allow(dead_code))]
 pub fn cuda_engine_command(
     b: &EngineBuild,
     cuda: &Path,

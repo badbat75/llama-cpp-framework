@@ -1,13 +1,13 @@
 //! What the Strata builds of every OS share (ARCHITECTURE.md section (12), "S10f: our MSI", point 4):
 //! the source checkout with its patches, the llama.cpp clone Strata pins, the logged run, the runner
-//! of the steps in `strata_steps.rs` and the text of build-info.sh. Linux's engine steps are still
-//! its own (`linux/build_strata.rs`).
+//! of the steps in `strata_steps.rs` and the text of build-info.sh. Linux's hip engine steps are
+//! still its own (`linux/build_strata.rs`).
 
 use crate::common::llama::{can_apply, patch_files, patch_name};
 use crate::common::strata::{
     engine_version, llama_commit_pin, newest_release_tag, StrataLayout, LLAMA_CPP_REPO, STRATA_REPO,
 };
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "linux", test))]
 use crate::common::strata_steps::Step;
 use crate::common::ui;
 use crate::common::util::{self, cmd, run as run_cmd};
@@ -17,7 +17,7 @@ use std::collections::BTreeMap;
 use std::fs::{self, OpenOptions};
 use std::path::{Path, PathBuf};
 use std::process::Command;
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "linux", test))]
 use std::time::Instant;
 
 /// What one Strata build of a backend produced, as build-info.sh records it.
@@ -263,12 +263,12 @@ pub fn run_log(c: &mut Command, log: &Path, append: bool) -> Result<()> {
 }
 
 /// What a tree was configured with, kept in it.
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "linux", test))]
 const CONFIGURED: &str = "xtask-configure.txt";
 
 /// Configures and builds one tree, with cmake's output in a log beside it. `tools` names the
 /// toolchain, which the arguments do not (on Windows Visual Studio's version); `run` is [`run_log`].
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "linux", test))]
 pub fn build_tree(
     step: &Step,
     tools: &str,
@@ -315,7 +315,7 @@ pub fn build_tree(
 
 /// The variables of Strata's (`STRATA_`, `NC_`) that cmake's configure output lists as given and not
 /// used: upstream has renamed or dropped them.
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "linux", test))]
 fn unused_strata_variables(said: &str) -> Vec<&str> {
     said.lines()
         .skip_while(|l| !l.contains("Manually-specified variables were not used"))
@@ -328,8 +328,7 @@ fn unused_strata_variables(said: &str) -> Vec<&str> {
 }
 
 /// Copies every program the steps left to its places in the staged tree.
-#[cfg(any(windows, test))]
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg(any(windows, target_os = "linux", test))]
 pub fn stage_products(steps: &[Step]) -> Result<()> {
     for product in steps.iter().flat_map(|s| &s.products) {
         for place in &product.staged {

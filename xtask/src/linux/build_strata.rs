@@ -7,15 +7,19 @@ use super::config;
 use crate::common::dists::dist_version;
 use crate::common::llama::SccacheDaemon;
 use crate::common::strata::{
-    check_section, collect_libs_command, cuda_engine_command, engine_ok, hip_engine_command,
-    hip_rocm_flags, hip_variant, layout, lto_flags, nemochonk_build_command,
-    nemochonk_hip_configure_command, nemochonk_package_command, nemochonk_package_dir,
-    offload_flags, q4_lite_command, q4_lite_package_dirs, rccl_collect_scratch, rccl_kpack_names,
-    rccl_libs_to_copy, rccl_licences, shape_package_command, shapes_build_command,
-    split_engine_command, split_toolchain, terminal_command, EngineBuild, StrataLayout,
-    StrataSection,
+    check_section, collect_libs_command, engine_ok, hip_engine_command, hip_rocm_flags,
+    hip_variant, layout, lto_flags, nemochonk_build_command, nemochonk_hip_configure_command,
+    nemochonk_package_command, nemochonk_package_dir, offload_flags, q4_lite_command,
+    q4_lite_package_dirs, rccl_collect_scratch, rccl_kpack_names, rccl_libs_to_copy, rccl_licences,
+    shape_package_command, shapes_build_command, split_engine_command, split_toolchain,
+    terminal_command, EngineBuild, StrataLayout, StrataSection,
 };
-use crate::common::strata_build::{build_info_text, llama_checkout, run_log, source, Engine};
+use crate::common::strata_build::{
+    build_info_text, build_tree, llama_checkout, run_log, source, Engine,
+};
+use crate::common::strata_steps::{
+    check_cuda_dist, linux_steps, recorded_sccache, stage_linux_cuda, Inputs as StepInputs,
+};
 use crate::common::ui;
 use crate::common::util::{self, cmd, run as run_cmd};
 use crate::Backend;
@@ -119,7 +123,9 @@ fn backend_name(backend: Backend) -> &'static str {
 fn check_tools(backend: Backend) -> Result<()> {
     let tools: &[&str] = match backend {
         Backend::Hip => &["git", "cmake", "ninja", "g++", "python3", "patchelf"],
-        Backend::Cuda => &["git", "cmake", "ninja", "g++", "python3"],
+        Backend::Cuda => &[
+            "git", "cmake", "ninja", "g++", "python3", "patchelf", "readelf",
+        ],
     };
     for tool in tools {
         ensure!(
@@ -568,7 +574,22 @@ fn hip_engine(i: &Inputs, section: &StrataSection) -> Result<Engine> {
     })
 }
 
-/// The CUDA engine (02-build.sh, cuda): build_cuda_linux.sh with the dist's nvcc first on PATH.
+/// The standard output of a tool that succeeded.
+fn stdout_of(c: &mut Command) -> Result<String> {
+    let program = c.get_program().to_string_lossy().into_owned();
+    let out = c
+        .output()
+        .with_context(|| format!("cannot run {program}"))?;
+    ensure!(
+        out.status.success(),
+        "{program} failed ({}): {}",
+        out.status,
+        String::from_utf8_lossy(&out.stderr).trim()
+    );
+    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+/// The CUDA engine: the two cmake builds with the dist's nvcc, then the stage.
 fn cuda_engine(i: &Inputs, section: &StrataSection) -> Result<Engine> {
     let cuda = PathBuf::from(&section.cuda_path);
     let layout = &i.layout;
@@ -585,34 +606,31 @@ fn cuda_engine(i: &Inputs, section: &StrataSection) -> Result<Engine> {
         section.cuda_archs,
         dist_version(&cuda)
     ));
-    let mut extra = section.cmake_extra.clone();
-    if section.lto {
-        push_arg(&mut extra, "-DCMAKE_INTERPROCEDURAL_OPTIMIZATION=ON");
-    }
-    let _sccache = sccache_daemon(&extra);
+    let toolkit = dist_version(&cuda);
+    check_cuda_dist(section, &toolkit)?;
+    let _sccache = sccache_daemon(&section.cmake_extra);
+    let sccache_version = recorded_sccache(&section.cmake_extra)
+        .and_then(|sc| util::output(cmd(sc).arg("--version")))
+        .unwrap_or_default();
+    let compiler = util::output(cmd("g++").arg("--version")).unwrap_or_default();
+    let tools = format!("CUDA {toolkit}, {}", compiler.lines().next().unwrap_or(""));
 
-    util::remove_all(&layout.cuda_pkg())?;
-    let log = layout.backend_root.join("engine.log");
-    ui::dim(format!("progress: tail -f {}", log.display()));
-    run_log(
-        &mut cuda_engine_command(
-            &i.build(&extra),
-            &cuda,
-            &section.cuda_variant,
-            &section.cuda_archs,
-        ),
-        &log,
-        false,
-    )?;
-    let engine_dir = cuda_engine_dir(&layout.cuda_pkg()).with_context(|| {
-        format!(
-            "CUDA engine build failed: no strata binary under {}, see {}",
-            layout.cuda_pkg().display(),
-            log.display()
-        )
-    })?;
+    let inputs = StepInputs {
+        strata: &i.strata,
+        layout,
+        section,
+        cuda: &cuda,
+        openmp: Path::new(""),
+        version: &i.version,
+        sccache_version: &sccache_version,
+    };
+    let steps = linux_steps(&inputs, Backend::Cuda);
+    for step in &steps {
+        build_tree(step, &tools, run_log)?;
+    }
+    stage_linux_cuda(&inputs, &steps, &i.commit, &toolkit, &mut stdout_of)?;
     Ok(Engine {
-        engine_dir,
+        engine_dir: layout.stage(),
         kpack: None,
         shapes: None,
         targets: format!("CUDA sm {}", section.cuda_archs),
@@ -621,6 +639,8 @@ fn cuda_engine(i: &Inputs, section: &StrataSection) -> Result<Engine> {
 }
 
 /// The folder of the CUDA package that holds a `strata` binary (pkg/<name>/strata), first by name.
+/// Only its tests call it since the engine folder is the stage; S13h removes both.
+#[cfg_attr(not(test), allow(dead_code))]
 fn cuda_engine_dir(pkg: &Path) -> Option<PathBuf> {
     let mut dirs: Vec<PathBuf> = fs::read_dir(pkg)
         .ok()?

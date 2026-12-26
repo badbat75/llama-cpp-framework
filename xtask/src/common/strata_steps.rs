@@ -1,19 +1,23 @@
 //! `build strata` as data (ARCHITECTURE.md section (12), "S10f: our MSI", points 3, 4 and 6, and
 //! "S13"): the cmake builds of each backend, the programs they must leave, BUILD.json, and what is
 //! read from the source and copied from it beside them. Nothing is run here, so the tests run on
-//! every OS; `strata_build.rs` runs the builds, and today Windows's alone are filled
-//! (`windows/build_strata.rs`). The flags are those of upstream's
+//! every OS; `strata_build.rs` runs the builds: Windows's (`windows/build_strata.rs`) and Linux's
+//! cuda ones. The flags are those of upstream's
 //! scripts (`tools/packaging/build_{hip,cuda}_linux.sh`, `build_split_hip.sh`,
 //! `terminal/tools/hip/build_windows.bat`): compare them at each Strata release.
 
+use crate::common::elf;
 use crate::common::llama::sccache_caches_nvcc;
 use crate::common::llvm_openmp;
 use crate::common::strata::{cuda_variant, offload_flags, StrataLayout, StrataSection};
+use crate::common::strata_build::stage_products;
 use crate::common::strata_package::backend_name;
 use crate::common::util;
 use crate::Backend;
 use anyhow::{ensure, Context, Result};
+use std::fs;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
 /// The families of the split engines, upstream's list: they are written for no other.
 const SPLIT_ARCHS: &str = "gfx1201;gfx1200;gfx11-generic";
@@ -334,20 +338,76 @@ pub fn recorded_sccache(cmake_extra: &str) -> Option<&str> {
         .filter(|path| path.contains("sccache"))
 }
 
+/// What differs between the OSes in the two CUDA trees.
+struct Toolchain {
+    /// The programs' suffix.
+    suffix: &'static str,
+    /// The compilers, for both trees.
+    compilers: Vec<String>,
+    /// What the engine's tree alone takes.
+    engine: Vec<String>,
+    /// The environment of both.
+    env: Vec<(String, String)>,
+}
+
 fn cuda_steps(inputs: &Inputs) -> Vec<Step> {
-    let section = inputs.section;
     let cuda = slashed(inputs.cuda);
-    let mut toolchain = defines(&[
-        "CMAKE_C_COMPILER=cl",
-        "CMAKE_CXX_COMPILER=cl",
-        &format!("CMAKE_CUDA_COMPILER={cuda}/bin/nvcc.exe"),
-        &format!("CUDAToolkit_ROOT={cuda}"),
+    // CUDA 13.5's headers refuse cl's traditional preprocessor. Not CMAKE_CUDA_FLAGS, which would
+    // replace cmake's own flags for cl. Two families of a file at a time: the heaviest files take
+    // minutes for each, alone at the end of the build.
+    let flags = "-Xcompiler=/Zc:preprocessor --threads 2";
+    cuda_trees(
+        inputs,
+        Toolchain {
+            suffix: ".exe",
+            compilers: defines(&[
+                "CMAKE_C_COMPILER=cl",
+                "CMAKE_CXX_COMPILER=cl",
+                &format!("CMAKE_CUDA_COMPILER={cuda}/bin/nvcc.exe"),
+                &format!("CUDAToolkit_ROOT={cuda}"),
+            ]),
+            // cl's debug information in the objects (/Z7) and not in one PDB for all of them (/Zi),
+            // which parallel compiles through sccache cannot open (C1041), /FS or not.
+            engine: defines(&["STRATA_KEEP_SYMBOLS=ON"]),
+            env: vec![("CUDAFLAGS".into(), flags.into())],
+        },
+    )
+}
+
+/// The two cmake builds of Linux's engine; hip's are still upstream's scripts'.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub fn linux_steps(inputs: &Inputs, backend: Backend) -> Vec<Step> {
+    match backend {
+        Backend::Hip => Vec::new(),
+        Backend::Cuda => {
+            let mut engine = defines(&["STRATA_Q6K_EXPERTS=ON"]);
+            if inputs.section.lto {
+                engine.extend(defines(&["CMAKE_INTERPROCEDURAL_OPTIMIZATION=ON"]));
+            }
+            let nvcc = format!("{}/bin/nvcc", slashed(inputs.cuda));
+            cuda_trees(
+                inputs,
+                Toolchain {
+                    suffix: "",
+                    compilers: Vec::new(),
+                    engine,
+                    env: vec![("CUDACXX".into(), nvcc)],
+                },
+            )
+        }
+    }
+}
+
+fn cuda_trees(inputs: &Inputs, os: Toolchain) -> Vec<Step> {
+    let section = inputs.section;
+    let mut toolchain = os.compilers;
+    toolchain.extend(defines(&[
         &format!(
             "CMAKE_CUDA_ARCHITECTURES={}",
             cuda_architectures(&section.cuda_archs)
         ),
         "STRATA_PORTABLE=ON",
-    ]);
+    ]));
     // Decided here and not by configure: whether sccache may wrap nvcc is its version's matter. A
     // launcher named by hand stays the only one.
     if let Some(sccache) = recorded_sccache(&section.cmake_extra) {
@@ -369,15 +429,15 @@ fn cuda_steps(inputs: &Inputs) -> Vec<Step> {
         "STRATA_BUILD_TESTS=OFF",
         "STRATA_NATIVE_EXPERTS=ON",
         "STRATA_BUILD_HY4_FLASH=ON",
-        // cl's debug information in the objects (/Z7) and not in one PDB for all of them (/Zi), which
-        // parallel compiles through sccache cannot open (C1041), /FS or not.
-        "STRATA_KEEP_SYMBOLS=ON",
-        &format!("STRATA_EXPERIMENTAL_SM60={sm60}"),
     ]));
+    engine.extend(os.engine);
+    engine.extend(defines(&[&format!("STRATA_EXPERIMENTAL_SM60={sm60}")]));
     let mut reader = toolchain;
     reader.extend(defines(&["STRATA_VISION_CUDA=ON"]));
 
     let stage = inputs.layout.stage();
+    let program = format!("strata{}", os.suffix);
+    let vision = format!("strata-vision{}", os.suffix);
     let mut steps = vec![
         step(
             inputs,
@@ -385,7 +445,7 @@ fn cuda_steps(inputs: &Inputs) -> Vec<Step> {
             "b",
             engine,
             &["strata"],
-            vec![("strata.exe", vec![stage.join("strata.exe")])],
+            vec![(&program, vec![stage.join(&program)])],
         ),
         step(
             inputs,
@@ -393,18 +453,11 @@ fn cuda_steps(inputs: &Inputs) -> Vec<Step> {
             "bv",
             reader,
             &["strata-vision"],
-            vec![(
-                "bin/strata-vision.exe",
-                vec![stage.join("strata-vision.exe")],
-            )],
+            vec![(&format!("bin/{vision}"), vec![stage.join(&vision)])],
         ),
     ];
     for step in &mut steps {
-        // CUDA 13.5's headers refuse cl's traditional preprocessor. Not CMAKE_CUDA_FLAGS, which
-        // would replace cmake's own flags for cl. Two families of a file at a time: the heaviest
-        // files take minutes for each, alone at the end of the build.
-        let flags = "-Xcompiler=/Zc:preprocessor --threads 2";
-        step.env = vec![("CUDAFLAGS".into(), flags.into())];
+        step.env = os.env.clone();
     }
     steps
 }
@@ -417,6 +470,17 @@ pub fn check_cuda_dist(section: &StrataSection, toolkit_version: &str) -> Result
         "the CUDA dist found is {toolkit_version}, and the Strata build is configured for \
          {recorded:?}: run cargo run -p xtask -- configure again"
     );
+    if recorded == "cuda12" {
+        // Pascal's families, what cuda12 is built for.
+        for arch in ["60", "61", "70"] {
+            ensure!(
+                section.cuda_archs.split(';').any(|a| a == arch),
+                "the cuda12 build lacks the Pascal family {arch} in {:?}: run cargo run -p xtask \
+                 -- configure again",
+                section.cuda_archs
+            );
+        }
+    }
     Ok(())
 }
 
@@ -564,6 +628,93 @@ pub fn stage_tuning(strata: &Path, dir: &Path, archs: &str, version: u32) -> Res
     Ok(missing)
 }
 
+/// `readelf <option> <file>`, in the language the checks read.
+fn readelf(option: &str, file: &Path) -> Command {
+    let mut c = Command::new("readelf");
+    c.env("LC_ALL", "C").arg(option).arg(file);
+    c
+}
+
+/// What follows the compile on Linux, for CUDA: the programs, the dist's libraries they need and
+/// BUILD.json in a fresh stage, which is the engine folder. `run` runs one tool and returns its
+/// stdout.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub fn stage_linux_cuda(
+    inputs: &Inputs,
+    steps: &[Step],
+    commit: &str,
+    cuda_version: &str,
+    run: &mut dyn FnMut(&mut Command) -> Result<String>,
+) -> Result<()> {
+    let stage = inputs.layout.stage();
+    util::remove_all(&stage)?;
+    stage_products(steps)?;
+
+    let mut programs = Vec::new();
+    for place in steps
+        .iter()
+        .flat_map(|s| &s.products)
+        .flat_map(|p| &p.staged)
+    {
+        let name = place
+            .file_name()
+            .with_context(|| format!("no program name in {}", place.display()))?
+            .to_string_lossy()
+            .into_owned();
+        programs.push((name, run(&mut readelf("-dW", place))?));
+    }
+    let needing: Vec<(&str, &str)> = programs
+        .iter()
+        .map(|(name, dynamic)| (name.as_str(), dynamic.as_str()))
+        .collect();
+    let major = cuda_version.split('.').next().unwrap_or_default();
+    let opened = format!("libcublasLt.so.{major}");
+    let folder = inputs.cuda.join("lib");
+    let libraries = elf::closure(&needing, &[&opened], &mut |name| {
+        let path = folder.join(name);
+        if !path.is_file() {
+            return Ok(None);
+        }
+        let dynamic = run(&mut readelf("-dW", &path))?;
+        Ok(Some(elf::Library { path, dynamic }))
+    })?;
+    for (name, path) in &libraries {
+        fs::copy(path, stage.join(name)).with_context(|| format!("copying {}", path.display()))?;
+    }
+
+    let staged = programs.iter().map(|(name, _)| name);
+    for name in staged.chain(libraries.keys()) {
+        let file = stage.join(name);
+        // `$ORIGIN` goes to patchelf literally, no shell.
+        let mut patchelf = Command::new("patchelf");
+        patchelf.args(["--set-rpath", "$ORIGIN"]).arg(&file);
+        run(&mut patchelf)?;
+        elf::check_runpath(name, &run(&mut readelf("-dW", &file))?)?;
+        elf::check_stack(name, &run(&mut readelf("-lW", &file))?)?;
+    }
+
+    // The keys of upstream's build_cuda_linux.sh, and `ptx` (see `build_json`).
+    let toolkit: Vec<&str> = cuda_version.split('.').take(2).collect();
+    let mut json = serde_json::json!({
+        "version": inputs.version,
+        "source": format!("xtask build strata {commit}"),
+        "archs": inputs.section.cuda_archs,
+        "cuda": toolkit.join("."),
+        "portable": true,
+        "vision_archs": inputs.section.cuda_archs,
+        "ptx": true,
+    });
+    if let Some(level) = kqp_fix(inputs.strata) {
+        json["kqp_fix"] = level.into();
+    }
+    let path = stage.join("BUILD.json");
+    fs::write(&path, format!("{json:#}\n")).with_context(|| format!("writing {}", path.display()))
+}
+
 #[cfg(test)]
 #[path = "strata_steps_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "strata_linux_tests.rs"]
+mod linux_tests;

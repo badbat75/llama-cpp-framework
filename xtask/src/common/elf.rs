@@ -1,7 +1,7 @@
 //! The checks on Linux programs and libraries, on `readelf` texts, so they run on
 //! either OS (ARCHITECTURE.md (12), "S13", point 3).
 
-// Nothing calls these until S13f and S13g build Linux's Strata with them.
+// `check_split` waits for S13g, and off Linux nothing calls the others.
 #![allow(dead_code)]
 
 use anyhow::{bail, ensure, Context, Result};

@@ -15,7 +15,7 @@ pub mod dlopened;
 pub mod elf;
 pub mod licenses;
 pub mod llama;
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "linux", test))]
 #[cfg_attr(not(windows), allow(dead_code))]
 pub mod llvm_openmp;
 #[cfg(unix)]
@@ -42,7 +42,7 @@ pub mod strata_build;
 pub mod strata_msi;
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub mod strata_package;
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "linux", test))]
 #[cfg_attr(not(windows), allow(dead_code))]
 pub mod strata_steps;
 pub mod strings_share;
