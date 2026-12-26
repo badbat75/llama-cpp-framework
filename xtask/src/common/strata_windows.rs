@@ -367,6 +367,9 @@ fn cuda_steps(inputs: &Inputs) -> Vec<Step> {
         "STRATA_BUILD_TESTS=OFF",
         "STRATA_NATIVE_EXPERTS=ON",
         "STRATA_BUILD_HY4_FLASH=ON",
+        // cl's debug information in the objects (/Z7) and not in one PDB for all of them (/Zi), which
+        // parallel compiles through sccache cannot open (C1041), /FS or not.
+        "STRATA_KEEP_SYMBOLS=ON",
         &format!("STRATA_EXPERIMENTAL_SM60={sm60}"),
     ]));
     let mut reader = toolchain;

@@ -379,6 +379,18 @@ fn s10f5_the_cuda_engine_reads_hy4_flash() {
     assert_eq!(define(engine, "STRATA_BUILD_HY4_FLASH"), Some("ON"));
 }
 
+/// Upstream's own option puts cl's debug information in each object (/Z7). Without it (/Zi) the compilers
+/// share one PDB, which fails through sccache (C1041). The HIP programs are clang's.
+#[test]
+fn s10f5_the_cuda_engine_s_compilers_share_no_pdb() {
+    let steps = builds(Backend::Cuda);
+    let engine = making(&steps, "strata.exe")[0];
+    assert_eq!(define(engine, "STRATA_KEEP_SYMBOLS"), Some("ON"));
+    for step in builds(Backend::Hip) {
+        assert_eq!(define(&step, "STRATA_KEEP_SYMBOLS"), None);
+    }
+}
+
 /// Else the CPU half is compiled for the build machine's processor. NemoChonk's tree has no such
 /// option.
 #[test]

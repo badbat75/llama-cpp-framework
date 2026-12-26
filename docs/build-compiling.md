@@ -283,6 +283,9 @@ statistics were not kept); a hit of nvcc is not instant, so check `sccache --sho
 duration. On Windows it was tried on 2026-12-25 with sccache 0.23.0 on two small files: compiled again, 36 of
 36 cacheable steps hit and the objects were identical.
 
+**cl through sccache must not write one PDB from parallel compiles.** `/Zi` then fails with C1041, `/FS` or not (0.19.0 and
+0.23.0), so Strata's CUDA engine is built with upstream's `STRATA_KEEP_SYMBOLS=ON`, which gives `/Z7`.
+
 **HIP is cached on Windows and Linux, by different launchers.**
 
 - Windows: the ggml-hip sources compile as CXX, so the CXX launcher wraps them.
